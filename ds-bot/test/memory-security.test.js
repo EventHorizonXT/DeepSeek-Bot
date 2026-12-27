@@ -4062,3 +4062,141 @@ test('R15: eventAt error fails closed before clearedTargetTurn, abnormal Watch e
   assert.doesNotMatch(groupPrompt, /R15_SPOOFED_INTERNAL_VIA/, 'groupBatch must reject trust=internal event with via')
   assert.doesNotMatch(groupPrompt, /R15_TAINTED_REPLY_AFTER_INTERNAL_VIA/, 'groupBatch must keep externalTurn tainted after internal+via event')
 })
+
+test('PR4707-R16: Owner REPLY_KIND card replies clear Watch taint and DSH context-only snapshots do not falsely poison clean turns', async (t) => {
+  const cleanRoom = {
+    ...TEAM.rooms.r1,
+    sessions: { b2: 'g2', b3: 'g3' },
+    seq: 1,
+    log: [{ who: 'User', text: 'Owner card turn kickoff', seq: 1 }],
+  }
+  const { ctx, rt, call, requests, stop } = start({
+    rooms: { r1: cleanRoom },
+    replies: [JSON.stringify({ changes: [] })],
+    config: { memoryReviewDelayMs: 0 },
+  })
+  t.after(stop)
+
+  const emitSessionEvent = (session, event) => {
+    for (const listener of [...(ctx.listeners.get('session/event') ?? [])]) {
+      listener(session, event)
+    }
+  }
+  ctx.sessions.flush = async () => {}
+
+  await call('state', {})
+  rt.ledger.open('group-r1')
+  rt.ledger.append('group-r1', { event: 'anchor', from: 1 })
+  await rt.ledger.written?.('group-r1')
+  const room = rt.roomOf('r1')
+  const writer = rt.botOf('b2')
+  const chief = rt.botOf('b3')
+
+  const makeMockSession = (id, events) => ({
+    id,
+    baseSeq: 0,
+    seq: events.length,
+    eventAt: idx => events[idx],
+  })
+  const coldReplyEvents = [
+    { seq: 1, type: 'turn/start', data: { turn: 1 } },
+    { seq: 2, type: 'user/message', data: { turn: 1, source: { kind: 'bot', form: 'event', role: 'event', trust: 'external_untrusted' }, content: [{ type: 'text', text: 'External Watch T1' }] } },
+    { seq: 3, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'T1 reply' }] } } },
+    { seq: 4, type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } },
+    { seq: 5, type: 'user/message', data: { source: { kind: 'agent-instructions', form: 'instructions' }, content: [{ type: 'text', text: 'Instructions' }] } },
+    { seq: 6, type: 'user/message', data: { source: { kind: 'skill-catalog', form: 'catalog' }, content: [{ type: 'text', text: 'Skills' }] } },
+    { seq: 7, type: 'turn/start', data: { turn: 2 } },
+    { seq: 8, type: 'user/message', data: { turn: 2, source: { kind: 'runtime-context', form: 'snapshot' }, content: [{ type: 'text', text: 'Clock' }] } },
+    { seq: 9, type: 'user/message', data: { turn: 2, source: { kind: 'user-question-reply' }, content: [{ type: 'text', text: 'Owner card answer' }] } },
+    { seq: 10, type: 'user/message', data: { turn: 2, source: { kind: 'code-mode', internal: true }, content: [{ type: 'text', text: 'Code mode reminder' }] } },
+  ]
+  const coldImReplyEvents = [
+    { seq: 1, type: 'turn/start', data: { turn: 1 } },
+    { seq: 2, type: 'user/message', data: { turn: 1, source: { kind: 'bot', form: 'event', role: 'event', trust: 'external_untrusted' }, content: [{ type: 'text', text: 'External Watch T1' }] } },
+    { seq: 3, type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } },
+    { seq: 4, type: 'turn/start', data: { turn: 2 } },
+    { seq: 5, type: 'user/message', data: { turn: 2, source: { kind: 'user-question-reply', via: 'im:telegram:42' }, content: [{ type: 'text', text: 'IM card answer' }] } },
+  ]
+  const origGet = ctx.get
+  ctx.get = name => (name === 'agents'
+    ? new Map([
+        ['g2-cold-reply', { id: 'g2-cold-reply', session: makeMockSession('g2-cold-reply', coldReplyEvents) }],
+        ['g2-cold-im-reply', { id: 'g2-cold-im-reply', session: makeMockSession('g2-cold-im-reply', coldImReplyEvents) }],
+      ])
+    : origGet(name))
+
+  // Live Scenario A + B on g3:
+  // Turn 1 consumes external Watch and ends.
+  emitSessionEvent({ id: 'g3' }, { seq: 1, type: 'turn/start', data: { turn: 1 } })
+  emitSessionEvent({ id: 'g3' }, {
+    seq: 2,
+    type: 'user/message',
+    data: { turn: 1, source: { kind: 'bot', form: 'event', role: 'event', trust: 'external_untrusted' }, content: [{ type: 'text', text: 'Watch T1' }] },
+  })
+  emitSessionEvent({ id: 'g3' }, { seq: 3, type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } })
+
+  // Pre-turn DSH context snapshots + Order-2 `turn/start(2)` + tentative-window context
+  // snapshots (`runtime-context`, `code-mode`) + Owner `REPLY_KIND` card reply!
+  emitSessionEvent({ id: 'g3' }, { seq: 4, type: 'user/message', data: { source: { kind: 'agent-instructions', form: 'instructions' }, content: [{ type: 'text', text: 'AGENTS.md' }] } })
+  emitSessionEvent({ id: 'g3' }, { seq: 5, type: 'user/message', data: { source: { kind: 'skill-catalog', form: 'catalog' }, content: [{ type: 'text', text: 'Skills' }] } })
+  emitSessionEvent({ id: 'g3' }, { seq: 6, type: 'turn/start', data: { turn: 2 } })
+  emitSessionEvent({ id: 'g3' }, { seq: 7, type: 'user/message', data: { turn: 2, source: { kind: 'runtime-context', form: 'snapshot' }, content: [{ type: 'text', text: 'Time snapshot' }] } })
+  emitSessionEvent({ id: 'g3' }, { seq: 8, type: 'user/message', data: { turn: 2, source: { kind: 'code-mode', internal: true }, content: [{ type: 'text', text: 'Soft reminder' }] } })
+  emitSessionEvent({ id: 'g3' }, { seq: 9, type: 'user/message', data: { turn: 2, source: { kind: 'user-question-reply' }, content: [{ type: 'text', text: 'Owner approved via card' }] } })
+
+  await rt.postToRoom(room, chief, 'R16_CLEAN_OWNER_CARD_REPLY', { callerSessionId: 'g3', route: { kind: 'visible' } })
+  assert.equal(
+    room.log.find(line => line.text?.includes('R16_CLEAN_OWNER_CARD_REPLY'))?.trust,
+    undefined,
+    'Owner REPLY_KIND reply alongside DSH context snapshots must clear Watch taint cleanly',
+  )
+  emitSessionEvent({ id: 'g3' }, { seq: 10, type: 'turn/end', data: { turn: 2, reason: { kind: 'completed' } } })
+
+  // Live Scenario C: Order-1 pre-turn clean Owner message followed by DSH context snapshot before `turn/start(4)`
+  emitSessionEvent({ id: 'g3' }, { seq: 11, type: 'turn/start', data: { turn: 3 } })
+  emitSessionEvent({ id: 'g3' }, {
+    seq: 12,
+    type: 'user/message',
+    data: { turn: 3, source: { kind: 'bot', form: 'event', role: 'event', trust: 'external_untrusted' }, content: [{ type: 'text', text: 'Watch T3' }] },
+  })
+  emitSessionEvent({ id: 'g3' }, { seq: 13, type: 'turn/end', data: { turn: 3, reason: { kind: 'completed' } } })
+  emitSessionEvent({ id: 'g3' }, { seq: 14, type: 'user/message', data: { source: { kind: 'user' }, content: [{ type: 'text', text: 'Owner Order-1 message' }] } })
+  emitSessionEvent({ id: 'g3' }, { seq: 15, type: 'user/message', data: { source: { kind: 'runtime-context', form: 'snapshot' }, content: [{ type: 'text', text: 'Pre-turn clock snapshot' }] } })
+  emitSessionEvent({ id: 'g3' }, { seq: 16, type: 'turn/start', data: { turn: 4 } })
+  await rt.postToRoom(room, chief, 'R16_CLEAN_ORDER1_WITH_SNAPSHOT', { callerSessionId: 'g3', route: { kind: 'visible' } })
+  assert.equal(
+    room.log.find(line => line.text?.includes('R16_CLEAN_ORDER1_WITH_SNAPSHOT'))?.trust,
+    undefined,
+    'DSH context snapshot arriving after Order-1 Owner message in pre-turn window must not veto clean reset',
+  )
+  emitSessionEvent({ id: 'g3' }, { seq: 17, type: 'turn/end', data: { turn: 4, reason: { kind: 'completed' } } })
+
+  // Cold-start snapshot scan checks:
+  // 1) Owner REPLY_KIND + context snapshots -> CLEAN
+  rt.live.set('g2-cold-reply', { turn: 2 })
+  await rt.postToRoom(room, writer, 'R16_COLD_CLEAN_REPLY_KIND', { callerSessionId: 'g2-cold-reply', route: { kind: 'visible' } })
+  rt.live.delete('g2-cold-reply')
+  assert.equal(
+    room.log.find(line => line.text?.includes('R16_COLD_CLEAN_REPLY_KIND'))?.trust,
+    undefined,
+    'cold-start snapshot with DSH context snapshots + Owner REPLY_KIND must evaluate clean',
+  )
+  // 2) IM REPLY_KIND (`via: 'im:telegram:42'`) -> MUST remain tainted!
+  rt.live.set('g2-cold-im-reply', { turn: 2 })
+  await rt.postToRoom(room, writer, 'R16_COLD_TAINTED_IM_REPLY', { callerSessionId: 'g2-cold-im-reply', route: { kind: 'visible' } })
+  rt.live.delete('g2-cold-im-reply')
+  assert.equal(
+    room.log.find(line => line.text?.includes('R16_COLD_TAINTED_IM_REPLY'))?.trust,
+    'external_untrusted',
+    'IM-originated REPLY_KIND must never clear Watch taint',
+  )
+
+  // Verify group memory review keeps all clean posts and excludes the IM-tainted one
+  await idleReview(ctx, call, 'g3')
+  assert.equal(requests.length, 1, 'group memory review runs for r1')
+  const prompt = requests[0].messages[0].content[0].text
+  assert.match(prompt, /R16_CLEAN_OWNER_CARD_REPLY/)
+  assert.match(prompt, /R16_CLEAN_ORDER1_WITH_SNAPSHOT/)
+  assert.match(prompt, /R16_COLD_CLEAN_REPLY_KIND/)
+  assert.doesNotMatch(prompt, /R16_COLD_TAINTED_IM_REPLY/)
+})

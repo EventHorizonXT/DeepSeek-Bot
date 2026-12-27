@@ -268,7 +268,7 @@ export function install(rt, { shutdownDrainTimeoutMs: explicitDrainTimeoutMs } =
   }
   const writeSegmentNote = (sessionId, text) => {
     const sid = sessionIdOf(sessionId)
-    if (sid === undefined || typeof text !== 'string' || stopped || writesClosed || readOnly() !== undefined) return Promise.resolve(false)
+    if (sid === undefined || typeof text !== 'string' || stopped || readOnly() !== undefined) return Promise.resolve(false)
     const epoch = lockEpoch
     const seq = (noteSeq.get(sid) ?? 0) + 1
     noteSeq.set(sid, seq)
@@ -306,7 +306,7 @@ export function install(rt, { shutdownDrainTimeoutMs: explicitDrainTimeoutMs } =
     for (const sid of ids) {
       noteCache.delete(sid)
     }
-    if (stopped || writesClosed || readOnly() !== undefined) return Promise.resolve()
+    if (stopped || readOnly() !== undefined) return Promise.resolve()
     const epoch = lockEpoch
     return Promise.all(ids.map((sid) => {
       // Set the privacy-safe Infinity tombstone immediately on enqueue so synchronous reads
@@ -1473,7 +1473,7 @@ export function install(rt, { shutdownDrainTimeoutMs: explicitDrainTimeoutMs } =
 
   let queued
   const save = ({ required = false, stage, commit, lease, beforeCommit, syncRename = false, requireDurable = false } = {}) => {
-    if (stopped || writesClosed) return required || lease !== undefined ? Promise.reject(new Error('The Bot team cannot be saved after this host stopped.')) : writing
+    if (stopped) return required || lease !== undefined ? Promise.reject(new Error('The Bot team cannot be saved after this host stopped.')) : writing
     if (lease !== undefined) {
       try { assertTeamWriteLease(lease) } catch (error) { return Promise.reject(error) }
     }
@@ -1526,7 +1526,7 @@ export function install(rt, { shutdownDrainTimeoutMs: explicitDrainTimeoutMs } =
     // caller's change, and writing it must not settle a required save.
     const replaced = () => adopting !== undefined || lockEpoch !== epoch
     return queued.then(settle, error => {
-      if (!joined || error?.code === 'ELOCKLOST' || stopped || writesClosed || replaced() || !writable() || replaced()) throw error
+      if (!joined || error?.code === 'ELOCKLOST' || stopped || replaced() || !writable() || replaced()) throw error
       queued ??= queueWrite()
       return queued.then(settle)
     })
@@ -1707,7 +1707,6 @@ export function install(rt, { shutdownDrainTimeoutMs: explicitDrainTimeoutMs } =
   }
 
   let lockReleased = false
-  let writesClosed = false
   const teamWriteAccess = ({ allowDisposing = false } = {}) => {
     if (lockReleased || (!allowDisposing && stopped) || readOnly() !== undefined) return undefined
     if (lockBroken) return 'unlocked'
@@ -1846,12 +1845,12 @@ export function install(rt, { shutdownDrainTimeoutMs: explicitDrainTimeoutMs } =
       ...noteReads.values(),
       ...drains.map(invoke),
     ]
-    // Close new write submissions right before draining, then loop until every
-    // already-submitted state/note filesystem publish, retirement, or sweep has
-    // settled: `state.lock` must NEVER be released while an async `replaceFile`/rename
-    // or note mutation is still in flight, or an old rename could overwrite a new host's save.
+    // New state/note write submissions were already closed when `stopped = true` was set
+    // at teardown entry; loop until every already-submitted filesystem publish, retirement,
+    // or sweep has settled: `state.lock` must NEVER be released while an async
+    // `replaceFile`/rename or note mutation is still in flight, or an old rename could
+    // overwrite a new host's save.
     const settleSubmittedWrites = async () => {
-      writesClosed = true
       while (true) {
         const snapshot = [writing, retiring, sweeping, ...noteOps.values()].filter(Boolean)
         if (snapshot.length === 0) break

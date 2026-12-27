@@ -27,6 +27,7 @@ import {
   INSTANT_WORK_TOOLS,
   MESSAGE_INLINE_MAX,
   REFERENCE_KIND,
+  REPLY_KIND,
   ROOM_REPLY_TIMEOUT_MS,
   ROOM_STEP_GAP_MS,
   ROOM_WORK_GRACE_MS,
@@ -34,6 +35,7 @@ import {
   TEXT_KEPT,
   isWorkTool,
 } from './constants.js'
+import { isContextOnlySource } from './context-messages.js'
 import { goalSkillPath } from './goal-skills.js'
 import { boundedDispatchStage, positiveTimeoutMs } from './dispatch-stage.js'
 import { warnPersistenceError } from './errors.js'
@@ -993,8 +995,8 @@ export function install(rt) {
     if (!source || typeof source !== 'object') return false
     if (isUntrustedEventSource(source)) return false
     if (source.via !== undefined || source.imOrigin !== undefined || source.schedule === true) return false
-    if (source.kind === 'user') return viaOf(source) === undefined
-    if (source.kind === SOURCE_KIND && source.role === 'room' && source.userOriginated === true) {
+    if (source.kind === 'user' || source.kind === REPLY_KIND) return viaOf(source) === undefined
+    if (source.kind === SOURCE_KIND && source.role === 'room' && source.userOriginated === true && source.silent !== true) {
       if (isReplayOrRecoveryRoomSource(source)) return false
       if (content !== undefined && textOf(content) === PAUSE_NOTE) return false
       return true
@@ -1009,8 +1011,20 @@ export function install(rt) {
     && source.silent === true
     && source.via === undefined
     && source.imOrigin === undefined
-  // A clean turn trigger for taint/snapshot boundary checks: either a verified owner message,
-  // a verified non-silent internal Watch event (`role: 'event', trust: 'internal'`, matching
+  // Non-trigger DSH/plugin context injections (`agent-instructions`, `skill-catalog`,
+  // memory/time/runtime snapshots, internal `code-mode` reminders, silent bot notices,
+  // and `[SCHEDULE CHANGE]` notices) never wake a turn, so they must neither clear
+  // Watch taint nor veto a legitimate Owner turn trigger.
+  const isNonTriggerContextSource = (source, content) => {
+    if (isSilentInternalEventSource(source)) return true
+    if (!source || typeof source !== 'object') return false
+    if (source.via !== undefined || source.imOrigin !== undefined || viaOf(source) !== undefined) return false
+    if (isContextOnlySource(source)) return true
+    return content !== undefined && isScheduleChangeNotice({ source, content })
+  }
+  // A clean turn trigger for taint/snapshot boundary checks: either a verified owner message
+  // (including direct `REPLY_KIND` card replies without IM `via`/`imOrigin`), a verified
+  // non-silent internal Watch event (`role: 'event', trust: 'internal'`, matching
   // `memory-review.js` and `parts.js`), OR a fresh clean `role: 'room'` delegation/invite/result
   // delivery (because untrusted Watch wakes, tainted peer delegations/results, and IM/API user
   // posts always carry `trust`/`via`/`imOrigin`).
@@ -1021,7 +1035,7 @@ export function install(rt) {
     if (source.via !== undefined || source.imOrigin !== undefined || source.schedule === true) return false
     if (isReplayOrRecoveryRoomSource(source)) return false
     if (content !== undefined && textOf(content) === PAUSE_NOTE) return false
-    if (source.kind === SOURCE_KIND && source.role === 'room') return true
+    if (source.kind === SOURCE_KIND && source.role === 'room' && source.silent !== true) return true
     return source.kind === SOURCE_KIND && source.role === 'event' && source.trust === 'internal' && source.silent !== true
   }
   const recordTaintedSessionTurn = (sessionId, turn) => {
@@ -1241,7 +1255,7 @@ export function install(rt) {
           } else if (!sawAnyTurnEnd) {
             seenCleanInUnclosedTail = true
           }
-        } else if (!isSilentInternalEventSource(src)) {
+        } else if (!isNonTriggerContextSource(src, ev.data?.content)) {
           if (phase === 'pre-turn') {
             sawCleanTrigger = false
             nonCleanInPreTurn = true
@@ -10381,7 +10395,7 @@ export function install(rt) {
             // tool turns remain clean without false-positive truncation.
             recordCleanObservedTurn(sid, msgTurn)
           }
-        } else if (!isSilentInternalEventSource(event.data?.source)) {
+        } else if (!isNonTriggerContextSource(event.data?.source, event.data?.content)) {
           // Any non-clean `user/message` (background/subagent/schedule/retry/replay/IM/PAUSE_NOTE):
           // - inside a tentative turn: commits it as hard-tainted so a later mid-turn steer
           //   cannot clear its taint;
