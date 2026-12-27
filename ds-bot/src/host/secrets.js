@@ -1454,12 +1454,14 @@ export function install(rt) {
         if ((allowSettle && closeOrphanedGroupRequest(botId, request, db)) || request.status !== 'pending') continue
         if ((request.delivery ?? 'vault') !== 'vault') continue
         if (request.roomId !== undefined && groupVaultSession(botId, request) === undefined) continue
-        if (request.kind === 'replace') {
+        if (request.kind === 'replace' || request.originKind === 'replace') {
           if (allowSettle && except?.roomId === undefined && valueChanged && canUse(secret, botId)) {
             settle(botId, request, 'saved')
             if (request.roomId !== undefined) request.answerPending = true
             notes.push([botId, savedNote(name, `The user updated ${name}, and you may use the new value now.`, botId), request, 'saved'])
-          } else if (!canUse(secret, botId)) {
+          } else if (canUse(secret, botId)) {
+            request.kind = 'replace'
+          } else {
             request.originKind ??= 'replace'
             request.kind = secret ? 'allow' : 'fill'
           }

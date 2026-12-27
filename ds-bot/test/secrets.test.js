@@ -2278,3 +2278,29 @@ test('group opaque refs support file mode, groupPrivate request_secret, and shor
     rmSync(pathDir)
   }
 })
+
+test('re-granting access without changing value restores downgraded replace card instead of settling stale key', async (t) => {
+  const bench = start()
+  t.after(bench.stop)
+  const stale = fresh()
+  assert.equal((await bench.call('secret-set', { name: 'RESTORE_KEY', value: stale, scope: ['m1', 'b2'] })).ok, true)
+
+  const asked = await bench.tool('request_secret', { name: 'RESTORE_KEY', purpose: 'Rotate expired key', rotate: true }, 'b2')
+  assert.equal(asked.concluded, true)
+  const [req] = (await bench.view()).secretRequests.b2
+  assert.equal(req.kind, 'replace')
+
+  // Revoke b2 without changing value -> downgrades to allow with originKind='replace'.
+  assert.equal((await bench.call('secret-update', { name: 'RESTORE_KEY', scope: ['m1'] })).ok, true)
+  const afterRevoke = (await bench.view()).secretRequests.b2.find(entry => entry.id === req.id)
+  assert.equal(afterRevoke.status, 'pending')
+  assert.equal(afterRevoke.kind, 'allow')
+
+  // Re-grant b2 without changing value -> must restore replace card rather than falsely settling with stale value.
+  const beforeDelivered = bench.delivered.length
+  assert.equal((await bench.call('secret-update', { name: 'RESTORE_KEY', scope: ['m1', 'b2'] })).ok, true)
+  const afterRestore = (await bench.view()).secretRequests.b2.find(entry => entry.id === req.id)
+  assert.equal(afterRestore.status, 'pending')
+  assert.equal(afterRestore.kind, 'replace')
+  assert.equal(bench.delivered.length, beforeDelivered)
+})

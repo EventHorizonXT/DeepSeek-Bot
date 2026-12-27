@@ -91,6 +91,10 @@ export function SecretBody({ secret, botName, call, p }: { secret: SecretRequest
   const trimmedName = (secret.name ?? '').trim()
   const canAnswer = canCallEndpoint(allow ? 'secret-allow' : 'secret-set', Platform.OS)
   useSensitiveWipe(() => setValue(''))
+  useEffect(() => {
+    setValue('')
+    setError('')
+  }, [secret.id, secret.kind])
 
   const send = async (endpoint: string, payload: Record<string, unknown>) => {
     if (busyRef.current || (!canAnswer && endpoint !== 'secret-cancel')) return
@@ -616,7 +620,7 @@ export function PendingTailCard({ spec, p, indent = false, onOpenConnector, onVi
     case 'secret':
       return (
         <DeepViewCard variant="active" indent={indent} p={p} title={secretTitle(spec.secret, spec.botName ?? t('the Bot'))}>
-          <SecretBody secret={spec.secret} botName={spec.botName} call={call} p={p} />
+          <SecretBody key={`${spec.secret.id}:${spec.secret.kind ?? ''}`} secret={spec.secret} botName={spec.botName} call={call} p={p} />
         </DeepViewCard>
       )
     case 'connector':
