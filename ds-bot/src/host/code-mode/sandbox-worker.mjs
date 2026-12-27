@@ -92,9 +92,10 @@ function writeFrame(header, buffers = []) {
   writeEncodedParts(encodeCheckedFrame(header, buffers))
 }
 
-function writeErrorFrame(error) {
+function writeErrorFrame(error, queuedCallsCount = 0) {
+  const extra = Number.isInteger(queuedCallsCount) && queuedCallsCount > 0 ? { queuedCalls: queuedCallsCount } : {}
   try {
-    writeFrame({ type: 'error', error })
+    writeFrame({ type: 'error', error, ...extra })
   } catch {
     const rawMsg = typeof error?.message === 'string' ? error.message : String(error?.message ?? 'Unknown sandbox error')
     const compact = {
@@ -114,7 +115,7 @@ function writeErrorFrame(error) {
       compact.toolUseId = error.toolUseId
     }
     if (Number.isFinite(error?.heldElsewhere) && error.heldElsewhere > 0) compact.heldElsewhere = error.heldElsewhere
-    writeFrame({ type: 'error', error: compact })
+    writeFrame({ type: 'error', error: compact, ...extra })
   }
 }
 
@@ -2736,7 +2737,7 @@ function runEvaluation(quickjs, frame, evalDiscovery, onDone) {
     } finally {
       if (errHandle?.alive) errHandle.dispose()
     }
-    writeErrorFrame(error)
+    writeErrorFrame(error, queuedCalls.length - queuedHead)
     disposeEval()
   }
 
@@ -2745,7 +2746,7 @@ function runEvaluation(quickjs, frame, evalDiscovery, onDone) {
     const error = { origin, message }
     if (lastSettled) error.settled = lastSettled
     if (origin === 'memory' && lastHeldElsewhere > 0) error.heldElsewhere = lastHeldElsewhere
-    writeErrorFrame(error)
+    writeErrorFrame(error, queuedCalls.length - queuedHead)
     disposeEval()
   }
 

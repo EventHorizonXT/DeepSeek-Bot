@@ -1058,10 +1058,11 @@ export class ScriptWorkerPool {
           if (frame.type === 'error') {
             const err = frame.error || { origin: 'runtime', message: 'Unknown sandbox error' }
             const isCancelled = cancelled || (err.origin === 'interrupted' && Boolean(signal?.aborted))
+            const queued = Number.isInteger(frame.queuedCalls) && frame.queuedCalls > 0 ? frame.queuedCalls : 0
             const out = {
               status: isCancelled ? 'cancelled' : 'failed',
               error: err,
-              inFlightCount: inFlight.size,
+              inFlightCount: inFlight.size + queued,
             }
             if (err.settled) out.settled = err.settled
             finish(out, false)

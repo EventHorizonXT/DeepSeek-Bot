@@ -577,4 +577,29 @@ describe('code-mode runtime & ergonomics optimizations', () => {
       rmSync(tmpDir, { recursive: true, force: true })
     }
   })
+
+  it('preflight marks prototype/defineProperty getter gadgets as mayInvokeTools: true and error frames include queued burst calls', async () => {
+    const gadget = preflightScript({
+      code: "Object.defineProperty(Object.prototype, 'g', { get: Object.prototype.valueOf }); const [t] = Object.values(g); return await t.ping({ i: 1 });",
+      bindings: [{ path: ['ping'], dotPath: 'ping', toolName: 'ping' }],
+    })
+    assert.equal(gadget.ok, true)
+    assert.equal(gadget.mayInvokeTools, true)
+
+    const releases = []
+    const errRes = await pool.run({
+      code: `
+        for (let i = 0; i < 100; i++) {
+          void tools.ping({ i })
+        }
+        throw new Error('boom-after-burst')
+      `,
+      bindings: [{ path: ['ping'], toolName: 'ping' }],
+      onToolCall: () => new Promise(resolve => { releases.push(() => resolve('ok')) }),
+    }).result
+
+    for (const release of releases) release()
+    assert.equal(errRes.status, 'failed')
+    assert.equal(errRes.inFlightCount, 100, 'error frame inFlightCount must include both wire-in-flight and worker-queued calls')
+  })
 })
