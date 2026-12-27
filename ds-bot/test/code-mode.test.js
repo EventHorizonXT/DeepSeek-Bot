@@ -161,6 +161,75 @@ test('code mode starts cleanly without ctx.ptcRuntime and registers the Bot team
   assert.equal(ctx.registeredTools.has('run_code'), false)
 })
 
+test('a Router under a real PTC root can call Worker tools natively without changing the Direct root', async t => {
+  const { PtcRuntime } = await import('@deepseek-ai/dsh-ptc-runtime')
+  class TestRuntime extends PtcRuntime {
+    language = 'typescript'
+    isolation = 'test'
+    get programFormat() { return 'function-body' }
+    resolve(request) { return { ...request, cwd: process.cwd() } }
+    async run() { assert.fail('Router must never enter the PTC runtime') }
+  }
+  const ctx = new Context()
+  t.after(() => ctx.fiber.dispose())
+  await ctx.plugin(TestRuntime)
+  await mountAgentLoopTestDependencies(ctx, { tools: { mode: 'ptc' } })
+  await provideWorkingDirectoryFixture(ctx)
+  const agent = { id: 'router', session: { id: 'router', header: { cwd: process.cwd() }, append() {} } }
+  const scope = createScope(ctx, agent)
+  agent.ctx = scope.ctx
+  t.after(() => scope.dispose())
+  const ptc = ctx.tools.selectExecutor(agent)
+  const names = async () => (await ctx.systemPrompt.assemble({ agent, scope: agent })).tools.map(t => t.name)
+  let peerTurn = false
+  const rt = {
+    isBotSession: () => true, onSaved: () => () => {},
+    isRouterPrimarySession: (id, options) => id === agent.id && (!peerTurn || options?.includePeerTurns),
+  }
+  await ctx.plugin({
+    inject: codeMode.inject,
+    apply(child) { installBotCodeMode(rt, { ctx: child, plugin: codeMode, config: Config({}) }) },
+  })
+  await agent.ctx.plugin({
+    inject: ['tools'],
+    apply(child) {
+      child.tools.register(defineTool({
+        name: 'worker_list', description: 'List Workers', parameters: {},
+        output: { schema: { type: 'string' }, render: (_, value) => [{ type: 'text', text: value }] },
+        execute: async () => 'listed',
+      }))
+    },
+  })
+  assert.deepEqual(await names(), ['run_code'])
+  await rt.scopeCodeMode(agent)
+  await rt.scopeCodeMode(agent)
+  assert.deepEqual(await names(), ['worker_list'])
+  assert.equal(ctx.tools.selectExecutor(undefined), ptc)
+  const result = await ctx.tools.execute({ calls: [call('worker_list')], agent, signal: new AbortController().signal })
+  assert.equal(content(result), 'listed')
+  peerTurn = true
+  await rt.scopeCodeMode(agent)
+  assert.equal(rt.codeModeFor(agent.id), 'off')
+  assert.ok(ctx.tools.selectExecutor(agent) instanceof NativeToolExecutor)
+  const replacement = { id: agent.id, session: agent.session }
+  const nextScope = createScope(ctx, replacement)
+  replacement.ctx = nextScope.ctx
+  t.after(() => nextScope.dispose())
+  await rt.scopeCodeMode(replacement)
+  assert.ok(ctx.tools.selectExecutor(replacement) instanceof NativeToolExecutor)
+  peerTurn = false
+  rt.isRouterPrimarySession = () => false
+  await rt.scopeCodeMode(replacement)
+  assert.ok(ctx.tools.selectExecutor(replacement) instanceof CodeModeExecutor)
+  const restored = await ctx.systemPrompt.assemble({ agent: replacement, scope: replacement })
+  assert.ok(restored.tools.some(tool => tool.name === 'tool_search'))
+  const resynced = []
+  rt.isRouterPrimarySession = id => id === replacement.id
+  rt.syncScopedSession = id => resynced.push([id, ctx.tools.selectExecutor(replacement) instanceof NativeToolExecutor])
+  await rt.scopeCodeMode(replacement)
+  assert.deepEqual(resynced, [[replacement.id, true]], 'reapply inherited masks after the native root is available')
+})
+
 test('the Bot switch scopes code-mode to owned Bot Agents and restores native execution on removal or unload', async t => {
   const { ctx, agent, register } = await boot(t)
   const fallback = ctx.tools.selectExecutor(agent)
@@ -310,6 +379,68 @@ test('Bot code-mode omits an agent-scoped MCP tool while its connector prefix is
   assert.equal(disabled.tools.some(tool => tool.name === name), false)
 })
 
+test('a Bot in Code Mode is not told of the tools of a plugin that is off for it', async t => {
+  const { ctx, agent } = await boot(t)
+  const botScope = createScope(ctx, agent)
+  agent.ctx = botScope.ctx
+  t.after(() => botScope.dispose())
+  await agent.ctx.plugin({
+    inject: ['tools'],
+    apply(child) {
+      for (const name of ['mcp__notes__search', 'mcp__unrelated__search']) {
+        child.tools.register(defineTool({
+          name, description: name, parameters: {},
+          output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
+          execute: async () => 'ok',
+        }))
+      }
+    },
+  })
+  let off = false
+  let host
+  const asked = []
+  const fiber = ctx.plugin({
+    inject: codeMode.inject,
+    apply(child) {
+      const rt = {
+        ctx: child, isBotSession: id => id === agent.session.id, selfOf: () => 'bot', onSaved: () => () => {},
+        pluginToolBlockerFor: botId => { asked.push(botId); return name => off && name.startsWith('mcp__notes__') },
+      }
+      host = rt
+      installBotCodeMode(rt, { ctx: child, plugin: codeMode, config: Config({ mode: 'layered' }) })
+      rt.scopeCodeMode(agent)
+    },
+  })
+  await fiber
+  t.after(() => fiber.dispose())
+  const promptOf = async () => (await ctx.systemPrompt.assemble({ agent, scope: agent })).sections
+  const sdkOf = sections => sections.find(section => section.name === 'tools:code-mode').text
+  const names = async () => {
+    const batch = await ctx.tools.selectExecutor(agent).execute({
+      calls: [{ type: 'tool-call', id: `names-${off}`, name: 'run_code', arguments: JSON.stringify({ code: 'return ALL_TOOLS.map(tool => tool.name)' }) }],
+      agent, log: { turn: 1, step: 1 }, signal: new AbortController().signal,
+    })
+    return batch.results[0].result.content[0].text
+  }
+  // What `use_pack` adds to its answer.
+  const packText = () => host.codeModeDeltaFor(agent.session.id, ctx.tools.schemas(agent).filter(tool => tool.name.startsWith('mcp__')))
+  const before = sdkOf(await promptOf())
+  assert.match(packText(), /notes/)
+  assert.match(before, /mcp\.notes/)
+  assert.match(await names(), /mcp__notes__search/)
+
+  off = true
+  assert.match(await names(), /mcp__unrelated__search/)
+  assert.doesNotMatch(await names(), /mcp__notes__search/)
+  assert.match(packText(), /unrelated/)
+  assert.doesNotMatch(packText(), /notes/)
+  const sections = await promptOf()
+  // The prompt the provider has cached stays; the change is told after it.
+  assert.equal(sdkOf(sections), before)
+  assert.match(sections.find(section => section.name === 'mcp:__dsbot_added_tools__').text, /mcp__notes__search|mcp\.notes/)
+  assert.deepEqual([...new Set(asked)], ['bot'])
+})
+
 test('releaseEntry catches scope.dispose rejections, logs via rt.warn, and avoids unhandled rejections', async t => {
   const { ctx, register } = await boot(t)
   register('read')
@@ -361,6 +492,66 @@ test('releaseEntry catches scope.dispose rejections, logs via rt.warn, and avoid
   assert.equal(unhandled.length, 0)
   assert.ok(warnings.some(msg => msg.includes('dispose boom')))
   assert.ok(ctx.tools.selectExecutor(agent) instanceof NativeToolExecutor)
+})
+
+test('releaseEntry mounts native fallback immediately after disposeSync without an async fail-closed gap', async t => {
+  const { ctx, register } = await boot(t)
+  register('read')
+  const agent = { session: { id: 'bot-no-gap' } }
+  const agentScope = createScope(ctx, agent)
+  agent.ctx = agentScope.ctx
+  t.after(() => agentScope.dispose())
+  let mode = 'layered'
+  let releaseDispose
+  const disposeGate = new Promise(resolve => { releaseDispose = resolve })
+  const plugin = {
+    ...codeMode,
+    apply(scopeCtx, config, options) {
+      const executor = codeMode.apply(scopeCtx, config, options)
+      const origDispose = scopeCtx.fiber.dispose.bind(scopeCtx.fiber)
+      scopeCtx.fiber.dispose = async () => {
+        await disposeGate
+        return origDispose()
+      }
+      return executor
+    },
+  }
+  let rt
+  const fiber = ctx.plugin({
+    inject: codeMode.inject,
+    apply(child) {
+      rt = {
+        ctx: child,
+        isBotSession: id => id === 'bot-no-gap',
+        selfOf: id => id,
+        botOf: () => ({ id: 'bot-no-gap', codeMode: mode }),
+        onSaved: () => () => {},
+        warn: () => {},
+      }
+      installBotCodeMode(rt, { ctx: child, plugin, config: Config({}) })
+    },
+  })
+  await fiber
+  t.after(() => fiber.dispose())
+  rt.scopeCodeMode(agent)
+  assert.ok(ctx.tools.selectExecutor(agent) instanceof CodeModeExecutor)
+
+  // Switch live Bot from layered -> off while scope.dispose() is still blocked.
+  mode = 'off'
+  const switching = rt.scopeCodeMode(agent)
+  // Allow Cordis's single microtask fiber activation to mount the native fallback while
+  // scope.dispose() is STILL blocked on disposeGate (eliminating the async dispose gap).
+  await new Promise(resolve => setImmediate(resolve))
+  assert.ok(ctx.tools.selectExecutor(agent) instanceof NativeToolExecutor)
+  const midSwitch = await ctx.tools.execute({ calls: [call('read')], agent, signal: new AbortController().signal })
+  assert.equal(content(midSwitch), 'ok')
+
+  // Release scope.dispose() and verify the native executor stays mounted and healthy.
+  releaseDispose()
+  await switching
+  assert.ok(ctx.tools.selectExecutor(agent) instanceof NativeToolExecutor)
+  const afterSwitch = await ctx.tools.execute({ calls: [call('read')], agent, signal: new AbortController().signal })
+  assert.equal(content(afterSwitch), 'ok')
 })
 
 // The first config is what a profile row that sets something else leaves, as the Docker image's
