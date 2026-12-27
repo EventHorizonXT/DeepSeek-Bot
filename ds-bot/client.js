@@ -122217,6 +122217,9 @@ function createRealtimeLiveSession({
   let silencedGeminiTurn = false;
   let openAiResponseActive = false;
   let openAiOutputSilenced = false;
+  let openAiPendingTools = 0;
+  let openAiToolResponseNeeded = false;
+  let openAiResponseGen = 0;
   let pendingOpenAiWorkPrompt = "";
   let pendingGeminiWorkPrompt = "";
   let openAiDeltaBuf = "";
@@ -122263,6 +122266,9 @@ function createRealtimeLiveSession({
     silencedGeminiTurn = false;
     openAiResponseActive = false;
     openAiOutputSilenced = false;
+    openAiPendingTools = 0;
+    openAiToolResponseNeeded = false;
+    openAiResponseGen += 1;
     pendingOpenAiWorkPrompt = "";
     pendingGeminiWorkPrompt = "";
     openAiDeltaBuf = "";
@@ -122446,6 +122452,16 @@ function createRealtimeLiveSession({
       openAiResponseActive = false;
       openAiOutputSilenced = false;
       openAiDeltaBuf = "";
+      if (msg.type === "response.cancelled") {
+        openAiResponseGen += 1;
+        openAiPendingTools = 0;
+        openAiToolResponseNeeded = false;
+      } else if (openAiToolResponseNeeded && openAiPendingTools === 0) {
+        openAiToolResponseNeeded = false;
+        sendOpenAiEvent({ type: "response.create" });
+        return;
+      }
+      if (openAiPendingTools > 0) return;
       if (pendingOpenAiWorkPrompt && !pttHolding && !pttTurnPending && active && !muted && !suspendedByReadAloud && connected) {
         const nextPrompt = pendingOpenAiWorkPrompt;
         pendingOpenAiWorkPrompt = "";
@@ -122457,20 +122473,27 @@ function createRealtimeLiveSession({
       }
     } else if (msg.type === "response.function_call_arguments.done") {
       if (!muted) emitPhase("thinking");
+      const callGen = openAiResponseGen;
+      openAiPendingTools += 1;
       void executeBridgeTool(msg.name, msg.arguments).catch((err) => {
         const message = err?.message ?? String(err);
         onNote?.(message);
         return { ok: false, error: message };
       }).then((result) => {
-        if (!active || ownStart !== startGen) return;
+        if (!active || ownStart !== startGen || callGen !== openAiResponseGen) return;
+        openAiPendingTools = Math.max(0, openAiPendingTools - 1);
         openAiOutputSilenced = false;
         const okSent = sendOpenAiEvent({
           type: "conversation.item.create",
           item: { type: "function_call_output", call_id: msg.call_id, output: JSON.stringify(result) }
         });
         if (okSent) {
-          sendOpenAiEvent({ type: "response.create" });
-        } else if (phase === "thinking") {
+          openAiToolResponseNeeded = true;
+          if (!openAiResponseActive && openAiPendingTools === 0) {
+            openAiToolResponseNeeded = false;
+            sendOpenAiEvent({ type: "response.create" });
+          }
+        } else if (!openAiResponseActive && openAiPendingTools === 0 && !openAiToolResponseNeeded && phase === "thinking") {
           emitPhase(muted ? "muted" : "listening");
         }
       });
@@ -122596,7 +122619,7 @@ function createRealtimeLiveSession({
         });
       }
     };
-    const willAwaitChannel = getTransport?.() === "auto" && hasWsRelay?.() === true;
+    const willAwaitChannel = (getTransport?.() || "auto") === "auto" && hasWsRelay?.() === true;
     let resolveChannelOpen = null;
     let rejectChannelOpen = null;
     const channelReady = new Promise((resolve2, reject) => {
@@ -122808,6 +122831,12 @@ function createRealtimeLiveSession({
           silencedGeminiTurn = false;
           geminiOutputBuf = "";
           clearPcmAudio();
+          if (pendingGeminiWorkPrompt && !pttHolding && active && !muted && !suspendedByReadAloud && connected && ws === socket && socket.readyState === 1) {
+            const nextPrompt = pendingGeminiWorkPrompt;
+            pendingGeminiWorkPrompt = "";
+            sendGeminiWorkPrompt(nextPrompt);
+            return;
+          }
           emitPhase(muted ? "muted" : "listening");
           return;
         }

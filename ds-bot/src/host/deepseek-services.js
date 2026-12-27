@@ -904,8 +904,8 @@ export function install(rt) {
     const cleaned = normalizeServices(next)
     if (Object.keys(cleaned).length === 0) delete rt.state.prefs.deepseekServices
     else rt.state.prefs.deepseekServices = cleaned
-    // Keep unified `prefs.voice` synchronized when DeepSeek TTS/voice changes here.
-    if (previousVoice && (Object.hasOwn(body, 'tts') || Object.hasOwn(body, 'voice'))) {
+    // Keep unified `prefs.voice` synchronized when DeepSeek TTS/voice/ASR changes here.
+    if (previousVoice && (Object.hasOwn(body, 'tts') || Object.hasOwn(body, 'voice') || Object.hasOwn(body, 'asr'))) {
       const syncedVoice = { ...previousVoice }
       if (Object.hasOwn(body, 'tts')) {
         if (cleaned.tts === 'deepseek') {
@@ -918,6 +918,9 @@ export function install(rt) {
       } else if (Object.hasOwn(body, 'voice') && syncedVoice.ttsEngine === 'deepseek') {
         if (cleaned.voice) syncedVoice.ttsVoice = cleaned.voice
         else delete syncedVoice.ttsVoice
+      }
+      if (Object.hasOwn(body, 'asr') && cleaned.asr === false && syncedVoice.asrEngine === 'deepseek') {
+        delete syncedVoice.asrEngine
       }
       const cleanedVoice = normalizeVoicePrefs(syncedVoice)
       if (Object.keys(cleanedVoice).length === 0) delete rt.state.prefs.voice

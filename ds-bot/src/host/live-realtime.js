@@ -983,10 +983,15 @@ async function synthesizeOpenAiSpeech({ fetchImpl, secret, text, voice, rate, si
 }
 
 async function transcribeOpenAiAudio({ fetchImpl, secret, audioBase64, mediaType, language, signal }) {
-  if (typeof audioBase64 !== 'string' || audioBase64.trim() === '') {
+  const trimmedBase64 = typeof audioBase64 === 'string' ? audioBase64.trim() : ''
+  if (!trimmedBase64) {
     throw invalid('Audio data is required for transcription')
   }
-  const bytes = Buffer.from(audioBase64, 'base64')
+  // Pre-check encoded base64 length before allocating a full decoded Buffer.
+  if (trimmedBase64.length > Math.ceil(MAX_ASR_AUDIO_BYTES / 3) * 4 + 16) {
+    throw invalid('Audio recording exceeds the 8 MiB transcription limit')
+  }
+  const bytes = Buffer.from(trimmedBase64, 'base64')
   if (bytes.byteLength === 0) throw invalid('Audio data is empty')
   if (bytes.byteLength > MAX_ASR_AUDIO_BYTES) {
     throw invalid('Audio recording exceeds the 8 MiB transcription limit')
@@ -1465,15 +1470,22 @@ export function liveVoiceRoutes(rt, { fetchImpl = globalThis.fetch, signal: host
         if (Object.keys(cleaned).length === 0) delete rt.state.prefs.voice
         else rt.state.prefs.voice = cleaned
 
-        // Keep legacy `prefs.deepseekServices.tts` & `.voice` in sync so existing
-        // DeepSeek Services UI and legacy clients stay consistent.
-        if (Object.hasOwn(body, 'ttsEngine') || (effectiveEngine === 'deepseek' && Object.hasOwn(body, 'ttsVoice'))) {
+        // Keep legacy `prefs.deepseekServices.tts`, `.voice`, and `.asr` in sync so
+        // DeepSeek Services UI and legacy clients never conflict with `prefs.voice`.
+        const syncDsTts = Object.hasOwn(body, 'ttsEngine') || (effectiveEngine === 'deepseek' && Object.hasOwn(body, 'ttsVoice'))
+        const syncDsAsr = Object.hasOwn(body, 'asrEngine') && cleaned.asrEngine === 'deepseek' && prevDs?.asr === false
+        if (syncDsTts || syncDsAsr) {
           const nextDs = { ...(prevDs ?? {}) }
-          if (effectiveEngine === 'deepseek') {
-            nextDs.tts = 'deepseek'
-            if (DEEPSEEK_TTS_VOICES.includes(cleaned.ttsVoice)) nextDs.voice = cleaned.ttsVoice
-          } else if (prevDs?.tts === 'deepseek') {
-            nextDs.tts = 'system'
+          if (syncDsTts) {
+            if (effectiveEngine === 'deepseek') {
+              nextDs.tts = 'deepseek'
+              if (DEEPSEEK_TTS_VOICES.includes(cleaned.ttsVoice)) nextDs.voice = cleaned.ttsVoice
+            } else if (prevDs?.tts === 'deepseek') {
+              nextDs.tts = 'system'
+            }
+          }
+          if (syncDsAsr) {
+            delete nextDs.asr
           }
           if (Object.keys(nextDs).length === 0) delete rt.state.prefs.deepseekServices
           else rt.state.prefs.deepseekServices = nextDs

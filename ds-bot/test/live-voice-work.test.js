@@ -4690,3 +4690,209 @@ test('R5 P2 polish: Auto ASR pill shows Ready with DeepSeek, system TTS clears s
   assert.equal(isInteractiveOrEditableTarget(makeEl({ attrs: { contenteditable: 'false' } })), false)
   assert.equal(isInteractiveOrEditableTarget(makeEl({ tagName: 'BUTTON', attrs: { 'data-live-ptt-btn': '' } })), false)
 })
+
+test('R6 regressions: bidirectional asrEngine <-> deepseekServices.asr sync, oversized base64 pre-check, omitted getTransport auto fallback, Gemini interrupted work drain, and OpenAI multi-tool call batching', async () => {
+  // 1. Bidirectional sync between prefs.voice.asrEngine and prefs.deepseekServices.asr
+  const { install: installDeepseekServices } = await import('../src/host/deepseek-services.js')
+  const state = { prefs: { voice: { asrEngine: 'deepseek' } } }
+  let savedCount = 0
+  const rt = {
+    ctx: {
+      llm: { listConfigurableProviders: () => [] },
+      get: () => undefined,
+      inject: () => {},
+      effect: () => {},
+    },
+    state,
+    teamTools: [],
+    load: async () => {},
+    save: async () => { savedCount += 1 },
+  }
+  installDeepseekServices(rt)
+  const voiceRoutes = liveVoiceRoutes(rt)
+
+  // Path A: Disabling DeepSeek ASR in DeepSeek Services clears conflicting prefs.voice.asrEngine='deepseek' back to auto.
+  await rt.deepseekEndpoint('deepseek-services-config', { asr: false })
+  assert.equal(state.prefs.deepseekServices?.asr, false)
+  assert.equal(state.prefs.voice?.asrEngine, undefined, 'disabling deepseekServices.asr must clear prefs.voice.asrEngine=deepseek')
+
+  // Path B: Selecting asrEngine='deepseek' via voice-config re-enables deepseekServices.asr when previously false.
+  await voiceRoutes['voice-config'].handler({ body: { asrEngine: 'deepseek' } })
+  assert.equal(state.prefs.voice?.asrEngine, 'deepseek')
+  assert.notEqual(state.prefs.deepseekServices?.asr, false, 'selecting voice.asrEngine=deepseek must clear deepseekServices.asr=false')
+  assert.ok(savedCount >= 2)
+
+  // Path B rollback: if rt.save() rejects, both prefs.voice and prefs.deepseekServices roll back cleanly.
+  state.prefs = { deepseekServices: { asr: false } }
+  rt.save = async () => { throw new Error('disk full') }
+  await assert.rejects(
+    () => voiceRoutes['voice-config'].handler({ body: { asrEngine: 'deepseek' } }),
+    /disk full/,
+  )
+  assert.equal(state.prefs.voice, undefined)
+  assert.equal(state.prefs.deepseekServices?.asr, false)
+
+  // 2. Oversized audioBase64 is rejected BEFORE Buffer decoding without hitting upstream fetch.
+  state.prefs = { voice: { asrEngine: 'openai' } }
+  let fetchCalled = false
+  const asrRoutes = liveVoiceRoutes({
+    ctx: {
+      llm: { listConfigurableProviders: () => [] },
+      get: (name) => (name === 'credentials' ? { resolve: async () => ({ value: 'sk-live', source: 'file' }) } : undefined),
+    },
+    state,
+    teamTools: [],
+    load: async () => {},
+    save: async () => {},
+  }, {
+    fetchImpl: async () => { fetchCalled = true; return new Response('{}') },
+  })
+  const hugeBase64 = 'A'.repeat(11_500_000)
+  await assert.rejects(
+    () => asrRoutes['voice-transcribe'].handler({ body: { audioBase64: hugeBase64 } }),
+    err => err?.code === 'bot/invalid' && /8 MiB/.test(err.message),
+  )
+  assert.equal(fetchCalled, false)
+
+  // 3. Omitting getTransport defaults to 'auto' consistently across start() and startOpenAiWebRtc(),
+  //    falling back to Host WS relay on WebRTC ICE failure; OpenAI parallel multi-tool calls send ONE
+  //    response.create after response.done + all tool outputs; Gemini interrupted flushes queued work prompt.
+  const prevNavDesc = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  const prevWin = globalThis.window
+  const prevAudioCtx = globalThis.AudioContext
+  const prevRtc = globalThis.RTCPeerConnection
+  const prevWs = globalThis.WebSocket
+  const prevAudio = globalThis.Audio
+  const prevRaf = globalThis.requestAnimationFrame
+  const prevCaf = globalThis.cancelAnimationFrame
+  const wsInstances = []
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: {
+      mediaDevices: {
+        getUserMedia: async () => {
+          const track = { enabled: true, stop() {} }
+          return { getTracks: () => [track], getAudioTracks: () => [track] }
+        },
+      },
+    },
+  })
+  globalThis.Audio = class FakeAudioR6 { constructor() { this.muted = false } play() { return Promise.resolve() } pause() {} }
+  globalThis.AudioContext = class FakeAudioCtxR6 {
+    constructor() { this.sampleRate = 16000; this.currentTime = 0; this.destination = {} }
+    createMediaStreamSource() { return { connect() {}, disconnect() {} } }
+    createGain() { return { gain: { value: 0 }, connect() {}, disconnect() {} } }
+    createScriptProcessor() { return { connect() {}, disconnect() {}, onaudioprocess: null } }
+    createBuffer(_ch, len) { return { copyToChannel() {}, duration: len / 24000 } }
+    createBufferSource() { return { connect() {}, start() {}, stop() {}, onended: null } }
+    close() { return Promise.resolve() }
+  }
+  globalThis.RTCPeerConnection = class FailingRtcR6 {
+    constructor() { this.connectionState = 'connecting' }
+    addTrack() {}
+    createDataChannel() { return { readyState: 'connecting', close() {} } }
+    async createOffer() { return { type: 'offer', sdp: 'v=0\r\n' } }
+    async setLocalDescription() {}
+    async setRemoteDescription() {
+      queueMicrotask(() => {
+        this.connectionState = 'failed'
+        this.onconnectionstatechange?.()
+      })
+    }
+    close() {}
+  }
+  globalThis.WebSocket = class FakeWsR6 {
+    constructor(url) {
+      this.url = url
+      this.readyState = 0
+      this.sent = []
+      wsInstances.push(this)
+      queueMicrotask(() => { this.readyState = 1; this.onopen?.() })
+    }
+    send(payload) { this.sent.push(JSON.parse(payload)) }
+    close() { this.readyState = 3; this.onclose?.() }
+  }
+  globalThis.WebSocket.OPEN = 1
+  globalThis.requestAnimationFrame = () => 1
+  globalThis.cancelAnimationFrame = () => {}
+  globalThis.window = { location: { protocol: 'http:', host: '127.0.0.1:4123', origin: 'http://127.0.0.1:4123' } }
+
+  try {
+    // 3a. Omitted getTransport falls back to WS on ICE failure.
+    const transports = []
+    let resolveTool2
+    const oai = createRealtimeLiveSession({
+      provider: 'openai',
+      sessionId: 'b1',
+      hasWsRelay: () => true,
+      connectTimeoutMs: 500,
+      actions: {
+        createRealtimeSession: async (req) => {
+          transports.push(req.transport || 'webrtc')
+          if (req.transport === 'ws') {
+            return { provider: 'openai', transport: 'ws', protocol: 'ga', relayPath: LIVE_REALTIME_WS_ROUTE, ticket: 'tkt-r6-oai', instructions: 'Hi' }
+          }
+          return { provider: 'openai', transport: 'webrtc', protocol: 'ga', answerSdp: 'v=0\r\n' }
+        },
+        send: async () => new Promise(r => { resolveTool2 = r }),
+      },
+    })
+    await oai.start()
+    assert.deepEqual(transports, ['webrtc', 'ws'], 'omitted getTransport must await channelReady and fall back to Host WS')
+    const oaiWs = wsInstances[0]
+    assert.ok(oaiWs)
+
+    // 3b. Two parallel tool calls in one OpenAI response: must NOT send response.create until response.done AND both finish.
+    oaiWs.onmessage({ data: JSON.stringify({ type: 'response.created' }) })
+    oaiWs.onmessage({ data: JSON.stringify({ type: 'response.function_call_arguments.done', call_id: 'call_a', name: 'read_work_status', arguments: '{}' }) })
+    oaiWs.onmessage({ data: JSON.stringify({ type: 'response.function_call_arguments.done', call_id: 'call_b', name: 'dispatch_work', arguments: JSON.stringify({ instruction: 'check logs' }) }) })
+    await tick()
+    assert.equal(oaiWs.sent.filter(m => m.type === 'conversation.item.create' && m.item?.call_id === 'call_a').length, 1)
+    assert.equal(oaiWs.sent.filter(m => m.type === 'response.create').length, 0, 'must not send response.create while response.done and sibling call_b are still pending')
+    oaiWs.onmessage({ data: JSON.stringify({ type: 'response.done' }) })
+    await tick()
+    assert.equal(oaiWs.sent.filter(m => m.type === 'response.create').length, 0, 'must wait for in-flight call_b before response.create')
+    resolveTool2()
+    await tick()
+    assert.equal(oaiWs.sent.filter(m => m.type === 'conversation.item.create' && m.item?.call_id === 'call_b').length, 1)
+    assert.equal(oaiWs.sent.filter(m => m.type === 'response.create').length, 1, 'must send exactly ONE response.create after all parallel tool outputs land')
+    oai.stop()
+
+    // 3c. Gemini interrupted flushes queued background work prompt when not holding PTT.
+    const gem = createRealtimeLiveSession({
+      provider: 'gemini',
+      sessionId: 'b1',
+      hasWsRelay: () => true,
+      actions: {
+        createRealtimeSession: async () => ({
+          provider: 'gemini',
+          transport: 'ws',
+          relayPath: LIVE_REALTIME_WS_ROUTE,
+          ticket: 'tkt-r6-gem',
+          model: 'gemini-2.5-flash-native-audio-preview-12-2025',
+          instructions: 'Hi',
+        }),
+      },
+    })
+    await gem.start()
+    const gemWs = wsInstances[1]
+    gemWs.onmessage({ data: JSON.stringify({ setupComplete: {} }) })
+    gemWs.onmessage({ data: JSON.stringify({ serverContent: { modelTurn: { parts: [{ text: 'Working...' }] } } }) })
+    await tick()
+    gem.notifyWorkEvent('Deploy finished')
+    assert.equal(gemWs.sent.some(m => m.clientContent?.turns?.[0]?.parts?.[0]?.text?.includes('Deploy finished')), false)
+    gemWs.onmessage({ data: JSON.stringify({ serverContent: { interrupted: true } }) })
+    await tick()
+    assert.equal(gemWs.sent.some(m => m.clientContent?.turns?.[0]?.parts?.[0]?.text?.includes('Deploy finished')), true, 'Gemini interrupted must flush queued background work prompt')
+    gem.stop()
+  } finally {
+    if (prevNavDesc) Object.defineProperty(globalThis, 'navigator', prevNavDesc)
+    globalThis.window = prevWin
+    globalThis.AudioContext = prevAudioCtx
+    globalThis.RTCPeerConnection = prevRtc
+    globalThis.WebSocket = prevWs
+    globalThis.Audio = prevAudio
+    globalThis.requestAnimationFrame = prevRaf
+    globalThis.cancelAnimationFrame = prevCaf
+  }
+})

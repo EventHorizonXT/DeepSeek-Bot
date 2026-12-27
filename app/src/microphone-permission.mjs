@@ -6,6 +6,9 @@
 export const MAC_MICROPHONE_SETTINGS_URL = 'x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone'
 export const WIN_MICROPHONE_SETTINGS_URL = 'ms-settings:privacy-microphone'
 
+// Desktop native notifications route through main-process `dsBotApp.notify`
+// (`app/src/notifications.mjs`, bypassing renderer Web `Notification` in
+// `approval-notices.js`), so `notifications` is intentionally excluded here.
 const ALLOWED_MAIN_PERMISSIONS = new Set(['clipboard-read', 'clipboard-sanitized-write', 'fullscreen'])
 const AUDIO_PERMISSIONS = new Set(['media', 'audioCapture'])
 
