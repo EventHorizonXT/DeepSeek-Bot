@@ -857,12 +857,12 @@ export function install(rt) {
               isPrimaryWatch: true,
             }
           : null
-        const rawFanoutPlan = router.planEventDeliveries(eventPreview, {
+        const fanoutPlan = router.planEventDeliveries(eventPreview, {
           privateBotId,
+          excludeWatchId: watchObj?.id,
+          excludeTargetKey: passesPrimaryOnly && target ? tKey : null,
+          quietWatchId: !passesPrimaryOnly ? watchObj?.id : null,
         })
-        const fanoutPlan = rawFanoutPlan.some(entry => entry.watchId === watchObj?.id)
-          ? rawFanoutPlan.filter(entry => entry.watchId !== watchObj?.id)
-          : rawFanoutPlan
         const persistedDeliveryPlan = primaryPlanEntry ? [primaryPlanEntry, ...fanoutPlan] : fanoutPlan
 
         const record = await eventLedger.recordEvent({
@@ -883,22 +883,20 @@ export function install(rt) {
               token,
             })
           : null
-        if (passesPrimaryOnly) {
-          await eventLedger.recordDecision({
-            eventId: record.id,
-            deliveryKey: dKey,
-            watchId: watchObj.id,
-            subId: watchObj.id,
-            outcome,
-            reason,
-            target,
-          }, { privateBotId, nowMs })
-        }
+        await eventLedger.recordDecision({
+          eventId: record.id,
+          deliveryKey: dKey,
+          watchId: watchObj.id,
+          subId: watchObj.id,
+          outcome,
+          reason: passesPrimaryOnly ? reason : 'Held back by watch only filter',
+          target,
+        }, { privateBotId, nowMs })
         const fanoutDecisions = await router.executeDeliveryPlan(record, fanoutPlan, {
           nowMs,
           token,
           privateBotId,
-          recordNoMatchIfEmpty: !passesPrimaryOnly,
+          recordNoMatchIfEmpty: false,
         })
         return { eventId: record.id, record, dlqEntry, outcome, decisions: fanoutDecisions }
       })
@@ -910,15 +908,15 @@ export function install(rt) {
         if (!guardRes.inFlightDeduplicated && guardRes.eventId) {
           existingEv = eventLedger.readEvent(guardRes.eventId, { privateBotId, includeShared: !privateBotId })
           if (existingEv) {
-            if (passesPrimaryOnly) {
-              const dKey = router.deliveryKeyOf(existingEv.id, watchObj.id, tKey)
-              if (!eventLedger.hasTerminalDecision?.(dKey, {
-                eventId: existingEv.id,
-                watchId: watchObj.id,
-                targetKey: tKey,
-                privateBotId,
-                nowMs,
-              })) {
+            const dKey = router.deliveryKeyOf(existingEv.id, watchObj.id, tKey)
+            if (!eventLedger.hasTerminalDecision?.(dKey, {
+              eventId: existingEv.id,
+              watchId: watchObj.id,
+              targetKey: tKey,
+              privateBotId,
+              nowMs,
+            })) {
+              if (passesPrimaryOnly) {
                 if (shouldDlq) {
                   recoveredDlqEntry = router.recordDeadLetter(existingEv, watchObj, {
                     privateBotId,
@@ -929,16 +927,18 @@ export function install(rt) {
                     token,
                   })
                 }
-                await eventLedger.recordDecision({
-                  eventId: existingEv.id,
-                  deliveryKey: dKey,
-                  watchId: watchObj.id,
-                  subId: watchObj.id,
-                  outcome,
-                  reason,
-                  target,
-                }, { privateBotId, nowMs })
+              } else {
+                router.recordAside?.(watchObj.id, existingEv, { token })
               }
+              await eventLedger.recordDecision({
+                eventId: existingEv.id,
+                deliveryKey: dKey,
+                watchId: watchObj.id,
+                subId: watchObj.id,
+                outcome,
+                reason: passesPrimaryOnly ? reason : 'Held back by watch only filter',
+                target,
+              }, { privateBotId, nowMs })
             }
             if (Array.isArray(existingEv.deliveryPlan) && existingEv.deliveryPlan.length > 0) {
               const pendingList = router.listPendingDeliveries()
@@ -1002,7 +1002,10 @@ export function install(rt) {
     leaseFence,
     getActiveCausalChain,
     onPartSwitch: ({ botId, previousSessionId }) => {
-      if (previousSessionId) activeAgentSessions.delete(previousSessionId)
+      if (previousSessionId) {
+        activeAgentSessions.delete(previousSessionId)
+        router.clearHandedOffContextFlightsForSession?.(previousSessionId)
+      }
       clearSessionCausal(previousSessionId, { botId })
     },
     onEvent: async (ev, watchObj, opts) => {
@@ -1293,12 +1296,15 @@ export function install(rt) {
         rt.warn?.('ds-bot: pre-step load failed for %s: %s', sid, err)
       }
     }
-    if (!signal?.aborted && sid && router.hasReconcilableContextClaims?.(sid)) {
-      try {
-        await router.reconcileContextClaims({ sessionId: sid })
-      } catch (err) {
-        if (err?.code !== 'ELOCKLOST' && err?.code !== 'bot/read-only') {
-          rt.warn?.('ds-bot: pre-step context claim reconciliation failed for %s: %s', sid, err)
+    if (!signal?.aborted && sid) {
+      router.clearHandedOffContextFlightsForSession?.(sid)
+      if (router.hasReconcilableContextClaims?.(sid)) {
+        try {
+          await router.reconcileContextClaims({ sessionId: sid })
+        } catch (err) {
+          if (err?.code !== 'ELOCKLOST' && err?.code !== 'bot/read-only') {
+            rt.warn?.('ds-bot: pre-step context claim reconciliation failed for %s: %s', sid, err)
+          }
         }
       }
     }
@@ -1414,6 +1420,7 @@ export function install(rt) {
         } catch { /* best effort; cold restart reconciliation will settle */ }
       }
     } else if (isTurnEnd && session?.id) {
+      router.clearHandedOffContextFlightsForSession?.(session.id)
       scheduleSessionContextReconcile(session.id)
     }
     internal.onSessionEvent({ session, event })
@@ -1429,6 +1436,7 @@ export function install(rt) {
       else if (typeof status === 'string' && status !== '') activeAgentSessions.add(sid)
     }
     if (sid && isTerminalStatus) {
+      router.clearHandedOffContextFlightsForSession?.(sid)
       scheduleSessionContextReconcile(sid)
     }
     internal.onAgentStatus({ agent, status })
@@ -1445,6 +1453,8 @@ export function install(rt) {
     const live = ctx.get?.('agents')?.get?.(sid)
     if (live !== undefined && live !== agent) return
     activeAgentSessions.delete(sid)
+    router.clearHandedOffContextFlightsForSession?.(sid)
+    scheduleSessionContextReconcile(sid)
     clearSessionCausal(sid)
     internal.onSessionReleased(sid)
   })
@@ -1736,6 +1746,8 @@ export function install(rt) {
     const offSessionReleased = rt.onSessionReleased?.((sessionId) => {
       if (effectDisposed) return
       activeAgentSessions.delete(sessionId)
+      router.clearHandedOffContextFlightsForSession?.(sessionId)
+      scheduleSessionContextReconcile(sessionId)
       clearSessionCausal(sessionId)
       internal.onSessionReleased(sessionId)
     })

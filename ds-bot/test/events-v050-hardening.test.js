@@ -5219,6 +5219,8 @@ test('PR4697-R11-3: reconcilingContextClaims token-guarded Map isolates lease ge
   })
   const userMsg = { role: 'user', content: [{ type: 'text', text: 'Hi' }], source: { kind: 'user' } }
   await h.rt.eventsPreStep({ agent: { id: 'b1' } }, async () => ({ kind: 'accept', messages: [userMsg] }))
+  // Simulate pre-step completion/abort leaving an uncommitted handed_off claim eligible for reconciliation.
+  h.rt.events.router.clearHandedOffContextFlightsForSession('b1')
 
   const origQuery = h.rt.queryDeliveryStatus
   let queryCalls = 0
@@ -6720,4 +6722,386 @@ test('PR4697-R14-3: onPausedTrailingEvent dedupe recovery resumes unfinished imm
   const outFile = join(h.home, 'events', 'r14-atomic-ok.json')
   writeJsonAtomic(h.rt, outFile, { ok: true })
   assert.deepEqual(JSON.parse(readFileSync(outFile, 'utf8')), { ok: true })
+})
+
+// =============================================================================
+// PR #4697 R15-1 (P1-1): onPausedTrailingEvent suppresses secondary push watch
+// targeting the same targetKey as the paused primary watch AND preserves
+// quietFor WeakMap so only-filtered secondary push watches keep their `aside`
+// =============================================================================
+test('PR4697-R15-1: onPausedTrailingEvent enforces primaryHandledTargets and preserves quietFor aside for secondary push watches', async (t) => {
+  const h = createHost(t, { eventsConfig: { allowLoopbackHttp: true } })
+  await h.rt.load()
+
+  const { baseUrl: ghR15Url } = await startHttpServer(t, (req, res) => {
+    const s = req.url ?? ''
+    if (s.includes('/pulls?state=open')) {
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end('[]')
+      return
+    }
+    const m = /\/pulls\/(\d+)$/.exec(s)
+    if (m) {
+      const n = Number(m[1])
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({
+        number: n,
+        title: `Standard update #${n}`,
+        state: 'closed',
+        merged: true,
+        draft: false,
+        html_url: `https://github.com/acme/r15-iso/pull/${n}`,
+        user: { login: 'dev' },
+        head: { sha: `r15s${n}` },
+      }))
+      return
+    }
+    res.writeHead(404)
+    res.end('{}')
+  })
+
+  const wSrc = (await h.call('events-watch-save', {
+    watch: {
+      name: 'R15 GH primary watch on b1',
+      kind: 'github',
+      target: { kind: 'bot', botId: 'b1' },
+      config: {
+        repo: 'acme/r15-iso',
+        apiBase: ghR15Url,
+        watch: ['pr_state'],
+        maxPrs: 10,
+        tokenSecret: '',
+        fastPath: { coalesceMs: 0, maxPerHour: 1 },
+      },
+    },
+  })).value.watch
+  // Secondary push watch targeting the EXACT SAME Bot b1 -> MUST be suppressed when wSrc matches & pauses!
+  await h.call('events-watch-save', {
+    watch: {
+      name: 'R15 same-target secondary push on b1',
+      kind: 'push',
+      target: { kind: 'bot', botId: 'b1' },
+      config: { match: { sourceKind: 'github', sourceId: wSrc.id }, fastPath: { coalesceMs: 0 } },
+    },
+  })
+  // Secondary push watch targeting a DIFFERENT Bot b2 with `only: ['critical']` -> MUST record aside via quietFor!
+  const wOtherOnly = (await h.call('events-watch-save', {
+    watch: {
+      name: 'R15 other-target only-filtered push on b2',
+      kind: 'push',
+      only: ['critical'],
+      target: { kind: 'bot', botId: 'b2' },
+      config: { match: { sourceKind: 'github', sourceId: wSrc.id }, fastPath: { coalesceMs: 0 } },
+    },
+  })).value.watch
+
+  mkdirSync(join(h.home, 'events', 'runtime'), { recursive: true })
+  writeFileSync(join(h.home, 'events', 'runtime', `${wSrc.id}.json`), JSON.stringify({
+    baselined: true,
+    openPageTracked: true,
+    etags: {},
+    trackedPrs: {
+      '80': { number: 80, title: 'Standard update #80', state: 'open', merged: false, draft: false, headSha: 'r15s80', url: 'https://github.com/acme/r15-iso/pull/80', author: 'alice', actor: 'alice', trackedAt: 1000, onOpenPage: true },
+      '81': { number: 81, title: 'Standard update #81', state: 'open', merged: false, draft: false, headSha: 'r15s81', url: 'https://github.com/acme/r15-iso/pull/81', author: 'bob', actor: 'bob', trackedAt: 1000, onOpenPage: true },
+      '82': { number: 82, title: 'Standard update #82', state: 'open', merged: false, draft: false, headSha: 'r15s82', url: 'https://github.com/acme/r15-iso/pull/82', author: 'carol', actor: 'carol', trackedAt: 1000, onOpenPage: true },
+    },
+  }, null, 2))
+
+  const pollRes = await h.rt.events.probes.pollWatch(wSrc.id, { nowMs: Date.now() })
+  assert.equal(pollRes.paused, true)
+  assert.equal(pollRes.trailingDeadLettered, 1)
+
+  const srcDlq = h.rt.events.router.listDeadLetters({ limit: 50 }).filter(d => d.watchId === wSrc.id)
+  assert.ok(srcDlq.some(d => d.summary.includes('PR #82')), 'trailing PR #82 must be preserved in primary watch DLQ')
+
+  // Secondary push watch on SAME target b1 MUST NOT wake b1 with PR #82 (no circuit-break bypass / duplicate!)
+  assert.equal(
+    h.followups.filter(f => f.sessionId === 'b1' && JSON.stringify(f.msg).includes('PR #82')).length,
+    0,
+    'secondary push watch targeting same bot:b1 must be suppressed by primaryHandledTargets during onPausedTrailingEvent',
+  )
+  // Secondary push watch on DIFFERENT target b2 filtered by `only` MUST preserve PR #82 in its `aside`!
+  const otherAside = h.rt.events.router.getWatch(wOtherOnly.id)?.aside
+  assert.ok(
+    otherAside?.items?.some(item => item.title.includes('PR #82')),
+    'only-filtered secondary push watch must record trailing PR #82 in aside via intact quietFor WeakMap',
+  )
+})
+
+// =============================================================================
+// PR #4697 R15-2 (P1-2): onPausedTrailingEvent durably records `!passesPrimaryOnly`
+// trailing events into watchObj.aside and writes terminal `filtered_only` decision
+// (never misleading `no_match`)
+// =============================================================================
+test('PR4697-R15-2: onPausedTrailingEvent preserves only-filtered trailing events in primary watch.aside and records terminal filtered_only decision', async (t) => {
+  const h = createHost(t, { eventsConfig: { allowLoopbackHttp: true } })
+  await h.rt.load()
+
+  const { baseUrl: ghR15OnlyUrl } = await startHttpServer(t, (req, res) => {
+    const s = req.url ?? ''
+    if (s.includes('/pulls?state=open')) {
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end('[]')
+      return
+    }
+    const m = /\/pulls\/(\d+)$/.exec(s)
+    if (m) {
+      const n = Number(m[1])
+      const title = n === 92 ? 'Routine chore #92' : `Urgent incident #${n}`
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({
+        number: n,
+        title,
+        state: 'closed',
+        merged: true,
+        draft: false,
+        html_url: `https://github.com/acme/r15-only/pull/${n}`,
+        user: { login: 'dev' },
+        head: { sha: `r15o${n}` },
+      }))
+      return
+    }
+    res.writeHead(404)
+    res.end('{}')
+  })
+
+  const wOnly = (await h.call('events-watch-save', {
+    watch: {
+      name: 'R15 only-filtered primary watch',
+      kind: 'github',
+      only: ['urgent'],
+      target: { kind: 'bot', botId: 'b1' },
+      config: {
+        repo: 'acme/r15-only',
+        apiBase: ghR15OnlyUrl,
+        watch: ['pr_state'],
+        maxPrs: 10,
+        tokenSecret: '',
+        fastPath: { coalesceMs: 0, maxPerHour: 1 },
+      },
+    },
+  })).value.watch
+
+  mkdirSync(join(h.home, 'events', 'runtime'), { recursive: true })
+  writeFileSync(join(h.home, 'events', 'runtime', `${wOnly.id}.json`), JSON.stringify({
+    baselined: true,
+    openPageTracked: true,
+    etags: {},
+    trackedPrs: {
+      '90': { number: 90, title: 'Urgent incident #90', state: 'open', merged: false, draft: false, headSha: 'r15o90', url: 'https://github.com/acme/r15-only/pull/90', author: 'alice', actor: 'alice', trackedAt: 1000, onOpenPage: true },
+      '91': { number: 91, title: 'Urgent incident #91', state: 'open', merged: false, draft: false, headSha: 'r15o91', url: 'https://github.com/acme/r15-only/pull/91', author: 'bob', actor: 'bob', trackedAt: 1000, onOpenPage: true },
+      '92': { number: 92, title: 'Routine chore #92', state: 'open', merged: false, draft: false, headSha: 'r15o92', url: 'https://github.com/acme/r15-only/pull/92', author: 'carol', actor: 'carol', trackedAt: 1000, onOpenPage: true },
+    },
+  }, null, 2))
+
+  const pollRes = await h.rt.events.probes.pollWatch(wOnly.id, { nowMs: Date.now() })
+  assert.equal(pollRes.paused, true)
+  assert.equal(pollRes.trailingDeadLettered, 0)
+
+  // PR #92 MUST be durably recorded in wOnly.aside!
+  const wOnlyAfter = h.rt.events.router.getWatch(wOnly.id)
+  assert.ok(
+    wOnlyAfter?.aside?.items?.some(item => item.title.includes('PR #92')),
+    'only-filtered trailing PR #92 must be preserved in primary watch.aside instead of lost',
+  )
+  // Ledger decision for PR #92 MUST be `filtered_only`, NEVER misleading `no_match`!
+  const ev92 = h.rt.events.ledger.listEvents({ limit: 50 }).find(e => e.summary?.includes('PR #92'))
+  assert.ok(ev92, 'PR #92 must be recorded in ledger')
+  const ev92Decisions = h.rt.events.ledger.readEvent(ev92.id).decisions
+  assert.ok(
+    ev92Decisions.some(d => d.watchId === wOnly.id && d.outcome === 'filtered_only'),
+    'PR #92 must record terminal filtered_only decision for primary watch',
+  )
+  assert.equal(
+    ev92Decisions.some(d => d.outcome === 'no_match'),
+    false,
+    'PR #92 must NOT record misleading no_match decision',
+  )
+  // Running recovery must treat filtered_only as terminal and NOT add no_match
+  await h.rt.events.router.recoverPendingDeliveries()
+  assert.equal(
+    h.rt.events.ledger.readEvent(ev92.id).decisions.some(d => d.outcome === 'no_match'),
+    false,
+    'filtered_only must be recognized as terminal by ledger orphan recovery',
+  )
+})
+
+// =============================================================================
+// PR #4697 R15-3 (P1-3): markContextHandedOff keeps activeInFlightContextClaims
+// protected across async time-context.js pre-step gap until confirm/rollback/
+// turn/end / terminal status / agent/disposed / onSessionReleased / next pre-step
+// =============================================================================
+test('PR4697-R15-3: markContextHandedOff protects handed-off claims from concurrent reconcileContextClaims until terminal or next pre-step cleanup', async (t) => {
+  const h = createHost(t, { eventsConfig: { recoveryRetryMs: 60_000 } })
+  await h.rt.load()
+  await h.rt.events.waitForRecovery()
+
+  await h.call('events-watch-save', {
+    watch: {
+      name: 'R15 context handed_off flight guard watch',
+      kind: 'push',
+      mode: 'context',
+      target: { kind: 'bot', botId: 'b1' },
+      config: { match: { sourceId: 'r15-ctx-flight' }, fastPath: { coalesceMs: 0 } },
+    },
+  })
+  await h.rt.events.acceptEvent({
+    source: { kind: 'api', id: 'r15-ctx-flight', name: 'R15CtxFlight' },
+    eventType: 'note',
+    summary: 'Context item shielded across async pre-step gap',
+    dedupeKey: 'pr4697-r15-ctx-1',
+  })
+
+  const origQuery = h.rt.queryDeliveryStatus
+  h.rt.queryDeliveryStatus = async () => ({ status: 'not_found', consumed: false })
+  t.after(() => { h.rt.queryDeliveryStatus = origQuery })
+
+  const userMsg = { role: 'user', content: [{ type: 'text', text: 'Hi' }], source: { kind: 'user' } }
+
+  // 1) Run eventsPreStep -> markContextHandedOff returns injected message while DSH has NOT yet committed user/message
+  const dec1 = await h.rt.eventsPreStep({ agent: { id: 'b1' } }, async () => ({ kind: 'accept', messages: [userMsg] }))
+  assert.equal(dec1.messages.length, 2, 'eventsPreStep must hand off context item')
+  assert.equal(h.rt.events.router.listPendingContext('bot:b1').length, 0)
+
+  // Background Phase 0 recovery OR session reconcile during async time-context.js gap MUST NOT release the live claim!
+  const midRecGlobal = await h.rt.events.router.reconcileContextClaims()
+  assert.equal(midRecGlobal.released, 0, 'global reconcileContextClaims must NOT release live handed_off claim before user/message commits')
+  const midRecSess = await h.rt.events.router.reconcileContextClaims({ sessionId: 'b1' })
+  assert.equal(midRecSess.released, 0, 'session reconcileContextClaims must NOT release live handed_off claim mid-pre-step')
+  assert.equal(h.rt.events.router.listPendingContext('bot:b1').length, 0)
+
+  // 2) turn/end clears b1 handed-off flight and reconciles uncommitted claim cleanly!
+  for (const listener of h.ctx.listeners.get('session/event') ?? []) {
+    listener({ id: 'b1' }, { type: 'turn/end' })
+  }
+  await waitFor(() => h.rt.events.router.listPendingContext('bot:b1').length === 1)
+  assert.equal(h.rt.events.router.listPendingContext('bot:b1').length, 1, 'turn/end must clear flight guard and release uncommitted claim')
+
+  // 3) Re-claim via eventsPreStep -> shielded again -> agent/disposed clears flight & releases cleanly!
+  const dec2 = await h.rt.eventsPreStep({ agent: { id: 'b1' } }, async () => ({ kind: 'accept', messages: [userMsg] }))
+  assert.equal(dec2.messages.length, 2)
+  assert.equal((await h.rt.events.router.reconcileContextClaims()).released, 0)
+  for (const listener of h.ctx.listeners.get('agent/disposed') ?? []) {
+    listener({ agent: { id: 'b1' } })
+  }
+  await waitFor(() => h.rt.events.router.listPendingContext('bot:b1').length === 1)
+  assert.equal(h.rt.events.router.listPendingContext('bot:b1').length, 1, 'agent/disposed must clear flight guard and release uncommitted claim')
+
+  // 4) Re-claim via eventsPreStep -> shielded again -> next eventsPreStep on b1 clears prior flight, reconciles, and re-injects!
+  const dec3 = await h.rt.eventsPreStep({ agent: { id: 'b1' } }, async () => ({ kind: 'accept', messages: [userMsg] }))
+  assert.equal(dec3.messages.length, 2)
+  assert.equal((await h.rt.events.router.reconcileContextClaims()).released, 0)
+  const dec4 = await h.rt.eventsPreStep({ agent: { id: 'b1' } }, async () => ({ kind: 'accept', messages: [userMsg] }))
+  assert.equal(dec4.messages.length, 2, 'next eventsPreStep on same session must clear prior handed-off flight, reconcile, and re-inject')
+})
+
+// =============================================================================
+// PR #4697 R15-4 (P2-1): pollWatch aborts without dead-lettering trailing events
+// or advancing workingRtState cursor when pauseWatch fails to persist watches.json
+// =============================================================================
+test('PR4697-R15-4: pollWatch aborts without dead-lettering trailing events or advancing cursor when pauseWatch fails on watches.json', async (t) => {
+  const h = createHost(t, { eventsConfig: { allowLoopbackHttp: true, recoveryRetryMs: 60_000 } })
+  await h.rt.load()
+  await h.rt.events.waitForRecovery()
+
+  const { baseUrl: ghR15FailUrl } = await startHttpServer(t, (req, res) => {
+    const s = req.url ?? ''
+    if (s.includes('/pulls?state=open')) {
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end('[]')
+      return
+    }
+    const m = /\/pulls\/(\d+)$/.exec(s)
+    if (m) {
+      const n = Number(m[1])
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({
+        number: n,
+        title: `PR #${n}`,
+        state: 'closed',
+        merged: true,
+        draft: false,
+        html_url: `https://github.com/acme/r15-pf/pull/${n}`,
+        user: { login: 'dev' },
+        head: { sha: `r15pf${n}` },
+      }))
+      return
+    }
+    res.writeHead(404)
+    res.end('{}')
+  })
+
+  const wFail = (await h.call('events-watch-save', {
+    watch: {
+      name: 'R15 pollWatch pauseWatch-fail watch',
+      kind: 'github',
+      target: { kind: 'bot', botId: 'b1' },
+      config: {
+        repo: 'acme/r15-pf',
+        apiBase: ghR15FailUrl,
+        watch: ['pr_state'],
+        maxPrs: 10,
+        tokenSecret: '',
+        fastPath: { coalesceMs: 0, maxPerHour: 1 },
+      },
+    },
+  })).value.watch
+
+  // Consume the 1/hr quota slot cleanly first
+  await h.rt.events.acceptEvent({
+    source: { kind: 'github', id: wFail.id, name: wFail.name },
+    eventType: 'github.pr.updated',
+    summary: 'Consume quota slot',
+    dedupeKey: 'pr4697-r15-pf-quota',
+  }, { watch: h.rt.events.router.getWatch(wFail.id) })
+
+  const rtPath = join(h.home, 'events', 'runtime', `${wFail.id}.json`)
+  mkdirSync(join(h.home, 'events', 'runtime'), { recursive: true })
+  const initialRt = {
+    baselined: true,
+    openPageTracked: true,
+    etags: {},
+    trackedPrs: {
+      '101': { number: 101, title: 'PR #101', state: 'open', merged: false, draft: false, headSha: 'r15pf101', url: 'https://github.com/acme/r15-pf/pull/101', author: 'alice', actor: 'alice', trackedAt: 1000, onOpenPage: true },
+      '102': { number: 102, title: 'PR #102', state: 'open', merged: false, draft: false, headSha: 'r15pf102', url: 'https://github.com/acme/r15-pf/pull/102', author: 'bob', actor: 'bob', trackedAt: 1000, onOpenPage: true },
+    },
+  }
+  writeFileSync(rtPath, JSON.stringify(initialRt, null, 2))
+
+  // Block watches.json so pauseWatch throws EISDIR when PR #101 hits rate_limit
+  const watchesPath = join(h.home, 'events', 'watches.json')
+  const watchesBackup = readFileSync(watchesPath, 'utf8')
+  rmSync(watchesPath, { recursive: true, force: true })
+  mkdirSync(watchesPath, { recursive: true })
+  let failedPollRes
+  try {
+    failedPollRes = await h.rt.events.probes.pollWatch(wFail.id, { nowMs: Date.now() })
+  } finally {
+    rmSync(watchesPath, { recursive: true, force: true })
+    writeFileSync(watchesPath, watchesBackup)
+  }
+
+  assert.equal(failedPollRes.ok, false, 'pollWatch must abort when pauseWatch failed to persist')
+  assert.equal(h.rt.events.router.getWatch(wFail.id).status, 'active', 'watch stays active when watches.json failed')
+  assert.equal(
+    h.rt.events.router.listDeadLetters({ limit: 50 }).filter(d => d.watchId === wFail.id).length,
+    0,
+    'trailing PR #102 MUST NOT be dead-lettered when pauseWatch failed',
+  )
+  const rtAfterFailedPoll = JSON.parse(readFileSync(rtPath, 'utf8'))
+  assert.equal(
+    Object.keys(rtAfterFailedPoll.trackedPrs).length,
+    2,
+    'runtime cursor MUST NOT advance past PR #101/#102 when pauseWatch failed',
+  )
+
+  // Now that watches.json is writable again, next poll pauses cleanly and preserves trailing PR #102 to DLQ!
+  const retryPollRes = await h.rt.events.probes.pollWatch(wFail.id, { nowMs: Date.now() })
+  assert.equal(retryPollRes.ok, true)
+  assert.equal(retryPollRes.paused, true)
+  assert.equal(retryPollRes.trailingDeadLettered, 1)
+  assert.ok(
+    h.rt.events.router.listDeadLetters({ limit: 50 }).some(d => d.watchId === wFail.id && d.summary.includes('PR #102')),
+    'retry poll after watches.json recovery must preserve PR #102 into DLQ',
+  )
 })

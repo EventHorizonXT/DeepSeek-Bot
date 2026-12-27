@@ -72,6 +72,7 @@ export const TERMINAL_DECISION_OUTCOMES = new Set([
   'denied_source_scope',
   'skipped_stale_watch',
   'blocked_causal_loop',
+  'filtered_only',
   'dry_run',
   'no_match',
 ])

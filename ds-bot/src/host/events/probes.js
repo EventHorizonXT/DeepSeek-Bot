@@ -2790,6 +2790,21 @@ export function createProbeRunner(rt, router, { leaseFence, onEvent, onPausedTra
               || d?.outcome === 'paused_context_queue_full'),
         )
         if (pauseDecision) {
+          const liveAfterPause = router.getWatch(id)
+          const pauseCommitted = Boolean(
+            pauseDecision.bookkeepingComplete !== false
+            && liveAfterPause
+            && liveAfterPause.status === 'paused'
+            && liveAfterPause.version === startVersion + 1,
+          )
+          if (!pauseCommitted) {
+            return {
+              ok: false,
+              emitted: deliveredCount,
+              error: pauseDecision.reason || 'Watch pause failed to persist',
+              watch: liveAfterPause,
+            }
+          }
           pollPauseReason = pauseDecision.pauseReason ?? (
             pauseDecision.outcome === 'paused_rate_limit'
               ? 'rate_limit'

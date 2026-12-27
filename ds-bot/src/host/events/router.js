@@ -471,6 +471,7 @@ export function createEventRouter(rt, eventLedger, {
   const rebuildFlushPromises = new Map()
   const inFlightDeadLetterReplays = new Set()
   const activeInFlightContextClaims = new Set()
+  const handedOffContextFlightsBySession = new Map()
   const reconcilingContextClaims = new Map()
   const pendingCircuitBreakFlushes = new Map()
   const incompleteCircuitBreakWatches = new Set()
@@ -789,6 +790,7 @@ export function createEventRouter(rt, eventLedger, {
     rebuildFlushPromises.clear()
     inFlightDeadLetterReplays.clear()
     activeInFlightContextClaims.clear()
+    handedOffContextFlightsBySession.clear()
     reconcilingContextClaims.clear()
     pendingCircuitBreakFlushes.clear()
     incompleteCircuitBreakWatches.clear()
@@ -818,6 +820,7 @@ export function createEventRouter(rt, eventLedger, {
     rebuildFlushPromises.clear()
     inFlightDeadLetterReplays.clear()
     activeInFlightContextClaims.clear()
+    handedOffContextFlightsBySession.clear()
     reconcilingContextClaims.clear()
     pendingCircuitBreakFlushes.clear()
     incompleteCircuitBreakWatches.clear()
@@ -2538,6 +2541,19 @@ export function createEventRouter(rt, eventLedger, {
     }
   }
 
+  function recordAside(watchId, event, { token } = {}) {
+    if (!watchId || !event) return
+    try {
+      changeAsides((watch) => {
+        if (watch.id !== watchId) return watch.aside
+        if (!canWatchReceiveEvent(rt, watch, event).allowed) return watch.aside
+        return putAside(watch.aside, event, maxAsidePerWatch())
+      }, { token })
+    } catch (error) {
+      rt.warn?.('ds-bot: what the watch %s set aside was not saved: %s', watchId, error?.message ?? error)
+    }
+  }
+
   // `shown`: what the watch had set aside when the message that told of it was written. `event`: what
   // that message was about, and `key` whom it went to. It is out by now, so a failure here is no
   // failure of it: at worst the titles are told once more.
@@ -2686,7 +2702,7 @@ export function createEventRouter(rt, eventLedger, {
             for (const item of removedItems) {
               const claims = item?.claims && typeof item.claims === 'object' ? Object.entries(item.claims) : []
               for (const [sid, claim] of claims) {
-                activeInFlightContextClaims.delete(contextClaimFlightKey(item.id, sid, claim?.claimId))
+                untrackContextFlight(sid, contextClaimFlightKey(item.id, sid, claim?.claimId))
               }
             }
           }
@@ -2768,6 +2784,61 @@ export function createEventRouter(rt, eventLedger, {
     `ctx:${(typeof item?.deliveryKey === 'string' && item.deliveryKey !== '') ? item.deliveryKey : (item?.id ?? 'item')}:${sessionId}`
 
   const contextClaimFlightKey = (itemId, sessionId, claimId) => `${itemId}\u0000${sessionId}\u0000${claimId ?? ''}`
+
+  function trackHandedOffContextFlight(sessionId, flightKey) {
+    if (!sessionId || !flightKey) return
+    activeInFlightContextClaims.add(flightKey)
+    let set = handedOffContextFlightsBySession.get(sessionId)
+    if (!set) {
+      set = new Set()
+      handedOffContextFlightsBySession.set(sessionId, set)
+    }
+    set.add(flightKey)
+  }
+
+  function untrackContextFlight(sessionId, flightKey) {
+    if (!flightKey) return
+    activeInFlightContextClaims.delete(flightKey)
+    if (sessionId) {
+      const set = handedOffContextFlightsBySession.get(sessionId)
+      if (set) {
+        set.delete(flightKey)
+        if (set.size === 0) handedOffContextFlightsBySession.delete(sessionId)
+      }
+    }
+  }
+
+  // Clears handed-off in-flight guards for `sessionId` (and, when `sessionId` is a Bot's
+  // live session, for any retired prior part sessions of the same Bot) so uncommitted
+  // claims from an aborted pre-step become immediately reconcilable while concurrent live
+  // pre-steps on other sessions remain shielded from background reconciliation.
+  function clearHandedOffContextFlightsForSession(sessionId) {
+    if (!sessionId) return 0
+    const sidsToClear = [sessionId]
+    const { tKey } = resolveSessionContextTarget(sessionId)
+    if (typeof tKey === 'string' && tKey.startsWith('bot:')) {
+      const botId = tKey.slice(4)
+      const liveChatSid = rt.chatOf?.(botId)
+      if (!liveChatSid || liveChatSid === sessionId) {
+        for (const sid of handedOffContextFlightsBySession.keys()) {
+          if (sid === sessionId) continue
+          if (rt.chatOwners?.get?.(sid) === botId) continue
+          const hasBotItemClaim = contextQueue.some(item => item?.targetKey === tKey && item?.claims?.[sid] !== undefined)
+          if (hasBotItemClaim) sidsToClear.push(sid)
+        }
+      }
+    }
+    let cleared = 0
+    for (const sid of sidsToClear) {
+      const set = handedOffContextFlightsBySession.get(sid)
+      if (!set) continue
+      handedOffContextFlightsBySession.delete(sid)
+      for (const fk of set) {
+        if (activeInFlightContextClaims.delete(fk)) cleared += 1
+      }
+    }
+    return cleared
+  }
 
   function liveRoomMemberSessions(room) {
     if (!room || typeof room !== 'object') return []
@@ -3039,7 +3110,8 @@ export function createEventRouter(rt, eventLedger, {
     const idSet = new Set(itemIds.filter(id => typeof id === 'string' && id !== ''))
     if (idSet.size === 0) return false
     const nextQueue = []
-    const flightKeysToDelete = []
+    const unmatchedFlightKeys = []
+    const matchedFlightKeys = []
     const matchedIds = []
     let mutated = false
     for (const item of contextQueue) {
@@ -3063,17 +3135,18 @@ export function createEventRouter(rt, eventLedger, {
         } else {
           nextQueue.push(item)
         }
-        flightKeysToDelete.push(contextClaimFlightKey(item.id, sessionId, existing.claimId))
+        matchedFlightKeys.push(contextClaimFlightKey(item.id, sessionId, existing.claimId))
       } else {
         nextQueue.push(item)
+        if (existing?.claimId) unmatchedFlightKeys.push(contextClaimFlightKey(item.id, sessionId, existing.claimId))
+        unmatchedFlightKeys.push(contextClaimFlightKey(item.id, sessionId, claimId))
       }
-      flightKeysToDelete.push(contextClaimFlightKey(item.id, sessionId, claimId))
-    }
-    for (const id of idSet) {
-      flightKeysToDelete.push(contextClaimFlightKey(id, sessionId, claimId))
     }
     if (matchedIds.length === 0) {
-      for (const fk of flightKeysToDelete) activeInFlightContextClaims.delete(fk)
+      for (const id of idSet) {
+        unmatchedFlightKeys.push(contextClaimFlightKey(id, sessionId, claimId))
+      }
+      for (const fk of unmatchedFlightKeys) untrackContextFlight(sessionId, fk)
       return false
     }
     if (mutated) {
@@ -3086,7 +3159,11 @@ export function createEventRouter(rt, eventLedger, {
       if (!saved) return false
       contextQueue = nextQueue
     }
-    for (const fk of flightKeysToDelete) activeInFlightContextClaims.delete(fk)
+    for (const fk of unmatchedFlightKeys) untrackContextFlight(sessionId, fk)
+    // Keep matched handed-off claims tracked in `activeInFlightContextClaims` until DSH
+    // commits `user/message` (`confirmContextDelivery`), rolls back (`releaseContextClaim`),
+    // or a session-scoped terminal/next-pre-step hook clears this session's handed-off flights.
+    for (const fk of matchedFlightKeys) trackHandedOffContextFlight(sessionId, fk)
     if (confirmedIds instanceof Set) {
       for (const id of matchedIds) confirmedIds.add(id)
     } else if (Array.isArray(confirmedIds)) {
@@ -3127,7 +3204,7 @@ export function createEventRouter(rt, eventLedger, {
     if (!mutated) return false
     // Clear in-flight tracking before disk write so a transient rollback write error
     // does not shield the still-persisted claim from later reconciliation recovery.
-    for (const fk of flightKeysToDelete) activeInFlightContextClaims.delete(fk)
+    for (const fk of flightKeysToDelete) untrackContextFlight(sessionId, fk)
     if (token === undefined || (leaseFence && !token)) return false
     const saved = saveContextQueue(token, { items: nextQueue, consumedKeys: contextConsumedKeys })
     if (saved !== true) return false
@@ -3190,7 +3267,7 @@ export function createEventRouter(rt, eventLedger, {
     }
 
     if (!mutated) return false
-    for (const fk of flightKeysToDelete) activeInFlightContextClaims.delete(fk)
+    for (const fk of flightKeysToDelete) untrackContextFlight(sessionId, fk)
     const saved = saveContextQueue(token, { items: remaining, consumedKeys: nextConsumedKeys })
     if (saved !== true) return false
     contextQueue = remaining
@@ -5937,12 +6014,25 @@ export function createEventRouter(rt, eventLedger, {
     privateBotId,
     expectedVersion,
     mode,
+    excludeWatchId,
+    excludeTargetKey,
+    quietWatchId,
   } = {}) {
     const plan = []
     const quiet = new Set()
     const seenKeys = new Set()
     const primaryHandledTargets = new Set()
     const pushHandledTargets = new Set()
+
+    if (typeof excludeTargetKey === 'string' && excludeTargetKey !== '') {
+      primaryHandledTargets.add(excludeTargetKey)
+    }
+    if (typeof quietWatchId === 'string' && quietWatchId !== '') {
+      const liveQuiet = watches.find(w => w.id === quietWatchId)
+      if (liveQuiet && canWatchReceiveEvent(rt, liveQuiet, eventPreview).allowed) {
+        quiet.add(liveQuiet.id)
+      }
+    }
 
     const pushEntry = (entry) => {
       if (!entry?.deliveryKey || seenKeys.has(entry.deliveryKey)) return
@@ -5985,6 +6075,7 @@ export function createEventRouter(rt, eventLedger, {
     for (const w of watches.slice()) {
       if (!w.enabled || w.status !== 'active' || w.kind !== 'push') continue
       if (watch && w.id === watch.id) continue
+      if (excludeWatchId && w.id === excludeWatchId) continue
       if (privateBotId && (!isTargetPrivate(w.target) || w.target.botId !== privateBotId)) continue
       const tKey = targetKey(w.target)
       if (w.target && primaryHandledTargets.has(tKey)) continue
@@ -7260,6 +7351,7 @@ export function createEventRouter(rt, eventLedger, {
     rebuildFlushPromises.clear()
     inFlightDeadLetterReplays.clear()
     activeInFlightContextClaims.clear()
+    handedOffContextFlightsBySession.clear()
     reconcilingContextClaims.clear()
     pendingCircuitBreakFlushes.clear()
     incompleteCircuitBreakWatches.clear()
@@ -7282,6 +7374,7 @@ export function createEventRouter(rt, eventLedger, {
     recordWatchHit,
     asideFor,
     asideTold,
+    recordAside,
     deleteWatch,
     handleTargetRemoved,
     listSubscriptions,
@@ -7295,6 +7388,7 @@ export function createEventRouter(rt, eventLedger, {
     markContextHandedOff,
     releaseContextClaim,
     confirmContextDelivery,
+    clearHandedOffContextFlightsForSession,
     hasReconcilableContextClaims,
     reconcileContextClaims,
     consumeContextForSession,
