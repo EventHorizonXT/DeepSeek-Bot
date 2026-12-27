@@ -192,7 +192,7 @@ export function SettingCard({ title = null, children }) {
   return h(SettingSection, { title }, children)
 }
 
-export function SettingRow({ label, hint = null, stack = false, asLabel = false, className = '', tour = null, settingId = null, children = null }) {
+export function SettingRow({ label, hint = null, stack = false, asLabel = false, className = '', tour = null, settingId = null, title = null, children = null }) {
   if (asLabel) {
     return h('label', {
       className: [stack ? 'bt-set-row bt-bs-row bt-bs-stack' : 'bt-set-row bt-bs-row', className].filter(Boolean).join(' '),
@@ -206,6 +206,7 @@ export function SettingRow({ label, hint = null, stack = false, asLabel = false,
   }
   return h('div', {
     className: [stack ? 'bt-set-row bt-bs-stack' : 'bt-set-row', className].filter(Boolean).join(' '),
+    title: title || undefined,
     'data-tour': tour || undefined,
     'data-setting': settingId || undefined,
   },

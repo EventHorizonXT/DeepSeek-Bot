@@ -49911,7 +49911,7 @@ function SettingSection({ title = null, action = null, className = "", tour = nu
 function SettingCard({ title = null, children }) {
   return (0, import_react13.createElement)(SettingSection, { title }, children);
 }
-function SettingRow({ label, hint = null, stack = false, asLabel = false, className = "", tour = null, settingId = null, children = null }) {
+function SettingRow({ label, hint = null, stack = false, asLabel = false, className = "", tour = null, settingId = null, title = null, children = null }) {
   if (asLabel) {
     return (0, import_react13.createElement)(
       "label",
@@ -49933,6 +49933,7 @@ function SettingRow({ label, hint = null, stack = false, asLabel = false, classN
     "div",
     {
       className: [stack ? "bt-set-row bt-bs-stack" : "bt-set-row", className].filter(Boolean).join(" "),
+      title: title || void 0,
       "data-tour": tour || void 0,
       "data-setting": settingId || void 0
     },
@@ -90058,26 +90059,16 @@ function FeedbackPage({ actions, run: run2, Section: Section2, Row: Row4 }) {
       (0, import_react78.createElement)(
         "div",
         { className: "bt-set-row bt-set-paste bt-fb-what" },
-        (0, import_react78.createElement)(
-          "label",
-          { className: "bt-set-copy", htmlFor: "bt-fb-what" },
-          (0, import_react78.createElement)("span", null, t("What happened?")),
-          (0, import_react78.createElement)("span", { className: "bt-set-hint" }, t("What you did, what you expected, and what happened instead. It goes into the issue."))
-        ),
-        (0, import_react78.createElement)("textarea", { id: "bt-fb-what", className: "bt-input bt-input-area", value: what, maxLength: WHAT_MAX, placeholder: t("For example: I asked Writer in the group chat and it showed an error."), onChange: (event) => setWhat(event.target.value) })
+        (0, import_react78.createElement)("textarea", { id: "bt-fb-what", className: "bt-input bt-input-area", value: what, maxLength: WHAT_MAX, "aria-label": t("What happened?"), placeholder: t("What happened?"), onChange: (event) => setWhat(event.target.value) })
       ),
       (0, import_react78.createElement)(
         Row4,
-        { label: t("Diagnostics"), settingId: "feedback-diagnostics", hint: t("Versions, system, models, and the latest errors. Saved keys, tokens, and your home folder are hidden.") },
+        { label: t("Diagnostics"), settingId: "feedback-diagnostics", title: t("Versions, system, models, and the latest errors. Saved keys, tokens, and your home folder are hidden.") },
         (0, import_react78.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: () => setPreview(!preview), "aria-expanded": preview }, preview ? t("Hide") : t("Show")),
-        (0, import_react78.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: copyReport }, t("Copy"))
+        (0, import_react78.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: copyReport }, t("Copy")),
+        (0, import_react78.createElement)("button", { type: "button", className: "bt-fb-primary", title: t("Nothing is sent until you submit it on GitHub."), onClick: openIssue }, t("Report on GitHub"))
       ),
-      preview ? (0, import_react78.createElement)("div", { className: "bt-set-row bt-fb-preview" }, (0, import_react78.createElement)("pre", { tabIndex: 0, "aria-label": t("Diagnostics") }, report?.markdown || t("Loading…"))) : null,
-      (0, import_react78.createElement)(
-        Row4,
-        { label: t("GitHub issue"), hint: t("Nothing is sent until you submit it on GitHub.") },
-        (0, import_react78.createElement)("button", { type: "button", className: "bt-fb-primary", onClick: openIssue }, t("Report on GitHub"))
-      )
+      preview ? (0, import_react78.createElement)("div", { className: "bt-set-row bt-fb-preview" }, (0, import_react78.createElement)("pre", { tabIndex: 0, "aria-label": t("Diagnostics") }, report?.markdown || t("Loading…"))) : null
     ),
     note ? (0, import_react78.createElement)(
       "div",
@@ -90087,8 +90078,18 @@ function FeedbackPage({ actions, run: run2, Section: Section2, Row: Row4 }) {
     ) : null,
     (0, import_react78.createElement)(
       Section2,
-      { key: "errors", title: report ? t("Recent errors · {count}", { count: total }) : t("Recent errors") },
-      shown.length === 0 ? (0, import_react78.createElement)(Row4, { label: t("No errors recorded."), hint: t("Failed model calls and DS Bot problems show here, newest first.") }) : shown.map((entry, index) => (0, import_react78.createElement)(
+      {
+        key: "errors",
+        title: report ? t("Recent errors · {count}", { count: total }) : t("Recent errors"),
+        settingId: "feedback-error-log",
+        action: (0, import_react78.createElement)(
+          "div",
+          { className: "bt-la-sec-actions" },
+          (0, import_react78.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: downloadLog }, t("Download")),
+          (0, import_react78.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: clearLog, disabled: !report || total === 0 }, t("Clear"))
+        )
+      },
+      shown.map((entry, index) => (0, import_react78.createElement)(
         "div",
         { key: `${entry.time}-${index}`, className: "bt-set-row bt-fb-entry", title: isAuthLikeFailure(entry.code, entry.status) ? entry.code || void 0 : entry.text },
         (0, import_react78.createElement)("span", { className: "bt-fb-dot", "data-level": entry.level, "aria-hidden": true }),
@@ -90099,13 +90100,7 @@ function FeedbackPage({ actions, run: run2, Section: Section2, Row: Row4 }) {
           (0, import_react78.createElement)("span", { className: "bt-set-hint" }, [whenText(entry.time), entry.bot, entry.where, t(SOURCES[entry.source] ?? "DS Bot")].filter(Boolean).join(" · "))
         ),
         entry.code ? (0, import_react78.createElement)("span", { className: "bt-tag bt-fb-code" }, entry.status ? `${entry.code} ${entry.status}` : entry.code) : null
-      )),
-      (0, import_react78.createElement)(
-        Row4,
-        { label: t("Error log"), settingId: "feedback-error-log" },
-        (0, import_react78.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: downloadLog }, t("Download")),
-        (0, import_react78.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: clearLog, disabled: !report || total === 0 }, t("Clear"))
-      )
+      ))
     )
   ];
 }
@@ -91484,7 +91479,7 @@ function botHint(update) {
   const checked = t("Checked {time}", { time: whenText(update.checkedAt) });
   return `${update.latest ? t("Up to date") : t("Could not check for updates.")} · ${checked}`;
 }
-var updatesSection = (Section2, rows2) => rows2.some(Boolean) ? (0, import_react81.createElement)(Section2, { key: "updates", title: t("Updates"), settingId: "about-updates" }, ...rows2) : null;
+var updatesSection = (Section2, rows2) => rows2.some(Boolean) ? (0, import_react81.createElement)(Section2, { key: "updates", settingId: "about-updates" }, ...rows2) : null;
 function ownAppRow(ownApp) {
   if (ownApp === null || typeof ownApp !== "object") return null;
   const version2 = typeof ownApp.version === "string" ? ownApp.version : "";
@@ -91634,7 +91629,7 @@ function AboutPage({ useUpdate, actions, run: run2, Section: Section2, Row: Row4
       Section2,
       { key: "links" },
       onStartTour ? (0, import_react81.createElement)(Row4, { label: t("Settings guide"), settingId: "settings-guide" }, (0, import_react81.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm bt-with-icon", onClick: onStartTour }, (0, import_react81.createElement)(CompassIcon), t("Start"))) : null,
-      repo ? (0, import_react81.createElement)(Row4, { label: t("Source code"), hint: repo.replace(/^https:\/\//, "") }, (0, import_react81.createElement)("a", linkProps(repo), (0, import_react81.createElement)(GitHubMark), t("Open"))) : null,
+      repo ? (0, import_react81.createElement)(Row4, { label: t("Source code"), title: repo.replace(/^https:\/\//, "") }, (0, import_react81.createElement)("a", linkProps(repo), (0, import_react81.createElement)(GitHubMark), t("Open"))) : null,
       typeof actions.openReleaseNotes === "function" ? (0, import_react81.createElement)(Row4, { label: t("Release notes"), settingId: "release-notes" }, (0, import_react81.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: () => actions.openReleaseNotes({ current: update.current ?? null, notesUrl: update.notesUrl ?? null }) }, t("Open"))) : update.notesUrl ? (0, import_react81.createElement)(Row4, { label: t("Release notes"), settingId: "release-notes" }, (0, import_react81.createElement)("a", linkProps(update.notesUrl), t("Open"))) : null,
       inlineFeedback ? null : (0, import_react81.createElement)(Row4, { label: t("Report a problem") }, (0, import_react81.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: () => actions.openSettings("feedback") }, t("Open")))
     )
@@ -101633,10 +101628,10 @@ function PrivacyPage({ actions, run: run2, Section: Section2, Row: Row4, readOnl
     ) : null,
     (0, import_react100.createElement)(
       Section2,
-      { key: "dsbot", title: t("DS Bot data") },
+      { key: "dsbot" },
       (0, import_react100.createElement)(Row4, {
         label: t("Anonymous usage statistics"),
-        hint: t("Daily active count, versions, OS, built-in features, and rough token totals."),
+        title: t("Daily active count, versions, OS, built-in features, and rough token totals."),
         settingId: "privacy-usage"
       }, (0, import_react100.createElement)(Switch, {
         label: t("Anonymous usage statistics"),
@@ -101646,7 +101641,7 @@ function PrivacyPage({ actions, run: run2, Section: Section2, Row: Row4, readOnl
       })),
       (0, import_react100.createElement)(Row4, {
         label: t("Anonymous error reports"),
-        hint: t("Error codes and DS Bot source frames only. No messages, file paths, or chats."),
+        title: t("Error codes and DS Bot source frames only. No messages, file paths, or chats."),
         settingId: "privacy-errors"
       }, (0, import_react100.createElement)(Switch, {
         label: t("Anonymous error reports"),
@@ -101656,8 +101651,8 @@ function PrivacyPage({ actions, run: run2, Section: Section2, Row: Row4, readOnl
       })),
       (0, import_react100.createElement)(Row4, {
         label: t("Anonymous ID"),
-        hint: state ? `${state.anonId} · ${t("Rotates monthly on {month}", { month: state.anonMonth })}` : t("Loading…")
-      }, (0, import_react100.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", disabled: readOnly || state === null, onClick: resetId }, t("Reset"))),
+        title: state ? `${state.anonId} · ${t("Rotates monthly on {month}", { month: state.anonMonth })}` : null
+      }, (0, import_react100.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", disabled: readOnly || state === null, onClick: resetId }, t("Change"))),
       (0, import_react100.createElement)(
         Row4,
         {
@@ -101672,7 +101667,7 @@ function PrivacyPage({ actions, run: run2, Section: Section2, Row: Row4, readOnl
     note ? (0, import_react100.createElement)("div", { key: "note", className: "bt-note bt-fb-note", role: "status" }, note) : null,
     (0, import_react100.createElement)(
       Section2,
-      { key: "dsh", title: t("DeepSeek Harness") },
+      { key: "dsh" },
       state?.dshSessionLogWritable === false ? (0, import_react100.createElement)(
         "div",
         { className: "bt-set-row", role: "status" },
@@ -101682,7 +101677,7 @@ function PrivacyPage({ actions, run: run2, Section: Section2, Row: Row4, readOnl
         Row4,
         {
           label: t("Upload Session Log to DeepSeek API"),
-          hint: t("Sends incremental session logs to DeepSeek when using the official DeepSeek API. Private Bots are always excluded."),
+          title: t("Sends incremental session logs to DeepSeek when using the official DeepSeek API. Private Bots are always excluded."),
           settingId: "privacy-session-log"
         },
         state?.dshSessionLogOverridden === true ? (0, import_react100.createElement)("button", {
@@ -101700,7 +101695,7 @@ function PrivacyPage({ actions, run: run2, Section: Section2, Row: Row4, readOnl
       ),
       (0, import_react100.createElement)(Row4, {
         label: t("Send feedback sessions to DeepSeek"),
-        hint: t("Only used when submitting feedback in Classic Agent mode. Private Bots and secrets are excluded. Restart to apply fully."),
+        title: t("Only used when submitting feedback in Classic Agent mode. Private Bots and secrets are excluded. Restart to apply fully."),
         settingId: "privacy-feedback-sessions"
       }, (0, import_react100.createElement)(Switch, {
         label: t("Send feedback sessions to DeepSeek"),
@@ -111260,7 +111255,7 @@ function settingsPage(page, id, env) {
     case "feedback":
       return (0, import_react112.createElement)(FeedbackPage, { actions, run: run2, ...parts });
     case "about":
-      return (0, import_react112.createElement)(AboutPage, { useUpdate, actions, run: run2, ...parts, Switch, onStartTour: env.startTour, inlineFeedback: false });
+      return (0, import_react112.createElement)(AboutPage, { useUpdate, actions, run: run2, ...parts, Switch, onStartTour: env.startTour, inlineFeedback: true });
     default:
       return null;
   }

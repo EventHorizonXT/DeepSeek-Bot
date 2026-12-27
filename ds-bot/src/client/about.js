@@ -34,7 +34,7 @@ function botHint(update) {
 
 // No heading when there is nothing to update here.
 const updatesSection = (Section, rows) => rows.some(Boolean)
-  ? h(Section, { key: 'updates', title: t('Updates'), settingId: 'about-updates' }, ...rows)
+  ? h(Section, { key: 'updates', settingId: 'about-updates' }, ...rows)
   : null
 
 // The DS Bot row in the desktop app shows the app's own update state, kept as ownApp on
@@ -163,7 +163,7 @@ export function AboutPage({ useUpdate, actions, run, Section, Row, Switch = null
     ]),
     h(Section, { key: 'links' },
       onStartTour ? h(Row, { label: t('Settings guide'), settingId: 'settings-guide' }, h('button', { type: 'button', className: 'bt-soft bt-soft-sm bt-with-icon', onClick: onStartTour }, h(CompassIcon), t('Start'))) : null,
-      repo ? h(Row, { label: t('Source code'), hint: repo.replace(/^https:\/\//, '') }, h('a', linkProps(repo), h(GitHubMark), t('Open'))) : null,
+      repo ? h(Row, { label: t('Source code'), title: repo.replace(/^https:\/\//, '') }, h('a', linkProps(repo), h(GitHubMark), t('Open'))) : null,
       typeof actions.openReleaseNotes === 'function'
         ? h(Row, { label: t('Release notes'), settingId: 'release-notes' }, h('button', { type: 'button', className: 'bt-soft bt-soft-sm', onClick: () => actions.openReleaseNotes({ current: update.current ?? null, notesUrl: update.notesUrl ?? null }) }, t('Open')))
         : update.notesUrl ? h(Row, { label: t('Release notes'), settingId: 'release-notes' }, h('a', linkProps(update.notesUrl), t('Open'))) : null,
