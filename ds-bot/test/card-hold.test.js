@@ -564,8 +564,9 @@ test('a handoff call draws its card only while the browser is held for that call
   assert.equal(draw({ hold: handoff(), heldCards: { [JSON.stringify(['handoff', 'call-1'])]: 1 } }).type, CellEmpty)
   // The dock knows it by the handoff's own id: the id of its call may be on a later call too.
   const known = { hold: handoff({ id: 'hold-1', callSeq: 9, callTime: 2000 }), callSeq: 9, callTime: 2000 }
+  const before = cards.getSnapshot().b2
   assert.equal(childOf(draw(known)).type, PendingHandoff)
-  assert.deepEqual(cards.getSnapshot().b2, { 'call-1': 1, 'hold-1': 1 })
+  assert.deepEqual(cards.getSnapshot().b2, { ...before, 'hold-1': 1 })
   assert.equal(draw({ ...known, heldCards: { [JSON.stringify(['handoff', 'hold-1'])]: 1 } }).type, CellEmpty)
   assert.equal(draw({ ...known, callSeq: 20, callTime: 3000 }).props.className, 'bt-q-gone')
 })
