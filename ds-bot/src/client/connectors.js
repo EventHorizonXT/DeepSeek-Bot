@@ -4,7 +4,7 @@
 import { createElement as h, Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { Switch, SwitchRow } from './bot-settings.js'
 import { Segmented, SPRING_SHAPE, useLinger, useMorph } from './motion.js'
-import { openPage, reserveWindow } from './open-window.js'
+import { openPage } from './open-window.js'
 import { contentText, currentPart } from './text.js'
 import { useDockHold } from './card-hold.js'
 import { heldCardKey } from './sources.js'
@@ -15,7 +15,7 @@ import { ESCAPE_PRIORITY, useEscape } from './overlay-hooks.js'
 import { Dialog } from './ui/dialog.js'
 import { DeepView } from './ui/deep-view.js'
 import { DeepViewActions, DeepViewFields, MaskedInput, useCardAction } from './ui/deep-view-blocks.js'
-import { autoCopyCode, codeCopies, copyCode, watchCopies, writeClipboardText } from './clipboard.js'
+import { autoCopyCode, codeCopies, copiedNow, copyCode, watchCopies, writeClipboardText } from './clipboard.js'
 import { clientFacts } from './diagnostics.js'
 
 export { codeCopies, writeClipboardText }
@@ -62,14 +62,30 @@ function statusText(connector) {
   return connector.about ? t(connector.about) : ''
 }
 
-// Sign-in pages open on their own when Connect is clicked; these panels say what
-// is happening and keep a way back if the page was closed or never came back.
+// The two ways to a sign-in page. It never opens by itself: the user may want another
+// browser, and a page that takes the focus makes the browser refuse to copy the code.
+function SignInLink({ url, code = null, small = false, onLeave = null }) {
+  const copies = useSyncExternalStore(watchCopies, () => copiedNow(url))
+  const size = small ? ' bt-soft-sm' : ''
+  const open = () => {
+    onLeave?.()
+    if (!code) return void openPage(url)
+    // The write has to finish first: the page takes the focus as it opens.
+    void copyCode(code).then(() => openPage(url))
+  }
+  return h('span', { className: small ? 'bt-connector-form-actions' : 'bt-cx-go' },
+    h('button', { type: 'button', className: `bt-soft${size}`, onClick: () => { onLeave?.(); void copyCode(url) } },
+      copies > 0 ? h('span', { key: copies, className: 'bt-cx-link-copied', role: 'status' }, h(CheckIcon), t('Link copied')) : t('Copy link')),
+    h('button', { type: 'button', className: `bt-send${size}`, onClick: open }, t('Open in browser')))
+}
+
+// What a sign-in in progress shows where there is no dialog.
 function BrowserPanel({ connector, actions, run }) {
   const [pasting, setPasting] = useState(false)
   const [input, setInput] = useState('')
   const controls = h('span', { className: 'bt-connector-form-actions' },
-    h('button', { type: 'button', className: 'bt-connector-link', onClick: () => openPage(connector.pending.url) }, t('Open again')),
-    h('button', { type: 'button', className: 'bt-soft bt-soft-sm', onClick: () => { cancelSignInEpoch(connector.id); void run(actions.connectorCancel(connector.id)) } }, t('Cancel')))
+    h('button', { type: 'button', className: 'bt-connector-link', onClick: () => void run(actions.connectorCancel(connector.id)) }, t('Cancel')),
+    h(SignInLink, { url: connector.pending.url, small: true }))
   return h('div', { className: 'bt-connector-form' },
     h('span', { className: 'bt-connector-wait' }, t('Finish signing in in your browser.')),
     pasting
@@ -91,7 +107,7 @@ function detailStatusText(connector) {
 
 // A device code goes on the clipboard by itself, again once the window has the focus if it was refused.
 function useCodeCopies(userCode) {
-  const copies = useSyncExternalStore(watchCopies, () => codeCopies.get(userCode) ?? 0)
+  const copies = useSyncExternalStore(watchCopies, () => copiedNow(userCode))
   useEffect(() => {
     if (!userCode) return undefined
     void autoCopyCode(userCode)
@@ -124,9 +140,9 @@ function DevicePanel({ connector, actions, run, onUseToken }) {
     h('div', { className: 'bt-connector-form-row' },
       h('span', { className: 'bt-connector-wait' }, t('Paste the code on {host} and authorize.', { host: hostLabel })),
       h('span', { className: 'bt-connector-form-actions' },
-        h('button', { type: 'button', className: 'bt-connector-link', onClick: () => { void copyCode(userCode); openPage(openUrl) } }, t('Open again')),
-        connector.auth?.token === true && onUseToken ? h('button', { type: 'button', className: 'bt-connector-link', onClick: () => { cancelSignInEpoch(connector.id); void run(actions.connectorCancel(connector.id), onUseToken) } }, t('Use a token instead')) : null,
-        h('button', { type: 'button', className: 'bt-soft bt-soft-sm', onClick: () => { cancelSignInEpoch(connector.id); void run(actions.connectorCancel(connector.id)) } }, t('Cancel')))))
+        connector.auth?.token === true && onUseToken ? h('button', { type: 'button', className: 'bt-connector-link', onClick: () => void run(actions.connectorCancel(connector.id), onUseToken) }, t('Use a token instead')) : null,
+        h('button', { type: 'button', className: 'bt-connector-link', onClick: () => void run(actions.connectorCancel(connector.id)) }, t('Cancel')),
+        h(SignInLink, { url: openUrl, code: userCode, small: true }))))
 }
 
 // What a sign-in in progress shows, on a catalog tile and in the app's own view.
@@ -144,11 +160,7 @@ function ClientPanel({ connector, actions, run, onCancel = null, busy = false })
   const app = setup?.appUrl?.replace(/^https?:\/\//, '')
   const uri = connector.redirectUri
   const copies = useSyncExternalStore(watchCopies, () => codeCopies.get(uri) ?? 0)
-  const submit = () => {
-    const win = reserveWindow()
-    const epoch = epochOf(connector.id)
-    void run(actions.connectorClient(connector.id, clientId.trim(), clientSecret.trim() || undefined), view => openSignIn(win, connector.id, view, () => epochOf(connector.id) === epoch), () => win.close())
-  }
+  const submit = () => void run(actions.connectorClient(connector.id, clientId.trim(), clientSecret.trim() || undefined))
   return h('div', { className: 'bt-connector-form' },
     // The app on the service side has to know the address the browser comes back
     // to, and its own MCP features, before the pasted client can sign in.
@@ -213,59 +225,6 @@ function TokenPanel({ connector, actions, run, onDone = null, busy = false }) {
         : connector.auth?.keyUrl ? h('a', { className: 'bt-connector-link', href: connector.auth.keyUrl, target: '_blank', rel: 'noopener noreferrer' }, t('Get a key')) : h('span', { className: 'bt-connector-wait' })),
       onDone ? h('button', { type: 'button', className: 'bt-soft bt-soft-sm', onClick: onDone }, t('Cancel')) : null,
       h('button', { type: 'button', className: 'bt-send bt-soft-sm', disabled: busy || token.trim() === '', onClick: connect }, busy ? t('Connecting…') : t('Connect'))))
-}
-
-const signInEpochs = new Map()
-const epochOf = id => signInEpochs.get(id) ?? 0
-export const cancelSignInEpoch = (id) => { signInEpochs.set(id, epochOf(id) + 1) }
-
-// Opens the sign-in page the host answers with: the browser page for OAuth, or the
-// device page with the code already on the clipboard. The write has to finish
-// first: the page takes the focus as it opens, and an unfocused page is refused.
-export const openSignIn = (win, id, view, isActive = null) => {
-  if (isActive && !isActive()) { win.close(); return }
-  const pending = view?.connectors?.find(entry => entry.id === id)?.pending
-  if (pending?.kind === 'browser') return void win.go(pending.url)
-  if (pending?.kind === 'device') {
-    const target = pending.verificationUriComplete || pending.verificationUri
-    const epoch = epochOf(id)
-    return void Promise.resolve(autoCopyCode(pending.userCode)).then(() => {
-      if (epochOf(id) !== epoch || (isActive && !isActive())) { win.close(); return }
-      win.go(target)
-    })
-  }
-  win.close()
-}
-
-// Auto-opens the device sign-in page once when an async CLI download finishes
-// and transitions directly into device-code authorization.
-export function useAutoOpenCliSignIn(connector, enabled = true) {
-  const sawInstall = useRef(false)
-  const openedCode = useRef('')
-  const phase = connector?.cli?.setup?.phase
-  const pending = connector?.pending
-  useEffect(() => {
-    if (!enabled) return undefined
-    let active = true
-    if (phase === 'downloading' || phase === 'verifying') {
-      sawInstall.current = true
-      return undefined
-    }
-    if (sawInstall.current && pending?.kind === 'device' && pending.userCode && openedCode.current !== pending.userCode) {
-      sawInstall.current = false
-      openedCode.current = pending.userCode
-      const target = pending.verificationUriComplete || pending.verificationUri
-      const epoch = epochOf(connector.id)
-      void Promise.resolve(autoCopyCode(pending.userCode)).then(() => {
-        if (active && epochOf(connector.id) === epoch && target) openPage(target)
-      })
-      return () => { active = false }
-    }
-    if (!pending && connector?.state !== 'connecting') {
-      sawInstall.current = false
-    }
-    return undefined
-  }, [enabled, connector?.id, phase, pending?.kind, pending?.userCode, pending?.verificationUri, pending?.verificationUriComplete, connector?.state])
 }
 
 const X_MODES = [['cli', 'Grok CLI'], ['api', 'X Platform API']]
@@ -357,19 +316,13 @@ function CliPanel({ connector, actions, run, onCliConnect, readOnly, busy = fals
 
   const connectOAuth = () => {
     if (busy || !oauthReady) return
-    const win = reserveWindow()
-    const epoch = epochOf(connector.id)
     const payload = {
       mode: 'oauth',
       clientId: clientId.trim(),
       includeDms,
       ...(clientSecret.trim() !== '' ? { clientSecret: clientSecret.trim() } : {}),
     }
-    void run(
-      actions.connectorConnect(connector.id, payload),
-      (view) => { setClientSecret(''); openSignIn(win, connector.id, view, () => epochOf(connector.id) === epoch) },
-      () => win.close(),
-    )
+    void run(actions.connectorConnect(connector.id, payload), () => { setClientSecret('') })
   }
 
   return h('div', { className: 'bt-connector-form bt-x-form' },
@@ -503,7 +456,6 @@ export function ConnectorRow({ connector, actions, readOnly = false, onUseLocal 
     if (connector.mode === 'api' || connector.mode === 'oauth') setXMode('api')
     else if (connector.mode === 'cli') setXMode('cli')
   }, [connector.mode])
-  useAutoOpenCliSignIn(connector, connector.auth?.kind === 'cli' && onConnect === null)
   const run = (task, after, failed) => {
     setBusy(true); setError(null)
     return Promise.resolve(task).then(value => { after?.(value) }, (failure) => { failed?.(); setError(failure?.message ?? String(failure)) }).finally(() => setBusy(false))
@@ -515,16 +467,10 @@ export function ConnectorRow({ connector, actions, readOnly = false, onUseLocal 
   const isDualSetup = connector.auth?.kind === 'cli' && !readOnly && connector.state !== 'ready' && !installingCli && !pending
   const locked = busy || readOnly
   const row = useRef(null)
-  const liveRef = useRef(true)
-  useEffect(() => {
-    liveRef.current = true
-    return () => { liveRef.current = false }
-  }, [])
   useMorph(row, `${form}:${error !== null}:${connector.state}:${pending?.kind ?? ''}`)
   const signIn = () => {
     if (readOnly) return
-    const win = reserveWindow()
-    void run(actions.connectorConnect(connector.id, connector.auth?.kind === 'cli' ? { mode: 'cli' } : {}), view => openSignIn(win, connector.id, view, () => liveRef.current), () => win.close())
+    void run(actions.connectorConnect(connector.id, connector.auth?.kind === 'cli' ? { mode: 'cli' } : {}))
   }
   const connect = () => {
     if (readOnly || allowlistBlocked) return undefined
@@ -545,16 +491,16 @@ export function ConnectorRow({ connector, actions, readOnly = false, onUseLocal 
         : h('button', { key: 'go', type: 'button', className: 'bt-send bt-soft-sm', disabled: locked, onClick: () => onConnect() }, connector.state === 'needs-sign-in' ? t('Sign in again') : connector.state === 'needs-client' ? t('Continue') : connector.state === 'error' ? t('Try again') : t('Connect')),
       // Nothing is saved for an app that has never been connected, so there is nothing to disconnect.
       waiting && (pending || installingCli || neverConnected)
-        ? h('button', { key: 'end', type: 'button', className: 'bt-soft bt-soft-sm', disabled: locked, onClick: () => { cancelSignInEpoch(connector.id); void run(actions.connectorCancel(connector.id)) } }, t('Cancel'))
+        ? h('button', { key: 'end', type: 'button', className: 'bt-soft bt-soft-sm', disabled: locked, onClick: () => void run(actions.connectorCancel(connector.id)) }, t('Cancel'))
         : on || connector.custom ? h('button', { key: 'end', type: 'button', className: 'bt-soft bt-soft-sm', disabled: locked, onClick: () => void run(actions.connectorDisconnect(connector.id)) }, connector.custom ? t('Remove') : neverConnected ? t('Dismiss') : t('Disconnect')) : null,
     ]
   }
   else if (pending || form || connector.state === 'needs-client') actionsNode = null
   else if (allowlistBlocked) actionsNode = connector.state === 'needs-sign-in' ? button(connector.custom ? t('Remove') : t('Disconnect'), () => void run(actions.connectorDisconnect(connector.id))) : null
-  else if (installingCli) actionsNode = button(t('Cancel'), () => { cancelSignInEpoch(connector.id); void run(actions.connectorCancel(connector.id)) })
+  else if (installingCli) actionsNode = button(t('Cancel'), () => void run(actions.connectorCancel(connector.id)))
   else if (isDualSetup) actionsNode = on ? button(t('Disconnect'), () => void run(actions.connectorDisconnect(connector.id))) : null
   else if (connector.state === 'needs-sign-in') actionsNode = [button(t('Sign in again'), signIn, detail), button(t('Disconnect'), () => void run(actions.connectorDisconnect(connector.id)))]
-  else if (connector.state === 'error') actionsNode = [button(t('Try again'), connector.auth?.kind === 'cli' ? signIn : () => void run(actions.connectorRetry(connector.id), view => openFoundSignIn(view, connector.id)), detail), button(connector.custom ? t('Remove') : t('Disconnect'), () => void run(actions.connectorDisconnect(connector.id)))]
+  else if (connector.state === 'error') actionsNode = [button(t('Try again'), connector.auth?.kind === 'cli' ? signIn : () => void run(actions.connectorRetry(connector.id)), detail), button(connector.custom ? t('Remove') : t('Disconnect'), () => void run(actions.connectorDisconnect(connector.id)))]
   else if (on) actionsNode = button(connector.custom ? t('Remove') : t('Disconnect'), () => void run(actions.connectorDisconnect(connector.id)))
   else {
     actionsNode = [
@@ -679,7 +625,7 @@ export function MailAccount({ account, actions, run, readOnly = false }) {
         h('button', { type: 'button', className: 'bt-soft bt-soft-sm', disabled: busy || readOnly, onClick: remove }, t('Remove')))))
 }
 
-// A Google sign-in the host started; its page opened with the click.
+// A Google sign-in the host started.
 export function MailPending({ pending }) {
   return h('div', { className: 'bt-connector', 'data-state': 'connecting' },
     h('div', { className: 'bt-connector-head' },
@@ -687,8 +633,7 @@ export function MailPending({ pending }) {
       h('span', { className: 'bt-connector-text' },
         h('span', { className: 'bt-connector-name' }, pending.address ?? 'Gmail'),
         h('span', { className: 'bt-connector-status' }, t('Finish signing in in your browser.'))),
-      h('span', { className: 'bt-connector-actions' },
-        h('button', { type: 'button', className: 'bt-connector-link', onClick: () => openPage(pending.url) }, t('Open again')))))
+      h('span', { className: 'bt-connector-actions' }, h(SignInLink, { url: pending.url, small: true }))))
 }
 
 // The sending rules a mail card added; they only show once there is one.
@@ -770,15 +715,7 @@ function MailForm({ mail, actions, onClose, cancelable = true }) {
     void navigator.clipboard?.writeText(mailDiagnostics(error.code, error.provider)).then(() => setCopies(n => n + 1), () => {})
   }
   const add = () => go(() => actions.mailAccountAdd({ address: fields.address.trim(), password: fields.password, provider: chosen, imapHost: fields.imapHost.trim(), smtpHost: fields.smtpHost.trim() }), onClose)
-  const signInWithGoogle = () => {
-    const win = reserveWindow()
-    go(() => actions.mailAccountAdd({ address: fields.address.trim(), google: true }).catch((failure) => { win.close(); throw failure }), (view) => {
-      const url = view?.mail?.pending?.at(-1)?.url ?? view?.pending?.at(-1)?.url
-      if (url) win.go(url)
-      else win.close()
-      onClose()
-    })
-  }
+  const signInWithGoogle = () => go(() => actions.mailAccountAdd({ address: fields.address.trim(), google: true }), onClose)
   const input = (key, label, extra = {}) => h('input', { className: 'bt-input', 'aria-label': label, placeholder: label, value: fields[key], autoComplete: 'off', spellCheck: false, disabled: busy, onChange: e => set(key, e.target.value), ...extra })
   return h('div', { className: 'bt-connector-form bt-mail-form' },
     h(Segmented, { label: t('Provider'), value: chosen, className: 'bt-mail-seg' },
@@ -913,12 +850,6 @@ export function mailboxOf(mail) {
   }
 }
 
-// Trying again can find that the server wants a sign-in after all.
-const openFoundSignIn = (view, id) => {
-  const page = view?.connectors?.find(entry => entry.id === id)?.pending
-  if (page?.kind === 'browser') openPage(page.url)
-}
-
 export const connectAppsOf = roster => [mailboxOf(roster?.connectors?.mail), ...(roster?.connectors?.connectors ?? []).filter(entry => entry.id !== 'mail')]
 
 const isAllowlisted = app => Boolean(app.auth?.allowlist && !app.auth.client?.id)
@@ -934,6 +865,8 @@ function formOf(app) {
 }
 
 const DONE_MS = 1400
+// The sign-in page the user went to last. A dialog closed and opened again still waits for it.
+let visitedPage = null
 
 // Connecting looks the same wherever it starts: the page, an app's own view and a
 // request card in a chat all hold this flow and draw its one dialog.
@@ -943,7 +876,6 @@ export function useConnect({ apps, mail = null, actions, readOnly = false, onUse
   const seq = useRef(0)
   const live = useRef(null)
   const setLive = (next) => { live.current = next; setFlow(next) }
-  // A sign-in page must not open for a view that is gone.
   useEffect(() => () => { live.current = null }, [])
   const patch = (key, next) => { if (live.current?.key === key) setLive({ ...live.current, ...next }) }
   const run = (task, after, failed) => {
@@ -957,19 +889,13 @@ export function useConnect({ apps, mail = null, actions, readOnly = false, onUse
       patch(key, { quiet: false, error: failure?.message ?? String(failure) })
     }).finally(() => patch(key, { busy: false, retrying: false }))
   }
-  // Runs inside the click: a browser sign-in reserves its window there so it is not blocked.
-  const signIn = (app, payload = {}) => {
-    const key = live.current?.key
-    const win = reserveWindow()
-    return void run(actions.connectorConnect(app.id, payload), view => openSignIn(win, app.id, view, () => live.current?.key === key), () => win.close())
-  }
+  const signIn = (app, payload = {}) => void run(actions.connectorConnect(app.id, payload))
   const go = (app) => {
     const auth = app.auth ?? {}
     if (auth.kind === 'cli') return signIn(app, { mode: 'cli' })
     // A row with no credential has nothing to retry with: it signs in again.
     if (auth.kind === 'oauth' && (app.state !== 'error' || app.readOnly === undefined)) return signIn(app)
-    const key = live.current?.key
-    if (app.state === 'error') return void run(actions.connectorRetry(app.id), (view) => { if (live.current?.key === key) openFoundSignIn(view, app.id) })
+    if (app.state === 'error') return void run(actions.connectorRetry(app.id))
     return void run(actions.connectorConnect(app.id, {}))
   }
   const start = (app) => {
@@ -993,7 +919,6 @@ export function useConnect({ apps, mail = null, actions, readOnly = false, onUse
     const app = apps.find(entry => entry.id === current.id)
     // Closed before the sign-in page was ready: nothing is waiting for an answer yet.
     if (cancel || (current.busy && (current.form === null || current.form === 'cli') && !app?.pending && app?.state !== 'ready')) {
-      cancelSignInEpoch(current.id)
       void Promise.resolve(actions.connectorCancel?.(current.id)).catch(() => {})
     }
     setLive(null)
@@ -1033,23 +958,25 @@ function connectStep(app, flow) {
 function ConnectSteps({ flow, app, leaving, mail, actions, run, onStart, onForm, onClose, onCancel, onUseLocal }) {
   const [xMode, setXMode] = useState(app.mode === 'api' || app.mode === 'oauth' || app.pending?.kind === 'browser' ? 'api' : 'cli')
   const [pasting, setPasting] = useState(false)
+  const [left, setLeft] = useState(visitedPage)
   const body = useRef(null)
   const step = connectStep(app, flow)
   const error = flow.error ?? (['stopped', 'token', 'cli', 'mail'].includes(step) ? app.error ?? null : null)
-  useMorph(body, `${step}:${pasting}:${xMode}:${error !== null}`)
-  useAutoOpenCliSignIn(app, app.auth?.kind === 'cli')
+  useMorph(body, `${step}:${left}:${pasting}:${xMode}:${error !== null}`)
   useEffect(() => {
     if (step !== 'done' || leaving) return undefined
     const timer = setTimeout(onClose, DONE_MS)
     return () => clearTimeout(timer)
   }, [step, leaving])
   const quiet = (label, onClick) => h('button', { type: 'button', className: 'bt-cx-link', onClick }, label)
-  const wide = (label, onClick, primary = false) => h('button', { key: 'main', type: 'button', className: primary ? 'bt-send bt-cx-wide' : 'bt-soft bt-cx-wide', onClick }, label)
-  const waiting = step === 'busy' || step === 'browser' || step === 'device'
+  const page = app.pending?.url ?? app.pending?.userCode
+  const away = (step === 'browser' || step === 'device') && left === page
+  const leave = () => { visitedPage = page; setLeft(page) }
+  const waiting = step === 'busy' || away
   const line = {
     done: app.account ?? null,
     busy: cliSetupText(app.cli?.setup) ?? t('Connecting…'),
-    browser: t('Finish signing in in your browser.'),
+    browser: away ? t('Finish signing in in your browser.') : null,
     stopped: error === null && app.about ? t(app.about) : null,
     token: app.about ? t(app.about) : null,
   }[step] ?? null
@@ -1060,19 +987,19 @@ function ConnectSteps({ flow, app, leaving, mail, actions, run, onStart, onForm,
     const own = app.id !== 'mail'
     content = [
       pasting ? h(PasteAddress, { key: 'paste', app, actions, run }) : null,
-      wide(t('Open again'), () => openPage(app.pending.url)),
+      h(SignInLink, { key: 'go', url: app.pending.url, onLeave: leave }),
       h('div', { key: 'links', className: 'bt-cx-links' },
-        pasting || !own ? null : quiet(t('Did not come back here?'), () => setPasting(true)),
+        pasting || !own || !away ? null : quiet(t('Did not come back here?'), () => setPasting(true)),
         quiet(t('Cancel'), onCancel)),
     ]
   } else if (step === 'device') {
-    content = h(DeviceCode, { app, links: [
-      usesToken ? quiet(t('Use a token instead'), () => { cancelSignInEpoch(app.id); void run(actions.connectorCancel(app.id), () => onForm('token')) }) : null,
+    content = h(DeviceCode, { app, onLeave: leave, links: [
+      usesToken ? quiet(t('Use a token instead'), () => void run(actions.connectorCancel(app.id), () => onForm('token'))) : null,
       quiet(t('Cancel'), onCancel),
-    ], wide })
+    ] })
   } else if (step === 'stopped') {
     content = [
-      wide(error === null ? t('Connect') : t('Try again'), onStart, true),
+      h('button', { key: 'main', type: 'button', className: 'bt-send bt-cx-wide', onClick: onStart }, error === null ? t('Connect') : t('Try again')),
       usesToken ? h('div', { key: 'links', className: 'bt-cx-links' }, quiet(t('Use a token instead'), () => onForm('token'))) : null,
     ]
   } else if (step === 'busy' && app.cli?.setup) {
@@ -1111,7 +1038,7 @@ function PasteAddress({ app, actions, run }) {
     h('button', { type: 'button', className: 'bt-send bt-soft-sm', disabled: input.trim() === '', onClick: finish }, t('Finish sign-in')))
 }
 
-function DeviceCode({ app, links, wide }) {
+function DeviceCode({ app, links, onLeave }) {
   const { userCode, verificationUri, verificationUriComplete } = app.pending
   const host = verificationUri.replace(/^https?:\/\//, '').split('?')[0]
   const copies = useCodeCopies(userCode)
@@ -1120,7 +1047,7 @@ function DeviceCode({ app, links, wide }) {
       h('code', { className: 'bt-connector-code' }, userCode),
       h('span', { className: 'bt-cx-copied', role: 'status' }, copies > 0 ? h('span', { key: copies, className: 'bt-connector-copied-text' }, h(CheckIcon), t('Copied to clipboard')) : t('Copy'))),
     h('p', { key: 'hint', className: 'bt-cx-hint' }, t('Paste the code on {host} and authorize.', { host })),
-    wide(t('Open again'), () => { void copyCode(userCode); openPage(verificationUriComplete || verificationUri) }),
+    h(SignInLink, { key: 'go', url: verificationUriComplete || verificationUri, code: userCode, onLeave }),
     h('div', { key: 'links', className: 'bt-cx-links' }, links),
   ]
 }
@@ -1411,7 +1338,12 @@ export const CONNECTOR_CSS = `
 .bt-cx-content .bt-connector-form{padding-left:0;gap:12px;animation:none}
 .bt-cx-content .bt-seg{width:100%;align-self:stretch}
 .bt-cx-content .bt-x-body{height:auto;min-height:0}
+.bt-cx .bt-send,.bt-cx .bt-soft{font-family:inherit}
 .bt-cx-wide{width:100%;height:36px;font-size:13px;font-weight:500}
+.bt-cx-go{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.bt-cx-go>button{height:36px;padding:0 8px;font-size:13px;font-weight:500}
+.bt-cx-link-copied{display:inline-flex;align-items:center;gap:4px;animation:bt-veil-in .2s ease-out}
+.bt-cx-link-copied svg{flex:none;width:13px;height:13px;color:var(--bt-green)}
 .bt-cx-links{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 8px}
 .bt-cx-link{min-height:28px;padding:0 8px;border:0;border-radius:8px;background:none;color:var(--bt-ink-2);font:inherit;font-size:12px;cursor:pointer;transition:background-color .12s ease,color .12s ease}
 .bt-cx-link:hover{background:var(--bt-hover);color:var(--bt-ink)}

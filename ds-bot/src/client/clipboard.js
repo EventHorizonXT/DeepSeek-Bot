@@ -48,11 +48,15 @@ const MAX_CODE_COPIES = 50
 export const codeCopies = new Map()
 const autoCopyInFlight = new Map()
 const copyWatchers = new Set()
+let lastCopied = null
+// How often this text was copied, or 0 once another one took its place.
+export const copiedNow = text => text && lastCopied === text ? codeCopies.get(text) ?? 0 : 0
 
 export const copyCode = (code) => {
   if (!code) return Promise.resolve(false)
   return writeClipboardText(code).then((ok) => {
     if (!ok) return false
+    lastCopied = code
     lruSet(codeCopies, code, (codeCopies.get(code) ?? 0) + 1, MAX_CODE_COPIES)
     for (const watcher of copyWatchers) watcher()
     return true

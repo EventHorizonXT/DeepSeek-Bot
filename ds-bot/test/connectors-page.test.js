@@ -16,7 +16,7 @@ const { JSDOM } = createRequire(join(process.env.DSH_HARNESS ?? join(PLUGIN, '..
 // stable because the tree expands the same way every pass.
 const { outputFiles } = await build({
   stdin: {
-    contents: "export { AddMenu, BotConnectors, cancelSignInEpoch, ConnectorRow, ConnectorToolCell, nameFromAddress, MailCatalogRow, MailToolCell, openSignIn, writeClipboardText } from './src/client/connectors.js'\nexport { ConnectorsPage } from './src/client/connectors-page.js'\nexport { SHELL_CSS } from './src/client/styles.js'",
+    contents: "export { AddMenu, BotConnectors, ConnectorRow, ConnectorToolCell, nameFromAddress, MailCatalogRow, MailToolCell, writeClipboardText } from './src/client/connectors.js'\nexport { ConnectorsPage } from './src/client/connectors-page.js'\nexport { SHELL_CSS } from './src/client/styles.js'",
     resolveDir: PLUGIN,
   },
   bundle: true, format: 'cjs', platform: 'browser', write: false, logLevel: 'silent',
@@ -90,7 +90,7 @@ runInNewContext(outputFiles[0].text, {
   URL, setTimeout, clearTimeout,
   require: name => (name === 'react' ? react : name === 'react-dom' ? { createPortal: node => node } : {}),
 })
-const { AddMenu, BotConnectors, cancelSignInEpoch, ConnectorRow, ConnectorToolCell, nameFromAddress, MailCatalogRow, MailToolCell, openSignIn, writeClipboardText, ConnectorsPage, SHELL_CSS } = module.exports
+const { AddMenu, BotConnectors, ConnectorRow, ConnectorToolCell, nameFromAddress, MailCatalogRow, MailToolCell, writeClipboardText, ConnectorsPage, SHELL_CSS } = module.exports
 // The mail tests below draw MailCatalogRow; the connector tests name their own component.
 const render = (component = MailCatalogRow) => { active = () => expand({ type: component, props }); rerender() }
 const renderCell = (cellProps) => { slots.length = 0; active = () => expand({ type: MailToolCell, props: cellProps }); rerender() }
@@ -511,9 +511,10 @@ test('a device sign-in shows its code in the dialog and says copied only once th
   // The host's update reaches the page while the clipboard write is still running.
   page.roster = pageWith(pending).roster
   await flush()
-  rerender()
-  assert.deepEqual(written, ['WDJB-MJHT'])
-  assert.deepEqual(opened, [], 'the page waits for the clipboard: it takes the focus as it opens')
+  effects.length = 0
+  collectEffects = true
+  try { rerender(); runEffects() } finally { collectEffects = false; effects.length = 0 }
+  assert.deepEqual(written, ['WDJB-MJHT'], 'the code is copied by itself')
   assert.equal(dialogStep(), 'device')
   assert.equal(has('bt-connector-code').length, 1, 'the code is drawn once')
   assert.equal(flatten(has('bt-connector-code')[0]).join(''), 'WDJB-MJHT')
@@ -523,7 +524,35 @@ test('a device sign-in shows its code in the dialog and says copied only once th
   await flush()
   rerender()
   assert.match(pageText(), /Copied to clipboard/)
-  assert.deepEqual(opened.slice(-1), ['https://github.com/login/device'])
+  assert.deepEqual(opened, [], 'the page is the user\'s to open')
+  click('Open in browser')
+  assert.deepEqual(opened, [], 'the page waits for the clipboard: it takes the focus as it opens')
+  finishCopy()
+  await flush()
+  assert.deepEqual(opened, ['https://github.com/login/device'])
+})
+
+test('copying the sign-in link says so, and no longer claims the code is on the clipboard', async () => {
+  slots.length = 0
+  opened.length = 0
+  const written = []
+  clipboard.writeText = (text) => { written.push(text); return Promise.resolve() }
+  renderPage(pageWith(github(devicePending('LINK-1234'))))
+  tileButton('Continue').props.onClick()
+  tileButton('Copy').props.onClick()
+  await flush()
+  rerender()
+  assert.match(pageText(), /Copied to clipboard/)
+  click('Copy link')
+  await flush()
+  rerender()
+  assert.deepEqual(written, ['LINK-1234', 'https://github.com/login/device'])
+  assert.match(pageText(), /Link copied/)
+  assert.doesNotMatch(pageText(), /Copied to clipboard/)
+  click('Open in browser')
+  await flush()
+  assert.equal(written.at(-1), 'LINK-1234', 'the code is back on the clipboard when the page opens')
+  assert.deepEqual(opened, ['https://github.com/login/device'])
 })
 
 test('a refused clipboard write shows no copied hint and the Copy button can still do it', async () => {
@@ -546,7 +575,7 @@ test('a refused clipboard write shows no copied hint and the Copy button can sti
   assert.match(pageText(), /Copied to clipboard/)
 })
 
-test('a sign-in found after a reload waits on its tile and opens again from there', () => {
+test('a sign-in found after a reload waits on its tile and can be opened from there', () => {
   slots.length = 0
   renderPage(pageWith(github(devicePending('RELO-ADED'))))
   assert.equal(dialog(), null, 'nothing opens by itself')
@@ -557,7 +586,10 @@ test('a sign-in found after a reload waits on its tile and opens again from ther
   renderPage(pageWith(github({ state: 'connecting', pending: { kind: 'browser', url: 'https://github.com/login/oauth' } })))
   tileButton('Continue').props.onClick()
   assert.equal(dialogStep(), 'browser')
-  assert.equal(pageText().split('Finish signing in in your browser.').length - 1, 1)
+  assert.doesNotMatch(pageText(), /Finish signing in/, 'nobody has gone to the browser yet')
+  click('Open in browser')
+  rerender()
+  assert.match(pageText(), /Finish signing in in your browser\./)
 })
 
 test('the dialog follows a sign-in to the end, says it is connected, and closes by itself', async () => {
@@ -953,7 +985,7 @@ test('X connector tile opens a dual-mode dialog supporting both Grok CLI managed
   assert.deepEqual(structuredClone(connectCalls.at(-1)), { id: 'x', body: { mode: 'api', bearerToken: 'AAAA-DEMO-TOKEN' } })
 })
 
-test('connector forms stay contained, and a browser sign-in can be reopened, finished by hand, or cancelled', async () => {
+test('connector forms stay contained, and a browser sign-in can be opened, finished by hand, or cancelled', async () => {
   // CSS containment invariants: border-box forms and rows that wrap with shrinkable inputs.
   assert.match(SHELL_CSS, /\.bt-connector-form\{[^}]*box-sizing:border-box[^}]*min-width:0/)
   assert.match(SHELL_CSS, /\.bt-connector-form-row\{[^}]*flex-wrap:wrap[^}]*min-width:0/)
@@ -988,7 +1020,9 @@ test('connector forms stay contained, and a browser sign-in can be reopened, fin
   })
 
   tileButton('Continue').props.onClick()
-  click('Open again')
+  assert.deepEqual(opened, [], 'nothing opens until the user asks for it')
+  assert.doesNotMatch(pageText(), /Did not come back here/)
+  click('Open in browser')
   assert.deepEqual(opened, ['https://www.figma.com/oauth/mcp?state=test'])
 
   click('Did not come back here?')
@@ -1115,7 +1149,7 @@ test('device code auto-copy uses Electron dsBotApp.copyText, falls back to execC
     assert.equal(await writeClipboardText('ABCD-1234'), true)
     assert.deepEqual(nativeCalls, ['ABCD-1234'])
 
-    // 2. When DevicePanel mounts directly (without openSignIn), its effect auto-copies the 8-char code once.
+    // 2. When DevicePanel mounts directly itself, its effect auto-copies the 8-char code once.
     nativeCalls.length = 0
     slots.length = 0
     effects.length = 0
@@ -1131,14 +1165,14 @@ test('device code auto-copy uses Electron dsBotApp.copyText, falls back to execC
     assert.deepEqual(nativeCalls, ['AUTO-9876'])
     assert.match(pageText(), /Copied to clipboard/)
 
-    // Clicking the code button itself also copies the code, and Open again refreshes clipboard before opening.
+    // Clicking the code button itself also copies the code, and Open in browser refreshes clipboard before opening.
     const codeBtn = collect(n => n.type === 'button' && n.props?.className === 'bt-cx-code')[0]
     assert.ok(codeBtn, 'device code is directly clickable to copy')
     codeBtn.props.onClick()
     await flush()
     assert.deepEqual(nativeCalls, ['AUTO-9876', 'AUTO-9876'])
     opened.length = 0
-    click('Open again')
+    click('Open in browser')
     await flush()
     assert.deepEqual(nativeCalls, ['AUTO-9876', 'AUTO-9876', 'AUTO-9876'])
     assert.deepEqual(opened, ['https://github.com/login/device'])
@@ -1150,7 +1184,7 @@ test('device code auto-copy uses Electron dsBotApp.copyText, falls back to execC
     assert.equal(await writeClipboardText('FALL-BACK'), true)
     assert.deepEqual(execCalls, ['copy'])
 
-    // 4. Failed openSignIn auto-copy rolls back so DevicePanel mount retries cleanly once clipboard works.
+    // 4. A failed auto-copy is not remembered, so the next dialog retries cleanly once clipboard works.
     dom.window.document.execCommand = undefined
     clipboard.writeText = () => Promise.reject(new Error('Document is not focused'))
     const retryCode = 'RTRY-2468'
@@ -1174,51 +1208,6 @@ test('device code auto-copy uses Electron dsBotApp.copyText, falls back to execC
     rerender()
     assert.deepEqual(retried, [retryCode], 'DevicePanel mount retries auto-copy after initial failure')
     assert.match(pageText(), /Copied to clipboard/)
-
-    // 5. Cancelling sign-in (or unmounting) while clipboard IPC is in flight suppresses win.go() and closes reserved window.
-    let finishPendingCopy
-    clipboard.writeText = () => new Promise((resolve) => { finishPendingCopy = resolve })
-    const went = []
-    let closedCount = 0
-    const fakeWin = { go: url => went.push(url), close: () => { closedCount += 1 } }
-    openSignIn(fakeWin, 'github', { connectors: [github(devicePending('CNCL-1111'))] })
-    cancelSignInEpoch('github')
-    finishPendingCopy()
-    await flush()
-    assert.deepEqual(went, [], 'cancelled sign-in must not open browser after in-flight clipboard resolves')
-    assert.equal(closedCount, 1, 'cancelled sign-in closes reserved window')
-
-    let active = true
-    let finishUnmountCopy
-    clipboard.writeText = () => new Promise((resolve) => { finishUnmountCopy = resolve })
-    openSignIn(fakeWin, 'github', { connectors: [github(devicePending('UNMT-2222'))] }, () => active)
-    active = false
-    finishUnmountCopy()
-    await flush()
-    assert.deepEqual(went, [], 'unmounted view must not open browser after in-flight clipboard resolves')
-    assert.equal(closedCount, 2, 'unmounted view closes reserved window')
-
-    // 6. Concurrent autoCopyCode callers share the in-flight promise so openSignIn waits for an earlier DevicePanel copy.
-    let finishSharedCopy
-    const sharedWrites = []
-    clipboard.writeText = (text) => { sharedWrites.push(text); return new Promise((resolve) => { finishSharedCopy = resolve }) }
-    const sharedPending = github(devicePending('SHAR-3333'))
-    slots.length = 0
-    effects.length = 0
-    collectEffects = true
-    renderPage(pageWith(sharedPending, { connectorCancel: () => Promise.resolve() }))
-    effects.length = 0
-    tileButton('Continue').props.onClick()
-    runEffects()
-    collectEffects = false
-    const sharedWent = []
-    openSignIn({ go: url => sharedWent.push(url), close: () => {} }, 'github', { connectors: [sharedPending] })
-    await flush()
-    assert.deepEqual(sharedWrites, ['SHAR-3333'], 'concurrent caller reuses in-flight copy without duplicating write')
-    assert.deepEqual(sharedWent, [], 'openSignIn waits for the earlier in-flight copy before opening browser')
-    finishSharedCopy()
-    await flush()
-    assert.deepEqual(sharedWent, ['https://github.com/login/device'], 'openSignIn navigates once shared copy finishes')
   } finally {
     collectEffects = false
     effects.length = 0

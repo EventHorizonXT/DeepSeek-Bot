@@ -78934,10 +78934,13 @@ var MAX_CODE_COPIES = 50;
 var codeCopies = /* @__PURE__ */ new Map();
 var autoCopyInFlight = /* @__PURE__ */ new Map();
 var copyWatchers = /* @__PURE__ */ new Set();
+var lastCopied = null;
+var copiedNow = (text) => text && lastCopied === text ? codeCopies.get(text) ?? 0 : 0;
 var copyCode = (code) => {
   if (!code) return Promise.resolve(false);
   return writeClipboardText(code).then((ok) => {
     if (!ok) return false;
+    lastCopied = code;
     lruSet(codeCopies, code, (codeCopies.get(code) ?? 0) + 1, MAX_CODE_COPIES);
     for (const watcher of copyWatchers) watcher();
     return true;
@@ -79203,17 +79206,36 @@ function statusText2(connector) {
   }
   return connector.about ? t(connector.about) : "";
 }
+function SignInLink({ url, code = null, small = false, onLeave = null }) {
+  const copies = (0, import_react64.useSyncExternalStore)(watchCopies, () => copiedNow(url));
+  const size = small ? " bt-soft-sm" : "";
+  const open = () => {
+    onLeave?.();
+    if (!code) return void openPage(url);
+    void copyCode(code).then(() => openPage(url));
+  };
+  return (0, import_react64.createElement)(
+    "span",
+    { className: small ? "bt-connector-form-actions" : "bt-cx-go" },
+    (0, import_react64.createElement)(
+      "button",
+      { type: "button", className: `bt-soft${size}`, onClick: () => {
+        onLeave?.();
+        void copyCode(url);
+      } },
+      copies > 0 ? (0, import_react64.createElement)("span", { key: copies, className: "bt-cx-link-copied", role: "status" }, (0, import_react64.createElement)(CheckIcon), t("Link copied")) : t("Copy link")
+    ),
+    (0, import_react64.createElement)("button", { type: "button", className: `bt-send${size}`, onClick: open }, t("Open in browser"))
+  );
+}
 function BrowserPanel({ connector, actions, run: run2 }) {
   const [pasting, setPasting] = (0, import_react64.useState)(false);
   const [input, setInput] = (0, import_react64.useState)("");
   const controls2 = (0, import_react64.createElement)(
     "span",
     { className: "bt-connector-form-actions" },
-    (0, import_react64.createElement)("button", { type: "button", className: "bt-connector-link", onClick: () => openPage(connector.pending.url) }, t("Open again")),
-    (0, import_react64.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: () => {
-      cancelSignInEpoch(connector.id);
-      void run2(actions.connectorCancel(connector.id));
-    } }, t("Cancel"))
+    (0, import_react64.createElement)("button", { type: "button", className: "bt-connector-link", onClick: () => void run2(actions.connectorCancel(connector.id)) }, t("Cancel")),
+    (0, import_react64.createElement)(SignInLink, { url: connector.pending.url, small: true })
   );
   return (0, import_react64.createElement)(
     "div",
@@ -79240,7 +79262,7 @@ function detailStatusText(connector) {
   return statusText2(connector);
 }
 function useCodeCopies(userCode) {
-  const copies = (0, import_react64.useSyncExternalStore)(watchCopies, () => codeCopies.get(userCode) ?? 0);
+  const copies = (0, import_react64.useSyncExternalStore)(watchCopies, () => copiedNow(userCode));
   (0, import_react64.useEffect)(() => {
     if (!userCode) return void 0;
     void autoCopyCode(userCode);
@@ -79286,18 +79308,9 @@ function DevicePanel({ connector, actions, run: run2, onUseToken }) {
       (0, import_react64.createElement)(
         "span",
         { className: "bt-connector-form-actions" },
-        (0, import_react64.createElement)("button", { type: "button", className: "bt-connector-link", onClick: () => {
-          void copyCode(userCode);
-          openPage(openUrl);
-        } }, t("Open again")),
-        connector.auth?.token === true && onUseToken ? (0, import_react64.createElement)("button", { type: "button", className: "bt-connector-link", onClick: () => {
-          cancelSignInEpoch(connector.id);
-          void run2(actions.connectorCancel(connector.id), onUseToken);
-        } }, t("Use a token instead")) : null,
-        (0, import_react64.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: () => {
-          cancelSignInEpoch(connector.id);
-          void run2(actions.connectorCancel(connector.id));
-        } }, t("Cancel"))
+        connector.auth?.token === true && onUseToken ? (0, import_react64.createElement)("button", { type: "button", className: "bt-connector-link", onClick: () => void run2(actions.connectorCancel(connector.id), onUseToken) }, t("Use a token instead")) : null,
+        (0, import_react64.createElement)("button", { type: "button", className: "bt-connector-link", onClick: () => void run2(actions.connectorCancel(connector.id)) }, t("Cancel")),
+        (0, import_react64.createElement)(SignInLink, { url: openUrl, code: userCode, small: true })
       )
     )
   );
@@ -79315,11 +79328,7 @@ function ClientPanel({ connector, actions, run: run2, onCancel = null, busy = fa
   const app = setup?.appUrl?.replace(/^https?:\/\//, "");
   const uri = connector.redirectUri;
   const copies = (0, import_react64.useSyncExternalStore)(watchCopies, () => codeCopies.get(uri) ?? 0);
-  const submit = () => {
-    const win = reserveWindow();
-    const epoch = epochOf(connector.id);
-    void run2(actions.connectorClient(connector.id, clientId.trim(), clientSecret.trim() || void 0), (view) => openSignIn(win, connector.id, view, () => epochOf(connector.id) === epoch), () => win.close());
-  };
+  const submit = () => void run2(actions.connectorClient(connector.id, clientId.trim(), clientSecret.trim() || void 0));
   return (0, import_react64.createElement)(
     "div",
     { className: "bt-connector-form" },
@@ -79422,61 +79431,6 @@ function TokenPanel({ connector, actions, run: run2, onDone = null, busy = false
     )
   );
 }
-var signInEpochs = /* @__PURE__ */ new Map();
-var epochOf = (id) => signInEpochs.get(id) ?? 0;
-var cancelSignInEpoch = (id) => {
-  signInEpochs.set(id, epochOf(id) + 1);
-};
-var openSignIn = (win, id, view, isActive = null) => {
-  if (isActive && !isActive()) {
-    win.close();
-    return;
-  }
-  const pending = view?.connectors?.find((entry) => entry.id === id)?.pending;
-  if (pending?.kind === "browser") return void win.go(pending.url);
-  if (pending?.kind === "device") {
-    const target = pending.verificationUriComplete || pending.verificationUri;
-    const epoch = epochOf(id);
-    return void Promise.resolve(autoCopyCode(pending.userCode)).then(() => {
-      if (epochOf(id) !== epoch || isActive && !isActive()) {
-        win.close();
-        return;
-      }
-      win.go(target);
-    });
-  }
-  win.close();
-};
-function useAutoOpenCliSignIn(connector, enabled = true) {
-  const sawInstall = (0, import_react64.useRef)(false);
-  const openedCode = (0, import_react64.useRef)("");
-  const phase = connector?.cli?.setup?.phase;
-  const pending = connector?.pending;
-  (0, import_react64.useEffect)(() => {
-    if (!enabled) return void 0;
-    let active = true;
-    if (phase === "downloading" || phase === "verifying") {
-      sawInstall.current = true;
-      return void 0;
-    }
-    if (sawInstall.current && pending?.kind === "device" && pending.userCode && openedCode.current !== pending.userCode) {
-      sawInstall.current = false;
-      openedCode.current = pending.userCode;
-      const target = pending.verificationUriComplete || pending.verificationUri;
-      const epoch = epochOf(connector.id);
-      void Promise.resolve(autoCopyCode(pending.userCode)).then(() => {
-        if (active && epochOf(connector.id) === epoch && target) openPage(target);
-      });
-      return () => {
-        active = false;
-      };
-    }
-    if (!pending && connector?.state !== "connecting") {
-      sawInstall.current = false;
-    }
-    return void 0;
-  }, [enabled, connector?.id, phase, pending?.kind, pending?.userCode, pending?.verificationUri, pending?.verificationUriComplete, connector?.state]);
-}
 var X_MODES = [["cli", "Grok CLI"], ["api", "X Platform API"]];
 var X_CONSOLE_URL = "https://console.x.com";
 var X_DEFAULT_REDIRECT_URI = "http://127.0.0.1:56122/callback";
@@ -79564,22 +79518,15 @@ function CliPanel({ connector, actions, run: run2, onCliConnect, readOnly, busy 
   };
   const connectOAuth = () => {
     if (busy || !oauthReady) return;
-    const win = reserveWindow();
-    const epoch = epochOf(connector.id);
     const payload = {
       mode: "oauth",
       clientId: clientId.trim(),
       includeDms,
       ...clientSecret.trim() !== "" ? { clientSecret: clientSecret.trim() } : {}
     };
-    void run2(
-      actions.connectorConnect(connector.id, payload),
-      (view) => {
-        setClientSecret("");
-        openSignIn(win, connector.id, view, () => epochOf(connector.id) === epoch);
-      },
-      () => win.close()
-    );
+    void run2(actions.connectorConnect(connector.id, payload), () => {
+      setClientSecret("");
+    });
   };
   return (0, import_react64.createElement)(
     "div",
@@ -79744,7 +79691,6 @@ function ConnectorRow({ connector, actions, readOnly = false, onUseLocal = null,
     if (connector.mode === "api" || connector.mode === "oauth") setXMode("api");
     else if (connector.mode === "cli") setXMode("cli");
   }, [connector.mode]);
-  useAutoOpenCliSignIn(connector, connector.auth?.kind === "cli" && onConnect === null);
   const run2 = (task, after, failed) => {
     setBusy(true);
     setError(null);
@@ -79762,18 +79708,10 @@ function ConnectorRow({ connector, actions, readOnly = false, onUseLocal = null,
   const isDualSetup = connector.auth?.kind === "cli" && !readOnly && connector.state !== "ready" && !installingCli && !pending;
   const locked = busy || readOnly;
   const row = (0, import_react64.useRef)(null);
-  const liveRef = (0, import_react64.useRef)(true);
-  (0, import_react64.useEffect)(() => {
-    liveRef.current = true;
-    return () => {
-      liveRef.current = false;
-    };
-  }, []);
   useMorph(row, `${form}:${error !== null}:${connector.state}:${pending?.kind ?? ""}`);
   const signIn = () => {
     if (readOnly) return;
-    const win = reserveWindow();
-    void run2(actions.connectorConnect(connector.id, connector.auth?.kind === "cli" ? { mode: "cli" } : {}), (view) => openSignIn(win, connector.id, view, () => liveRef.current), () => win.close());
+    void run2(actions.connectorConnect(connector.id, connector.auth?.kind === "cli" ? { mode: "cli" } : {}));
   };
   const connect = () => {
     if (readOnly || allowlistBlocked) return void 0;
@@ -79793,20 +79731,14 @@ function ConnectorRow({ connector, actions, readOnly = false, onUseLocal = null,
     actionsNode = [
       waiting ? pending || installingCli ? (0, import_react64.createElement)("button", { key: "go", type: "button", className: "bt-send bt-soft-sm", disabled: locked, onClick: () => onConnect() }, t("Continue")) : null : (0, import_react64.createElement)("button", { key: "go", type: "button", className: "bt-send bt-soft-sm", disabled: locked, onClick: () => onConnect() }, connector.state === "needs-sign-in" ? t("Sign in again") : connector.state === "needs-client" ? t("Continue") : connector.state === "error" ? t("Try again") : t("Connect")),
       // Nothing is saved for an app that has never been connected, so there is nothing to disconnect.
-      waiting && (pending || installingCli || neverConnected) ? (0, import_react64.createElement)("button", { key: "end", type: "button", className: "bt-soft bt-soft-sm", disabled: locked, onClick: () => {
-        cancelSignInEpoch(connector.id);
-        void run2(actions.connectorCancel(connector.id));
-      } }, t("Cancel")) : on2 || connector.custom ? (0, import_react64.createElement)("button", { key: "end", type: "button", className: "bt-soft bt-soft-sm", disabled: locked, onClick: () => void run2(actions.connectorDisconnect(connector.id)) }, connector.custom ? t("Remove") : neverConnected ? t("Dismiss") : t("Disconnect")) : null
+      waiting && (pending || installingCli || neverConnected) ? (0, import_react64.createElement)("button", { key: "end", type: "button", className: "bt-soft bt-soft-sm", disabled: locked, onClick: () => void run2(actions.connectorCancel(connector.id)) }, t("Cancel")) : on2 || connector.custom ? (0, import_react64.createElement)("button", { key: "end", type: "button", className: "bt-soft bt-soft-sm", disabled: locked, onClick: () => void run2(actions.connectorDisconnect(connector.id)) }, connector.custom ? t("Remove") : neverConnected ? t("Dismiss") : t("Disconnect")) : null
     ];
   } else if (pending || form || connector.state === "needs-client") actionsNode = null;
   else if (allowlistBlocked) actionsNode = connector.state === "needs-sign-in" ? button(connector.custom ? t("Remove") : t("Disconnect"), () => void run2(actions.connectorDisconnect(connector.id))) : null;
-  else if (installingCli) actionsNode = button(t("Cancel"), () => {
-    cancelSignInEpoch(connector.id);
-    void run2(actions.connectorCancel(connector.id));
-  });
+  else if (installingCli) actionsNode = button(t("Cancel"), () => void run2(actions.connectorCancel(connector.id)));
   else if (isDualSetup) actionsNode = on2 ? button(t("Disconnect"), () => void run2(actions.connectorDisconnect(connector.id))) : null;
   else if (connector.state === "needs-sign-in") actionsNode = [button(t("Sign in again"), signIn, detail), button(t("Disconnect"), () => void run2(actions.connectorDisconnect(connector.id)))];
-  else if (connector.state === "error") actionsNode = [button(t("Try again"), connector.auth?.kind === "cli" ? signIn : () => void run2(actions.connectorRetry(connector.id), (view) => openFoundSignIn(view, connector.id)), detail), button(connector.custom ? t("Remove") : t("Disconnect"), () => void run2(actions.connectorDisconnect(connector.id)))];
+  else if (connector.state === "error") actionsNode = [button(t("Try again"), connector.auth?.kind === "cli" ? signIn : () => void run2(actions.connectorRetry(connector.id)), detail), button(connector.custom ? t("Remove") : t("Disconnect"), () => void run2(actions.connectorDisconnect(connector.id)))];
   else if (on2) actionsNode = button(connector.custom ? t("Remove") : t("Disconnect"), () => void run2(actions.connectorDisconnect(connector.id)));
   else {
     actionsNode = [
@@ -80006,11 +79938,7 @@ function MailPending({ pending }) {
         (0, import_react64.createElement)("span", { className: "bt-connector-name" }, pending.address ?? "Gmail"),
         (0, import_react64.createElement)("span", { className: "bt-connector-status" }, t("Finish signing in in your browser."))
       ),
-      (0, import_react64.createElement)(
-        "span",
-        { className: "bt-connector-actions" },
-        (0, import_react64.createElement)("button", { type: "button", className: "bt-connector-link", onClick: () => openPage(pending.url) }, t("Open again"))
-      )
+      (0, import_react64.createElement)("span", { className: "bt-connector-actions" }, (0, import_react64.createElement)(SignInLink, { url: pending.url, small: true }))
     )
   );
 }
@@ -80098,18 +80026,7 @@ function MailForm({ mail, actions, onClose, cancelable = true }) {
     });
   };
   const add = () => go(() => actions.mailAccountAdd({ address: fields.address.trim(), password: fields.password, provider: chosen, imapHost: fields.imapHost.trim(), smtpHost: fields.smtpHost.trim() }), onClose);
-  const signInWithGoogle = () => {
-    const win = reserveWindow();
-    go(() => actions.mailAccountAdd({ address: fields.address.trim(), google: true }).catch((failure) => {
-      win.close();
-      throw failure;
-    }), (view) => {
-      const url = view?.mail?.pending?.at(-1)?.url ?? view?.pending?.at(-1)?.url;
-      if (url) win.go(url);
-      else win.close();
-      onClose();
-    });
-  };
+  const signInWithGoogle = () => go(() => actions.mailAccountAdd({ address: fields.address.trim(), google: true }), onClose);
   const input = (key, label, extra = {}) => (0, import_react64.createElement)("input", { className: "bt-input", "aria-label": label, placeholder: label, value: fields[key], autoComplete: "off", spellCheck: false, disabled: busy, onChange: (e) => set(key, e.target.value), ...extra });
   return (0, import_react64.createElement)(
     "div",
@@ -80303,10 +80220,6 @@ function mailboxOf(mail) {
     ...accounts.length === 0 && pending.length > 0 ? { pending: { kind: "browser", url: pending.at(-1).url } } : {}
   };
 }
-var openFoundSignIn = (view, id) => {
-  const page = view?.connectors?.find((entry) => entry.id === id)?.pending;
-  if (page?.kind === "browser") openPage(page.url);
-};
 var connectAppsOf = (roster) => [mailboxOf(roster?.connectors?.mail), ...(roster?.connectors?.connectors ?? []).filter((entry) => entry.id !== "mail")];
 var isAllowlisted = (app) => Boolean(app.auth?.allowlist && !app.auth.client?.id);
 function formOf(app) {
@@ -80318,6 +80231,7 @@ function formOf(app) {
   return null;
 }
 var DONE_MS = 1400;
+var visitedPage = null;
 function useConnect({ apps, mail = null, actions, readOnly = false, onUseLocal = null, rows: rows2 = false }) {
   const [flow, setFlow] = (0, import_react64.useState)(null);
   const seq = (0, import_react64.useRef)(0);
@@ -80343,19 +80257,12 @@ function useConnect({ apps, mail = null, actions, readOnly = false, onUseLocal =
       patch(key, { quiet: false, error: failure?.message ?? String(failure) });
     }).finally(() => patch(key, { busy: false, retrying: false }));
   };
-  const signIn = (app2, payload = {}) => {
-    const key = live2.current?.key;
-    const win = reserveWindow();
-    return void run2(actions.connectorConnect(app2.id, payload), (view) => openSignIn(win, app2.id, view, () => live2.current?.key === key), () => win.close());
-  };
+  const signIn = (app2, payload = {}) => void run2(actions.connectorConnect(app2.id, payload));
   const go = (app2) => {
     const auth = app2.auth ?? {};
     if (auth.kind === "cli") return signIn(app2, { mode: "cli" });
     if (auth.kind === "oauth" && (app2.state !== "error" || app2.readOnly === void 0)) return signIn(app2);
-    const key = live2.current?.key;
-    if (app2.state === "error") return void run2(actions.connectorRetry(app2.id), (view) => {
-      if (live2.current?.key === key) openFoundSignIn(view, app2.id);
-    });
+    if (app2.state === "error") return void run2(actions.connectorRetry(app2.id));
     return void run2(actions.connectorConnect(app2.id, {}));
   };
   const start = (app2) => {
@@ -80373,7 +80280,6 @@ function useConnect({ apps, mail = null, actions, readOnly = false, onUseLocal =
     if (current2 === null) return;
     const app2 = apps.find((entry) => entry.id === current2.id);
     if (cancel || current2.busy && (current2.form === null || current2.form === "cli") && !app2?.pending && app2?.state !== "ready") {
-      cancelSignInEpoch(current2.id);
       void Promise.resolve(actions.connectorCancel?.(current2.id)).catch(() => {
       });
     }
@@ -80415,23 +80321,28 @@ function connectStep(app, flow) {
 function ConnectSteps({ flow, app, leaving, mail, actions, run: run2, onStart, onForm, onClose, onCancel, onUseLocal }) {
   const [xMode, setXMode] = (0, import_react64.useState)(app.mode === "api" || app.mode === "oauth" || app.pending?.kind === "browser" ? "api" : "cli");
   const [pasting, setPasting] = (0, import_react64.useState)(false);
+  const [left, setLeft] = (0, import_react64.useState)(visitedPage);
   const body = (0, import_react64.useRef)(null);
   const step = connectStep(app, flow);
   const error = flow.error ?? (["stopped", "token", "cli", "mail"].includes(step) ? app.error ?? null : null);
-  useMorph(body, `${step}:${pasting}:${xMode}:${error !== null}`);
-  useAutoOpenCliSignIn(app, app.auth?.kind === "cli");
+  useMorph(body, `${step}:${left}:${pasting}:${xMode}:${error !== null}`);
   (0, import_react64.useEffect)(() => {
     if (step !== "done" || leaving) return void 0;
     const timer3 = setTimeout(onClose, DONE_MS);
     return () => clearTimeout(timer3);
   }, [step, leaving]);
   const quiet2 = (label, onClick) => (0, import_react64.createElement)("button", { type: "button", className: "bt-cx-link", onClick }, label);
-  const wide = (label, onClick, primary = false) => (0, import_react64.createElement)("button", { key: "main", type: "button", className: primary ? "bt-send bt-cx-wide" : "bt-soft bt-cx-wide", onClick }, label);
-  const waiting = step === "busy" || step === "browser" || step === "device";
+  const page = app.pending?.url ?? app.pending?.userCode;
+  const away = (step === "browser" || step === "device") && left === page;
+  const leave = () => {
+    visitedPage = page;
+    setLeft(page);
+  };
+  const waiting = step === "busy" || away;
   const line = {
     done: app.account ?? null,
     busy: cliSetupText(app.cli?.setup) ?? t("Connecting…"),
-    browser: t("Finish signing in in your browser."),
+    browser: away ? t("Finish signing in in your browser.") : null,
     stopped: error === null && app.about ? t(app.about) : null,
     token: app.about ? t(app.about) : null
   }[step] ?? null;
@@ -80441,25 +80352,22 @@ function ConnectSteps({ flow, app, leaving, mail, actions, run: run2, onStart, o
     const own = app.id !== "mail";
     content = [
       pasting ? (0, import_react64.createElement)(PasteAddress, { key: "paste", app, actions, run: run2 }) : null,
-      wide(t("Open again"), () => openPage(app.pending.url)),
+      (0, import_react64.createElement)(SignInLink, { key: "go", url: app.pending.url, onLeave: leave }),
       (0, import_react64.createElement)(
         "div",
         { key: "links", className: "bt-cx-links" },
-        pasting || !own ? null : quiet2(t("Did not come back here?"), () => setPasting(true)),
+        pasting || !own || !away ? null : quiet2(t("Did not come back here?"), () => setPasting(true)),
         quiet2(t("Cancel"), onCancel)
       )
     ];
   } else if (step === "device") {
-    content = (0, import_react64.createElement)(DeviceCode, { app, links: [
-      usesToken ? quiet2(t("Use a token instead"), () => {
-        cancelSignInEpoch(app.id);
-        void run2(actions.connectorCancel(app.id), () => onForm("token"));
-      }) : null,
+    content = (0, import_react64.createElement)(DeviceCode, { app, onLeave: leave, links: [
+      usesToken ? quiet2(t("Use a token instead"), () => void run2(actions.connectorCancel(app.id), () => onForm("token"))) : null,
       quiet2(t("Cancel"), onCancel)
-    ], wide });
+    ] });
   } else if (step === "stopped") {
     content = [
-      wide(error === null ? t("Connect") : t("Try again"), onStart, true),
+      (0, import_react64.createElement)("button", { key: "main", type: "button", className: "bt-send bt-cx-wide", onClick: onStart }, error === null ? t("Connect") : t("Try again")),
       usesToken ? (0, import_react64.createElement)("div", { key: "links", className: "bt-cx-links" }, quiet2(t("Use a token instead"), () => onForm("token"))) : null
     ];
   } else if (step === "busy" && app.cli?.setup) {
@@ -80516,7 +80424,7 @@ function PasteAddress({ app, actions, run: run2 }) {
     (0, import_react64.createElement)("button", { type: "button", className: "bt-send bt-soft-sm", disabled: input.trim() === "", onClick: finish }, t("Finish sign-in"))
   );
 }
-function DeviceCode({ app, links, wide }) {
+function DeviceCode({ app, links, onLeave }) {
   const { userCode, verificationUri, verificationUriComplete } = app.pending;
   const host = verificationUri.replace(/^https?:\/\//, "").split("?")[0];
   const copies = useCodeCopies(userCode);
@@ -80528,10 +80436,7 @@ function DeviceCode({ app, links, wide }) {
       (0, import_react64.createElement)("span", { className: "bt-cx-copied", role: "status" }, copies > 0 ? (0, import_react64.createElement)("span", { key: copies, className: "bt-connector-copied-text" }, (0, import_react64.createElement)(CheckIcon), t("Copied to clipboard")) : t("Copy"))
     ),
     (0, import_react64.createElement)("p", { key: "hint", className: "bt-cx-hint" }, t("Paste the code on {host} and authorize.", { host })),
-    wide(t("Open again"), () => {
-      void copyCode(userCode);
-      openPage(verificationUriComplete || verificationUri);
-    }),
+    (0, import_react64.createElement)(SignInLink, { key: "go", url: verificationUriComplete || verificationUri, code: userCode, onLeave }),
     (0, import_react64.createElement)("div", { key: "links", className: "bt-cx-links" }, links)
   ];
 }
@@ -80851,7 +80756,12 @@ var CONNECTOR_CSS = `
 .bt-cx-content .bt-connector-form{padding-left:0;gap:12px;animation:none}
 .bt-cx-content .bt-seg{width:100%;align-self:stretch}
 .bt-cx-content .bt-x-body{height:auto;min-height:0}
+.bt-cx .bt-send,.bt-cx .bt-soft{font-family:inherit}
 .bt-cx-wide{width:100%;height:36px;font-size:13px;font-weight:500}
+.bt-cx-go{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.bt-cx-go>button{height:36px;padding:0 8px;font-size:13px;font-weight:500}
+.bt-cx-link-copied{display:inline-flex;align-items:center;gap:4px;animation:bt-veil-in .2s ease-out}
+.bt-cx-link-copied svg{flex:none;width:13px;height:13px;color:var(--bt-green)}
 .bt-cx-links{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 8px}
 .bt-cx-link{min-height:28px;padding:0 8px;border:0;border-radius:8px;background:none;color:var(--bt-ink-2);font:inherit;font-size:12px;cursor:pointer;transition:background-color .12s ease,color .12s ease}
 .bt-cx-link:hover{background:var(--bt-hover);color:var(--bt-ink)}

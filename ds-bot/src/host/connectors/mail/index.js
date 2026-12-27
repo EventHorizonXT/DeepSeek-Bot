@@ -1787,7 +1787,7 @@ export function install(rt, host) {
     noDraftFor: state.connectors?.mail?.noDraftFor ?? [],
     offFor: state.connectors?.mail?.offFor ?? [],
     ...(googleResult.get('state') === 'finishing' ? { finishing: true } : googleResult.get('state') === 'failed' ? { error: 'Could not connect' } : {}),
-    ...(googlePendings.size > 0 ? { pending: [...googlePendings.values()].map(p => ({ kind: 'browser', url: p.url, address: p.address })) } : {}),
+    ...(googlePendings.size > 0 ? { pending: [...googlePendings.values()].filter(p => p.url).map(p => ({ kind: 'browser', url: p.url, address: p.address })) } : {}),
   })
 
   const searchUnread = async ({ botId, account: accountArg, folder = 'INBOX', from, subject, unread = true, limit = 20, perAccount = false } = {}) => {
