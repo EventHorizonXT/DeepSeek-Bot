@@ -6,7 +6,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { app, paths, state } from './helpers/fake-electron.mjs'
-import { state as hostState } from './helpers/fake-host-process.mjs'
+import { HostProcess, state as hostState } from './helpers/fake-host-process.mjs'
 import { state as updaterState, updater } from './helpers/fake-updater.mjs'
 import { handOff, startApp, waitFor, window, windowCards } from './helpers/app-harness.mjs'
 import { installHooks } from './helpers/register.mjs'
@@ -101,7 +101,27 @@ test('main IPC lists versions, downloads/cancels rollback, and persists autoUpda
   )
 
   // Explicit install commits autoUpdate=false + channel=stable (matching 0.4.15) and calls quitAndInstall.
-  await state.ipc.get('ds-bot:app-update-install')(winEvent(win))
+  // A channel change IPC arriving while beforeInstall() is shutting down Host must not overwrite prefs or abort rollback.
+  let releaseStop = null
+  const origStop = HostProcess.prototype.stop
+  HostProcess.prototype.stop = async function (...args) {
+    await new Promise((resolve) => { releaseStop = resolve })
+    return await origStop.apply(this, args)
+  }
+  try {
+    const installPromise = state.ipc.get('ds-bot:app-update-install')(winEvent(win))
+    await waitFor(() => typeof releaseStop === 'function', 'wait for beforeInstall host stop')
+    await state.ipc.get('ds-bot:app-update-channel')(winEvent(win), 'alpha')
+    assert.deepEqual(
+      JSON.parse(readFileSync(join(paths.userData, 'update-prefs.json'), 'utf8')),
+      { autoUpdate: false, channel: 'stable' },
+      'channel IPC during rollback handoff must not overwrite committed rollback prefs',
+    )
+    releaseStop()
+    await installPromise
+  } finally {
+    HostProcess.prototype.stop = origStop
+  }
   assert.deepEqual(
     JSON.parse(readFileSync(join(paths.userData, 'update-prefs.json'), 'utf8')),
     { autoUpdate: false, channel: 'stable' },

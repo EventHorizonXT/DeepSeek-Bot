@@ -1483,4 +1483,54 @@ describe('createMacUpdater (real macOS bundle contract)', { skip: process.platfo
     await rbPromise
     assert.equal(updater.getStagedRollbackVersion(), '0.4.14')
   })
+
+  test('cancelling downloadRollback while its catalog fetch is in flight does not abort an independent listVersions call', async (t) => {
+    const root = mkdtempSync(join(tmpdir(), 'ds-bot-mac-rb-signal-isolation-'))
+    t.after(() => rmSync(root, { recursive: true, force: true }))
+    let feedCalls = 0
+    let firstAborted = false
+    let releaseFirst
+    const firstStarted = new Promise(resolve => { releaseFirst = resolve })
+    const updater = createMacUpdater({
+      current: '0.4.15',
+      arch: 'arm64',
+      appPath: '/Applications/DS Bot.app',
+      stagingRoot: join(root, 'staging'),
+      log: quietLog(),
+      fetch: async (url, init) => {
+        feedCalls += 1
+        const idx = feedCalls
+        if (idx === 1) {
+          releaseFirst()
+          return await new Promise((_resolve, reject) => {
+            init?.signal?.addEventListener('abort', () => {
+              firstAborted = true
+              reject(Object.assign(new Error('aborted'), { name: 'AbortError' }))
+            })
+          })
+        }
+        return makeResponse([makeRelease('0.4.14', { arch: 'arm64' })], { url })
+      },
+    })
+    updater.on('error', () => {})
+
+    const controller = new AbortController()
+    const token = {
+      cancelled: false,
+      signal: controller.signal,
+      cancel() { this.cancelled = true; controller.abort() },
+    }
+    const rbPromise = updater.downloadRollback('0.4.14', token)
+    await firstStarted
+
+    // Concurrent uncancelled listVersions({ fresh: false }) must NOT share downloadRollback's signal-bound fetch.
+    const listPromise = updater.listVersions({ fresh: false })
+    token.cancel()
+    await assert.rejects(() => rbPromise)
+    assert.equal(firstAborted, true)
+
+    const listed = await listPromise
+    assert.equal(feedCalls, 2, 'independent listVersions must issue its own uncancelled fetch')
+    assert.deepEqual(listed.versions.map(v => v.version), ['0.4.14'])
+  })
 })

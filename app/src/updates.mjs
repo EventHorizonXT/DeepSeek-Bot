@@ -418,6 +418,18 @@ function isHttpsPage(page) {
   }
 }
 
+const LOOPBACK_FEED_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]'])
+function isAllowedFeedUrl(url) {
+  if (typeof url !== 'string' || url.trim() === '') return false
+  try {
+    const parsed = new URL(url)
+    if (parsed.protocol === 'https:') return true
+    return parsed.protocol === 'http:' && LOOPBACK_FEED_HOSTS.has(parsed.hostname)
+  } catch {
+    return false
+  }
+}
+
 // The About row shows the checker's phase: idle | checking → current | downloading →
 // downloaded | available | failed. While a check, a download or a ready install is on, a
 // new check must not start, so `check()` is a no-op in those phases.
@@ -592,7 +604,7 @@ export function watchReleases({ current, arch, fetch = globalThis.fetch, ask, op
     const gen = ++rollbackListGen
     const entry = { locale: resolvedLocale, promise: null }
     const task = (async () => {
-      const releases = await fetchGitHubReleasesPages({ current, feed, fetch })
+      const releases = await fetchGitHubReleasesPages({ current, feed, fetch, validateUrl: isAllowedFeedUrl })
       const byVersion = new Map()
       const pages = new Map()
       for (const release of releases) {
@@ -748,6 +760,7 @@ export function watchUpdates({ updater, current, beforeInstall, onBeforeRollback
   let quitInstallDisarmed = false
   let checkSeq = 0
   let rollbackState = null
+  let rollbackFailed = false
   let pinnedRollbackTarget = null
   let rollbackPinnedChecking = false
   const hasStaging = () => typeof updater.getStagedVersion === 'function'
@@ -817,7 +830,9 @@ export function watchUpdates({ updater, current, beforeInstall, onBeforeRollback
       },
     }
   })()
-  const isQuitInstallDisarmed = () => readyDownload.disarmed || (!hasStaging() && readyDownload.version !== null && !readyDownload.intact)
+  const isQuitInstallDisarmed = () => readyDownload.disarmed
+    || rollbackFailed
+    || (!hasStaging() && readyDownload.version !== null && !readyDownload.intact)
   const syncQuitInstall = () => applyQuitInstall(isQuitInstallDisarmed())
   const checks = (() => {
     let current = null
@@ -886,6 +901,8 @@ export function watchUpdates({ updater, current, beforeInstall, onBeforeRollback
   const holder = stateHolder(log, { phase: auto ? 'checking' : 'idle', autoUpdate: auto, channel: activeChannel })
   const set = (next) => { holder.set({ ...next, autoUpdate: auto, channel: activeChannel }) }
   const setDownloadedState = () => {
+    rollbackFailed = false
+    syncQuitInstall()
     const currentState = holder.state()
     const version = readyDownload.version ?? currentState.version
     const notes = readyDownload.version !== null
@@ -989,7 +1006,7 @@ export function watchUpdates({ updater, current, beforeInstall, onBeforeRollback
       if (hasRollbackStaging() && updater.getStagedRollbackVersion() !== rollbackState.version) return false
       return true
     }
-    if (readyDownload.disarmed) return false
+    if (readyDownload.disarmed || rollbackFailed) return false
     const currentState = holder.state()
     const targetVersion = readyDownload.version ?? (currentState.phase === 'downloaded' ? currentState.version : null)
     if (typeof targetVersion === 'string' && !isCandidateEligible(targetVersion, activeChannel)) {
@@ -1147,6 +1164,7 @@ export function watchUpdates({ updater, current, beforeInstall, onBeforeRollback
     activeCancel = null
     activeDownload = null
     manualDownload = false
+    rollbackFailed = false
     readyDownload.markDownloaded(nextVersion, notes)
     // electron-updater adds its quit handler at most once per process, and only when
     // autoInstallOnAppQuit is true at download time; once registered, the quit handler stays
@@ -1175,6 +1193,9 @@ export function watchUpdates({ updater, current, beforeInstall, onBeforeRollback
       updater.allowDowngrade = false
       if (!rollbackPinnedChecking) updater.autoDownload = auto
       if (readyDownload.hasEligible()) readyDownload.finishUpgrade()
+      // Keep quit-install disarmed while the UI displays the rollback failure so any
+      // preserved staged forward update cannot silently install on quit behind the error.
+      rollbackFailed = true
       syncQuitInstall()
       log.error(`DS Bot: rollback to ${failedVersion} failed: ${error instanceof Error ? error.message : String(error)}`)
       set({ phase: 'failed', action: 'rollback', version: failedVersion })
@@ -1433,6 +1454,7 @@ export function watchUpdates({ updater, current, beforeInstall, onBeforeRollback
     activeDownload = promise
   }
   const setAutoUpdate = (enabled) => {
+    if (stopped || (installing && rollbackState !== null)) return holder.state()
     const next = Boolean(enabled)
     if (next === auto) return holder.state()
     auto = next
@@ -1476,6 +1498,7 @@ export function watchUpdates({ updater, current, beforeInstall, onBeforeRollback
   const clearRollback = ({ resetState = false } = {}) => {
     if (rollbackState === null && pinnedRollbackTarget === null) return
     rollbackState = null
+    rollbackFailed = false
     pinnedRollbackTarget = null
     updater.allowDowngrade = false
     if (!rollbackPinnedChecking) updater.autoDownload = auto
@@ -1498,9 +1521,11 @@ export function watchUpdates({ updater, current, beforeInstall, onBeforeRollback
   const setChannel = (nextChannel) => {
     const normalized = normalizeUpdateChannel(nextChannel)
     if (normalized === null) throw new Error(`DS Bot: update channel must be "stable" or "alpha" (got ${String(nextChannel)})`)
+    if (stopped || (installing && rollbackState !== null)) return holder.state()
     if (normalized === activeChannel) return holder.state()
     activeChannel = normalized
     pendingNotes = ''
+    rollbackFailed = false
     clearRollback({ resetState: false })
     if (activeCancel || activeDownload) {
       const cancel = activeCancel
@@ -1573,6 +1598,7 @@ export function watchUpdates({ updater, current, beforeInstall, onBeforeRollback
     const resolvedTag = typeof uninstallChannelProvider.resolveTag === 'function'
       ? (uninstallChannelProvider.resolveTag(cleanTarget) ?? `v${cleanTarget}`)
       : `v${cleanTarget}`
+    rollbackFailed = false
     rollbackState = { status: 'downloading', version: cleanTarget, tag: resolvedTag, seq }
     updater.autoInstallOnAppQuit = false
     const token = createCancellationToken()
@@ -1666,6 +1692,7 @@ export function watchUpdates({ updater, current, beforeInstall, onBeforeRollback
           updater.allowDowngrade = false
           updater.autoDownload = auto
           if (readyDownload.hasEligible()) readyDownload.finishUpgrade()
+          rollbackFailed = true
           syncQuitInstall()
           log.error(`DS Bot: rollback to ${cleanTarget} failed: ${error instanceof Error ? error.message : String(error)}`)
           set({ phase: 'failed', action: 'rollback', version: cleanTarget })
@@ -1695,5 +1722,20 @@ export function watchUpdates({ updater, current, beforeInstall, onBeforeRollback
     run()
     startTimer()
   }
-  return { stop, latest: () => latest, install, download, state: holder.state, subscribe: holder.subscribe, check, setAutoUpdate, setChannel, disarmQuitInstall, listVersions, rollback, cancelRollback }
+  return {
+    stop,
+    latest: () => latest,
+    install,
+    download,
+    state: holder.state,
+    subscribe: holder.subscribe,
+    check,
+    setAutoUpdate,
+    setChannel,
+    disarmQuitInstall,
+    listVersions,
+    rollback,
+    cancelRollback,
+    isInstallingRollback: () => installing && rollbackState !== null,
+  }
 }

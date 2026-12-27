@@ -1748,6 +1748,7 @@ function handleIpc() {
     assertWindow(event)
     if (typeof enabled !== 'boolean') throw new Error('DS Bot: autoUpdate must be a boolean')
     if (updates === undefined) return null
+    if (updates.isInstallingRollback?.()) return updates.state()
     writeAutoUpdate(updatePrefsFile(), enabled)
     if (!enabled) {
       restartPrompt.clear()
@@ -1760,6 +1761,7 @@ function handleIpc() {
     const normalized = normalizeUpdateChannel(channel)
     if (normalized === null) throw new Error('DS Bot: update channel must be "stable" or "alpha"')
     if (updates === undefined) return null
+    if (updates.isInstallingRollback?.()) return updates.state()
     writeUpdateChannel(updatePrefsFile(), normalized)
     restartPrompt.clear()
     downloadPrompt.clear()
@@ -1778,13 +1780,17 @@ function handleIpc() {
       throw new Error('DS Bot: rollback version must be a non-empty string')
     }
     if (updates === undefined) return null
-    restartPrompt.clear()
-    downloadPrompt.clear()
     if (typeof updates.rollback === 'function') {
-      return updates.rollback(version)
+      const state = updates.rollback(version)
+      restartPrompt.clear()
+      downloadPrompt.clear()
+      return state
     }
     if (typeof updates.openVersion === 'function') {
-      return await updates.openVersion(version)
+      const result = await updates.openVersion(version)
+      restartPrompt.clear()
+      downloadPrompt.clear()
+      return result
     }
     throw new Error('DS Bot: version rollback is not available for this install')
   })

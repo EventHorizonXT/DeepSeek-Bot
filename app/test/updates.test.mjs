@@ -3040,13 +3040,15 @@ describe('version rollback', () => {
     assert.equal(updates.state().phase, 'failed')
     assert.equal(updates.state().action, 'rollback')
     assert.equal(updates.state().version, '0.4.15')
-    assert.equal(updater.autoInstallOnAppQuit, true)
+    assert.equal(updater.autoInstallOnAppQuit, false, 'must keep quit-install disarmed while UI shows failed rollback instead of silently installing hidden 0.5.1 on quit')
+    assert.equal(await updates.install(), false, 'must not install hidden staged forward update while UI shows failed rollback')
 
     updates.check()
     await updates.latest()
     assert.equal(updates.state().phase, 'downloaded')
     assert.equal(updates.state().version, '0.5.1')
     assert.equal(updates.state().action, undefined)
+    assert.equal(updater.autoInstallOnAppQuit, true, 'must re-arm quit-install once UI restores downloaded 0.5.1')
     updates.stop()
   })
 
@@ -3185,5 +3187,87 @@ describe('version rollback', () => {
     assert.equal(updates.state().phase, 'idle', 'late update-cancelled must not flip idle to failed')
     assert.ok(typeof rejectDownload === 'function')
     updates.stop()
+  })
+
+  test('setChannel and setAutoUpdate during rollback install handoff do not abort rollback or restore prefs', async () => {
+    const updater = new FakeUpdater()
+    updater.downloadRollback = async (version) => {
+      updater.emit('update-downloaded', { version, isRollback: true })
+      return ['/tmp/rb']
+    }
+    let releaseBeforeInstall
+    const beforeInstallEntered = new Promise((resolve) => {
+      updater._enterBeforeInstall = resolve
+    })
+    const beforeInstallGate = new Promise((resolve) => { releaseBeforeInstall = resolve })
+    const prefsEvents = []
+    let quitInstalled = 0
+    updater.quitAndInstall = () => { quitInstalled += 1 }
+
+    const updates = watchUpdates({
+      updater,
+      current: '0.4.16-alpha.2',
+      channel: 'alpha',
+      autoUpdate: true,
+      beforeInstall: async () => {
+        updater._enterBeforeInstall()
+        await beforeInstallGate
+      },
+      onBeforeRollbackInstall: async (version) => {
+        prefsEvents.push(['commit', version])
+        return async () => { prefsEvents.push(['undo', version]) }
+      },
+      log: quietLog(),
+    })
+
+    updates.rollback('0.4.15')
+    await sleep(10)
+    assert.equal(updates.state().phase, 'downloaded')
+    assert.equal(updates.state().action, 'rollback')
+
+    const installPromise = updates.install()
+    await beforeInstallEntered
+    assert.equal(updates.isInstallingRollback(), true)
+
+    // Channel/autoUpdate calls during rollback handoff must be ignored so rollback completes cleanly.
+    updates.setChannel('stable')
+    updates.setAutoUpdate(false)
+    assert.equal(updates.state().phase, 'downloaded')
+    assert.equal(updates.state().action, 'rollback')
+
+    releaseBeforeInstall()
+    assert.equal(await installPromise, true)
+    assert.deepEqual(prefsEvents, [['commit', '0.4.15']])
+    assert.equal(quitInstalled, 1)
+    updates.stop()
+  })
+
+  test('watchReleases.listVersions rejects non-HTTPS non-loopback custom feed URLs and untrusted redirects', async () => {
+    const badFeed = watchReleases({
+      current: '0.5.0',
+      arch: 'arm64',
+      feed: 'http://evil.example/releases.json',
+      autoUpdate: false,
+      fetch: async () => { throw new Error('should not fetch untrusted feed') },
+      log: quietLog(),
+    })
+    await assert.rejects(() => badFeed.listVersions({ fresh: true }), /HTTPS/u)
+    badFeed.stop()
+
+    const badRedirect = watchReleases({
+      current: '0.5.0',
+      arch: 'arm64',
+      feed: 'https://updates.example/releases.json',
+      autoUpdate: false,
+      fetch: async () => ({
+        ok: true,
+        status: 200,
+        url: 'http://evil.example/hijacked.json',
+        json: async () => [],
+      }),
+      log: quietLog(),
+    })
+    await assert.rejects(() => badRedirect.listVersions({ fresh: true }), /untrusted URL/u)
+    badRedirect.stop()
   })
 })

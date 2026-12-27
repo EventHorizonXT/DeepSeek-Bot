@@ -588,7 +588,7 @@ export function createMacUpdater({
       return rollbackListInFlight.promise
     }
     const gen = ++rollbackListGen
-    const entry = { locale: localeKey, promise: null }
+    const entry = signal ? null : { locale: localeKey, promise: null }
     const task = (async () => {
       const releases = await fetchGitHubReleasesPages({
         current,
@@ -642,10 +642,12 @@ export function createMacUpdater({
       }
       return { supported: true, canInstall: true, versions, releases: releaseMap }
     })().finally(() => {
-      if (rollbackListInFlight === entry) rollbackListInFlight = null
+      if (entry !== null && rollbackListInFlight === entry) rollbackListInFlight = null
     })
-    entry.promise = task
-    rollbackListInFlight = entry
+    if (entry !== null) {
+      entry.promise = task
+      rollbackListInFlight = entry
+    }
     return task
   }
 
