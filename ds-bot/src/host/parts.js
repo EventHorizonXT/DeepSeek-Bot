@@ -10196,10 +10196,10 @@ export function install(rt) {
     const blockedRoomSeq = blockedRoomCursor?.watermark ?? initialRoom?.seq
     const agent = await rt.resolveAgent(targetId)
     if (!isCurrent()) throw new Error('Unknown conversation part')
-    return switchNewPart(bot, agent, { manual, clean, blockedRoomSeq, targetId })
+    return switchNewPart(bot, agent, { manual, clean, blockedRoomSeq, blockedRoomCursor, targetId })
   }
 
-  async function switchNewPart(bot, agent, { manual, clean, blockedRoomSeq, targetId = agent.id }) {
+  async function switchNewPart(bot, agent, { manual, clean, blockedRoomSeq, blockedRoomCursor, targetId = agent.id }) {
     const place = placeOf(targetId)
     const isCurrent = () => place?.botId === bot.id && threadTargetOf(targetId, place) === targetId
     if (!isAgentIdle(agent)) throw new Error('Wait for the current turn to finish before starting a new part')
