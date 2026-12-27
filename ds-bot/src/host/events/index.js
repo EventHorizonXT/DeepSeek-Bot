@@ -10,7 +10,7 @@
 //   - Silent next-turn `agent/pre-step` context injection (`mode: 'context'`)
 //   - Frozen local channel endpoints + `POST /v1/events` ingestor (`rt.eventsIngest`)
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
-import { mergeCausalChains, normalizeTrust } from './envelope.js'
+import { canWatchReceiveEvent, mergeCausalChains, normalizeTrust } from './envelope.js'
 import { createInternalWatchRunner, INTERNAL_WATCH_KINDS } from './internal.js'
 import { createEventLedger, MAX_EVENT_PAYLOAD_BYTES, normalizeEventPayload, sliceUtf8 } from './ledger.js'
 import { getsThrough } from './only.js'
@@ -814,13 +814,33 @@ export function install(rt) {
       const sourceKind = String(ev.source?.kind ?? watchObj?.kind ?? 'external')
       const trust = normalizeTrust(ev.trust, sourceKind)
       const privateBotId = privateBotIdForTarget(target, watchObj?.createdBy, ev.sourceScope, watchObj?.config?.botId)
-      const passesPrimaryOnly = getsThrough(watchObj?.only, ev)
-      const shouldDlq = passesPrimaryOnly && pauseReason !== 'causal_loop'
-      const outcome = !passesPrimaryOnly
-        ? 'filtered_only'
-        : (pauseReason === 'causal_loop'
-          ? 'blocked_causal_loop'
-          : (pauseReason === 'context_queue_full' ? 'paused_context_queue_full' : 'paused_rate_limit'))
+      const accessProbeEvent = {
+        ...ev,
+        watchId: ev.watchId ?? watchObj?.id ?? null,
+        source: {
+          kind: sourceKind,
+          id: String(ev.source?.id ?? ''),
+          name: String(ev.source?.name ?? ev.source?.id ?? sourceKind),
+          actor: ev.source?.actor ? String(ev.source.actor) : '',
+          actorTrusted: Boolean(ev.source?.actorTrusted),
+        },
+        trust,
+        target,
+        ...(privateBotId ? { privateBotId } : {}),
+      }
+      const primaryAccess = watchObj ? canWatchReceiveEvent(rt, watchObj, accessProbeEvent) : { allowed: true }
+      const passesPrimaryOnly = primaryAccess.allowed && getsThrough(watchObj?.only, ev)
+      const shouldDlq = primaryAccess.allowed && passesPrimaryOnly && pauseReason !== 'causal_loop'
+      const outcome = !primaryAccess.allowed
+        ? 'denied_source_scope'
+        : (!passesPrimaryOnly
+          ? 'filtered_only'
+          : (pauseReason === 'causal_loop'
+            ? 'blocked_causal_loop'
+            : (pauseReason === 'context_queue_full' ? 'paused_context_queue_full' : 'paused_rate_limit')))
+      const primaryReason = !primaryAccess.allowed
+        ? (primaryAccess.reason || 'Watch is not permitted to receive this event')
+        : (passesPrimaryOnly ? reason : 'Held back by watch only filter')
       const tKey = router.targetKey(target)
 
       const guardRes = await eventLedger.withDedupeGuard(ev.dedupeKey, { privateBotId, nowMs }, async () => {
@@ -862,13 +882,13 @@ export function install(rt) {
               isVirtual: false,
               privateBotId: privateBotId ?? null,
               isPrimaryWatch: true,
-              ...(!passesPrimaryOnly ? { onlyFiltered: true } : {}),
+              ...(primaryAccess.allowed && !passesPrimaryOnly ? { onlyFiltered: true } : {}),
             }
           : null
         const fanoutPlan = router.planEventDeliveries(eventPreview, {
           privateBotId,
           excludeWatchId: watchObj?.id,
-          excludeTargetKey: passesPrimaryOnly && target ? tKey : null,
+          excludeTargetKey: primaryAccess.allowed && passesPrimaryOnly && target ? tKey : null,
         })
         const persistedDeliveryPlan = primaryPlanEntry ? [primaryPlanEntry, ...fanoutPlan] : fanoutPlan
 
@@ -890,7 +910,7 @@ export function install(rt) {
               token,
             })
           : null
-        if (!passesPrimaryOnly) {
+        if (primaryAccess.allowed && !passesPrimaryOnly) {
           // Persist primary watch `aside` BEFORE committing terminal `filtered_only` so a
           // crash or write error never seals the decision while losing the aside title.
           router.recordAside?.(watchObj.id, record, { token, throwOnError: true })
@@ -901,7 +921,7 @@ export function install(rt) {
           watchId: watchObj.id,
           subId: watchObj.id,
           outcome,
-          reason: passesPrimaryOnly ? reason : 'Held back by watch only filter',
+          reason: primaryReason,
           target,
         }, { privateBotId, nowMs })
         const fanoutDecisions = await router.executeDeliveryPlan(record, fanoutPlan, {
@@ -928,19 +948,21 @@ export function install(rt) {
               privateBotId,
               nowMs,
             })) {
-              if (passesPrimaryOnly) {
-                if (shouldDlq) {
-                  recoveredDlqEntry = router.recordDeadLetter(existingEv, watchObj, {
-                    privateBotId,
-                    deliveryKey: dKey,
-                    reason,
-                    pauseReason,
-                    nowMs,
-                    token,
-                  })
+              if (primaryAccess.allowed) {
+                if (passesPrimaryOnly) {
+                  if (shouldDlq) {
+                    recoveredDlqEntry = router.recordDeadLetter(existingEv, watchObj, {
+                      privateBotId,
+                      deliveryKey: dKey,
+                      reason,
+                      pauseReason,
+                      nowMs,
+                      token,
+                    })
+                  }
+                } else {
+                  router.recordAside?.(watchObj.id, existingEv, { token, throwOnError: true })
                 }
-              } else {
-                router.recordAside?.(watchObj.id, existingEv, { token, throwOnError: true })
               }
               await eventLedger.recordDecision({
                 eventId: existingEv.id,
@@ -948,7 +970,7 @@ export function install(rt) {
                 watchId: watchObj.id,
                 subId: watchObj.id,
                 outcome,
-                reason: passesPrimaryOnly ? reason : 'Held back by watch only filter',
+                reason: primaryReason,
                 target,
               }, { privateBotId, nowMs })
             }
