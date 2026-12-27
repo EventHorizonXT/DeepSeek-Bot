@@ -136,10 +136,11 @@ export function RadioRow({ label, checked, danger, disabled, onPress }: { label:
 // A value picked from a short list: the row says what holds, a sheet offers the rest.
 export function ChoiceRow<T extends string>({ label, value, valueColor, options, disabled, onPick }: { label: string; value?: T; valueColor?: string; options: SheetOption<T>[]; disabled?: boolean; onPick: (id: T) => void }) {
   const [open, setOpen] = useState(false)
+  useEffect(() => { if (disabled) setOpen(false) }, [disabled])
   return (
     <>
       <Row label={label} value={options.find(option => option.id === value)?.label ?? value ?? ''} valueColor={valueColor} disabled={disabled} onPress={() => setOpen(true)} />
-      <OptionSheet visible={open} title={label} options={options} value={value} onPick={onPick} onClose={() => setOpen(false)} />
+      <OptionSheet visible={open && !disabled} title={label} options={options} value={value} onPick={onPick} onClose={() => setOpen(false)} />
     </>
   )
 }

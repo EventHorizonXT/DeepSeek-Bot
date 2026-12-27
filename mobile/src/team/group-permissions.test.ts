@@ -352,6 +352,21 @@ test('a read-only host leaves what a Bot takes care of as it is', () => {
   }
 })
 
+test('words still being typed do not switch back on what was just switched off', async () => {
+  const team: Record<string, unknown> = settingsTeam({})
+  const chief = { id: 'b1', name: 'Chief', duty: { text: 'Check mail', on: true } }
+  team.bots = [chief]
+  const sent: any[] = []
+  const view = screen(team, async (_name, body) => { sent.push(body); return {} })
+  const props = { route: { params: { botId: 'b1' } }, navigation: { navigate: () => {}, goBack: () => {} } }
+  const field = nodes(view.render('BotEdit', props)).find(node => node.props.label === 'What it takes care of' && node.props.onSave !== undefined)!
+  await field.props.onSave('Check invoices')
+  chief.duty = { text: 'Check mail', on: false }
+  view.render('BotEdit', props)
+  await field.props.onSave('Check receipts')
+  assert.deepEqual(sent.map(body => ({ ...body.duty })), [{ text: 'Check invoices', on: true }, { text: 'Check receipts', on: false }])
+})
+
 test('each preset takes a line of its own and shows its whole name, however many there are', () => {
   for (const options of [OPTIONS, OPTIONS.slice(0, 3)]) {
     const { render } = screen(settingsTeam({ permission: 'read-only' }, { permissions: { options, defaultPreset: 'read-only' } }))

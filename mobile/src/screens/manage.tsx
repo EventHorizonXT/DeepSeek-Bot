@@ -321,6 +321,8 @@ export function BotEdit({ route, navigation }: any) {
   const open = useOpenWhenListed(navigation)
   // What is still being typed goes with the Bot, not after it.
   const deleting = useRef(false)
+  // A text sent alone switches the duty on; one still being typed when it is switched off must not.
+  const dutyOn = useRef(false)
   const bot = botOf(team, route.params?.botId ?? '')
   // Deleted elsewhere, or the phone turned to another computer: the fields leave with it
   // and have nothing left to save to.
@@ -328,6 +330,7 @@ export function BotEdit({ route, navigation }: any) {
   gone.current = bot === undefined
   if (bot === undefined) return <Page><TopBar title="" onBack={() => navigation.goBack()} /></Page>
   const readOnly = Boolean(team?.readOnly)
+  dutyOn.current = bot.duty?.on === true
   const save = async (patch: Record<string, unknown>) => !deleting.current && !gone.current && await run('update-bot', { id: bot.id, ...patch })
   const remove = () => {
     deleting.current = true
@@ -374,7 +377,7 @@ export function BotEdit({ route, navigation }: any) {
         </Section>
         <Section>
           <SwitchRow label={t('Finds its own work')} on={bot.duty?.on === true} disabled={readOnly} onChange={on => save({ duty: { on } })} />
-          {bot.duty?.on === true ? <Field label={t('What it takes care of')} value={bot.duty.text} multiline placeholder={t('What should it take care of? Leave this empty and it asks you.')} disabled={readOnly} onSave={text => save({ duty: { text } })} /> : null}
+          {bot.duty?.on === true ? <Field label={t('What it takes care of')} value={bot.duty.text} multiline placeholder={t('What should it take care of? Leave this empty and it asks you.')} disabled={readOnly} onSave={text => save({ duty: { text, on: dutyOn.current } })} /> : null}
         </Section>
         <Section>
           <SwitchRow label={t('Private')} hint={t('Other Bots cannot read its folder, memory or chats, and you approve what it shares with them.')}
