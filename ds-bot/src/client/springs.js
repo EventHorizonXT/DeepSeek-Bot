@@ -42,21 +42,26 @@ export function launch(node, frames, options) {
 
 const flights = new WeakMap()
 
+// Ends a glide of `node` still under way and says how far from its place it was and how
+// fast it went, for whatever moves the node next.
+export function stopGlide(node, track = 'y') {
+  const last = flights.get(node)?.get(track)
+  if (last?.animation?.playState !== 'running') return { offset: 0, velocity: 0 }
+  const ms = Number(last.animation.currentTime) || 0
+  last.animation.cancel()
+  flights.get(node).delete(track)
+  return { offset: last.from * (1 - last.curve.progress(ms)), velocity: -last.from * last.curve.speed(ms) }
+}
+
 // Glides `node` from `offset` px away back to its place. `frame(x)` is the keyframe at x px
 // away. A glide of the same `track` still under way hands over what is left of it and its
 // speed, so a new destination bends the move instead of jumping back or starting from rest.
 export function glideHome(node, offset, curve, frame, { velocity = 0, track = 'y', id } = {}) {
   let tracks = flights.get(node)
   if (!tracks) flights.set(node, tracks = new Map())
-  const last = tracks.get(track)
-  let from = offset
-  let v = velocity
-  if (last?.animation?.playState === 'running') {
-    const ms = Number(last.animation.currentTime) || 0
-    from += last.from * (1 - last.curve.progress(ms))
-    v -= last.from * last.curve.speed(ms)
-    last.animation.cancel()
-  }
+  const rest = stopGlide(node, track)
+  const from = offset + rest.offset
+  const v = velocity + rest.velocity
   const run = springFrom(curve, -from, v)
   const animation = launch(node, [frame(from), frame(0)], { duration: run.duration, easing: run.easing, ...(id ? { id } : {}) })
   tracks.set(track, { animation, from, curve: run })
@@ -150,7 +155,9 @@ export function liveSprings(apply) {
     shift(key, by, { stiffness: k, damping: c }) {
       const value = values.get(key) ?? { x: 0, v: 0 }
       values.set(key, Object.assign(value, { x: value.x + by, to: 0, k, c }))
+      if (typeof requestAnimationFrame !== 'function') Object.assign(value, { x: 0, v: 0 })
       current[key] = value.x
+      if (typeof requestAnimationFrame !== 'function') { apply(current, false); return }
       if (!frame) { fresh = true; last = performance.now(); frame = requestAnimationFrame(step) }
     },
     set(targets, curves, jump) {

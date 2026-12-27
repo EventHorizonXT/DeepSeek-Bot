@@ -67,10 +67,14 @@ function useKnobGlide(track, ratio, dragging, inset) {
     state.dragging = dragging
     if (jump === 0) return
     const span = (track.current?.offsetWidth ?? 0) - inset * 2
-    if (!follows && span > 0 && !reducedMotion()) {
+    if (span <= 0 || reducedMotion()) {
+      state.left = 0
+      state.springs.seed({ x: 0 })
+    } else if (!follows) {
+      const by = jump * span + state.left * (span / state.span - 1)
       state.span = span
-      state.left += jump * span
-      state.springs.shift('x', jump * span, SPRING_TAP)
+      state.left += by
+      state.springs.shift('x', by, SPRING_TAP)
     }
     state.paint()
   }, [ratio, dragging])
@@ -164,8 +168,8 @@ export function Slider({
     onDragChange?.(true)
     // A press on the knob holds it where it was taken, so it does not hop under the pointer.
     const rect = track.current?.getBoundingClientRect()
-    const off = rect ? rect.left + inset + restRatio * (rect.width - inset * 2) - event.clientX : Infinity
-    const grab = Math.abs(off) <= inset ? off : 0
+    const off = rect ? rect.left + inset + restRatio * (rect.width - inset * 2) - event.clientX : 0
+    const grab = rect && Math.hypot(off, rect.top + rect.height / 2 - event.clientY) <= 9 ? off : 0
     const val = updateFromRatio(ratioAt(event.clientX + grab), false)
     drag.current = { id: event.pointerId, startX: event.clientX, grab, moved: false, value: val }
   }

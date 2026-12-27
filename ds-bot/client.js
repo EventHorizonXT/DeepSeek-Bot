@@ -45085,18 +45085,20 @@ function launch(node, frames, options) {
   return animation;
 }
 var flights = /* @__PURE__ */ new WeakMap();
+function stopGlide(node, track = "y") {
+  const last = flights.get(node)?.get(track);
+  if (last?.animation?.playState !== "running") return { offset: 0, velocity: 0 };
+  const ms = Number(last.animation.currentTime) || 0;
+  last.animation.cancel();
+  flights.get(node).delete(track);
+  return { offset: last.from * (1 - last.curve.progress(ms)), velocity: -last.from * last.curve.speed(ms) };
+}
 function glideHome(node, offset, curve, frame3, { velocity = 0, track = "y", id } = {}) {
   let tracks = flights.get(node);
   if (!tracks) flights.set(node, tracks = /* @__PURE__ */ new Map());
-  const last = tracks.get(track);
-  let from = offset;
-  let v = velocity;
-  if (last?.animation?.playState === "running") {
-    const ms = Number(last.animation.currentTime) || 0;
-    from += last.from * (1 - last.curve.progress(ms));
-    v -= last.from * last.curve.speed(ms);
-    last.animation.cancel();
-  }
+  const rest = stopGlide(node, track);
+  const from = offset + rest.offset;
+  const v = velocity + rest.velocity;
   const run2 = springFrom(curve, -from, v);
   const animation = launch(node, [frame3(from), frame3(0)], { duration: run2.duration, easing: run2.easing, ...id ? { id } : {} });
   tracks.set(track, { animation, from, curve: run2 });
@@ -45172,7 +45174,12 @@ function liveSprings(apply2) {
     shift(key, by, { stiffness: k, damping: c }) {
       const value = values.get(key) ?? { x: 0, v: 0 };
       values.set(key, Object.assign(value, { x: value.x + by, to: 0, k, c }));
+      if (typeof requestAnimationFrame !== "function") Object.assign(value, { x: 0, v: 0 });
       current2[key] = value.x;
+      if (typeof requestAnimationFrame !== "function") {
+        apply2(current2, false);
+        return;
+      }
       if (!frame3) {
         fresh = true;
         last = performance.now();
@@ -51581,10 +51588,14 @@ function useKnobGlide(track, ratio, dragging, inset) {
     state.dragging = dragging;
     if (jump === 0) return;
     const span = (track.current?.offsetWidth ?? 0) - inset * 2;
-    if (!follows && span > 0 && !reducedMotion()) {
+    if (span <= 0 || reducedMotion()) {
+      state.left = 0;
+      state.springs.seed({ x: 0 });
+    } else if (!follows) {
+      const by = jump * span + state.left * (span / state.span - 1);
       state.span = span;
-      state.left += jump * span;
-      state.springs.shift("x", jump * span, SPRING_TAP);
+      state.left += by;
+      state.springs.shift("x", by, SPRING_TAP);
     }
     state.paint();
   }, [ratio, dragging]);
@@ -51668,8 +51679,8 @@ function Slider({
     }
     onDragChange?.(true);
     const rect = track.current?.getBoundingClientRect();
-    const off = rect ? rect.left + inset + restRatio * (rect.width - inset * 2) - event.clientX : Infinity;
-    const grab = Math.abs(off) <= inset ? off : 0;
+    const off = rect ? rect.left + inset + restRatio * (rect.width - inset * 2) - event.clientX : 0;
+    const grab = rect && Math.hypot(off, rect.top + rect.height / 2 - event.clientY) <= 9 ? off : 0;
     const val = updateFromRatio(ratioAt(event.clientX + grab), false);
     drag.current = { id: event.pointerId, startX: event.clientX, grab, moved: false, value: val };
   };
@@ -105529,19 +105540,19 @@ function DragList({
     if (!node) return;
     event.preventDefault();
     event.currentTarget.setPointerCapture?.(event.pointerId);
-    drag.current = { id: row.id, node, startY: event.clientY, startTop: node.offsetTop, dy: 0, at: event.timeStamp, v: 0 };
+    const caught = stopGlide(node, "drag").offset;
+    drag.current = { id: row.id, node, startY: event.clientY, startTop: node.offsetTop + caught, dy: 0, at: event.timeStamp, from: 0, v: 0 };
     setDragging(row.id);
   };
   const move = (event) => {
     const state = drag.current;
     if (!state) return;
-    const dy = event.clientY - state.startY;
+    state.dy = event.clientY - state.startY;
     const elapsed = event.timeStamp - state.at;
-    if (elapsed > 0) {
-      state.v = (dy - state.dy) / elapsed * 1e3;
-      state.at = event.timeStamp;
+    if (elapsed >= 8) {
+      state.v = state.v * 0.4 + (state.dy - state.from) / elapsed * 600;
+      Object.assign(state, { at: event.timeStamp, from: state.dy });
     }
-    state.dy = dy;
     const container = listRef.current;
     const nodes = container ? [...container.querySelectorAll("[data-row]")] : [];
     const from = nodes.indexOf(state.node);
@@ -131626,6 +131637,26 @@ var measureTabSpot = (box, node, isStickyBot) => {
   const left = isStickyBot ? 0 : node.offsetLeft;
   return { left, right: box.offsetWidth - left - node.offsetWidth, boxWidth: box.offsetWidth };
 };
+var EDGES3 = ["left", "right"];
+function moveCapsule(capsule3, from, to, glide2) {
+  capsule3.style.left = `${to.left}px`;
+  capsule3.style.right = `${to.right}px`;
+  const rests = EDGES3.map((edge) => stopGlide(capsule3, edge));
+  if (from === null || reducedMotion()) return;
+  const by = [from.left - to.left, from.right + (to.boxWidth - from.boxWidth) - to.right];
+  const moving = rests.some((rest) => rest.offset !== 0);
+  if (!moving && (!glide2 || by.every((px) => px === 0))) return;
+  const ahead = by[0] + rests[0].offset < 0 ? "right" : "left";
+  EDGES3.forEach((edge, index) => {
+    glideHome(
+      capsule3,
+      by[index] + rests[index].offset,
+      edge === ahead ? SPRING_LEAD : SPRING_TRAIL,
+      (x) => ({ [edge]: `${to[edge] + x}px` }),
+      { velocity: rests[index].velocity, track: edge }
+    );
+  });
+}
 function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active, sides, side: side2, workspace, files = [], fileKey = null, customApp = void 0, pinnedApps = [], onCloseSideApp = null, hasSubjectDetails = true, canBrowse, reading, onView, actions, useBrowserPages }) {
   const browserId = browserOwner ?? bot?.id ?? subject;
   (0, import_react151.useSyncExternalStore)(subscribeSideApps, sideAppsVersion, sideAppsVersion);
@@ -131695,6 +131726,10 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
     isStickyBot.current = sticky;
     syncObserved();
     if (!node) {
+      for (const edge of EDGES3) {
+        const { offset } = stopGlide(capsule3, edge);
+        if (offset !== 0 && spot.current !== null) capsule3.style[edge] = `${spot.current[edge] + offset}px`;
+      }
       capsule3.style.opacity = "0";
       spot.current = null;
       syncStripOverflow(box);
@@ -131704,18 +131739,9 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
     else node.scrollIntoView?.({ block: "nearest", inline: "nearest" });
     syncStripOverflow(box);
     const to = measureTabSpot(box, node, sticky);
-    const rawFrom = spot.current;
-    const from = rawFrom === null ? null : { left: rawFrom.left, right: rawFrom.right + (to.boxWidth - rawFrom.boxWidth) };
-    spot.current = to;
     capsule3.style.opacity = sticky && (box.scrollLeft ?? 0) > 0 ? "0" : "1";
-    capsule3.style.left = `${to.left}px`;
-    capsule3.style.right = `${to.right}px`;
-    if (from === null || from.left === to.left && from.right === to.right || reducedMotion()) return void 0;
-    const ahead = to.left > from.left ? "right" : "left";
-    const behind = ahead === "right" ? "left" : "right";
-    for (const [edge, curve] of [[ahead, SPRING_LEAD], [behind, SPRING_TRAIL]]) {
-      glideHome(capsule3, from[edge] - to[edge], curve, (x) => ({ [edge]: `${to[edge] + x}px` }), { track: edge });
-    }
+    moveCapsule(capsule3, spot.current, to, true);
+    spot.current = to;
     return void 0;
   }, [view, active, side2, wsActive, fileKey, stripKey]);
   (0, import_react151.useEffect)(() => {
@@ -131726,9 +131752,9 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
       const node = under.current;
       const capsule3 = ind.current;
       if (!node?.isConnected || !capsule3 || spot.current === null) return;
-      spot.current = measureTabSpot(box, node, isStickyBot.current);
-      capsule3.style.left = `${spot.current.left}px`;
-      capsule3.style.right = `${spot.current.right}px`;
+      const to = measureTabSpot(box, node, isStickyBot.current);
+      moveCapsule(capsule3, spot.current, to, false);
+      spot.current = to;
       if (isStickyBot.current) capsule3.style.opacity = (box.scrollLeft ?? 0) > 0 ? "0" : "1";
     });
     const onScroll = () => {

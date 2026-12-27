@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import * as springs from '../src/client/springs.js'
 
-const { SPRING_LIST, SPRING_POP, SPRING_SLIDE, glideHome, liveSprings, springFrom } = springs
+const { SPRING_LIST, SPRING_POP, SPRING_SLIDE, glideHome, liveSprings, springFrom, stopGlide } = springs
 const curves = Object.entries(springs).filter(([name]) => name.startsWith('SPRING_'))
 
 test('every spring runs until it has settled, not until it first passes its target', () => {
@@ -69,4 +69,17 @@ test('a shifted value springs back to zero from where it is', (t) => {
   for (let now = 112; next && now < 2000; now += 16) { const fn = next; next = null; fn(now) }
   assert.equal(seen.at(-1), 0)
   assert.equal(live.isRunning(), false)
+})
+
+test('stopGlide hands a glide over once, so the next move does not count it twice', () => {
+  const node = { animate: frames => ({ frames, playState: 'running', currentTime: 0, cancel() { this.playState = 'idle' } }) }
+  const frame = y => ({ y })
+  const first = glideHome(node, 80, SPRING_LIST, frame, { track: 'drag' })
+  first.currentTime = 50
+  const { offset, velocity } = stopGlide(node, 'drag')
+  assert.ok(Math.abs(offset - 80 * (1 - SPRING_LIST.progress(50))) < 1e-9)
+  assert.ok(velocity < 0, 'it was on its way back')
+  assert.equal(first.playState, 'idle')
+  assert.deepEqual(stopGlide(node, 'drag'), { offset: 0, velocity: 0 })
+  assert.deepEqual(glideHome(node, 30, SPRING_LIST, frame, { track: 'drag' }).frames[0], { y: 30 })
 })
