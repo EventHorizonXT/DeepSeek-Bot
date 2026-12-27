@@ -211,7 +211,7 @@ export function apply(ctx) {
     store,
     foldWrites,
     onLiveValue: (value) => {
-      sessionQueues.set(value.sessionQueues)
+      if (value.sessionQueues !== undefined) sessionQueues.set(value.sessionQueues)
       if (value.userQuestions !== undefined) userQuestions.set(value.userQuestions)
     },
     onChatsRemoved: (gone) => { pruneRemovedChatDrafts(gone, questionDrafts) },
