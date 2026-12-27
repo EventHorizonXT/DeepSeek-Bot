@@ -953,17 +953,49 @@ export function install(rt) {
       setBoundedSessionMap(sessionWatchResetFloor, sessionId, { seq, tailLen })
     }
   }
+  const hasExternalRpcId = (source) => {
+    const rpcId = typeof source?.rpcId === 'string' ? source.rpcId : ''
+    return rpcId.startsWith('im:') || rpcId.startsWith('api:')
+  }
+  const externalViaOf = (post) => {
+    if (post?.via !== undefined) return post.via
+    if (hasExternalRpcId(post)) return post.rpcId.startsWith('api:') ? 'api' : 'im'
+    return undefined
+  }
   const isUntrustedEventSource = (source) => {
     if (!source || typeof source !== 'object') return false
     if (source.trust === 'external' || source.trust === 'external_untrusted') return true
-    if (source.role === 'event' && (source.trust !== 'internal' || source.via !== undefined || source.imOrigin !== undefined)) return true
-    if (source.silent === true && (source.contextId !== undefined || source.contextClaimId !== undefined) && (source.trust !== 'internal' || source.via !== undefined || source.imOrigin !== undefined)) return true
+    if (source.via !== undefined || source.imOrigin !== undefined || viaOf(source) !== undefined || hasExternalRpcId(source)) return true
+    if (source.role === 'event' && source.trust !== 'internal') return true
+    if (source.silent === true && (source.contextId !== undefined || source.contextClaimId !== undefined) && source.trust !== 'internal') return true
     return false
   }
   const isUntrustedRoomPost = (post) => {
     if (!post || typeof post !== 'object') return false
     if (post.trust === 'external' || post.trust === 'external_untrusted') return true
-    if ((post.eventSource === true || post.event === true) && (post.trust !== 'internal' || post.via !== undefined || post.imOrigin !== undefined)) return true
+    if (post.via !== undefined || post.imOrigin !== undefined || hasExternalRpcId(post) || isUntrustedEventSource(post.source)) return true
+    if ((post.eventSource === true || post.event === true) && post.trust !== 'internal') return true
+    return false
+  }
+  // Round isolation keeps untrusted Watch events and waking untrusted Bot posts in their
+  // own rounds while preserving `drainRoomInbox`'s IM origin state machine for IM user
+  // messages and allowing zero-wake visible `late`/`progress` Bot replies (already stamped
+  // `trust: 'external_untrusted'`) to land alongside queued IM prompts. Every IM/API user
+  // post still propagates `trust: 'external_untrusted'` through `roomPostTrust` -> `callIn`
+  // -> `slot.trust` -> `isUntrustedEventSource` -> `taintedSessionTurns` -> `postInRound` /
+  // `postToRoom`, so interleaved Owner messages can never launder IM/API-triggered Bot
+  // replies into `memory-review.js:groupBatch`.
+  const isIsolatedUntrustedRoundPost = (post) => {
+    if (!post || typeof post !== 'object') return false
+    if ((post.eventSource === true || post.event === true) && post.trust !== 'internal') return true
+    if (post.trust === 'external' || post.trust === 'external_untrusted') {
+      if (post.botId !== undefined
+        && (post.late === true || (post.progress === true && post.explicitDelegate !== true))
+        && (post.route === undefined || isVisibleRoute(post.route))) {
+        return false
+      }
+      return true
+    }
     return false
   }
   const roomPostTrust = post => (isUntrustedRoomPost(post) ? 'external_untrusted' : undefined)
@@ -992,15 +1024,6 @@ export function install(rt) {
     || source.retried === true
     || source.resumed === true
     || source.resumedUpstream === true
-  const hasExternalRpcId = (source) => {
-    const rpcId = typeof source?.rpcId === 'string' ? source.rpcId : ''
-    return rpcId.startsWith('im:') || rpcId.startsWith('api:')
-  }
-  const externalViaOf = (post) => {
-    if (post?.via !== undefined) return post.via
-    if (hasExternalRpcId(post)) return post.rpcId.startsWith('api:') ? 'api' : 'im'
-    return undefined
-  }
   const isTrustedOwnerSessionMessage = (source, content) => {
     if (!source || typeof source !== 'object') return false
     if (isUntrustedEventSource(source)) return false
@@ -9056,6 +9079,7 @@ export function install(rt) {
         // API Runs bind to DSH's user/message event. Leave those prompts queued
         // for their own turn instead of consuming them in an unrelated round.
         if (typeof message.source.rpcId === 'string' && message.source.rpcId.startsWith('api:')) return lines
+        if (message.source.trust === 'external' || message.source.trust === 'external_untrusted') return lines
         const content = Array.isArray(message.content) ? message.content : []
         const text = textOf(content)
         if (text === '' || content.some(block => block?.type !== 'text') || text.includes('dsh-session:')) return lines
@@ -9105,8 +9129,8 @@ export function install(rt) {
     || post?.event === true
     || post?.record?.eventSource === true
     || post?.record?.event === true
-    || isUntrustedRoomPost(post)
-    || isUntrustedRoomPost(post?.record)
+    || isIsolatedUntrustedRoundPost(post)
+    || isIsolatedUntrustedRoundPost(post?.record)
   const roundHasReferences = round => (round?.references?.length ?? 0) > 0 || round?.hasReferences === true
   const roundHasImages = round => round?.hasImages === true
   const canRoundAdmitNewUserLine = round => !round?.kickoff && !round?.eventSource && !round?.untrusted && !roundHasReferences(round) && !roundHasImages(round)
@@ -9288,14 +9312,15 @@ export function install(rt) {
           const invite = resolveUserInvite({ members, adminId: room.admin, mode: room.mode, mentions })
           const speakers = addressedMembers(invite, members)
           const note = mentions.all || mentions.found.length > 0 ? 'the user mentioned you' : 'new message from the user'
-          const lineVia = externalViaOf(line)
+          const linePost = rpcId === undefined ? line : { ...line, rpcId }
+          const lineVia = externalViaOf(linePost)
           callIn(round, speakers, note, undefined, {
             ordered: invite.ordered === true,
             inviteText: line.text ?? '',
             userOriginated: true,
             ...(line.schedule === true ? { schedule: true } : {}),
             ...(lineVia !== undefined ? { via: lineVia } : {}),
-            ...(roomPostTrust(line) ? { trust: 'external_untrusted' } : {}),
+            ...(roomPostTrust(linePost) ? { trust: 'external_untrusted' } : {}),
             ...(Number.isInteger(activeRecord?.seq) ? { ledgerDispatchSeq: activeRecord.seq } : {}),
           })
         } finally {
@@ -9447,7 +9472,7 @@ export function install(rt) {
           : classifyBotGroupSpeech({ resultRef: slot.resultRef, activeCallId: slot.workId, askedBy: slot.by })
         const claims = body !== '' && completedSession ? claimsOf(completedSession, body, worked, (slot.explicitCalls?.size ?? 0) > 0) : undefined
         const sid = completedSession?.id ?? room.sessions?.[member.id] ?? session.id
-        const turnTrust = isSessionTurnTainted(sid, finishedTurn) ? 'external_untrusted' : undefined
+        const turnTrust = (slot.trust === 'external_untrusted' || isSessionTurnTainted(sid, finishedTurn)) ? 'external_untrusted' : undefined
         const seq = postInRound(room, member, body, Date.now() - startedAt, claims, changes, route, presented, slot.explicitCalls, { ...(turnTrust ? { trust: turnTrust } : {}), trustResolved: true })
         posted.push(seq)
         if (!interim) externalResultSeq = seq
@@ -10126,7 +10151,7 @@ export function install(rt) {
         || post.goal !== undefined
         || post.eventSource === true
         || post.event === true
-        || isUntrustedRoomPost(post)
+        || isIsolatedUntrustedRoundPost(post)
         || post.images !== undefined
         || postHasReferences(post)
         || hasBlockingPendingLedgerHead(room, [post])
@@ -10553,7 +10578,7 @@ export function install(rt) {
       hasReferences: batch.some(postHasReferences),
       hasImages: batch.some(postHasImages),
       eventSource: batch.some(post => post?.eventSource === true || post?.event === true),
-      untrusted: batch.some(isUntrustedRoomPost),
+      untrusted: batch.some(isIsolatedUntrustedRoundPost),
       abort: controller,
       userIdentities: new Set(
         batch
@@ -10880,7 +10905,7 @@ export function install(rt) {
       ...(hasUserPost ? { userMessage: true } : {}),
       ...(kickoff ? { kickoff: true } : {}),
       ...(posts.some(post => post?.eventSource === true || post?.event === true) ? { eventSource: true } : {}),
-      ...(posts.some(isUntrustedRoomPost) ? { untrusted: true } : {}),
+      ...(posts.some(isIsolatedUntrustedRoundPost) ? { untrusted: true } : {}),
       ...(goalNudge ? { goalNudge: true } : {}),
       ...(goalResume ? { goalResume: true } : {}),
       ...(stoppedOnly ? { stoppedOnly: true } : {}),
