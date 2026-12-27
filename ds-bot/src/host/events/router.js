@@ -270,6 +270,12 @@ function normalizeWatchRecord(raw) {
   if (!enabled && status === 'active') status = raw.pauseReason ? 'paused' : 'disabled'
   const only = wordsOf(raw.only)
   const aside = cleanAside(raw.aside)
+  const pauseReason = typeof raw.pauseReason === 'string' && raw.pauseReason !== '' ? raw.pauseReason : null
+  const circuitBreakFromVersion = status === 'paused'
+    && Number.isInteger(raw.circuitBreakFromVersion)
+    && raw.circuitBreakFromVersion >= 1
+    ? raw.circuitBreakFromVersion
+    : null
   return {
     id: String(raw.id || newWatchId()),
     name: String(raw.name ?? '').trim().slice(0, 100) || `${kind} watch`,
@@ -286,7 +292,8 @@ function normalizeWatchRecord(raw) {
     ...(aside === undefined ? {} : { aside }),
     status,
     ...(status === 'claimed' && claimedDeliveryKey ? { claimedDeliveryKey } : {}),
-    pauseReason: typeof raw.pauseReason === 'string' && raw.pauseReason !== '' ? raw.pauseReason : null,
+    pauseReason,
+    ...(circuitBreakFromVersion !== null ? { circuitBreakFromVersion } : {}),
     lastCheckedAt: Number.isFinite(Number(raw.lastCheckedAt)) ? Number(raw.lastCheckedAt) : null,
     lastEventAt: Number.isFinite(Number(raw.lastEventAt)) ? Number(raw.lastEventAt) : null,
     lastError: typeof raw.lastError === 'string' && raw.lastError !== '' ? raw.lastError : null,
@@ -488,6 +495,22 @@ export function createEventRouter(rt, eventLedger, {
   const pauseOutcomeFor = (pauseReason) => (
     pauseReason === 'context_queue_full' ? 'paused_context_queue_full' : 'paused_rate_limit'
   )
+  const circuitBreakPriorVersion = (watch) => {
+    if (!watch || watch.status !== 'paused' || !CIRCUIT_BREAK_DLQ_REASONS.has(watch.pauseReason)) return null
+    if (Number.isInteger(watch.circuitBreakFromVersion) && watch.circuitBreakFromVersion >= 1) {
+      return watch.circuitBreakFromVersion
+    }
+    return Number.isInteger(watch.version) && watch.version > 1 ? watch.version - 1 : null
+  }
+  const hasBoundCircuitBreakDlq = (dKey) => Boolean(
+    dKey && deadLetters.some(d => d.deliveryKey === dKey && CIRCUIT_BREAK_DLQ_REASONS.has(d.pauseReason)),
+  )
+  const matchesCircuitBreakSourceVersion = (pausedWatch, itemVersion, itemDeliveryKey) => {
+    const priorVersion = circuitBreakPriorVersion(pausedWatch)
+    if (itemVersion === undefined || itemVersion === null || priorVersion === null) return true
+    if (itemVersion === priorVersion) return true
+    return itemVersion <= priorVersion && hasBoundCircuitBreakDlq(itemDeliveryKey)
+  }
   let quotaSeq = 0
   let quietTimer = null
   let disposed = false
@@ -1493,6 +1516,16 @@ export function createEventRouter(rt, eventLedger, {
 
     const name = String(input.name ?? existing?.name ?? '').trim().slice(0, 100) || `${kind} watch (${targetKey(target)})`
     const only = wordsOf(input.only ?? existing?.only)
+    const preservedCbFromVersion = (
+      status === 'paused'
+      && CIRCUIT_BREAK_DLQ_REASONS.has(pauseReason)
+      && existing
+      && targetKey(existing.target) === targetKey(target)
+    )
+      ? (Number.isInteger(existing.circuitBreakFromVersion) && existing.circuitBreakFromVersion >= 1
+        ? existing.circuitBreakFromVersion
+        : (Number.isInteger(existing.version) && existing.version > 1 ? existing.version - 1 : null))
+      : null
     const record = {
       id: existing?.id ?? (typeof input.id === 'string' && input.id.trim() !== '' ? input.id.trim() : newWatchId()),
       name,
@@ -1510,6 +1543,7 @@ export function createEventRouter(rt, eventLedger, {
       ...(existing?.aside === undefined || targetKey(existing.target) !== targetKey(target) ? {} : { aside: existing.aside }),
       status,
       pauseReason,
+      ...(preservedCbFromVersion !== null ? { circuitBreakFromVersion: preservedCbFromVersion } : {}),
       lastCheckedAt: existing?.lastCheckedAt ?? null,
       lastEventAt: existing?.lastEventAt ?? null,
       lastError,
@@ -1606,6 +1640,7 @@ export function createEventRouter(rt, eventLedger, {
       ...(nextEnabled ? { lastError: null } : {}),
     }
     delete nextWatch.claimedDeliveryKey
+    delete nextWatch.circuitBreakFromVersion
     if (released) delete nextWatch.duty
     const nextWatches = watches.slice()
     nextWatches[idx] = nextWatch
@@ -1673,6 +1708,7 @@ export function createEventRouter(rt, eventLedger, {
       updatedAt: nowMs,
     }
     delete nextWatch.claimedDeliveryKey
+    delete nextWatch.circuitBreakFromVersion
     if (released) delete nextWatch.duty
     const nextWatches = watches.slice()
     nextWatches[idx] = nextWatch
@@ -1900,9 +1936,6 @@ export function createEventRouter(rt, eventLedger, {
 
   function preservePendingBeforeCircuitBreakTransition(pausedWatch, { nowMs = Date.now(), token } = {}) {
     if (!pausedWatch || pausedWatch.status !== 'paused' || !CIRCUIT_BREAK_DLQ_REASONS.has(pausedWatch.pauseReason)) return new Set()
-    const priorVersion = Number.isInteger(pausedWatch.version) && pausedWatch.version > 1
-      ? pausedWatch.version - 1
-      : null
     const effectiveKeepKeys = new Set()
     for (const item of pendingDeliveries) {
       if (item.watchId !== pausedWatch.id) continue
@@ -1921,7 +1954,7 @@ export function createEventRouter(rt, eventLedger, {
       }
     }
     const isExcluded = dKey => Boolean(dKey && effectiveKeepKeys.has(dKey))
-    const matchesPriorVersion = ver => ver == null || priorVersion === null || ver === priorVersion
+    const matchesPriorVersion = (ver, dKey) => matchesCircuitBreakSourceVersion(pausedWatch, ver, dKey)
 
     const unpreservedCandidates = []
     const queuedDeferred = deferredQueue.get(pausedWatch.id)
@@ -1930,7 +1963,7 @@ export function createEventRouter(rt, eventLedger, {
     if (Array.isArray(queuedDeferred) && queuedDeferred.length > 0) {
       for (const item of queuedDeferred) {
         if (!item?.event?.id) continue
-        if (isExcluded(item.deliveryKey) || !matchesPriorVersion(item.watchVersion)) {
+        if (isExcluded(item.deliveryKey) || !matchesPriorVersion(item.watchVersion, item.deliveryKey)) {
           remainingDeferred.push(item)
           continue
         }
@@ -1946,7 +1979,9 @@ export function createEventRouter(rt, eventLedger, {
     const matchingCoalesceKeys = []
     for (const [key, entry] of coalesceMap.entries()) {
       if (entry.watchId !== pausedWatch.id) continue
-      if (isExcluded(entry.deliveryKey) || !matchesPriorVersion(entry.watchVersion)) continue
+      const entryMatches = matchesPriorVersion(entry.watchVersion, entry.deliveryKey)
+        || (Array.isArray(entry.folded) && entry.folded.some(f => matchesPriorVersion(entry.watchVersion, f?.deliveryKey)))
+      if (isExcluded(entry.deliveryKey) || !entryMatches) continue
       matchingCoalesceKeys.push([key, entry])
       for (const cand of coalesceEntryCandidates(entry)) {
         if (!isExcluded(cand.deliveryKey)) unpreservedCandidates.push(cand)
@@ -1955,7 +1990,9 @@ export function createEventRouter(rt, eventLedger, {
     const matchingCoalesceRetryKeys = []
     for (const [dKey, entry] of coalesceRetryMap.entries()) {
       if (entry.watchId !== pausedWatch.id) continue
-      if (isExcluded(dKey) || !matchesPriorVersion(entry.watchVersion)) continue
+      const entryMatches = matchesPriorVersion(entry.watchVersion, dKey)
+        || (Array.isArray(entry.folded) && entry.folded.some(f => matchesPriorVersion(entry.watchVersion, f?.deliveryKey)))
+      if (isExcluded(dKey) || !entryMatches) continue
       matchingCoalesceRetryKeys.push([dKey, entry])
       for (const cand of coalesceEntryCandidates(entry)) {
         if (!isExcluded(cand.deliveryKey)) unpreservedCandidates.push(cand)
@@ -1964,7 +2001,9 @@ export function createEventRouter(rt, eventLedger, {
     const preservedPendingKeys = new Set()
     for (const item of pendingDeliveries) {
       if (item.watchId !== pausedWatch.id) continue
-      if (isExcluded(item.deliveryKey) || !matchesPriorVersion(item.watchVersion)) continue
+      const itemMatches = matchesPriorVersion(item.watchVersion, item.deliveryKey)
+        || (Array.isArray(item.folded) && item.folded.some(f => matchesPriorVersion(item.watchVersion, f?.deliveryKey)))
+      if (isExcluded(item.deliveryKey) || !itemMatches) continue
       const leaderTerminal = Boolean(eventLedger.hasTerminalDecision?.(item.deliveryKey, {
         eventId: item.eventId,
         watchId: pausedWatch.id,
@@ -2066,15 +2105,24 @@ export function createEventRouter(rt, eventLedger, {
     const idx = watches.findIndex(w => w.id === id)
     if (idx === -1) return undefined
     const watch = watches[idx]
+    const nextStatus = status === 'error' ? 'error' : 'paused'
+    const nextPauseReason = String(pauseReason || 'paused').slice(0, 120)
+    const cbFromVersion = nextStatus === 'paused' && CIRCUIT_BREAK_DLQ_REASONS.has(nextPauseReason)
+      ? (Number.isInteger(watch.circuitBreakFromVersion) && watch.circuitBreakFromVersion >= 1
+        ? watch.circuitBreakFromVersion
+        : (watch.version ?? 1))
+      : null
     const nextWatch = {
       ...watch,
       enabled: false,
-      status: status === 'error' ? 'error' : 'paused',
-      pauseReason: String(pauseReason || 'paused').slice(0, 120),
+      status: nextStatus,
+      pauseReason: nextPauseReason,
+      ...(cbFromVersion !== null ? { circuitBreakFromVersion: cbFromVersion } : {}),
       ...(lastError !== undefined ? { lastError: lastError ? String(lastError).slice(0, 300) : null } : {}),
       version: (watch.version ?? 1) + 1,
       updatedAt: nowMs,
     }
+    if (cbFromVersion === null) delete nextWatch.circuitBreakFromVersion
     delete nextWatch.claimedDeliveryKey
     const nextWatches = watches.slice()
     nextWatches[idx] = nextWatch
@@ -2414,6 +2462,7 @@ export function createEventRouter(rt, eventLedger, {
       pauseReason: null,
       updatedAt: nowMs,
     }
+    delete nextWatch.circuitBreakFromVersion
     const nextWatches = watches.slice()
     nextWatches[idx] = nextWatch
     // Promote ONLY the claimed deliveryKey to `immediate` before persisting `watches.json`
@@ -2449,6 +2498,7 @@ export function createEventRouter(rt, eventLedger, {
       updatedAt: nowMs,
     }
     delete nextWatch.claimedDeliveryKey
+    delete nextWatch.circuitBreakFromVersion
     const nextWatches = watches.slice()
     nextWatches[idx] = nextWatch
     // Persist terminal watch state BEFORE mutating memory or pruning pending so a crash or
@@ -2610,9 +2660,31 @@ export function createEventRouter(rt, eventLedger, {
         continue
       }
       const hasAccepted = preserveAccepted && hasDeliveryAttemptOrReceipt(item)
-      if (isKeptKey(item.deliveryKey) || hasAccepted) {
-        if (hasAccepted) keptAcceptedKeys.add(item.deliveryKey)
-        if ((promoteKeptToImmediate || hasAccepted) && item.kind !== 'immediate') {
+      const hasUnsettledCbDlq = preserveAccepted && (
+        (hasBoundCircuitBreakDlq(item.deliveryKey) && !eventLedger.hasTerminalDecision?.(item.deliveryKey, {
+          eventId: item.eventId,
+          watchId: item.watchId,
+          targetKey: item.targetKey,
+          privateBotId: item.privateBotId ?? undefined,
+          nowMs,
+        }))
+        || (Array.isArray(item.folded) && item.folded.some(prevItem => (
+          prevItem?.eventId
+          && prevItem?.deliveryKey
+          && hasBoundCircuitBreakDlq(prevItem.deliveryKey)
+          && !eventLedger.hasTerminalDecision?.(prevItem.deliveryKey, {
+            eventId: prevItem.eventId,
+            watchId: item.watchId,
+            targetKey: item.targetKey,
+            privateBotId: prevItem.privateBotId ?? undefined,
+            nowMs,
+            includeFolded: false,
+          })
+        )))
+      )
+      if (isKeptKey(item.deliveryKey) || hasAccepted || hasUnsettledCbDlq) {
+        if (hasAccepted || hasUnsettledCbDlq) keptAcceptedKeys.add(item.deliveryKey)
+        if ((promoteKeptToImmediate || hasAccepted || hasUnsettledCbDlq) && item.kind !== 'immediate') {
           const promoted = { ...item, kind: 'immediate', dueAt: nowMs, updatedAt: nowMs }
           delete promoted.coalesceKey
           next.push(promoted)
@@ -2697,6 +2769,7 @@ export function createEventRouter(rt, eventLedger, {
           updatedAt: now,
         }
         delete next.claimedDeliveryKey
+        delete next.circuitBreakFromVersion
         return next
       }
       return w
@@ -4174,7 +4247,7 @@ export function createEventRouter(rt, eventLedger, {
             && !claimedByOther
             && live.status === 'paused'
             && CIRCUIT_BREAK_DLQ_REASONS.has(live.pauseReason)
-            && (expectedVersion === undefined || expectedVersion === null || live.version === expectedVersion + 1),
+            && matchesCircuitBreakSourceVersion(live, expectedVersion, dKey),
           )
           if (isCircuitBroken) {
             const pauseReason = live.pauseReason
@@ -4905,7 +4978,7 @@ export function createEventRouter(rt, eventLedger, {
           }
           if (
             isCircuitBroken
-            && (item.watchVersion == null || liveWatch.version === item.watchVersion + 1)
+            && matchesCircuitBreakSourceVersion(liveWatch, item.watchVersion, dKey)
           ) {
             cbItems.push(item)
           } else {
@@ -5459,7 +5532,7 @@ export function createEventRouter(rt, eventLedger, {
           liveWatch
           && liveWatch.status === 'paused'
           && CIRCUIT_BREAK_DLQ_REASONS.has(liveWatch.pauseReason)
-          && (entry.watchVersion == null || liveWatch.version === entry.watchVersion + 1)
+          && matchesCircuitBreakSourceVersion(liveWatch, entry.watchVersion, dKey)
         ) {
           const pauseReason = liveWatch.pauseReason
           const detail = liveWatch.lastError || `Watch paused (${pauseReason})`
@@ -6490,6 +6563,8 @@ export function createEventRouter(rt, eventLedger, {
         mode: entry.mode ?? 'wake',
         target: entry.target ?? null,
         isVirtual: Boolean(entry.isVirtual),
+        ...(entry.isPrimaryWatch === true ? { isPrimaryWatch: true } : {}),
+        ...(entry.onlyFiltered === true ? { onlyFiltered: true } : {}),
         ...(entry.isVirtual ? { virtualWatch: buildDirectVirtualWatch(event, entry) } : {}),
         targetKey: entry.targetKey ?? targetKey(entry.target),
         privateBotId: priv ?? null,
@@ -6722,6 +6797,151 @@ export function createEventRouter(rt, eventLedger, {
       return { watchId: entry.watchId, ...(entry.isPrimaryWatch ? {} : { subId: entry.watchId }), outcome: 'denied_source_scope', denied: true, targetKey: tKey }
     }
 
+    // Recovery / post-resume handling for an unfinished `only`-filtered primary trailing entry
+    // persisted by `onPausedTrailingEvent`: re-evaluate `getsThrough(liveWatch.only, event)`
+    // whenever the watch is still paused or resumed on the same target so a crash or write error
+    // between `recordEvent` and `recordAside` never drops `watch.aside` or suppresses delivery
+    // when the user removed/broadened `only` before resuming.
+    if (
+      entry.onlyFiltered === true
+      && liveWatch
+      && !targetMismatch
+      && !claimedByOther
+      && (liveWatch.status === 'paused' || (liveWatch.enabled && liveWatch.status === 'active'))
+    ) {
+      const reconciled = await reconcilePlanEntryIfAlreadyAccepted(event, entry, {
+        dKey,
+        tKey,
+        priv,
+        liveWatch,
+        nowMs,
+        activeToken,
+      })
+      if (reconciled) return reconciled
+      const accessOnly = canWatchReceiveEvent(rt, liveWatch, event)
+      if (!accessOnly.allowed) {
+        await eventLedger.recordDecision({
+          eventId: event.id,
+          deliveryKey: dKey,
+          watchId: liveWatch.id,
+          subId: liveWatch.id,
+          outcome: 'denied_source_scope',
+          reason: accessOnly.reason,
+          target: liveWatch.target,
+        }, { privateBotId: priv, nowMs })
+        removePending(dKey, activeToken)
+        return {
+          watchId: liveWatch.id,
+          ...(entry.isPrimaryWatch ? {} : { subId: liveWatch.id }),
+          outcome: 'denied_source_scope',
+          denied: true,
+          reason: accessOnly.reason,
+          targetKey: tKey,
+        }
+      }
+      if (!getsThrough(liveWatch.only, event)) {
+        try {
+          recordAside(liveWatch.id, event, { token: activeToken, throwOnError: true })
+        } catch (asideErr) {
+          if (asideErr?.code === 'ELOCKLOST' || asideErr?.code === 'bot/read-only' || !isTokenValid(activeToken)) {
+            return {
+              watchId: liveWatch.id,
+              ...(entry.isPrimaryWatch ? {} : { subId: liveWatch.id }),
+              outcome: 'aborted_lease_lost',
+              skipped: true,
+              targetKey: tKey,
+            }
+          }
+          rt.warn?.('ds-bot: failed to persist aside for only-filtered recovery entry %s: %s', dKey, asideErr?.message ?? asideErr)
+          return {
+            watchId: liveWatch.id,
+            ...(entry.isPrimaryWatch ? {} : { subId: liveWatch.id }),
+            outcome: 'filtered_only',
+            bookkeepingComplete: false,
+            targetKey: tKey,
+          }
+        }
+        try {
+          await eventLedger.recordDecision({
+            eventId: event.id,
+            deliveryKey: dKey,
+            watchId: liveWatch.id,
+            subId: liveWatch.id,
+            outcome: 'filtered_only',
+            reason: 'Held back by watch only filter',
+            target: liveWatch.target,
+          }, { privateBotId: priv, nowMs })
+        } catch (decErr) {
+          if (decErr?.code === 'ELOCKLOST' || decErr?.code === 'bot/read-only' || !isTokenValid(activeToken)) {
+            return {
+              watchId: liveWatch.id,
+              ...(entry.isPrimaryWatch ? {} : { subId: liveWatch.id }),
+              outcome: 'aborted_lease_lost',
+              skipped: true,
+              targetKey: tKey,
+            }
+          }
+          rt.warn?.('ds-bot: failed to record filtered_only decision for %s: %s', dKey, decErr?.message ?? decErr)
+          return {
+            watchId: liveWatch.id,
+            ...(entry.isPrimaryWatch ? {} : { subId: liveWatch.id }),
+            outcome: 'filtered_only',
+            bookkeepingComplete: false,
+            targetKey: tKey,
+          }
+        }
+        try {
+          removePending(dKey, activeToken)
+        } catch (remErr) {
+          if (remErr?.code !== 'ELOCKLOST' && remErr?.code !== 'bot/read-only' && isTokenValid(activeToken)) {
+            rt.warn?.('ds-bot: failed to remove pending entry %s after filtered_only recovery: %s', dKey, remErr?.message ?? remErr)
+          }
+        }
+        return {
+          watchId: liveWatch.id,
+          ...(entry.isPrimaryWatch ? {} : { subId: liveWatch.id }),
+          outcome: 'filtered_only',
+          targetKey: tKey,
+        }
+      }
+      // `only` was removed or broadened so the event now passes!
+      if (liveWatch.enabled && liveWatch.status === 'active') {
+        const res = await dispatchForWatch(event, liveWatch, {
+          privateBotId: priv,
+          nowMs,
+          isVirtual: false,
+          expectedVersion: liveWatch.version,
+          token: activeToken,
+        })
+        return {
+          watchId: liveWatch.id,
+          ...(entry.isPrimaryWatch ? {} : { subId: liveWatch.id }),
+          ...res,
+        }
+      }
+      if (liveWatch.status === 'paused' && liveWatch.pauseReason === 'causal_loop') {
+        await eventLedger.recordDecision({
+          eventId: event.id,
+          deliveryKey: dKey,
+          watchId: liveWatch.id,
+          subId: liveWatch.id,
+          outcome: 'blocked_causal_loop',
+          reason: liveWatch.lastError || 'Watch paused (causal_loop)',
+          target: liveWatch.target,
+        }, { privateBotId: priv, nowMs })
+        removePending(dKey, activeToken)
+        return {
+          watchId: liveWatch.id,
+          ...(entry.isPrimaryWatch ? {} : { subId: liveWatch.id }),
+          outcome: 'blocked_causal_loop',
+          pauseReason: 'causal_loop',
+          targetKey: tKey,
+        }
+      }
+      // If still circuit-paused (`rate_limit` / `context_queue_full`), fall through to `!eligible`
+      // where `isCircuitBroken` preserves it cleanly into DLQ using `circuitBreakFromVersion`.
+    }
+
     const eligible = Boolean(liveWatch && !versionMismatch && !targetMismatch && !claimedByOther && (
       (liveWatch.enabled && liveWatch.status === 'active')
       || claimedForThisKey
@@ -6747,7 +6967,7 @@ export function createEventRouter(rt, eventLedger, {
         && !claimedByOther
         && liveWatch.status === 'paused'
         && CIRCUIT_BREAK_DLQ_REASONS.has(liveWatch.pauseReason)
-        && (entry.watchVersion === undefined || entry.watchVersion === null || liveWatch.version === entry.watchVersion + 1),
+        && matchesCircuitBreakSourceVersion(liveWatch, entry.watchVersion, dKey),
       )
       if (isCircuitBroken) {
         const pauseReason = liveWatch.pauseReason

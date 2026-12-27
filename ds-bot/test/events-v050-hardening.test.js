@@ -7789,3 +7789,300 @@ test('PR4697-R16-4: mismatched markContextHandedOff preserves live claim flight 
     'leader skipped_stale_watch MUST NOT include distinct-outcome DLQ folded key in foldedDeliveryKeys',
   )
 })
+
+// =============================================================================
+// PR #4697 R17-1 (P1): onPausedTrailingEvent persists primaryPlanEntry even when
+// `!passesPrimaryOnly` so crash/error before recordAside recovers watch.aside +
+// filtered_only on BOTH cold-start recovery and post-resume acceptEvent dedupe
+// (and delivers if user removed/broadened `only` before resuming)
+// =============================================================================
+test('PR4697-R17-1: onPausedTrailingEvent persists onlyFiltered primaryPlanEntry so cold-start recovery and post-resume acceptEvent dedupe recover watch.aside or deliver when only is removed', async (t) => {
+  const h = createHost(t, { eventsConfig: { allowLoopbackHttp: true, recoveryRetryMs: 60_000 } })
+  await h.rt.load()
+  await h.rt.events.waitForRecovery()
+
+  const { baseUrl: ghR17Url } = await startHttpServer(t, (req, res) => {
+    const s = req.url ?? ''
+    if (s.includes('/pulls?state=open')) {
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end('[]')
+      return
+    }
+    const m = /\/pulls\/(\d+)$/.exec(s)
+    if (m) {
+      const n = Number(m[1])
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({
+        number: n,
+        title: n % 2 === 1 ? `urgent: PR #${n}` : `chore: PR #${n} filtered by only`,
+        state: 'closed',
+        merged: true,
+        draft: false,
+        html_url: `https://github.com/acme/r17-only/pull/${n}`,
+        user: { login: 'dev' },
+        head: { sha: `r17sha${n}` },
+      }))
+      return
+    }
+    res.writeHead(404)
+    res.end('{}')
+  })
+
+  const watchesPath = join(h.home, 'events', 'watches.json')
+  const origRecordAside = h.rt.events.router.recordAside
+  t.after(() => { h.rt.events.router.recordAside = origRecordAside })
+
+  async function setupFailedTrailingOnlyWatch(label, repoSlug, prOdd, prEven) {
+    const w = (await h.call('events-watch-save', {
+      watch: {
+        name: label,
+        kind: 'github',
+        target: { kind: 'bot', botId: 'b1' },
+        only: ['urgent'],
+        config: {
+          repo: `acme/${repoSlug}`,
+          apiBase: ghR17Url,
+          watch: ['pr_state'],
+          maxPrs: 10,
+          tokenSecret: '',
+          fastPath: { coalesceMs: 0, maxPerHour: 1 },
+        },
+      },
+    })).value.watch
+    await h.rt.events.acceptEvent({
+      source: { kind: 'github', id: w.id, name: w.name },
+      eventType: 'github.pr.updated',
+      summary: `urgent: exhaust quota ${label}`,
+      dedupeKey: `pr4697-r17-quota-${repoSlug}`,
+    }, { watch: h.rt.events.router.getWatch(w.id) })
+
+    const rtPath = join(h.home, 'events', 'runtime', `${w.id}.json`)
+    mkdirSync(join(h.home, 'events', 'runtime'), { recursive: true })
+    writeFileSync(rtPath, JSON.stringify({
+      baselined: true,
+      openPageTracked: true,
+      etags: {},
+      trackedPrs: {
+        [String(prOdd)]: { number: prOdd, title: `urgent: PR #${prOdd}`, state: 'open', merged: false, draft: false, headSha: `r17sha${prOdd}`, url: `https://github.com/acme/r17-only/pull/${prOdd}`, author: 'alice', actor: 'alice', trackedAt: 1000, onOpenPage: true },
+        [String(prEven)]: { number: prEven, title: `chore: PR #${prEven} filtered by only`, state: 'open', merged: false, draft: false, headSha: `r17sha${prEven}`, url: `https://github.com/acme/r17-only/pull/${prEven}`, author: 'bob', actor: 'bob', trackedAt: 1000, onOpenPage: true },
+      },
+    }, null, 2))
+
+    let failOnce = true
+    h.rt.events.router.recordAside = (wid, ev, opts) => {
+      if (wid === w.id && failOnce) {
+        failOnce = false
+        const backup = readFileSync(watchesPath, 'utf8')
+        rmSync(watchesPath, { recursive: true, force: true })
+        mkdirSync(watchesPath, { recursive: true })
+        try {
+          return origRecordAside(wid, ev, opts)
+        } finally {
+          rmSync(watchesPath, { recursive: true, force: true })
+          writeFileSync(watchesPath, backup)
+        }
+      }
+      return origRecordAside(wid, ev, opts)
+    }
+
+    const failedPoll = await h.rt.events.probes.pollWatch(w.id, { nowMs: Date.now() })
+    h.rt.events.router.recordAside = origRecordAside
+    assert.equal(failedPoll.ok, false, `${label}: pollWatch must fail when recordAside fails`)
+    assert.equal(h.rt.events.router.getWatch(w.id).status, 'paused', `${label}: watch paused on PR #${prOdd}`)
+    const evTrail = h.rt.events.ledger.listEvents({ limit: 100 }).find(e => e.watchId === w.id && e.summary?.includes(`PR #${prEven}`))
+    assert.ok(evTrail, `${label}: trailing PR #${prEven} must be recorded in ledger`)
+    assert.ok(
+      Array.isArray(evTrail.deliveryPlan) && evTrail.deliveryPlan.some(p => p.watchId === w.id && p.onlyFiltered === true),
+      `${label}: persisted deliveryPlan must include primary watch with onlyFiltered: true`,
+    )
+    assert.equal(
+      h.rt.events.ledger.readEvent(evTrail.id).decisions.some(d => d.watchId === w.id),
+      false,
+      `${label}: trailing PR #${prEven} must have no terminal decision yet`,
+    )
+    return { watch: w, evTrail }
+  }
+
+  // --- Subcase A: Cold-start recoverPendingDeliveries restores watch.aside + filtered_only ---
+  const { watch: wCold, evTrail: evCold } = await setupFailedTrailingOnlyWatch('R17 cold recovery only', 'r17-cold', 301, 302)
+  h.rt.events.router.reloadForLease(h.rt.events.leaseFence.sync())
+  const recCold = await h.rt.events.router.recoverPendingDeliveries()
+  assert.equal(recCold.deferred, 0)
+  assert.ok(
+    h.rt.events.router.getWatch(wCold.id)?.aside?.items?.some(it => it.title?.includes('PR #302')),
+    'cold-start recovery must restore PR #302 into watch.aside',
+  )
+  const coldDecs = h.rt.events.ledger.readEvent(evCold.id).decisions
+  assert.ok(coldDecs.some(d => d.watchId === wCold.id && d.outcome === 'filtered_only'), 'cold-start recovery must commit filtered_only')
+  assert.equal(coldDecs.some(d => d.outcome === 'no_match'), false, 'cold-start recovery must NEVER seal no_match')
+
+  // --- Subcase B: Resume keeping `only` -> next pollWatch hits acceptEvent dedupe -> restores watch.aside + filtered_only ---
+  const { watch: wKeep, evTrail: evKeep } = await setupFailedTrailingOnlyWatch('R17 resume keep only', 'r17-keep', 303, 304)
+  await h.call('events-watch-resume', { id: wKeep.id })
+  const followupsBeforeKeep = h.followups.length
+  const pollKeep = await h.rt.events.probes.pollWatch(wKeep.id, { nowMs: Date.now() })
+  assert.equal(pollKeep.ok, true)
+  assert.ok(
+    h.rt.events.router.getWatch(wKeep.id)?.aside?.items?.some(it => it.title?.includes('PR #304')),
+    'post-resume acceptEvent dedupe keeping only must restore PR #304 into watch.aside',
+  )
+  const keepDecs = h.rt.events.ledger.readEvent(evKeep.id).decisions
+  assert.ok(keepDecs.some(d => d.watchId === wKeep.id && d.outcome === 'filtered_only'))
+  assert.equal(keepDecs.some(d => d.outcome === 'no_match'), false)
+  assert.equal(
+    h.followups.slice(followupsBeforeKeep).some(f => JSON.stringify(f.msg ?? '').includes('PR #304')),
+    false,
+    'only-filtered PR #304 must not wake target when only is kept',
+  )
+
+  // --- Subcase C: Edit watch removing `only` + resume -> next pollWatch hits acceptEvent dedupe -> DELIVERS PR #306 ---
+  const { watch: wBroad, evTrail: evBroad } = await setupFailedTrailingOnlyWatch('R17 resume remove only', 'r17-broad', 305, 306)
+  await h.call('events-watch-save', { watch: { id: wBroad.id, only: [] } })
+  await h.call('events-watch-resume', { id: wBroad.id })
+  const followupsBeforeBroad = h.followups.length
+  const pollBroad = await h.rt.events.probes.pollWatch(wBroad.id, { nowMs: Date.now() })
+  assert.equal(pollBroad.ok, true)
+  const broadDecs = h.rt.events.ledger.readEvent(evBroad.id).decisions
+  assert.ok(
+    broadDecs.some(d => d.watchId === wBroad.id && d.outcome === 'delivered'),
+    'post-resume acceptEvent dedupe after removing `only` MUST deliver PR #306 instead of dropping as stale/no_match',
+  )
+  assert.equal(broadDecs.some(d => d.outcome === 'skipped_stale_watch' || d.outcome === 'no_match'), false)
+  assert.ok(
+    h.followups.slice(followupsBeforeBroad).some(f => JSON.stringify(f.msg ?? '').includes('PR #306')),
+    'target bot must receive PR #306 after only filter is removed before resume',
+  )
+})
+
+// =============================================================================
+// PR #4697 R17-2 (P2): preservePendingBeforeCircuitBreakTransition tracks
+// `circuitBreakFromVersion` so un-flushed pending entries survive repeated edits
+// and disable toggles while ledger writes transiently fail
+// =============================================================================
+test('PR4697-R17-2: circuitBreakFromVersion preserves un-flushed pending entries across double edits and toggleWatch(false) until terminal ledger decision commits', async (t) => {
+  const h = createHost(t, { eventsConfig: { recoveryRetryMs: 60_000 } })
+  await h.rt.load()
+  await h.rt.events.waitForRecovery()
+
+  const wDbl = (await h.call('events-watch-save', {
+    watch: {
+      name: 'R17 double-edit circuit-break watch',
+      kind: 'push',
+      mode: 'wake',
+      target: { kind: 'bot', botId: 'b1' },
+      config: { match: { sourceId: 'r17-dbl-cb' }, fastPath: { coalesceMs: 60_000, maxPerHour: 1 } },
+    },
+  })).value.watch
+  assert.equal(wDbl.version, 1)
+
+  // Event E0 consumes the 1/hr quota slot immediately via flushCoalesced
+  await h.rt.events.acceptEvent({
+    source: { kind: 'api', id: 'r17-dbl-cb', name: 'R17Dbl' },
+    eventType: 'alert',
+    entityKey: 'slot-0',
+    summary: 'Consume quota slot 0',
+    dedupeKey: 'pr4697-r17-dbl-e0',
+  })
+  await h.rt.events.router.flushCoalesced(`${wDbl.id}\u0000slot-0`)
+
+  // Buffer E1 (watchVersion: 1) in coalesceMap, and buffer E2 (watchVersion: 1) to trip rate_limit
+  const e1 = (await h.rt.events.acceptEvent({
+    source: { kind: 'api', id: 'r17-dbl-cb', name: 'R17Dbl' },
+    eventType: 'alert',
+    entityKey: 'buffered-e1',
+    summary: 'Buffered E1 awaiting ledger flush',
+    dedupeKey: 'pr4697-r17-dbl-e1',
+  })).event
+  const dkE1 = h.rt.events.router.deliveryKeyOf(e1.id, wDbl.id, 'bot:b1')
+
+  await h.rt.events.acceptEvent({
+    source: { kind: 'api', id: 'r17-dbl-cb', name: 'R17Dbl' },
+    eventType: 'alert',
+    entityKey: 'trip-e2',
+    summary: 'Trip rate_limit E2',
+    dedupeKey: 'pr4697-r17-dbl-e2',
+  })
+
+  // Fail recordDecision transiently for E1's paused_rate_limit so E1 stays in pendingDeliveries
+  let failE1Ledger = true
+  let e1FailCount = 0
+  const origRecordDecision = h.rt.events.ledger.recordDecision
+  h.rt.events.ledger.recordDecision = async (dec, opts) => {
+    if (failE1Ledger && dec?.deliveryKey === dkE1 && dec?.outcome === 'paused_rate_limit') {
+      e1FailCount += 1
+      throw Object.assign(new Error('transient ledger EIO on E1'), { code: 'EIO' })
+    }
+    return await origRecordDecision(dec, opts)
+  }
+  t.after(() => { h.rt.events.ledger.recordDecision = origRecordDecision })
+
+  // Flush E2 -> trips rate_limit -> pauseWatch bumps v1 -> v2 with circuitBreakFromVersion: 1
+  await h.rt.events.router.flushCoalesced(`${wDbl.id}\u0000trip-e2`)
+  assert.equal(await waitFor(() => e1FailCount >= 1), true, 'pauseWatch must attempt E1 ledger flush')
+  await Promise.resolve()
+
+  const wV2 = h.rt.events.router.getWatch(wDbl.id)
+  assert.equal(wV2.status, 'paused')
+  assert.equal(wV2.version, 2)
+  assert.equal(wV2.circuitBreakFromVersion, 1, 'pauseWatch must persist circuitBreakFromVersion = 1')
+  assert.ok(
+    h.rt.events.router.listPendingDeliveries().some(p => p.deliveryKey === dkE1),
+    'E1 must remain in pendingDeliveries after transient ledger failure',
+  )
+  assert.ok(
+    h.rt.events.router.listDeadLetters({ limit: 50 }).some(d => d.deliveryKey === dkE1),
+    'E1 DLQ copy must be persisted',
+  )
+
+  // Edit 1 while paused (v2 -> v3): circuitBreakFromVersion stays 1, E1 stays in pendingDeliveries!
+  const beforeEdit1 = e1FailCount
+  const wV3 = (await h.call('events-watch-save', {
+    watch: { id: wDbl.id, name: 'R17 double-edit v3' },
+  })).value.watch
+  assert.equal(await waitFor(() => e1FailCount > beforeEdit1), true, 'edit 1 must retry E1 ledger flush')
+  await Promise.resolve()
+  assert.equal(wV3.status, 'paused')
+  assert.equal(wV3.version, 3)
+  assert.equal(wV3.circuitBreakFromVersion, 1, 'edit 1 must preserve circuitBreakFromVersion = 1')
+  assert.ok(
+    h.rt.events.router.listPendingDeliveries().some(p => p.deliveryKey === dkE1),
+    'E1 must survive edit 1 (v2 -> v3) while ledger flush is still failing',
+  )
+
+  // Edit 2 while paused (v3 -> v4): priorVersion is STILL 1 (NOT v3 - 1 = 2!), so E1 survives!
+  const beforeEdit2 = e1FailCount
+  const wV4 = (await h.call('events-watch-save', {
+    watch: { id: wDbl.id, name: 'R17 double-edit v4' },
+  })).value.watch
+  assert.equal(await waitFor(() => e1FailCount > beforeEdit2), true, 'edit 2 must retry E1 ledger flush')
+  await Promise.resolve()
+  assert.equal(wV4.status, 'paused')
+  assert.equal(wV4.version, 4)
+  assert.equal(wV4.circuitBreakFromVersion, 1, 'edit 2 must preserve circuitBreakFromVersion = 1')
+  assert.ok(
+    h.rt.events.router.listPendingDeliveries().some(p => p.deliveryKey === dkE1),
+    'E1 must survive edit 2 (v3 -> v4) while ledger flush is still failing',
+  )
+
+  // Disable via toggleWatch(false) (v4 -> v5): E1 MUST STILL survive while ledger flush fails!
+  const beforeToggle = e1FailCount
+  await h.call('events-watch-toggle', { id: wDbl.id, enabled: false })
+  assert.equal(await waitFor(() => e1FailCount > beforeToggle), true, 'toggleWatch(false) must retry E1 ledger flush')
+  await Promise.resolve()
+  assert.equal(h.rt.events.router.getWatch(wDbl.id).status, 'disabled')
+  assert.equal(h.rt.events.router.getWatch(wDbl.id).circuitBreakFromVersion, undefined)
+  assert.ok(
+    h.rt.events.router.listPendingDeliveries().some(p => p.deliveryKey === dkE1),
+    'E1 must survive toggleWatch(false) after double edit until its terminal ledger decision commits',
+  )
+
+  // Now ledger recovers: recovery MUST commit terminal paused_rate_limit and clear E1 from pendingDeliveries!
+  failE1Ledger = false
+  const rec = await h.rt.events.router.recoverPendingDeliveries()
+  assert.equal(rec.deferred, 0)
+  assert.equal(h.rt.events.router.listPendingDeliveries().some(p => p.deliveryKey === dkE1), false)
+  assert.ok(
+    h.rt.events.ledger.readEvent(e1.id).decisions.some(d => d.deliveryKey === dkE1 && d.outcome === 'paused_rate_limit'),
+    'recovery must commit terminal paused_rate_limit decision for E1 once ledger recovers',
+  )
+})

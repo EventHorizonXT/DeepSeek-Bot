@@ -842,9 +842,16 @@ export function install(rt) {
         }
         const dKey = router.deliveryKeyOf(eventId, watchObj.id, tKey)
         const primaryExpectedVersion = watchObj.status === 'paused'
-          ? (Number.isInteger(watchObj.version) && watchObj.version > 1 ? watchObj.version - 1 : null)
+          ? (Number.isInteger(watchObj.circuitBreakFromVersion) && watchObj.circuitBreakFromVersion >= 1
+            ? watchObj.circuitBreakFromVersion
+            : (Number.isInteger(watchObj.version) && watchObj.version > 1 ? watchObj.version - 1 : null))
           : (watchObj.version ?? null)
-        const primaryPlanEntry = passesPrimaryOnly
+        // Always persist the primary watch in `deliveryPlan` even when `!passesPrimaryOnly`:
+        // if a crash or write error occurs between `recordEvent` and `recordAside`/`recordDecision`,
+        // both cold-start recovery and post-resume `acceptEvent` deduplication can re-evaluate
+        // `getsThrough(liveWatch.only, ev)` to restore `watch.aside` + `filtered_only` (or deliver
+        // if `only` was removed/broadened before resume) instead of sealing `no_match`.
+        const primaryPlanEntry = watchObj?.id
           ? {
               deliveryKey: dKey,
               watchId: watchObj.id,
@@ -855,6 +862,7 @@ export function install(rt) {
               isVirtual: false,
               privateBotId: privateBotId ?? null,
               isPrimaryWatch: true,
+              ...(!passesPrimaryOnly ? { onlyFiltered: true } : {}),
             }
           : null
         const fanoutPlan = router.planEventDeliveries(eventPreview, {
