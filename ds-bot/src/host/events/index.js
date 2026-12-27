@@ -113,6 +113,7 @@ export function install(rt) {
   const activeAgentSessions = new Set() // sessionIds currently in a non-terminal agent/status
   let recoveryInFlight = null
   let recoveryInFlightGen = null
+  let activeRecoveryExecution = null
   let recoveryRetryRequestedWhileInFlight = false
   let recoveredGeneration = null
   let recoveryRetryTimer = null
@@ -348,10 +349,10 @@ export function install(rt) {
     }
     if (!force && nextRecoveryRetryAt > Date.now()) return null
     clearRecoveryRetryTimer()
-    const prevRun = recoveryInFlight
+    const prevExec = activeRecoveryExecution
     const gen = token.generation
     let waitForPrev = Promise.resolve()
-    if (prevRun) {
+    if (prevExec) {
       const rawUnwind = Number(rt.config?.events?.staleRecoveryUnwindMs)
       const unwindMs = Number.isFinite(rawUnwind) && rawUnwind >= 10
         ? Math.round(rawUnwind)
@@ -379,7 +380,7 @@ export function install(rt) {
       }
       cancelStaleUnwindWait = cancelThisWait
       waitForPrev = Promise.race([
-        prevRun.catch(() => null),
+        prevExec.catch(() => null),
         unwindCap,
       ]).finally(() => {
         if (unwindTimer !== null) {
@@ -394,7 +395,16 @@ export function install(rt) {
         return { recovered: 0, pruned: 0, deferred: 0, remaining: 0 }
       }
       recoveryRetryRequestedWhileInFlight = false
-      const res = await router.recoverPendingDeliveries({ token })
+      const execPromise = Promise.resolve().then(() => router.recoverPendingDeliveries({ token }))
+      activeRecoveryExecution = execPromise
+      let res
+      try {
+        res = await execPromise
+      } finally {
+        if (activeRecoveryExecution === execPromise) {
+          activeRecoveryExecution = null
+        }
+      }
       if (effectDisposed || !leaseFence.isCurrent(token)) {
         return res ?? { recovered: 0, pruned: 0, deferred: 0, remaining: 0 }
       }
@@ -932,10 +942,13 @@ export function install(rt) {
             }
             if (Array.isArray(existingEv.deliveryPlan) && existingEv.deliveryPlan.length > 0) {
               const pendingList = router.listPendingDeliveries()
-              const scheduledKeys = new Set(pendingList.map(p => p.deliveryKey))
+              const scheduledKeys = new Set()
               for (const p of pendingList) {
-                if (Array.isArray(p.foldedDeliveryKeys)) {
-                  for (const fk of p.foldedDeliveryKeys) scheduledKeys.add(fk)
+                if (p.kind === 'coalescing' || p.kind === 'deferred') {
+                  if (p.deliveryKey) scheduledKeys.add(p.deliveryKey)
+                  if (Array.isArray(p.foldedDeliveryKeys)) {
+                    for (const fk of p.foldedDeliveryKeys) scheduledKeys.add(fk)
+                  }
                 }
               }
               const remainingFanout = existingEv.deliveryPlan.filter((entry) => {

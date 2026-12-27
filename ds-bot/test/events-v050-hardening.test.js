@@ -6345,3 +6345,379 @@ test('PR4697-R13-4: pollWatch trailingDeadLettered counts only actual DLQ writes
     'independent push watch must still receive trailing event filtered out by primary watch only keywords',
   )
 })
+
+// =============================================================================
+// PR #4697 R14-1 (P1 Helium): pauseWatch delayed settlePromise removes ONLY
+// pre-pause snapshot pending keys and NEVER wipes post-resume events E2
+// =============================================================================
+test('PR4697-R14-1: pauseWatch delayed settlePromise removes only pre-pause pending keys and never deletes post-resume coalesced/deferred events', async (t) => {
+  const h = createHost(t, { eventsConfig: { recoveryRetryMs: 60_000, quietDrainMs: 60_000 } })
+  await h.rt.load()
+  await h.rt.events.waitForRecovery()
+
+  // --- Subcase A: post-resume coalesced event E2 survives pauseWatch async ledger flush ---
+  const wCoal = (await h.call('events-watch-save', {
+    watch: {
+      name: 'R14 pause-resume coalesce race watch',
+      kind: 'push',
+      target: { kind: 'bot', botId: 'b1' },
+      config: { match: { sourceId: 'r14-pr-coal' }, fastPath: { coalesceMs: 60_000, maxPerHour: 10 } },
+    },
+  })).value.watch
+
+  const e1 = await h.rt.events.acceptEvent({
+    source: { kind: 'api', id: 'r14-pr-coal', name: 'R14PrCoal' },
+    eventType: 'alert',
+    entityKey: 'ent-pre-pause',
+    summary: 'Pre-pause E1',
+    dedupeKey: 'pr4697-r14-coal-e1',
+  })
+  const k1 = h.rt.events.router.deliveryKeyOf(e1.event.id, wCoal.id, 'bot:b1')
+
+  // Gate recordDecision for E1 so pauseWatch's settlePromise stays in flight during resumeWatch + E2!
+  const origRecordDecision = h.rt.events.ledger.recordDecision
+  let releaseE1Decision = null
+  const e1DecisionGate = new Promise((resolve) => { releaseE1Decision = resolve })
+  let e1DecisionEntered = false
+  h.rt.events.ledger.recordDecision = async (rec, opts) => {
+    if (rec?.deliveryKey === k1 && rec?.outcome === 'paused_rate_limit') {
+      e1DecisionEntered = true
+      await e1DecisionGate
+    }
+    return await origRecordDecision(rec, opts)
+  }
+
+  h.rt.events.router.pauseWatch(wCoal.id, 'rate_limit', { lastError: 'Rate limit exceeded' })
+  assert.equal(e1DecisionEntered, true)
+  assert.equal(h.rt.events.router.getWatch(wCoal.id).status, 'paused')
+
+  // Resume watch BEFORE E1's async ledger flush finishes, then enqueue brand-new event E2!
+  h.rt.events.router.resumeWatch(wCoal.id)
+  assert.equal(h.rt.events.router.getWatch(wCoal.id).status, 'active')
+  const e2 = await h.rt.events.acceptEvent({
+    source: { kind: 'api', id: 'r14-pr-coal', name: 'R14PrCoal' },
+    eventType: 'alert',
+    entityKey: 'ent-post-resume',
+    summary: 'Post-resume E2 that must survive pauseWatch settlePromise',
+    dedupeKey: 'pr4697-r14-coal-e2',
+  })
+  const k2 = h.rt.events.router.deliveryKeyOf(e2.event.id, wCoal.id, 'bot:b1')
+  assert.equal(h.rt.events.router.listPendingDeliveries().some(p => p.deliveryKey === k2), true)
+  assert.equal(h.rt.events.router.bufferStats().coalesceSize, 1)
+
+  // Release E1's ledger flush -> k1 must be removed, while k2 stays intact in pendingDeliveries AND coalesceMap!
+  releaseE1Decision()
+  h.rt.events.ledger.recordDecision = origRecordDecision
+  await waitFor(() => !h.rt.events.router.listPendingDeliveries().some(p => p.deliveryKey === k1))
+
+  assert.equal(
+    h.rt.events.router.listPendingDeliveries().some(p => p.deliveryKey === k2),
+    true,
+    'post-resume E2 must NOT be removed from pendingDeliveries when pauseWatch settlePromise finishes',
+  )
+  assert.equal(
+    h.rt.events.router.bufferStats().coalesceSize,
+    1,
+    'post-resume E2 coalesceMap entry and timer must remain intact',
+  )
+  const flushE2 = await h.rt.events.router.flushCoalesced(`${wCoal.id}\u0000ent-post-resume`)
+  assert.equal(flushE2?.outcome, 'delivered', 'post-resume E2 must flush and deliver cleanly')
+
+  // --- Subcase B: post-resume deferred event E3 survives pauseWatch async ledger flush ---
+  const nowDate = new Date()
+  const qH = nowDate.getUTCHours()
+  const pad2 = n => String(n).padStart(2, '0')
+  const qStart = `${pad2(qH)}:00`
+  const qEnd = `${pad2(qH)}:59`
+  const quietNow = Date.UTC(nowDate.getUTCFullYear(), nowDate.getUTCMonth(), nowDate.getUTCDate(), qH, 10)
+  const wDef = (await h.call('events-watch-save', {
+    watch: {
+      name: 'R14 pause-resume deferred race watch',
+      kind: 'push',
+      target: { kind: 'bot', botId: 'b1' },
+      config: {
+        match: { sourceId: 'r14-pr-def' },
+        fastPath: { coalesceMs: 0, maxPerHour: 10, quietHours: { start: qStart, end: qEnd, tz: 'UTC', action: 'defer' } },
+      },
+    },
+  })).value.watch
+
+  const eDef1 = await h.rt.events.acceptEvent({
+    source: { kind: 'api', id: 'r14-pr-def', name: 'R14PrDef' },
+    eventType: 'alert',
+    entityKey: 'def-pre-pause',
+    summary: 'Pre-pause deferred E1',
+    dedupeKey: 'pr4697-r14-def-e1',
+  }, { nowMs: quietNow })
+  const kDef1 = h.rt.events.router.deliveryKeyOf(eDef1.event.id, wDef.id, 'bot:b1')
+
+  let releaseDefDecision = null
+  const defDecisionGate = new Promise((resolve) => { releaseDefDecision = resolve })
+  h.rt.events.ledger.recordDecision = async (rec, opts) => {
+    if (rec?.deliveryKey === kDef1 && rec?.outcome === 'paused_rate_limit') {
+      await defDecisionGate
+    }
+    return await origRecordDecision(rec, opts)
+  }
+  h.rt.events.router.pauseWatch(wDef.id, 'rate_limit', { lastError: 'Rate limit exceeded', nowMs: quietNow + 1_000 })
+  h.rt.events.router.resumeWatch(wDef.id)
+  const eDef2 = await h.rt.events.acceptEvent({
+    source: { kind: 'api', id: 'r14-pr-def', name: 'R14PrDef' },
+    eventType: 'alert',
+    entityKey: 'def-post-resume',
+    summary: 'Post-resume deferred E2',
+    dedupeKey: 'pr4697-r14-def-e2',
+  }, { nowMs: quietNow + 2_000 })
+  const kDef2 = h.rt.events.router.deliveryKeyOf(eDef2.event.id, wDef.id, 'bot:b1')
+
+  releaseDefDecision()
+  h.rt.events.ledger.recordDecision = origRecordDecision
+  await waitFor(() => !h.rt.events.router.listPendingDeliveries().some(p => p.deliveryKey === kDef1))
+  assert.equal(h.rt.events.router.listPendingDeliveries().some(p => p.deliveryKey === kDef2), true)
+  assert.equal(h.rt.events.router.bufferStats().deferredItems, 1, 'post-resume deferredQueue item must survive pauseWatch settlePromise')
+})
+
+// =============================================================================
+// PR #4697 R14-2 (P2 Neon):
+//   (1) pollWatchdogInner resolves late-populated roomId & botId for room fencing;
+//   (2) schedulePendingRecovery keeps activeRecoveryExecution barrier across
+//       rapid multi-generation lease flapping (Gen 1 -> Gen 2 -> Gen 3).
+// =============================================================================
+test('PR4697-R14-2: pollWatchdogInner enforces late-resolved roomId/botId fencing and schedulePendingRecovery preserves unwind barrier across double lease flap', async (t) => {
+  const h = createHost(t, { eventsConfig: { staleRecoveryUnwindMs: 150, recoveryRetryMs: 60_000 } })
+  await h.rt.load()
+  await h.rt.events.waitForRecovery()
+
+  // --- (1) pollWatchdogInner late-resolved roomId & botId ---
+  // Create a room with only b2 as member (NOT b1!)
+  h.rt.state.rooms.rPriv = { id: 'rPriv', name: 'Private Room', members: ['b2'], sessionId: 'rPriv-sess' }
+  const origRoomOf = h.rt.roomOf
+  h.rt.roomOf = id => (id === 'rPriv' ? h.rt.state.rooms.rPriv : origRoomOf(id))
+
+  // Emit agent/status running BEFORE groupOwners registers the session -> info.roomId & info.botId are null
+  const t0 = Date.now()
+  h.rt.events.internal.onAgentStatus({ agent: { id: 'late-grp-sess' }, status: 'running', nowMs: t0 })
+  // Now populate groupOwners after activity was recorded
+  h.rt.groupOwners.set('late-grp-sess', { roomId: 'rPriv', botId: 'b2' })
+
+  const wNonMember = (await h.call('events-watch-save', {
+    watch: {
+      name: 'R14 watchdog non-member b1',
+      kind: 'watchdog',
+      target: { kind: 'bot', botId: 'b1' },
+      config: { staleAfterSec: 30, fastPath: { coalesceMs: 0 } },
+    },
+  })).value.watch
+  const wMember = (await h.call('events-watch-save', {
+    watch: {
+      name: 'R14 watchdog member b2',
+      kind: 'watchdog',
+      target: { kind: 'bot', botId: 'b2' },
+      config: { staleAfterSec: 30, fastPath: { coalesceMs: 0 } },
+    },
+  })).value.watch
+
+  const nonMemberPoll = await h.rt.events.internal.pollWatch(wNonMember.id, { nowMs: t0 + 60_000 })
+  assert.equal(nonMemberPoll.emitted, 0, 'non-member Bot watchdog MUST be fenced by late-resolved roomId')
+
+  const b2Before = h.followups.filter(f => f.sessionId === 'b2').length
+  const memberPoll = await h.rt.events.internal.pollWatch(wMember.id, { nowMs: t0 + 60_000 })
+  assert.equal(memberPoll.emitted, 1, 'member Bot watchdog must receive stalled event with late-resolved roomId/botId')
+  assert.equal(h.followups.filter(f => f.sessionId === 'b2').length - b2Before, 1)
+  const wdEv = h.rt.events.ledger.listEvents({ limit: 50 }).find(e => e.watchId === wMember.id && e.eventType === 'watchdog.stalled')
+  assert.equal(wdEv?.meta?.roomId, 'rPriv')
+  assert.equal(wdEv?.meta?.botId, 'b2')
+  h.rt.roomOf = origRoomOf
+
+  // --- (2) schedulePendingRecovery double lease flapping keeps exec1 unwind barrier ---
+  const wFlap = (await h.call('events-watch-save', {
+    watch: {
+      name: 'R14 double lease flap watch',
+      kind: 'push',
+      target: { kind: 'bot', botId: 'b1' },
+      config: { match: { sourceId: 'r14-flap' }, fastPath: { coalesceMs: 0 } },
+    },
+  })).value.watch
+  const evFlap = await h.rt.events.ledger.recordEvent({
+    source: { kind: 'api', id: 'r14-flap', name: 'R14Flap' },
+    trust: 'external_untrusted',
+    eventType: 'alert',
+    summary: 'Double lease flap pending item',
+    dedupeKey: 'pr4697-r14-flap-1',
+  })
+  const kFlap = h.rt.events.router.deliveryKeyOf(evFlap.id, wFlap.id, 'bot:b1')
+  writeFileSync(join(h.home, 'events', 'pending-deliveries.json'), JSON.stringify([{
+    deliveryKey: kFlap,
+    kind: 'immediate',
+    eventId: evFlap.id,
+    event: evFlap,
+    watchId: wFlap.id,
+    watchVersion: wFlap.version,
+    mode: 'wake',
+    target: wFlap.target,
+    targetKey: 'bot:b1',
+    isVirtual: false,
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+  }], null, 2))
+
+  let queryCount = 0
+  let releaseGen1 = null
+  const gen1Started = new Promise((resolve) => {
+    const origQuery = h.rt.queryDeliveryStatus
+    h.rt.queryDeliveryStatus = async () => {
+      queryCount += 1
+      if (queryCount === 1) {
+        resolve()
+        return await new Promise((r) => { releaseGen1 = r })
+      }
+      return { status: 'not_found', consumed: false }
+    }
+    t.after(() => { h.rt.queryDeliveryStatus = origQuery })
+  })
+
+  // Gen 1 takeover starts exec1 and blocks in queryDeliveryStatus
+  h.rt.events.syncLease({ forceReload: true })
+  await gen1Started
+  assert.equal(queryCount, 1)
+
+  // Rapid double lease flap: Gen 2 then immediately Gen 3 while exec1 is STILL blocked!
+  h.rt.events.syncLease({ forceReload: true })
+  h.rt.events.syncLease({ forceReload: true })
+  // Yield microtasks & a short 25ms slice (< 150ms unwind cap): Gen 3 MUST still wait on exec1!
+  await delay(25)
+  assert.equal(queryCount, 1, 'Gen 3 must still race against active exec1 rather than bypassed Gen 2 waiter')
+
+  // Release exec1 -> Gen 3 immediately proceeds and delivers kFlap!
+  releaseGen1({ status: 'not_found', consumed: false })
+  await h.rt.events.waitForRecovery()
+  assert.equal(queryCount >= 2, true, 'Gen 3 recovery must proceed immediately once exec1 settles')
+  assert.equal(h.rt.events.router.listPendingDeliveries().some(p => p.deliveryKey === kFlap), false)
+})
+
+// =============================================================================
+// PR #4697 R14-3 (P2 Neon + P2 Helium):
+//   (1) onPausedTrailingEvent dedupe recovery resumes non-in-flight `immediate`
+//       fan-out entries (aligned with acceptEvent's scheduledKeys);
+//   (2) writeJsonAtomic propagates real directory durability errors rather than
+//       swallowing them (verified via syncDirSync contract).
+// =============================================================================
+test('PR4697-R14-3: onPausedTrailingEvent dedupe recovery resumes unfinished immediate fan-out entries and writeJsonAtomic succeeds cleanly with strict syncDirSync', async (t) => {
+  const h = createHost(t, { eventsConfig: { allowLoopbackHttp: true, recoveryRetryMs: 60_000 } })
+  await h.rt.load()
+  await h.rt.events.waitForRecovery()
+
+  const { baseUrl: ghR14Url } = await startHttpServer(t, (req, res) => {
+    const s = req.url ?? ''
+    if (s.includes('/pulls?state=open')) {
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end('[]')
+      return
+    }
+    const m = /\/pulls\/(\d+)$/.exec(s)
+    if (m) {
+      const n = Number(m[1])
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({
+        number: n,
+        title: `PR ${n}`,
+        state: 'closed',
+        merged: true,
+        draft: false,
+        html_url: `https://github.com/acme/r14-dedupe/pull/${n}`,
+        user: { login: 'dev' },
+        head: { sha: `r14s${n}` },
+      }))
+      return
+    }
+    res.writeHead(404)
+    res.end('{}')
+  })
+
+  const wSrc = (await h.call('events-watch-save', {
+    watch: {
+      name: 'R14 GH source watch',
+      kind: 'github',
+      target: { kind: 'bot', botId: 'b1' },
+      config: {
+        repo: 'acme/r14-dedupe',
+        apiBase: ghR14Url,
+        watch: ['pr_state'],
+        maxPrs: 10,
+        tokenSecret: '',
+        fastPath: { coalesceMs: 0, maxPerHour: 1 },
+      },
+    },
+  })).value.watch
+  const wFan = (await h.call('events-watch-save', {
+    watch: {
+      name: 'R14 secondary push fanout',
+      kind: 'push',
+      target: { kind: 'bot', botId: 'b2' },
+      config: { match: { sourceKind: 'github', sourceId: wSrc.id }, fastPath: { coalesceMs: 0 } },
+    },
+  })).value.watch
+
+  const rtPath = join(h.home, 'events', 'runtime', `${wSrc.id}.json`)
+  mkdirSync(join(h.home, 'events', 'runtime'), { recursive: true })
+  const seed = JSON.stringify({
+    baselined: true,
+    openPageTracked: true,
+    etags: {},
+    trackedPrs: {
+      '70': { number: 70, title: 'PR 70', state: 'open', merged: false, draft: false, headSha: 'r14s70', url: 'https://github.com/acme/r14-dedupe/pull/70', author: 'alice', actor: 'alice', trackedAt: 1000, onOpenPage: true },
+      '71': { number: 71, title: 'PR 71', state: 'open', merged: false, draft: false, headSha: 'r14s71', url: 'https://github.com/acme/r14-dedupe/pull/71', author: 'bob', actor: 'bob', trackedAt: 1000, onOpenPage: true },
+      '72': { number: 72, title: 'PR 72', state: 'open', merged: false, draft: false, headSha: 'r14s72', url: 'https://github.com/acme/r14-dedupe/pull/72', author: 'carol', actor: 'carol', trackedAt: 1000, onOpenPage: true },
+    },
+  }, null, 2)
+  writeFileSync(rtPath, seed)
+
+  // First poll: force wFan delivery of trailing PR #72 to defer as non-in-flight `kind: 'immediate'` pending
+  const origQuery = h.rt.queryDeliveryStatus
+  h.rt.queryDeliveryStatus = async (sid) => (sid === 'b2' ? { status: 'claimed', consumed: false } : { status: 'not_found', consumed: false })
+  await h.rt.events.probes.pollWatch(wSrc.id, { nowMs: Date.now() })
+  h.rt.queryDeliveryStatus = origQuery
+
+  const fanPending = h.rt.events.router.listPendingDeliveries().find(p => p.watchId === wFan.id)
+  assert.ok(fanPending && fanPending.kind === 'immediate', 'wFan trailing entry must be staged as non-in-flight immediate pending')
+  assert.equal(h.followups.filter(f => f.sessionId === 'b2' && JSON.stringify(f.msg).includes('PR #72')).length, 0)
+
+  // Now simulate idempotent retry of the poll (resume wSrc, restore seed, consume 1/hr quota on PR 70, trip on PR 71,
+  // and hit guardRes.deduplicated === true on trailing PR #72):
+  // PR #72's unfinished `kind: 'immediate'` fan-out entry MUST resume immediately instead of being skipped!
+  h.rt.events.router.resumeWatch(wSrc.id)
+  writeFileSync(rtPath, seed)
+  await h.rt.events.acceptEvent({
+    source: { kind: 'github', id: wSrc.id, name: wSrc.name },
+    eventType: 'github.pr.updated',
+    summary: 'Quota refill consumer for retry',
+    dedupeKey: 'pr4697-r14-quota-refill',
+  }, { watch: h.rt.events.router.getWatch(wSrc.id) })
+  // Poll with PR 69 triggering rate_limit pause FIRST (integer key '69' < '72') and PR 72 hitting
+  // onPausedTrailingEvent's guardRes.deduplicated branch SECOND!
+  writeFileSync(rtPath, JSON.stringify({
+    baselined: true,
+    openPageTracked: true,
+    etags: {},
+    trackedPrs: {
+      '69': { number: 69, title: 'PR 69', state: 'open', merged: false, draft: false, headSha: 'r14s69', url: 'https://github.com/acme/r14-dedupe/pull/69', author: 'dave', actor: 'dave', trackedAt: 1000, onOpenPage: true },
+      '72': { number: 72, title: 'PR 72', state: 'open', merged: false, draft: false, headSha: 'r14s72', url: 'https://github.com/acme/r14-dedupe/pull/72', author: 'carol', actor: 'carol', trackedAt: 1000, onOpenPage: true },
+    },
+  }, null, 2))
+  await h.rt.events.probes.pollWatch(wSrc.id, { nowMs: Date.now() })
+  assert.equal(h.rt.events.router.getWatch(wSrc.id).status, 'paused', 'PR #69 must trip rate_limit before trailing PR #72 runs')
+  assert.ok(
+    h.rt.events.router.listDeadLetters({ limit: 50 }).some(d => d.watchId === wSrc.id && d.summary.includes('PR #69')),
+    'PR #69 must be the rate-limit trigger',
+  )
+  assert.equal(
+    h.followups.filter(f => f.sessionId === 'b2' && JSON.stringify(f.msg).includes('PR #72')).length,
+    1,
+    'onPausedTrailingEvent dedupe retry must immediately resume non-in-flight immediate fan-out entry',
+  )
+
+  // Verify writeJsonAtomic succeeds cleanly with strict syncDirSync propagation
+  const outFile = join(h.home, 'events', 'r14-atomic-ok.json')
+  writeJsonAtomic(h.rt, outFile, { ok: true })
+  assert.deepEqual(JSON.parse(readFileSync(outFile, 'utf8')), { ok: true })
+})

@@ -1149,18 +1149,19 @@ export function createInternalWatchRunner(rt, router, { leaseFence, onEvent, get
     if (!cfg.workRef && !cfg.workId) {
       for (const [sessionId, info] of Array.from(activeSessions.entries())) {
         if (!isTokenValid(token) || !router.isWatchCurrent(watchObj.id, startVersion)) break
-        const resolvedRoomId = info.roomId ?? rt.groupOwners?.get(sessionId)?.roomId ?? rt.roomOwners?.get?.(sessionId) ?? null
-        if ((info.botId && typeof rt.botOf === 'function' && !rt.botOf(info.botId))
+        const resolvedBotId = info.botId ?? rt.selfOf?.(sessionId) ?? rt.chatOwners?.get?.(sessionId) ?? rt.groupOwners?.get?.(sessionId)?.botId ?? null
+        const resolvedRoomId = info.roomId ?? rt.groupOwners?.get?.(sessionId)?.roomId ?? rt.roomOwners?.get?.(sessionId) ?? null
+        if ((resolvedBotId && typeof rt.botOf === 'function' && !rt.botOf(resolvedBotId))
           || (resolvedRoomId && typeof rt.roomOf === 'function' && !rt.roomOf(resolvedRoomId))) {
           activeSessions.delete(sessionId)
           sessionStatus.delete(sessionId)
           continue
         }
-        if (cfg.botId && info.botId !== cfg.botId) continue
-        const bot = info.botId ? rt.botOf?.(info.botId) : null
-        const sourceScope = info.roomId
-          ? { kind: 'room', roomId: info.roomId, ...(info.botId ? { botId: info.botId } : {}), ...(bot?.private ? { private: true } : {}) }
-          : { kind: 'bot', ...(info.botId ? { botId: info.botId } : {}), ...(bot?.private ? { private: true } : {}) }
+        if (cfg.botId && resolvedBotId !== cfg.botId) continue
+        const bot = resolvedBotId ? rt.botOf?.(resolvedBotId) : null
+        const sourceScope = resolvedRoomId
+          ? { kind: 'room', roomId: resolvedRoomId, ...(resolvedBotId ? { botId: resolvedBotId } : {}), ...(bot?.private ? { private: true } : {}) }
+          : { kind: 'bot', ...(resolvedBotId ? { botId: resolvedBotId } : {}), ...(bot?.private ? { private: true } : {}) }
         if (!canWatchReceiveEvent(rt, watchObj, { source: { kind: 'watchdog' }, trust: 'internal', sourceScope }).allowed) {
           continue
         }
@@ -1174,27 +1175,27 @@ export function createInternalWatchRunner(rt, router, { leaseFence, onEvent, get
         const stamp = String(info.lastActivityAt)
         if (alerted[key] === stamp) continue
         const elapsedSec = Math.round(elapsedMs / 1000)
-        const name = bot?.name ?? info.botId ?? sessionId
+        const name = bot?.name ?? resolvedBotId ?? sessionId
         await onEvent?.({
           watchId: watchObj.id,
           source: { kind: 'watchdog', id: watchObj.id, name: watchObj.name, actor: 'watchdog', actorTrusted: true },
           trust: 'internal',
           sourceScope,
-          threadKey: `watchdog:session:${info.botId ?? sessionId}`,
+          threadKey: `watchdog:session:${resolvedBotId ?? sessionId}`,
           entityKey: `watchdog:session:${sessionId}`,
           eventType: 'watchdog.stalled',
           dedupeKey: `watchdog:${watchObj.id}:session:${sessionId}:${stamp}`,
           title: `Watchdog: ${name} stalled`,
           summary: `${name} has had no turn progress for ${elapsedSec}s (threshold ${cfg.staleAfterSec}s)`,
           body: [
-            `Bot: ${name}${info.botId ? ` (${info.botId})` : ''}`,
+            `Bot: ${name}${resolvedBotId ? ` (${resolvedBotId})` : ''}`,
             `Session: ${sessionId}`,
             `Stalled for: ${elapsedSec}s (threshold ${cfg.staleAfterSec}s)`,
           ].join('\n'),
           meta: {
             kind: 'session',
-            botId: info.botId ?? null,
-            ...(info.roomId ? { roomId: info.roomId } : {}),
+            botId: resolvedBotId ?? null,
+            ...(resolvedRoomId ? { roomId: resolvedRoomId } : {}),
             sessionId,
             elapsedSec,
             staleAfterSec: cfg.staleAfterSec,

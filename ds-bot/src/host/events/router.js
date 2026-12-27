@@ -169,11 +169,10 @@ export function writeJsonAtomic(rt, path, data, { leaseFence, token } = {}) {
     try { unlinkSync(temp) } catch { /* best-effort */ }
     throw error
   }
-  try {
-    syncDirSync(parentDir)
-  } catch (error) {
-    rt.warn?.('ds-bot: events directory sync failed for %s: %s', parentDir, error?.message ?? error)
-  }
+  // `syncDirSync` already tolerates Windows and unsupported-fsync filesystems
+  // (`EINVAL`/`EISDIR`/`ENOTSUP`/`EOPNOTSUPP`/`ENOSYS`), while propagating real
+  // durability failures (`EIO`, `EROFS`, `EACCES`, `EBADF`, ...).
+  syncDirSync(parentDir)
 }
 
 function minutesInZone(ms, timeZone) {
@@ -2151,9 +2150,13 @@ export function createEventRouter(rt, eventLedger, {
       // pending entries for this watch (plus their folded items) so circuit breaking never
       // discards them without DLQ preservation, while fencing stale-version entries out of
       // `nextWatch`'s DLQ (recording `skipped_stale_watch` instead).
+      // Track the exact pre-pause `pendingDeliveries` keys to remove on flush settlement so
+      // an async flush finishing after `resumeWatch` can never delete newly arrived events.
+      const snapshotPendingKeysToRemove = new Set()
       for (const item of pendingDeliveries) {
         if (item.watchId !== nextWatch.id) continue
         if (isExcluded(item.deliveryKey)) continue
+        snapshotPendingKeysToRemove.add(item.deliveryKey)
         const isStaleVersion = item.watchVersion != null && item.watchVersion !== watch.version
         const dest = isStaleVersion ? staleCandidates : bufferedCandidates
         const leaderTerminal = Boolean(eventLedger.hasTerminalDecision?.(item.deliveryKey, {
@@ -2175,6 +2178,7 @@ export function createEventRouter(rt, eventLedger, {
         for (const prevItem of item.folded ?? []) {
           if (!prevItem?.eventId || !prevItem?.deliveryKey) continue
           if (isExcluded(prevItem.deliveryKey)) continue
+          snapshotPendingKeysToRemove.add(prevItem.deliveryKey)
           if (eventLedger.hasTerminalDecision?.(prevItem.deliveryKey, {
             eventId: prevItem.eventId,
             watchId: nextWatch.id,
@@ -2194,6 +2198,12 @@ export function createEventRouter(rt, eventLedger, {
             target: item.target ?? null,
           })
         }
+      }
+      for (const cand of bufferedCandidates) {
+        if (cand?.deliveryKey && !isExcluded(cand.deliveryKey)) snapshotPendingKeysToRemove.add(cand.deliveryKey)
+      }
+      for (const cand of staleCandidates) {
+        if (cand?.deliveryKey && !isExcluded(cand.deliveryKey)) snapshotPendingKeysToRemove.add(cand.deliveryKey)
       }
       let dlqPreserved = true
       let cbDecisionFlush = null
@@ -2262,30 +2272,25 @@ export function createEventRouter(rt, eventLedger, {
           coalesceRetryMap.delete(dKey)
         }
         if (decisionFlushes.length > 0) {
-          const flushCandidateKeys = new Set()
-          for (const cand of bufferedCandidates) {
-            if (cand?.deliveryKey) flushCandidateKeys.add(cand.deliveryKey)
-          }
-          for (const cand of staleCandidates) {
-            if (cand?.deliveryKey) flushCandidateKeys.add(cand.deliveryKey)
-          }
-          // Defer clearing `pendingDeliveries` until all async ledger decisions commit so a
-          // transient ledger failure or mid-flush crash retains pending for recovery retry.
+          // Defer removing the exact pre-pause `pendingDeliveries` snapshot keys until all
+          // async ledger decisions commit, so a transient ledger failure or mid-flush crash
+          // retains pending for recovery retry while never touching newly arrived events if
+          // the watch is resumed before the ledger flush finishes.
           const settlePromise = Promise.all(decisionFlushes).then(() => {
             incompleteCircuitBreakWatches.delete(nextWatch.id)
-            if (isTokenValid(token)) {
+            if (isTokenValid(token) && snapshotPendingKeysToRemove.size > 0) {
               try {
-                clearPendingForWatch(nextWatch.id, { keepDeliveryKeys: effectiveKeepKeys, token })
+                removePendingKeys(snapshotPendingKeysToRemove, token)
               } catch (err) {
                 if (err?.code !== 'ELOCKLOST' && err?.code !== 'bot/read-only' && isTokenValid(token)) {
-                  rt.warn?.('ds-bot: failed to clear pending after pauseWatch: %s', err)
+                  rt.warn?.('ds-bot: failed to remove pending keys after pauseWatch: %s', err)
                 }
               }
             }
           }, (err) => {
             if (err?.code !== 'ELOCKLOST' && err?.code !== 'bot/read-only' && isTokenValid(token)) {
               incompleteCircuitBreakWatches.add(nextWatch.id)
-              for (const dKey of flushCandidateKeys) {
+              for (const dKey of snapshotPendingKeysToRemove) {
                 if (isExcluded(dKey)) continue
                 try {
                   promotePendingToImmediate(dKey, { nowMs: Date.now(), token, mode: nextWatch.mode, target: nextWatch.target })
@@ -2298,10 +2303,12 @@ export function createEventRouter(rt, eventLedger, {
           trackCircuitBreakFlush(nextWatch.id, settlePromise)
         } else {
           incompleteCircuitBreakWatches.delete(nextWatch.id)
-          try {
-            clearPendingForWatch(nextWatch.id, { keepDeliveryKeys: effectiveKeepKeys, token })
-          } catch (err) {
-            rt.warn?.('ds-bot: failed to clear pending after pauseWatch: %s', err)
+          if (snapshotPendingKeysToRemove.size > 0) {
+            try {
+              removePendingKeys(snapshotPendingKeysToRemove, token)
+            } catch (err) {
+              rt.warn?.('ds-bot: failed to remove pending keys after pauseWatch: %s', err)
+            }
           }
         }
       }
