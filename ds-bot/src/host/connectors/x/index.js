@@ -1907,6 +1907,8 @@ export function install(rt, host) {
 
     if (wantsManagedInstall && prevCommand !== undefined) {
       await savePatch({ command: undefined })
+      // Canceled before the installer started: the user's own path is still theirs.
+      if (canceled() && !disposed && myLifecycle === lifecycleEpoch && commandOf() === undefined) await savePatch({ command: prevCommand })
     }
     if (disposed || signal.aborted || myLifecycle !== lifecycleEpoch || canceled()) {
       throw Object.assign(new Error('X connector connect was canceled.'), { code: 'x/aborted' })

@@ -96039,7 +96039,7 @@ function AppTile({ app, connect, busy = false, onOpen, readOnly = false }) {
         "span",
         { className: "bt-app-text" },
         (0, import_react89.createElement)("span", { className: "bt-app-name" }, app.name),
-        status ? (0, import_react89.createElement)("span", { className: "bt-app-status", title: app.state === "error" ? status : void 0 }, status) : null
+        status ? (0, import_react89.createElement)("span", { className: "bt-app-status", title: app.error ? status : void 0 }, status) : null
       )
     ),
     end

@@ -79,7 +79,7 @@ function AppTile({ app, connect, busy = false, onOpen, readOnly = false }) {
       h(AppIcon, { app }),
       h('span', { className: 'bt-app-text' },
         h('span', { className: 'bt-app-name' }, app.name),
-        status ? h('span', { className: 'bt-app-status', title: app.state === 'error' ? status : undefined }, status) : null)),
+        status ? h('span', { className: 'bt-app-status', title: app.error ? status : undefined }, status) : null)),
     end)
 }
 

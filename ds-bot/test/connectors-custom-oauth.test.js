@@ -323,9 +323,9 @@ test('a sign-in started during Try again is not replaced by it', async (t) => {
   const load = rt.loadSecrets
   const waiting = Promise.withResolvers()
   const gate = Promise.withResolvers()
-  // Try again has forgotten the old error by the time it asks for the credential.
+  // Try again has replaced the old error by the time it asks for the credential.
   rt.loadSecrets = async (...args) => {
-    if (!rt.connectorsInternals.statuses.has(id)) { rt.loadSecrets = load; waiting.resolve(); await gate.promise }
+    if (rt.connectorsInternals.statuses.get(id)?.state === 'connecting') { rt.loadSecrets = load; waiting.resolve(); await gate.promise }
     return load(...args)
   }
   const retry = rt.connectorEndpoint('connector-retry', { id })

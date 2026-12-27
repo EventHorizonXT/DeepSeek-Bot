@@ -267,6 +267,34 @@ test('the same key sent again clears an old refusal of a running connector', asy
   assert.equal(request.status, 'connected', 'the Bot that asked for it hears about it')
 })
 
+test('Try again on a running connector is not ready before it has started over', async (t) => {
+  const { ctx, home, rt, mounts } = setup()
+  t.after(async () => { await ctx.dispose(); rmSync(home, { recursive: true, force: true, maxRetries: 5 }) })
+  await call(ctx, 'connector-connect', { id: 'amap', key: 'good-key' })
+  const { statuses } = rt.connectorsInternals
+  statuses.set('amap', { state: 'error', error: 'away', owner: 'refresh' })
+  const stateNow = async () => (await rt.connectorsView()).connectors.find(row => row.id === 'amap').state
+  const load = rt.loadSecrets
+  const waiting = Promise.withResolvers()
+  const gate = Promise.withResolvers()
+  rt.loadSecrets = async (...args) => {
+    if (statuses.get('amap')?.state !== 'error') { rt.loadSecrets = load; waiting.resolve(); await gate.promise }
+    return load(...args)
+  }
+  const retry = call(ctx, 'connector-retry', { id: 'amap' })
+  await waiting.promise
+  assert.equal(await stateNow(), 'connecting')
+  await call(ctx, 'connector-cancel', { id: 'amap' })
+  assert.equal(await stateNow(), 'error', 'a cancel puts back what was wrong')
+  gate.resolve()
+  await retry
+  assert.equal(await stateNow(), 'error')
+  assert.equal(mounts.length, 1)
+  await call(ctx, 'connector-retry', { id: 'amap' })
+  assert.equal(await stateNow(), 'ready')
+  assert.equal(mounts.length, 2)
+})
+
 test('a new key replaces one that was refused and connects at once', async (t) => {
   let down = true
   const { ctx, home, mounts } = setup({ fail: () => down })

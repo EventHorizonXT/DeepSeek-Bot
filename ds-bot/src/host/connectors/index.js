@@ -1196,13 +1196,13 @@ export function install(rt) {
     await rt.loadSecrets()
     if (isCatalogCapabilityCollision(id)) throw capabilityCollisionError(id)
     if (!matchesEntryIdentity(entry, entryFor(id))) throw new Error('No such connector')
+    forgetRetry(id)
     const currentStatus = statuses.get(id)
     const previousStatus = pendings.get(id)?.previousStatus
       ?? (currentStatus?.owner === 'refresh' ? currentStatus : undefined)
     if (pendings.has(id)) await endPending(id)
     if (isCatalogCapabilityCollision(id)) throw capabilityCollisionError(id)
     if (!matchesEntryIdentity(entry, entryFor(id))) throw new Error('No such connector')
-    retries.delete(id)
     const marker = { previousStatus, expectedEntry: entry }
     pendings.set(id, marker)
     statuses.set(id, { state: 'connecting', owner: 'sign-in' })
@@ -1808,6 +1808,14 @@ export function install(rt) {
 
   // The latest Try again of each connector; a cancel, a new sign-in or removal forgets it.
   const retries = new Map()
+  // One that has not reached the server yet leaves what it found.
+  const forgetRetry = (id) => {
+    const attempt = retries.get(id)
+    retries.delete(id)
+    if (attempt?.trying === undefined || statuses.get(id) !== attempt.trying) return
+    if (attempt.found === undefined) statuses.delete(id)
+    else statuses.set(id, attempt.found)
+  }
 
   const endpoints = {
     async 'connector-connect'(body) {
@@ -1822,7 +1830,7 @@ export function install(rt) {
         return connectorsView()
       }
       // What the user does now replaces a Try again that is still on its way.
-      retries.delete(entry.id)
+      forgetRetry(entry.id)
       const before = snapshot(entry.id)
       if (entry.auth.kind === 'none') {
         await saveState(entry.id, { connectedAt: Date.now() })
@@ -1890,6 +1898,7 @@ export function install(rt) {
       if (pendings.has(entry.id)) return connectorsView()
       // The sign-in may not have been found when the address was added: the server was away.
       const attempt = {}
+      forgetRetry(entry.id)
       retries.set(entry.id, attempt)
       const current = () => retries.get(entry.id) === attempt
       const unsigned = () => {
@@ -1914,17 +1923,20 @@ export function install(rt) {
           }
         }
         if (!current() || entryFor(entry.id) === undefined) return connectorsView()
-        statuses.delete(entry.id)
+        // Until it has started over, the connector is neither ready nor broken.
+        attempt.found = statuses.get(entry.id)
+        attempt.trying = { state: 'connecting', owner: 'mount' }
+        statuses.set(entry.id, attempt.trying)
         await rt.loadSecrets()
         await startOne(entry.id, current)
         return connectorsView()
       } finally {
-        if (current()) retries.delete(entry.id)
+        if (current()) forgetRetry(entry.id)
       }
     },
     async 'connector-cancel'(body) {
       const entry = known(body.id)
-      retries.delete(entry.id)
+      forgetRetry(entry.id)
       if (entry.id === 'x') {
         await xApi.cancel()
         return connectorsView()
@@ -1933,7 +1945,7 @@ export function install(rt) {
         mailApi.cancelSignIn({ url: body.url, read: body.read === true })
         return connectorsView()
       }
-      const previous = pendings.get(entry.id)?.previousStatus
+      const previous = pendings.get(entry.id)?.previousStatus ?? statuses.get(entry.id)
       const mount = mounts.get(entry.id)
       const next = !hasCredential(entry.id)
         ? { state: 'off' }
@@ -2055,6 +2067,9 @@ export function install(rt) {
       // 'auto' asks the server which one it is.
       const signsIn = url !== undefined && (body.oauth === true || (body.oauth === 'auto' && Object.keys(body.headers ?? {}).length === 0 && await oauth.wantsSignIn(url)))
       await migrateRetiredCatalog()
+      // The server may have taken its time to answer.
+      if (stopped) throw new Error('Connectors are closed')
+      if (rt.readOnly() !== undefined) throw new Error(rt.readOnly())
       const taken = takenConnectorIds()
       const id = customId(name, taken)
       const custom = url !== undefined
