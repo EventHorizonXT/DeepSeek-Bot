@@ -137,13 +137,18 @@ export function SignInPanel({ connector, actions, run, onUseToken }) {
   return null
 }
 
-function ClientPanel({ connector, actions, run }) {
+function ClientPanel({ connector, actions, run, onCancel = null }) {
   const [clientId, setClientId] = useState('')
   const [clientSecret, setClientSecret] = useState('')
   const setup = connector.auth?.clientSetup
   const app = setup?.appUrl?.replace(/^https?:\/\//, '')
   const uri = connector.redirectUri
   const copies = useSyncExternalStore(watchCopies, () => codeCopies.get(uri) ?? 0)
+  const submit = () => {
+    const win = reserveWindow()
+    const epoch = epochOf(connector.id)
+    void run(actions.connectorClient(connector.id, clientId.trim(), clientSecret.trim() || undefined), view => openSignIn(win, connector.id, view, () => epochOf(connector.id) === epoch), () => win.close())
+  }
   return h('div', { className: 'bt-connector-form' },
     // The app on the service side has to know the address the browser comes back
     // to, and its own MCP features, before the pasted client can sign in.
@@ -166,8 +171,8 @@ function ClientPanel({ connector, actions, run }) {
       setup?.appUrl
         ? h('button', { type: 'button', className: 'bt-connector-link', onClick: () => openPage(setup.appUrl) }, t('Open app settings'))
         : h('span', { className: 'bt-connector-wait' }),
-      h('button', { type: 'button', className: 'bt-soft bt-soft-sm', onClick: () => void run(actions.connectorCancel(connector.id)) }, t('Cancel')),
-      h('button', { type: 'button', className: 'bt-send bt-soft-sm', disabled: clientId.trim() === '', onClick: () => void run(actions.connectorClient(connector.id, clientId.trim(), clientSecret.trim() || undefined)) }, t('Continue'))))
+      h('button', { type: 'button', className: 'bt-soft bt-soft-sm', onClick: onCancel ?? (() => void run(actions.connectorCancel(connector.id))) }, t('Cancel')),
+      h('button', { type: 'button', className: 'bt-send bt-soft-sm', disabled: clientId.trim() === '', onClick: submit }, t('Continue'))))
 }
 
 function AllowlistPanel({ connector, onUseLocal, readOnly = false }) {
@@ -922,7 +927,8 @@ const DONE_MS = 1400
 
 // Connecting looks the same wherever it starts: the page, an app's own view and a
 // request card in a chat all hold this flow and draw its one dialog.
-export function useConnect({ apps, mail = null, actions, readOnly = false, onUseLocal = null }) {
+// `rows`: the caller draws each app's own state, so one that needs no answer gets no dialog.
+export function useConnect({ apps, mail = null, actions, readOnly = false, onUseLocal = null, rows = false }) {
   const [flow, setFlow] = useState(null)
   const seq = useRef(0)
   const live = useRef(null)
@@ -933,10 +939,13 @@ export function useConnect({ apps, mail = null, actions, readOnly = false, onUse
   const run = (task, after, failed) => {
     const key = live.current?.key
     patch(key, { busy: true, error: null })
-    return Promise.resolve(task).then((value) => { after?.(value) }, (failure) => {
+    return Promise.resolve(task).then((value) => {
+      if (live.current?.key === key && live.current.quiet) setLive(null)
+      after?.(value)
+    }, (failure) => {
       failed?.(failure)
       patch(key, { quiet: false, error: failure?.message ?? String(failure) })
-    }).finally(() => patch(key, { busy: false }))
+    }).finally(() => patch(key, { busy: false, retrying: false }))
   }
   // Runs inside the click: a browser sign-in reserves its window there so it is not blocked.
   const signIn = (app, payload = {}) => {
@@ -963,10 +972,10 @@ export function useConnect({ apps, mail = null, actions, readOnly = false, onUse
     seq.current += 1
     const form = app.pending ? null : formOf(app)
     // Nothing to ask and nowhere to go: the row itself shows it.
-    const quiet = !app.pending && form === null && !['oauth', 'cli'].includes(app.auth?.kind) && app.state === 'off'
-    setLive({ id: app.id, key: seq.current, form, quiet, busy: false, error: null })
+    const quiet = rows && !app.pending && form === null && !['oauth', 'cli'].includes(app.auth?.kind) && app.state === 'off'
     // A saved key may be fine and the server was away: try it before asking for another.
     const saved = form === 'token' && app.state === 'error' && app.auth.kind === 'key'
+    setLive({ id: app.id, key: seq.current, form, quiet, retrying: saved, busy: false, error: null })
     // The client form belongs to the attempt that is already waiting; a new one would
     // change the redirect address the user may have registered.
     if (app.pending || app.state === 'needs-client' || (form !== null && !saved) || app.cli?.setup) return
@@ -1008,7 +1017,9 @@ function connectStep(app, flow) {
   if (app.state === 'ready') return 'done'
   if (app.pending?.kind === 'browser' || app.pending?.kind === 'device') return app.pending.kind
   if (app.state === 'needs-client') return 'client'
-  if (flow.form !== null && app.state !== 'connecting' && !(flow.busy && app.state === 'error')) return flow.form
+  // A form stays while its own answer is on the way: what was typed is still there if it fails.
+  const sending = flow.busy && !flow.retrying && !app.cli?.setup
+  if (flow.form !== null && (sending || (app.state !== 'connecting' && !flow.retrying))) return flow.form
   if (flow.busy || app.state === 'connecting') return 'busy'
   return 'stopped'
 }
@@ -1060,7 +1071,7 @@ function ConnectSteps({ flow, app, leaving, mail, actions, run, onStart, onForm,
     ]
   } else if (step === 'busy' && app.cli?.setup) {
     content = h('div', { className: 'bt-cx-links' }, quiet(t('Cancel'), onCancel))
-  } else if (step === 'client') content = h(ClientPanel, { connector: app, actions, run })
+  } else if (step === 'client') content = h(ClientPanel, { connector: app, actions, run, onCancel })
   else if (step === 'token') content = h(TokenPanel, { connector: app, actions, run, busy: flow.busy })
   else if (step === 'allowlist') content = h(AllowlistPanel, { connector: app, onUseLocal })
   else if (step === 'mail') content = h(MailForm, { mail, actions, cancelable: false, onClose: () => {} })

@@ -104,3 +104,41 @@ test('a request above the input keeps its dialog until it has said it is connect
   assert.equal(ui.$('.bt-cx')?.outerHTML ?? null, null)
   assert.equal(ui.$('.bt-connector-card')?.outerHTML ?? null, null, 'nothing is left above the input')
 })
+
+const tail = (ui, app, status, actions) => {
+  const roster = { byId: { s1: { id: 'b1', name: 'Chief', sessionId: 's1' } }, connectors: { connectors: [app], mail: { accounts: [] } }, connectorRequests: { b1: [{ id: 'r1', connectorId: app.id, name: app.name, purpose: '', status, sessionId: 's1' }] } }
+  return ui.draw(h(ui.ConnectorTail, { ctx: { sessionId: 's1', actions, use: { roster: pick => pick(roster), cards: pick => pick({}), heldCards: pick => pick({}) } } }))
+}
+
+test('a request for an app without a sign-in shows its progress and why it failed', async (t) => {
+  const ui = mount(t)
+  const open = { id: 'context7', name: 'Context7', category: 'docs', about: '', auth: { kind: 'none' }, offFor: [], tools: 0, state: 'off' }
+  const answer = Promise.withResolvers()
+  const actions = { connectorConnect: () => answer.promise }
+  await tail(ui, open, 'pending', actions)
+  await ui.click('Connect')
+  assert.equal(ui.step(), 'busy')
+  await tail(ui, { ...open, state: 'error', error: 'Could not reach Context7. Check your network and try again.' }, 'pending', actions)
+  await act(async () => { answer.resolve({ connectors: [] }) })
+  assert.equal(ui.step(), 'stopped')
+  assert.match(ui.$('.bt-cx-error').textContent, /Could not reach Context7/)
+})
+
+test('a key that was refused stays in its field', async (t) => {
+  const ui = mount(t)
+  const amap = { id: 'amap', name: 'Amap', category: 'search', about: '', auth: { kind: 'key' }, offFor: [], tools: 0, state: 'off' }
+  const answer = Promise.withResolvers()
+  const actions = { connectorConnect: () => answer.promise }
+  await tail(ui, amap, 'pending', actions)
+  await ui.click('Connect')
+  const field = () => ui.$('.bt-cx input')
+  const before = field()
+  await act(async () => {
+    // react-dom loaded before there was a window, so it does not listen for input events.
+    before[Object.keys(before).find(key => key.startsWith('__reactProps'))].onChange({ target: { value: 'typed-key' }, currentTarget: { value: 'typed-key' } })
+  })
+  await act(async () => { ui.$('.bt-cx .bt-send').click() })
+  await tail(ui, { ...amap, state: 'connecting' }, 'pending', actions)
+  assert.ok(field() === before)
+  assert.equal(ui.step(), 'token')
+})

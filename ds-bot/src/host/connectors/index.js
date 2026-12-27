@@ -2009,7 +2009,7 @@ export function install(rt) {
       }
       // An address can sign in with OAuth instead of a fixed header; commands cannot.
       // 'auto' asks the server which one it is.
-      const signsIn = url !== undefined && (body.oauth === true || (body.oauth === 'auto' && await oauth.wantsSignIn(url)))
+      const signsIn = url !== undefined && (body.oauth === true || (body.oauth === 'auto' && Object.keys(body.headers ?? {}).length === 0 && await oauth.wantsSignIn(url)))
       await migrateRetiredCatalog()
       const taken = takenConnectorIds()
       const id = customId(name, taken)

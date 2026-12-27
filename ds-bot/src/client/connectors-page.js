@@ -261,7 +261,7 @@ export function ConnectorsPage({ roster, actions, route = null, routeStateRef = 
     setLocalView(null)
   }
   const { start: connect, dialog, busyId } = useConnect({
-    apps, mail, actions, readOnly, onUseLocal: ({ name, url }) => enterView({ kind: 'custom', name, url }),
+    apps, mail, actions, readOnly, rows: true, onUseLocal: ({ name, url }) => enterView({ kind: 'custom', name, url }),
   })
   useEffect(() => {
     const next = routed || only !== null ? null : routeStateRef?.current?.connect
@@ -283,7 +283,7 @@ export function ConnectorsPage({ roster, actions, route = null, routeStateRef = 
     const app = apps.find(entry => entry.id === only)
     if (!app) return null
     return h('div', { ref: rootRef, className: 'bt-app-only' }, banner, only === 'mail' ? mailCard() : h('div', { className: 'bt-set-card bt-connectors-card' },
-      h(ConnectorRow, { connector: app, actions, readOnly, onUseLocal: ({ name, url }) => enterView({ kind: 'custom', name, url }) })))
+      h(ConnectorRow, { connector: app, actions, readOnly, onUseLocal: ({ name, url }) => enterView({ kind: 'custom', name, url }) })), dialog)
   }
   if (view?.app === 'mail') return h(Subview, { title: t('Mailbox'), onBack: back, rootRef, bare: routed }, banner, mailCard())
   const shown = view?.app ? apps.find(app => app.id === view.app) : null

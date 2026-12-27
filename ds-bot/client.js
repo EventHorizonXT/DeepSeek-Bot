@@ -79308,13 +79308,18 @@ function SignInPanel({ connector, actions, run: run2, onUseToken }) {
   if (kind === "device") return (0, import_react64.createElement)(DevicePanel, { connector, actions, run: run2, onUseToken });
   return null;
 }
-function ClientPanel({ connector, actions, run: run2 }) {
+function ClientPanel({ connector, actions, run: run2, onCancel = null }) {
   const [clientId, setClientId] = (0, import_react64.useState)("");
   const [clientSecret, setClientSecret] = (0, import_react64.useState)("");
   const setup = connector.auth?.clientSetup;
   const app = setup?.appUrl?.replace(/^https?:\/\//, "");
   const uri = connector.redirectUri;
   const copies = (0, import_react64.useSyncExternalStore)(watchCopies, () => codeCopies.get(uri) ?? 0);
+  const submit = () => {
+    const win = reserveWindow();
+    const epoch = epochOf(connector.id);
+    void run2(actions.connectorClient(connector.id, clientId.trim(), clientSecret.trim() || void 0), (view) => openSignIn(win, connector.id, view, () => epochOf(connector.id) === epoch), () => win.close());
+  };
   return (0, import_react64.createElement)(
     "div",
     { className: "bt-connector-form" },
@@ -79352,8 +79357,8 @@ function ClientPanel({ connector, actions, run: run2 }) {
       "div",
       { className: "bt-connector-form-row" },
       setup?.appUrl ? (0, import_react64.createElement)("button", { type: "button", className: "bt-connector-link", onClick: () => openPage(setup.appUrl) }, t("Open app settings")) : (0, import_react64.createElement)("span", { className: "bt-connector-wait" }),
-      (0, import_react64.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: () => void run2(actions.connectorCancel(connector.id)) }, t("Cancel")),
-      (0, import_react64.createElement)("button", { type: "button", className: "bt-send bt-soft-sm", disabled: clientId.trim() === "", onClick: () => void run2(actions.connectorClient(connector.id, clientId.trim(), clientSecret.trim() || void 0)) }, t("Continue"))
+      (0, import_react64.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: onCancel ?? (() => void run2(actions.connectorCancel(connector.id))) }, t("Cancel")),
+      (0, import_react64.createElement)("button", { type: "button", className: "bt-send bt-soft-sm", disabled: clientId.trim() === "", onClick: submit }, t("Continue"))
     )
   );
 }
@@ -80306,7 +80311,7 @@ function formOf(app) {
   return null;
 }
 var DONE_MS = 1400;
-function useConnect({ apps, mail = null, actions, readOnly = false, onUseLocal = null }) {
+function useConnect({ apps, mail = null, actions, readOnly = false, onUseLocal = null, rows: rows2 = false }) {
   const [flow, setFlow] = (0, import_react64.useState)(null);
   const seq = (0, import_react64.useRef)(0);
   const live2 = (0, import_react64.useRef)(null);
@@ -80324,11 +80329,12 @@ function useConnect({ apps, mail = null, actions, readOnly = false, onUseLocal =
     const key = live2.current?.key;
     patch(key, { busy: true, error: null });
     return Promise.resolve(task).then((value) => {
+      if (live2.current?.key === key && live2.current.quiet) setLive(null);
       after?.(value);
     }, (failure) => {
       failed?.(failure);
       patch(key, { quiet: false, error: failure?.message ?? String(failure) });
-    }).finally(() => patch(key, { busy: false }));
+    }).finally(() => patch(key, { busy: false, retrying: false }));
   };
   const signIn = (app2, payload = {}) => {
     const key = live2.current?.key;
@@ -80351,9 +80357,9 @@ function useConnect({ apps, mail = null, actions, readOnly = false, onUseLocal =
     if (readOnly) return;
     seq.current += 1;
     const form = app2.pending ? null : formOf(app2);
-    const quiet2 = !app2.pending && form === null && !["oauth", "cli"].includes(app2.auth?.kind) && app2.state === "off";
-    setLive({ id: app2.id, key: seq.current, form, quiet: quiet2, busy: false, error: null });
+    const quiet2 = rows2 && !app2.pending && form === null && !["oauth", "cli"].includes(app2.auth?.kind) && app2.state === "off";
     const saved = form === "token" && app2.state === "error" && app2.auth.kind === "key";
+    setLive({ id: app2.id, key: seq.current, form, quiet: quiet2, retrying: saved, busy: false, error: null });
     if (app2.pending || app2.state === "needs-client" || form !== null && !saved || app2.cli?.setup) return;
     go(app2);
   };
@@ -80396,7 +80402,8 @@ function connectStep(app, flow) {
   if (app.state === "ready") return "done";
   if (app.pending?.kind === "browser" || app.pending?.kind === "device") return app.pending.kind;
   if (app.state === "needs-client") return "client";
-  if (flow.form !== null && app.state !== "connecting" && !(flow.busy && app.state === "error")) return flow.form;
+  const sending = flow.busy && !flow.retrying && !app.cli?.setup;
+  if (flow.form !== null && (sending || app.state !== "connecting" && !flow.retrying)) return flow.form;
   if (flow.busy || app.state === "connecting") return "busy";
   return "stopped";
 }
@@ -80452,7 +80459,7 @@ function ConnectSteps({ flow, app, leaving, mail, actions, run: run2, onStart, o
     ];
   } else if (step === "busy" && app.cli?.setup) {
     content = (0, import_react64.createElement)("div", { className: "bt-cx-links" }, quiet2(t("Cancel"), onCancel));
-  } else if (step === "client") content = (0, import_react64.createElement)(ClientPanel, { connector: app, actions, run: run2 });
+  } else if (step === "client") content = (0, import_react64.createElement)(ClientPanel, { connector: app, actions, run: run2, onCancel });
   else if (step === "token") content = (0, import_react64.createElement)(TokenPanel, { connector: app, actions, run: run2, busy: flow.busy });
   else if (step === "allowlist") content = (0, import_react64.createElement)(AllowlistPanel, { connector: app, onUseLocal });
   else if (step === "mail") content = (0, import_react64.createElement)(MailForm, { mail, actions, cancelable: false, onClose: () => {
@@ -95161,6 +95168,7 @@ function ConnectorsPage({ roster, actions, route = null, routeStateRef = null, o
     mail,
     actions,
     readOnly,
+    rows: true,
     onUseLocal: ({ name, url }) => enterView({ kind: "custom", name, url })
   });
   (0, import_react88.useEffect)(() => {
@@ -95187,7 +95195,7 @@ function ConnectorsPage({ roster, actions, route = null, routeStateRef = null, o
       "div",
       { className: "bt-set-card bt-connectors-card" },
       (0, import_react88.createElement)(ConnectorRow, { connector: app, actions, readOnly, onUseLocal: ({ name, url }) => enterView({ kind: "custom", name, url }) })
-    ));
+    ), dialog);
   }
   if (view?.app === "mail") return (0, import_react88.createElement)(Subview, { title: t("Mailbox"), onBack: back, rootRef, bare: routed }, banner, mailCard());
   const shown = view?.app ? apps.find((app) => app.id === view.app) : null;
@@ -112048,6 +112056,7 @@ function SettingsPages({ page, id, roster, actions: hostActions, useUpdate, leav
     };
     const same2 = (asked) => asked?.page === nextPage && (asked.id ?? null) === nextId;
     if (nextPage !== "connectors" || !nextId) connectorStateRef.current.nav = null;
+    if (nextPage !== "connectors") connectorStateRef.current.connect = null;
     if (nextPage !== "connectors" || counted) connectorStateRef.current.scrollTop = null;
     if (tourRef.current || same2(routeRef.current)) {
       if (transition.busy() && !same2(askedRef.current)) {
@@ -112081,6 +112090,7 @@ function SettingsPages({ page, id, roster, actions: hostActions, useUpdate, leav
   }, []);
   const close = (0, import_react114.useCallback)(() => {
     connectorStateRef.current.nav = null;
+    connectorStateRef.current.connect = null;
     connectorStateRef.current.scrollTop = null;
     dismissTour();
     closeWindow();

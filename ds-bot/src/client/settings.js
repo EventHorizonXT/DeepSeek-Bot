@@ -140,6 +140,7 @@ export function SettingsPages({ page, id, roster, actions: hostActions, useUpdat
     }
     const same = asked => asked?.page === nextPage && (asked.id ?? null) === nextId
     if (nextPage !== 'connectors' || !nextId) connectorStateRef.current.nav = null
+    if (nextPage !== 'connectors') connectorStateRef.current.connect = null
     if (nextPage !== 'connectors' || counted) connectorStateRef.current.scrollTop = null
     if (tourRef.current || same(routeRef.current)) {
       // Back to where the page already is: a change on its way elsewhere is dropped.
@@ -174,6 +175,7 @@ export function SettingsPages({ page, id, roster, actions: hostActions, useUpdat
   // Closing Settings under a first walkthrough counts as having seen it.
   const close = useCallback(() => {
     connectorStateRef.current.nav = null
+    connectorStateRef.current.connect = null
     connectorStateRef.current.scrollTop = null
     dismissTour()
     closeWindow()

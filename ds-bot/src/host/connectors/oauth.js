@@ -42,7 +42,7 @@ export async function discover(serverUrl, { fetch: request = fetch, originFallba
   let challenge = {}
   try {
     const probe = probed ?? await send(serverUrl, { method: 'POST', headers: { Accept: 'application/json, text/event-stream', 'Content-Type': 'application/json' }, body: '{}' })
-    if (probe.status === 401 || probe.status === 403) challenge = extractWWWAuthenticateParams(probe)
+    if (probe.status >= 400) challenge = extractWWWAuthenticateParams(probe)
   } catch { /* discovery below still tries the well-known paths */ }
   let resourceMetadata
   try {
