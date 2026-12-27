@@ -33,6 +33,7 @@ export function resolvedViewsFile(sessionId) {
 }
 
 const isPlainObject = value => value !== null && typeof value === 'object' && !Array.isArray(value)
+const UNSAFE_MAP_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
 const sessionIdOf = id => (typeof id === 'string' && id !== '' ? id : undefined)
 const stampOf = info => `${info.dev}:${info.ino}:${info.mtimeMs}:${info.size}`
 
@@ -41,6 +42,7 @@ function sanitizeMap(raw) {
   const out = {}
   let count = 0
   for (const key of Object.keys(raw)) {
+    if (UNSAFE_MAP_KEYS.has(key)) continue
     const value = raw[key]
     if (!isPlainObject(value)) continue
     out[key] = value
@@ -801,11 +803,12 @@ export function install(rt) {
     if (!isPlainObject(saved)) return { epoch, rev, entries: {} }
     const entries = {}
     for (const key of keys) {
+      if (UNSAFE_MAP_KEYS.has(key)) continue
       if (Object.hasOwn(saved, key)) entries[key] = saved[key]
     }
     if (prefixes.length > 0) {
       for (const key of Object.keys(saved)) {
-        if (key.startsWith('@')) continue
+        if (key.startsWith('@') || UNSAFE_MAP_KEYS.has(key)) continue
         if (prefixes.some(prefix => key.startsWith(prefix))) entries[key] = saved[key]
       }
     }
