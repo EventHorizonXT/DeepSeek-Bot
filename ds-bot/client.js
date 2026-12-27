@@ -47197,6 +47197,8 @@ body[data-ds-dark-theme] .bt-cli-logo{background:var(--bt-cli-tile);filter:brigh
 /* Narrow cards (the 320px details panel on desktop as well as phones) stack rows
    from their own width instead of relying on viewport media queries. */
 @container (max-width:440px){
+  .bt-la-glance.bt-la-glance{width:auto}
+  .bt-la-glance>:is(.bt-la-q-name,.bt-la-q-track,.bt-la-q-skel){display:none}
   .bt-set-row{flex-direction:column;align-items:stretch;gap:8px}
   .bt-set-row>.bt-set-copy{width:100%;flex:none}
   .bt-set-row>.bt-set-control{max-width:100%;justify-content:flex-start}
@@ -91277,11 +91279,12 @@ function QuotaHoverRow({
     const target = event?.target;
     if (!target || typeof target.closest !== "function") return false;
     if (popRef.current && typeof popRef.current.contains === "function" && popRef.current.contains(target)) return false;
-    return Boolean(target.closest("button, a, input, select, textarea, .bt-la-login"));
+    return Boolean(target.closest("button, a, input, select, textarea, .bt-la-login, .bt-menu"));
   };
   const scheduleOpen = (event) => {
     if (!canOpen || isRowInteractive(event)) return;
     if (pinnedRef.current || otherPinned(closeNow)) return;
+    if (anchorRef.current?.querySelector?.("[aria-haspopup=menu][aria-expanded=true]")) return;
     hover.scheduleOpen(false);
   };
   const scheduleClose = () => {
@@ -91296,7 +91299,7 @@ function QuotaHoverRow({
   const onRowClick = (event) => {
     if (!canOpen) return;
     if (isRowInteractive(event)) {
-      if (pinnedRef.current) closeNow();
+      closeNow();
       return;
     }
     const target = event?.target;
@@ -98403,12 +98406,13 @@ function uniquePaths(list) {
 }
 function RowMenu({ label, items, disabled = false }) {
   const { isOpen, shownPlace, leaving, button, menu, open, close } = useAnchoredMenu(184);
-  (0, import_react94.useEffect)(() => {
-    if (disabled) close();
-  }, [disabled]);
   const plain2 = items.filter((item) => item && !item.danger);
   const danger = items.filter((item) => item && item.danger);
-  if (plain2.length + danger.length === 0) return (0, import_react94.createElement)("span", { className: "bt-la-more", "aria-hidden": true });
+  const empty = plain2.length + danger.length === 0;
+  (0, import_react94.useEffect)(() => {
+    if (disabled || empty) close();
+  }, [disabled, empty]);
+  if (empty) return (0, import_react94.createElement)("span", { className: "bt-la-more", "aria-hidden": true });
   const entry = (item) => (0, import_react94.createElement)("button", {
     key: item.label,
     type: "button",
@@ -98470,7 +98474,7 @@ function AccountRow({ account, readOnly = false, nested = false, quota = null, o
   const status = !present ? t("Not installed") : signedIn ? t("Signed in") : account.signedIn === false ? t("Not signed in") : account.signedIn === "pending" ? t("Signing in…") : account.signInCheckable === false ? t("Sign-in unknown") : null;
   const cliTag = named && !nested && account.name && account.title !== account.name ? account.name : null;
   const identity = [account.label, account.plan].filter(Boolean);
-  const line = [cliTag, ...identity, signedIn && identity.length > 0 ? null : status].filter(Boolean).join(" · ");
+  const line = [cliTag, ...identity, present && signedIn && identity.length > 0 ? null : status].filter(Boolean).join(" · ");
   const busy = readOnly || open;
   const row = (0, import_react94.createElement)(
     "div",
@@ -98616,7 +98620,7 @@ function AgentSignInRow({ agent, account = null, ...rest }) {
 }
 function CustomAgentRow({ agent, readOnly, onEdit, onRemove }) {
   const command = [agent.command, ...agent.args ?? []].join(" ").trim();
-  return (0, import_react95.createElement)(
+  const row = (0, import_react95.createElement)(
     "div",
     { className: "bt-set-row bt-la-row" },
     (0, import_react95.createElement)(AgentLogo, { route: agent.route, name: agent.name, size: 32, className: "bt-cli-logo bt-la-logo" }),
@@ -98624,7 +98628,7 @@ function CustomAgentRow({ agent, readOnly, onEdit, onRemove }) {
       "div",
       { className: "bt-set-copy bt-la-copy" },
       (0, import_react95.createElement)("span", { className: "bt-la-head" }, (0, import_react95.createElement)("span", { className: "bt-la-name" }, agent.name)),
-      command !== "" ? (0, import_react95.createElement)("span", { className: "bt-la-path", title: command }, command) : null
+      command !== "" ? (0, import_react95.createElement)("span", { className: "bt-la-path" }, command) : null
     ),
     (0, import_react95.createElement)(
       "div",
@@ -98636,6 +98640,7 @@ function CustomAgentRow({ agent, readOnly, onEdit, onRemove }) {
       })
     )
   );
+  return command === "" ? row : (0, import_react95.createElement)(QuotaHoverRow, { supportsQuota: false, paths: [command] }, row);
 }
 function ConfirmDialog({ ask, close }) {
   return (0, import_react95.createElement)(Dialog, {
@@ -98882,7 +98887,7 @@ function LocalAgentsPage({ run: run2, readOnly = false }) {
       groups.map((group) => (0, import_react95.createElement)(
         "div",
         { key: group.agent.route, className: "bt-la-group" },
-        group.accounts.map((account, index) => renderAccountRow(group, account, index > 0)),
+        group.accounts.map((account, index) => renderAccountRow(group, account, index > 0 && group.accounts[0].isGlobal === true)),
         editing === `add:${group.agent.route}` && !readOnly ? (0, import_react95.createElement)(ProfileForm, {
           key: "add",
           baseRoute: group.agent.route,
@@ -98898,7 +98903,9 @@ function LocalAgentsPage({ run: run2, readOnly = false }) {
         onRemove: () => confirm({
           title: t("Delete {name}?", { name: agent.name }),
           action: t("Delete"),
-          act: () => void run2(call("local-agent-remove", { id: agent.id })).then(() => load("local-agents"))
+          act: () => void run2(call("local-agent-remove", { id: agent.id })).then((ok) => {
+            if (ok) void load("local-agents");
+          })
         })
       })),
       editing === "new" && !readOnly ? (0, import_react95.createElement)(AgentForm, { key: "new", close: () => setEditing(null), submit: (payload) => call("local-agent-add", payload).then(() => load("local-agents")) }) : (0, import_react95.createElement)(
@@ -98916,7 +98923,7 @@ function LocalAgentsPage({ run: run2, readOnly = false }) {
         }, (0, import_react95.createElement)(ResetIcon))
       )
     ),
-    ask === null ? null : (0, import_react95.createElement)(ConfirmDialog, { ask, close: () => setAsk(null) })
+    ask === null || readOnly ? null : (0, import_react95.createElement)(ConfirmDialog, { ask, close: () => setAsk(null) })
   );
 }
 

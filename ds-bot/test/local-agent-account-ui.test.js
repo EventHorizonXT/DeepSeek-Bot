@@ -3,7 +3,7 @@
 // fetch transport; no host, real CLI, account, network or credential is used.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { attachMenus, loadClientBundle, makeStatefulReact, menuDocument, menuTrigger, menuWindow, openMenu } from './stateful-react.js'
+import { attachMenus, chooseMenu, confirmDialog, loadClientBundle, makeStatefulReact, menuDocument, menuTrigger, menuWindow, openMenu } from './stateful-react.js'
 
 async function load() {
   const code = await loadClientBundle(`
@@ -964,7 +964,7 @@ test('Local agents page lists each CLI once with its accounts below, custom agen
 
   // Hovering an account row opens ONE unified detail popover showing its path, and leaving closes immediately for path-only cards.
   const hoverRows = findAll(tree, node => String(node.props?.className ?? '').includes('bt-la-item'))
-  assert.equal(hoverRows.length, 2)
+  assert.equal(hoverRows.length, 3)
   hoverRows[1].props.onMouseEnter({ target: { closest: () => null } })
   await new Promise(resolve => setTimeout(resolve, 500))
   tree = render()
@@ -981,4 +981,74 @@ test('Local agents page lists each CLI once with its accounts below, custom agen
   tree = render()
   assert.match(textOf(tree), /Command/, 'Add agent opens the command form')
   harness.unmount()
+})
+
+test('accounts of a CLI that is gone stay side by side, and each says it is not installed', async (t) => {
+  const { harness, LocalAgentsPage } = await loadPage()
+  installFetch(t, async (endpoint) => {
+    if (endpoint === 'local-agents') {
+      return {
+        detected: [], custom: [],
+        profiles: ['Work', 'Home'].map(name => ({ id: name, baseRoute: 'local-codex-cli', route: `local-codex-cli@${name}`, name, displayName: `Codex CLI (${name})`, available: false })),
+      }
+    }
+    return { accounts: ['Work', 'Home'].map(name => ({ baseRoute: 'local-codex-cli', profileId: name, loginState: 'signed-in', accountLabel: `${name}@example.invalid`, refs: {}, capabilities: {} })) }
+  })
+  const draw = () => harness.render(harness.React.createElement(LocalAgentsPage, { run: task => task.then(() => true) }), attachMenus)
+  draw(); await flush(20); draw(); await flush(20)
+  const rows = findAll(draw(), node => String(node.props?.className).includes('bt-la-row'))
+  assert.equal(rows.length, 2)
+  for (const row of rows) {
+    assert.equal(row.props['data-nested'], undefined, 'no account is shown as part of another')
+    assert.match(textOf(row), /Codex CLI · .*@example\.invalid · Not installed/)
+  }
+})
+
+test('a custom agent shows its whole command on click, and a failed delete keeps its error', async (t) => {
+  const { harness, LocalAgentsPage } = await loadPage()
+  const agent = { id: 'mine', route: 'local-custom-mine', name: 'Mine', command: '/opt/tools/bin/mine', args: ['acp', '--stdio'] }
+  const calls = installFetch(t, async (endpoint) => {
+    if (endpoint === 'local-agents') return { detected: [], profiles: [], custom: [agent] }
+    if (endpoint === 'local-agent-accounts') return { accounts: [] }
+    if (endpoint === 'local-agent-remove') throw new Error('still in use')
+    throw new Error(`unexpected endpoint ${endpoint}`)
+  })
+  let readOnly = false
+  const run = task => task.then(() => true, () => false)
+  const draw = () => harness.render(harness.React.createElement(LocalAgentsPage, { run, readOnly }), attachMenus)
+  draw(); await flush(20); draw(); await flush(20)
+  const loads = () => calls.filter(call => call.endpoint === 'local-agents').length
+
+  const before = loads()
+  chooseMenu(draw, 'Mine', 'Delete')
+  confirmDialog(draw)
+  await flush(20)
+  assert.equal(calls.filter(call => call.endpoint === 'local-agent-remove').length, 1)
+  assert.equal(loads(), before, 'a reload would clear the error that was just shown')
+
+  chooseMenu(draw, 'Mine', 'Delete')
+  assert.ok(find(draw(), node => node.props?.['data-confirm'] !== undefined))
+  readOnly = true
+  assert.equal(find(draw(), node => node.props?.['data-confirm'] !== undefined), undefined, 'read-only closes the question')
+
+  const hover = () => find(draw(), node => String(node.props?.className).includes('bt-la-hover-detail'))
+  hover().props.onClick({ target: { closest: () => null } })
+  assert.match(textOf(find(draw(), node => String(node.props?.className).includes('bt-la-pop-paths'))), /\/opt\/tools\/bin\/mine acp --stdio/)
+  harness.unmount()
+})
+
+test('a row menu that loses its last item closes instead of opening again later', async (t) => {
+  const code = await loadClientBundle("export { RowMenu } from './src/client/local-agent-accounts.js'")
+  const harness = makeStatefulReact()
+  const mod = { exports: {} }
+  new Function('module', 'exports', 'require', code)(mod, mod.exports, id => (id === 'react-dom' ? { createPortal: el => el } : harness.React))
+  t.after(() => harness.unmount())
+  let items = [{ label: 'Edit', onSelect() {} }]
+  const draw = () => harness.render(harness.React.createElement(mod.exports.RowMenu, { label: 'Mine actions', items }), attachMenus)
+  assert.equal(openMenu(draw, 'Mine').length, 1)
+  const kept = items
+  items = []
+  draw(); draw()
+  items = kept
+  assert.equal(menuTrigger(draw(), 'Mine').props['aria-expanded'], false)
 })

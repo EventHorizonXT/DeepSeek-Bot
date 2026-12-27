@@ -698,12 +698,14 @@ export function QuotaHoverRow({
     const target = event?.target
     if (!target || typeof target.closest !== 'function') return false
     if (popRef.current && typeof popRef.current.contains === 'function' && popRef.current.contains(target)) return false
-    return Boolean(target.closest('button, a, input, select, textarea, .bt-la-login'))
+    return Boolean(target.closest('button, a, input, select, textarea, .bt-la-login, .bt-menu'))
   }
 
   const scheduleOpen = (event) => {
     if (!canOpen || isRowInteractive(event)) return
     if (pinnedRef.current || otherPinned(closeNow)) return
+    // The row's own menu is open in the same place.
+    if (anchorRef.current?.querySelector?.('[aria-haspopup=menu][aria-expanded=true]')) return
     hover.scheduleOpen(false)
   }
 
@@ -723,7 +725,7 @@ export function QuotaHoverRow({
   const onRowClick = (event) => {
     if (!canOpen) return
     if (isRowInteractive(event)) {
-      if (pinnedRef.current) closeNow()
+      closeNow()
       return
     }
     const target = event?.target

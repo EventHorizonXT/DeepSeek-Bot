@@ -92,17 +92,18 @@ export function AgentSignInRow({ agent, account = null, ...rest }) {
 
 function CustomAgentRow({ agent, readOnly, onEdit, onRemove }) {
   const command = [agent.command, ...(agent.args ?? [])].join(' ').trim()
-  return h('div', { className: 'bt-set-row bt-la-row' },
+  const row = h('div', { className: 'bt-set-row bt-la-row' },
     h(AgentLogo, { route: agent.route, name: agent.name, size: 32, className: 'bt-cli-logo bt-la-logo' }),
     h('div', { className: 'bt-set-copy bt-la-copy' },
       h('span', { className: 'bt-la-head' }, h('span', { className: 'bt-la-name' }, agent.name)),
-      command !== '' ? h('span', { className: 'bt-la-path', title: command }, command) : null),
+      command !== '' ? h('span', { className: 'bt-la-path' }, command) : null),
     h('div', { className: 'bt-set-control bt-la-actions' },
       h(RowMenu, {
         label: t('{name} actions', { name: agent.name }),
         disabled: readOnly,
         items: [{ label: t('Edit'), onSelect: onEdit }, { label: t('Delete'), danger: true, onSelect: onRemove }],
       })))
+  return command === '' ? row : h(QuotaHoverRow, { supportsQuota: false, paths: [command] }, row)
 }
 
 // Signing out or removing asks once, and says what else it touches.
@@ -329,7 +330,7 @@ export function LocalAgentsPage({ run, readOnly = false }) {
         ? h('div', { className: 'bt-set-row' }, h('span', { className: 'bt-set-hint' }, t('No agent CLIs found')))
         : null,
       groups.map(group => h('div', { key: group.agent.route, className: 'bt-la-group' },
-        group.accounts.map((account, index) => renderAccountRow(group, account, index > 0)),
+        group.accounts.map((account, index) => renderAccountRow(group, account, index > 0 && group.accounts[0].isGlobal === true)),
         editing === `add:${group.agent.route}` && !readOnly
           ? h(ProfileForm, {
             key: 'add',
@@ -348,7 +349,7 @@ export function LocalAgentsPage({ run, readOnly = false }) {
           onRemove: () => confirm({
             title: t('Delete {name}?', { name: agent.name }),
             action: t('Delete'),
-            act: () => void run(call('local-agent-remove', { id: agent.id })).then(() => load('local-agents')),
+            act: () => void run(call('local-agent-remove', { id: agent.id })).then((ok) => { if (ok) void load('local-agents') }),
           }),
         }))),
       editing === 'new' && !readOnly
@@ -359,5 +360,5 @@ export function LocalAgentsPage({ run, readOnly = false }) {
             type: 'button', className: 'bt-icon-btn bt-la-refresh', 'aria-label': t('Refresh'), title: t('Refresh'),
             disabled: readOnly, 'data-spinning': refreshing ? 'true' : undefined, onClick: refresh,
           }, h(ResetIcon)))),
-    ask === null ? null : h(ConfirmDialog, { ask, close: () => setAsk(null) }))
+    ask === null || readOnly ? null : h(ConfirmDialog, { ask, close: () => setAsk(null) }))
 }

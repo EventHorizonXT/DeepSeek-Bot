@@ -1653,6 +1653,8 @@ body[data-ds-dark-theme] .bt-cli-logo{background:var(--bt-cli-tile);filter:brigh
 /* Narrow cards (the 320px details panel on desktop as well as phones) stack rows
    from their own width instead of relying on viewport media queries. */
 @container (max-width:440px){
+  .bt-la-glance.bt-la-glance{width:auto}
+  .bt-la-glance>:is(.bt-la-q-name,.bt-la-q-track,.bt-la-q-skel){display:none}
   .bt-set-row{flex-direction:column;align-items:stretch;gap:8px}
   .bt-set-row>.bt-set-copy{width:100%;flex:none}
   .bt-set-row>.bt-set-control{max-width:100%;justify-content:flex-start}

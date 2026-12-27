@@ -410,10 +410,11 @@ export function uniquePaths(list) {
 // nothing to offer keeps the button's place, so the column before it stays in line.
 export function RowMenu({ label, items, disabled = false }) {
   const { isOpen, shownPlace, leaving, button, menu, open, close } = useAnchoredMenu(184)
-  useEffect(() => { if (disabled) close() }, [disabled])
   const plain = items.filter(item => item && !item.danger)
   const danger = items.filter(item => item && item.danger)
-  if (plain.length + danger.length === 0) return h('span', { className: 'bt-la-more', 'aria-hidden': true })
+  const empty = plain.length + danger.length === 0
+  useEffect(() => { if (disabled || empty) close() }, [disabled, empty])
+  if (empty) return h('span', { className: 'bt-la-more', 'aria-hidden': true })
   const entry = item => h('button', {
     key: item.label,
     type: 'button',
@@ -468,7 +469,7 @@ export function AccountRow({ account, readOnly = false, nested = false, quota = 
   const cliTag = named && !nested && account.name && account.title !== account.name ? account.name : null
   const identity = [account.label, account.plan].filter(Boolean)
   // Who is signed in already says that someone is.
-  const line = [cliTag, ...identity, signedIn && identity.length > 0 ? null : status].filter(Boolean).join(' · ')
+  const line = [cliTag, ...identity, present && signedIn && identity.length > 0 ? null : status].filter(Boolean).join(' · ')
   const busy = readOnly || open
   const row = h('div', { key: 'row', className: 'bt-set-row bt-la-row', 'data-nested': nested ? '' : undefined },
     nested
