@@ -284,6 +284,9 @@ process.stdin.on('data', (chunk) => {
   const texts = events.filter(e => e.type === 'text').map(e => e.text)
   assert.deepEqual(thoughts, ['Init ', 'mid', ' tail'])
   assert.equal(thoughts.join(''), 'Init mid tail')
+  // In a single multi-block finalized frame, block 3's deltas stream before
+  // block 1's unstreamed suffix arrives on the assistant frame; verify exact
+  // incremental chunks without re-emitting any already-streamed text.
   assert.deepEqual(texts, ['Alpha', '-beta', 'Trimmed ', '-gamma', 'From-assistant-only', 'Extra-unstreamed'])
 })
 
@@ -601,13 +604,14 @@ process.stdin.on('data', (chunk) => {
 })
 `)
 
-  // 1. Steer while Turn 1 is mid-stream.
-  const engine = makeClaudeEngine(fixture, { resultGraceMs: 50, resultFallbackMs: 100 })
-  t.after(() => engine.close())
-  const s1 = await engine.open('steer-s1', { cwd: dir, mode: 'default', model: 'claude-sonnet' })
-  await engine.prompt(s1, [{ type: 'text', text: 'turn-1' }])
+  // 1. Steer while Turn 1 is mid-stream (use default resultGraceMs so slow CI
+  // stdout chunking never races turn-1 completion against a tiny fallback timer).
+  const steerEngine = makeClaudeEngine(fixture)
+  t.after(() => steerEngine.close())
+  const s1 = await steerEngine.open('steer-s1', { cwd: dir, mode: 'default', model: 'claude-sonnet' })
+  await steerEngine.prompt(s1, [{ type: 'text', text: 'turn-1' }])
   assert.deepEqual(await nextEvent(s1), { type: 'text', text: 'First reply' })
-  await engine.steer(s1, [{ type: 'text', text: 'turn-2' }])
+  await steerEngine.steer(s1, [{ type: 'text', text: 'turn-2' }])
   const t1Tail = await drainUntilDone(s1)
   assert.deepEqual(t1Tail.filter(e => e.type === 'text'), [])
   assert.equal(t1Tail.at(-1)?.type, 'done')
@@ -616,8 +620,10 @@ process.stdin.on('data', (chunk) => {
   assert.equal(t2Events.at(-1)?.type, 'done')
 
   // 2. Delta-only stream without assistant or result completes via resultGraceMs fallback.
-  const s2 = await engine.open('delta-only', { cwd: dir, mode: 'default', model: 'claude-sonnet' })
-  await engine.prompt(s2, [{ type: 'text', text: 'delta-only-no-result' }])
+  const fallbackEngine = makeClaudeEngine(fixture, { resultGraceMs: 60, resultFallbackMs: 120 })
+  t.after(() => fallbackEngine.close())
+  const s2 = await fallbackEngine.open('delta-only', { cwd: dir, mode: 'default', model: 'claude-sonnet' })
+  await fallbackEngine.prompt(s2, [{ type: 'text', text: 'delta-only-no-result' }])
   const deltaOnlyEvents = await drainUntilDone(s2)
   assert.deepEqual(deltaOnlyEvents.filter(e => e.type === 'text'), [
     { type: 'text', text: 'Only ' },
@@ -657,9 +663,9 @@ process.stdin.on('data', (chunk) => {
       send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'First block.' } } })
       send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_stop', index: 0 } })
       send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } } })
-      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: '\\n\\nSecond block' } } })
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: '\\n\\nSecond block ' } } })
       send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_stop', index: 0 } })
-      // Assistant carries both blocks separately and trims leading newlines on block 2 (plus an unstreamed suffix).
+      // Assistant carries both blocks separately and trims both leading newlines and trailing space on block 2 (plus an unstreamed suffix).
       send({
         type: 'assistant',
         parent_tool_use_id: null,
@@ -675,6 +681,34 @@ process.stdin.on('data', (chunk) => {
       })
       send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'message_stop' } })
       send({ type: 'result', subtype: 'success', session_id: 's-p2-1', result: 'ok', usage: { input_tokens: 4, output_tokens: 5 } })
+      continue
+    }
+    if (text === 'prefix-overlap-by-index') {
+      send({ type: 'system', subtype: 'init', session_id: 's-p2-idx', model: 'claude-sonnet' })
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'message_start', message: { id: 'msg_idx', usage: { input_tokens: 4, output_tokens: 1 } } } })
+      // Block 0 only receives an empty start; block 1 streams 'Hello world'.
+      // Finalized block 0 ('Hello') is a prefix of block 1 ('Hello world'), so
+      // index alignment must keep block 0 paired with index 0 and block 1 with index 1.
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } } })
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_stop', index: 0 } })
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_start', index: 1, content_block: { type: 'text', text: '' } } })
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_delta', index: 1, delta: { type: 'text_delta', text: 'Hello world' } } })
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_stop', index: 1 } })
+      send({
+        type: 'assistant',
+        parent_tool_use_id: null,
+        message: {
+          id: 'msg_idx',
+          content: [
+            { type: 'text', text: 'Hello' },
+            { type: 'text', text: 'Hello world!' },
+          ],
+          stop_reason: 'end_turn',
+          usage: { input_tokens: 4, output_tokens: 6 },
+        },
+      })
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'message_stop' } })
+      send({ type: 'result', subtype: 'success', session_id: 's-p2-idx', result: 'ok', usage: { input_tokens: 4, output_tokens: 6 } })
       continue
     }
     if (turn === 1) {
@@ -697,7 +731,7 @@ process.stdin.on('data', (chunk) => {
   const engine = makeClaudeEngine(fixture)
   t.after(() => engine.close())
 
-  // 1. Reused closed block index + leading-whitespace trim with unstreamed suffix.
+  // 1. Reused closed block index + leading/trailing whitespace trim with unstreamed suffix.
   const s1 = await engine.open('p2-1', { cwd: dir, mode: 'default', model: 'claude-sonnet' })
   await engine.prompt(s1, [{ type: 'text', text: 'index-reuse-and-lead-trim' }])
   const e1 = await drainUntilDone(s1)
@@ -705,12 +739,25 @@ process.stdin.on('data', (chunk) => {
     e1.filter(e => e.type === 'text'),
     [
       { type: 'text', text: 'First block.' },
-      { type: 'text', text: '\n\nSecond block' },
+      { type: 'text', text: '\n\nSecond block ' },
       { type: 'text', text: '!' },
     ],
   )
 
-  // 2. Steer clears inMessage, then tool_result arrives before delayed assistant frame: still deduplicated.
+  // 2. Multi-block prefix overlap aligns by index so block 0 does not steal block 1.
+  const sIdx = await engine.open('p2-idx', { cwd: dir, mode: 'default', model: 'claude-sonnet' })
+  await engine.prompt(sIdx, [{ type: 'text', text: 'prefix-overlap-by-index' }])
+  const eIdx = await drainUntilDone(sIdx)
+  assert.deepEqual(
+    eIdx.filter(e => e.type === 'text'),
+    [
+      { type: 'text', text: 'Hello world' },
+      { type: 'text', text: 'Hello' },
+      { type: 'text', text: '!' },
+    ],
+  )
+
+  // 3. Steer clears inMessage, then tool_result arrives before delayed assistant frame: still deduplicated.
   const s2 = await engine.open('p2-2', { cwd: dir, mode: 'default', model: 'claude-sonnet' })
   await engine.prompt(s2, [{ type: 'text', text: 'turn-1' }])
   assert.deepEqual(await nextEvent(s2), { type: 'text', text: 'Working on it' })

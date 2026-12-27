@@ -602,19 +602,28 @@ class ClaudeSession {
         // Finalized assistant frames replay text/thinking already streamed via
         // top-level stream_event deltas for the same message; deduplicate only
         // matching top-level blocks so subagents and unstreamed blocks emit intact.
+        const blocks = Array.isArray(event.message?.content) ? event.message.content : []
         const canDedup = topLevel
           && this.streamBlocks.length > 0
           && !(msgId !== null && this.streamMessageId !== null && msgId !== this.streamMessageId)
-        for (const block of event.message?.content ?? []) {
-          if (block.type === 'text') {
+        const indexAligned = canDedup
+          && blocks.length > 1
+          && this.streamBlockByIndex.size === this.streamBlocks.length
+          && blocks.every((block, idx) => {
+            const entry = this.streamBlockByIndex.get(idx)
+            return entry === undefined || entry.type === block?.type
+          })
+        for (let blockIdx = 0; blockIdx < blocks.length; blockIdx += 1) {
+          const block = blocks[blockIdx]
+          if (block?.type === 'text') {
             const raw = typeof block.text === 'string' ? block.text : ''
-            const text = canDedup ? this.unstreamedBlockText('text', raw) : raw
+            const text = canDedup ? this.unstreamedBlockText('text', raw, indexAligned ? blockIdx : null) : raw
             if (text !== '') this.emit({ type: 'text', text })
-          } else if (block.type === 'thinking') {
+          } else if (block?.type === 'thinking') {
             const raw = typeof block.thinking === 'string' ? block.thinking : ''
-            const text = canDedup ? this.unstreamedBlockText('thinking', raw) : raw
+            const text = canDedup ? this.unstreamedBlockText('thinking', raw, indexAligned ? blockIdx : null) : raw
             if (text !== '') this.emit({ type: 'thought', text })
-          } else if (block.type === 'tool_use') {
+          } else if (block?.type === 'tool_use') {
             // Shells, subagents and custom tools may change cwd without reporting it.
             if (!CWD_PRESERVING_TOOLS.has(block.name)) this.cwd = undefined
             const team = String(block.name ?? '').startsWith('mcp__dsbot__')
@@ -927,7 +936,21 @@ class ClaudeSession {
     this.emitStreamBlock(type, text)
   }
 
-  unstreamedBlockText(type, finalText) {
+  unstreamedBlockText(type, finalText, alignedIndex = null) {
+    if (alignedIndex !== null) {
+      const indexed = this.streamBlockByIndex.get(alignedIndex)
+      if (indexed !== undefined && !indexed.consumed && indexed.type === type) {
+        if (indexed.text === '') {
+          indexed.consumed = true
+          return finalText
+        }
+        const suffix = suffixAfterStreamed(indexed.text, finalText)
+        if (suffix !== null) {
+          indexed.consumed = true
+          return suffix
+        }
+      }
+    }
     if (finalText === '') {
       const empty = this.streamBlocks.find(entry => !entry.consumed && entry.type === type && entry.text === '')
       if (empty !== undefined) empty.consumed = true
@@ -938,28 +961,34 @@ class ClaudeSession {
       exact.consumed = true
       return ''
     }
-    const prefix = this.streamBlocks.find(entry =>
-      !entry.consumed
-      && entry.type === type
-      && entry.text !== ''
-      && (finalText.startsWith(entry.text) || entry.text.startsWith(finalText)))
-    if (prefix !== undefined) {
-      prefix.consumed = true
-      return finalText.length > prefix.text.length ? finalText.slice(prefix.text.length) : ''
+    let bestPrefix
+    for (const entry of this.streamBlocks) {
+      if (entry.consumed || entry.type !== type || entry.text === '') continue
+      if (!(finalText.startsWith(entry.text) || entry.text.startsWith(finalText))) continue
+      if (bestPrefix === undefined || entry.text.length > bestPrefix.text.length) bestPrefix = entry
     }
-    // Some Claude Code / proxy streams emit leading newlines in deltas that the
-    // finalized assistant block strips; match after trimming leading whitespace
-    // only when the streamed block actually carried leading whitespace.
-    const leadTrim = this.streamBlocks.find((entry) => {
-      if (entry.consumed || entry.type !== type || entry.text === '') return false
-      const trimmed = entry.text.trimStart()
-      return trimmed !== '' && trimmed !== entry.text
-        && (finalText === trimmed || finalText.startsWith(trimmed) || trimmed.startsWith(finalText))
-    })
-    if (leadTrim !== undefined) {
-      leadTrim.consumed = true
-      const trimmed = leadTrim.text.trimStart()
-      return finalText.length > trimmed.length ? finalText.slice(trimmed.length) : ''
+    if (bestPrefix !== undefined) {
+      bestPrefix.consumed = true
+      return finalText.length > bestPrefix.text.length ? finalText.slice(bestPrefix.text.length) : ''
+    }
+    // Some Claude Code / proxy streams emit leading or trailing whitespace in
+    // deltas that the finalized assistant block strips; match after trimming
+    // only when the streamed block actually carried edge whitespace.
+    let bestTrimmed
+    let bestTrimmedText = ''
+    for (const entry of this.streamBlocks) {
+      if (entry.consumed || entry.type !== type || entry.text === '') continue
+      const trimmed = entry.text.trim()
+      if (trimmed === '' || trimmed === entry.text) continue
+      if (!(finalText === trimmed || finalText.startsWith(trimmed) || trimmed.startsWith(finalText))) continue
+      if (bestTrimmed === undefined || trimmed.length > bestTrimmedText.length) {
+        bestTrimmed = entry
+        bestTrimmedText = trimmed
+      }
+    }
+    if (bestTrimmed !== undefined) {
+      bestTrimmed.consumed = true
+      return finalText.length > bestTrimmedText.length ? finalText.slice(bestTrimmedText.length) : ''
     }
     const empty = this.streamBlocks.find(entry => !entry.consumed && entry.type === type && entry.text === '')
     if (empty !== undefined) {
@@ -1239,6 +1268,18 @@ function claudeContent(blocks) {
     }
   }
   return out.length > 0 ? out : [{ type: 'text', text: '' }]
+}
+
+function suffixAfterStreamed(streamedText, finalText) {
+  if (finalText === '' || streamedText === finalText) return ''
+  if (finalText.startsWith(streamedText)) return finalText.slice(streamedText.length)
+  if (streamedText.startsWith(finalText)) return ''
+  const trimmed = streamedText.trim()
+  if (trimmed !== '' && trimmed !== streamedText) {
+    if (finalText === trimmed || trimmed.startsWith(finalText)) return ''
+    if (finalText.startsWith(trimmed)) return finalText.slice(trimmed.length)
+  }
+  return null
 }
 
 const positiveInt = value => (Number.isSafeInteger(value) && value > 0 ? value : undefined)
