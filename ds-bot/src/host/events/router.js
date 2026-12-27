@@ -1582,7 +1582,11 @@ export function createEventRouter(rt, eventLedger, {
 
     let keepAfterCircuitBreak = null
     if (existing && existing.status === 'paused' && CIRCUIT_BREAK_DLQ_REASONS.has(existing.pauseReason)) {
-      keepAfterCircuitBreak = preservePendingBeforeCircuitBreakTransition(existing, { nowMs: now, token })
+      keepAfterCircuitBreak = preservePendingBeforeCircuitBreakTransition(existing, {
+        nowMs: now,
+        token,
+        staysCircuitPaused: record.status === 'paused' && CIRCUIT_BREAK_DLQ_REASONS.has(record.pauseReason),
+      })
     }
 
     const nextWatches = watches.slice()
@@ -1953,9 +1957,11 @@ export function createEventRouter(rt, eventLedger, {
     return !incompleteCircuitBreakWatches.has(watchId)
   }
 
-  function preservePendingBeforeCircuitBreakTransition(pausedWatch, { nowMs = Date.now(), token } = {}) {
+  function preservePendingBeforeCircuitBreakTransition(pausedWatch, { nowMs = Date.now(), token, staysCircuitPaused = false } = {}) {
     if (!pausedWatch || pausedWatch.status !== 'paused' || !CIRCUIT_BREAK_DLQ_REASONS.has(pausedWatch.pauseReason)) return new Set()
     const effectiveKeepKeys = new Set()
+    const keepPendingKeys = new Set()
+    let keptOnlyFiltered = false
     for (const item of pendingDeliveries) {
       if (item.watchId !== pausedWatch.id) continue
       if (
@@ -1963,9 +1969,12 @@ export function createEventRouter(rt, eventLedger, {
         || inFlightDeliveries.has(item.deliveryKey)
         || flushingCoalescedKeys.has(item.deliveryKey)
         || item.onlyFiltered === true
-        || (item.event && !canWatchReceiveEvent(rt, pausedWatch, item.event).allowed)
       ) {
         effectiveKeepKeys.add(item.deliveryKey)
+        if (staysCircuitPaused && item.onlyFiltered === true) {
+          keepPendingKeys.add(item.deliveryKey)
+          keptOnlyFiltered = true
+        }
       }
     }
     for (const [dKey, entry] of coalesceRetryMap.entries()) {
@@ -2019,7 +2028,8 @@ export function createEventRouter(rt, eventLedger, {
         if (!isExcluded(cand.deliveryKey)) unpreservedCandidates.push(cand)
       }
     }
-    const preservedPendingKeys = new Set()
+    const removeAfterFlushKeys = new Set()
+    let keptNonPauseFoldedLeader = false
     for (const item of pendingDeliveries) {
       if (item.watchId !== pausedWatch.id) continue
       const itemMatches = matchesPriorVersion(item.watchVersion, item.deliveryKey)
@@ -2045,13 +2055,15 @@ export function createEventRouter(rt, eventLedger, {
         ) {
           // Leader already settled with a non-circuit-break terminal outcome (e.g. `delivered`):
           // keep pending for recovery to seal its folded items via `leaderDecision` instead of
-          // writing them into `dead-letters.json`.
-          preservedPendingKeys.add(item.deliveryKey)
+          // writing them into `dead-letters.json` or removing `item.deliveryKey` after sibling flushes.
+          keepPendingKeys.add(item.deliveryKey)
+          keptNonPauseFoldedLeader = true
           continue
         }
       }
       if (!leaderTerminal && item.event?.id) {
-        preservedPendingKeys.add(item.deliveryKey)
+        keepPendingKeys.add(item.deliveryKey)
+        removeAfterFlushKeys.add(item.deliveryKey)
         unpreservedCandidates.push({
           event: item.event,
           eventId: item.event.id,
@@ -2072,8 +2084,10 @@ export function createEventRouter(rt, eventLedger, {
         })) {
           continue
         }
-        preservedPendingKeys.add(item.deliveryKey)
-        preservedPendingKeys.add(prevItem.deliveryKey)
+        keepPendingKeys.add(item.deliveryKey)
+        keepPendingKeys.add(prevItem.deliveryKey)
+        removeAfterFlushKeys.add(item.deliveryKey)
+        removeAfterFlushKeys.add(prevItem.deliveryKey)
         const hasExplicitEventPriv = Object.prototype.hasOwnProperty.call(prevItem, 'eventPrivateBotId')
         unpreservedCandidates.push({
           eventId: prevItem.eventId,
@@ -2084,12 +2098,18 @@ export function createEventRouter(rt, eventLedger, {
         })
       }
     }
+    if ((keptNonPauseFoldedLeader || keptOnlyFiltered) && isTokenValid(token)) {
+      onRecoveryNeeded?.(token)
+    }
     if (unpreservedCandidates.length === 0) {
       incompleteCircuitBreakWatches.delete(pausedWatch.id)
-      return preservedPendingKeys
+      return keepPendingKeys
     }
     for (const cand of unpreservedCandidates) {
-      if (cand?.deliveryKey) preservedPendingKeys.add(cand.deliveryKey)
+      if (cand?.deliveryKey) {
+        keepPendingKeys.add(cand.deliveryKey)
+        removeAfterFlushKeys.add(cand.deliveryKey)
+      }
     }
     // Fail closed: if `persistDeadLetters` throws here, propagate so `resumeWatch` / `toggleWatch`
     // does NOT bump the watch to `active` and orphan these prior-version events as `skipped_stale_watch`.
@@ -2113,9 +2133,9 @@ export function createEventRouter(rt, eventLedger, {
     }
     const settlePromise = flushPromise.then(() => {
       incompleteCircuitBreakWatches.delete(pausedWatch.id)
-      if (isTokenValid(token) && preservedPendingKeys.size > 0) {
+      if (isTokenValid(token) && removeAfterFlushKeys.size > 0) {
         try {
-          removePendingKeys(preservedPendingKeys, token)
+          removePendingKeys(removeAfterFlushKeys, token)
         } catch (err) {
           if (err?.code !== 'ELOCKLOST' && err?.code !== 'bot/read-only' && isTokenValid(token)) {
             rt.warn?.('ds-bot: failed to remove pending keys after pre-resume DLQ flush for %s: %s', pausedWatch.id, err?.message ?? err)
@@ -2125,7 +2145,7 @@ export function createEventRouter(rt, eventLedger, {
     }, (err) => {
       if (err?.code !== 'ELOCKLOST' && err?.code !== 'bot/read-only' && isTokenValid(token)) {
         incompleteCircuitBreakWatches.add(pausedWatch.id)
-        for (const dKey of preservedPendingKeys) {
+        for (const dKey of removeAfterFlushKeys) {
           try {
             promotePendingToImmediate(dKey, { nowMs: Date.now(), token, mode: pausedWatch.mode, target: pausedWatch.target })
           } catch { /* Phase 2 also reconciles detached coalescing/deferred entries */ }
@@ -2135,7 +2155,7 @@ export function createEventRouter(rt, eventLedger, {
       }
     })
     trackCircuitBreakFlush(pausedWatch.id, settlePromise)
-    return preservedPendingKeys
+    return keepPendingKeys
   }
 
   function pauseWatch(id, pauseReason, { status = 'paused', lastError, nowMs = Date.now(), excludeDeliveryKey, keepDeliveryKeys, token: explicitToken } = {}) {
@@ -2466,14 +2486,37 @@ export function createEventRouter(rt, eventLedger, {
     foldedDeliveryKeys,
     coalescedCount,
     removeKeys,
+    fallbackEntry,
   } = {}) {
     if (!deliveryKey || !isTokenValid(token)) return false
     const idx = pendingDeliveries.findIndex(p => p.deliveryKey === deliveryKey)
-    if (idx === -1) return false
-    const cur = pendingDeliveries[idx]
     const keysToDrop = removeKeys && removeKeys.size > 0
       ? new Set([...removeKeys].filter(k => k && k !== deliveryKey))
       : null
+    if (idx === -1) {
+      if (!fallbackEntry) return false
+      const base = keysToDrop
+        ? pendingDeliveries.filter(p => !keysToDrop.has(p.deliveryKey))
+        : pendingDeliveries
+      const reupserted = {
+        ...fallbackEntry,
+        deliveryKey,
+        kind: 'immediate',
+        ...(fallbackEntry.mode === undefined && mode !== undefined ? { mode } : {}),
+        ...(fallbackEntry.target === undefined && target !== undefined ? { target } : {}),
+        ...(Array.isArray(folded) ? { folded: folded.slice() } : {}),
+        ...(Array.isArray(foldedDeliveryKeys) ? { foldedDeliveryKeys: foldedDeliveryKeys.slice() } : {}),
+        ...(Number.isInteger(coalescedCount) && coalescedCount >= 1 ? { coalescedCount } : {}),
+        dueAt: nowMs,
+        updatedAt: nowMs,
+      }
+      delete reupserted.coalesceKey
+      const next = mergePendingEntry(base, reupserted)
+      if (!savePendingDeliveries(token, next)) return false
+      pendingDeliveries = next
+      return true
+    }
+    const cur = pendingDeliveries[idx]
     if (
       cur.kind === 'immediate'
       && (!keysToDrop || keysToDrop.size === 0)
@@ -2712,7 +2755,14 @@ export function createEventRouter(rt, eventLedger, {
     token,
   } = {}) {
     if (!isTokenValid(token)) return false
-    const isKeptKey = (dKey) => Boolean(dKey && ((keepDeliveryKey && dKey === keepDeliveryKey) || (keepDeliveryKeys && keepDeliveryKeys.has(dKey))))
+    const isKeptKey = (dKey) => Boolean(
+      dKey && (
+        (keepDeliveryKey && dKey === keepDeliveryKey)
+        || (keepDeliveryKeys && keepDeliveryKeys.has(dKey))
+        || inFlightDeliveries.has(dKey)
+        || flushingCoalescedKeys.has(dKey)
+      ),
+    )
     const keptAcceptedKeys = new Set()
     let changed = false
     const next = []
@@ -5333,8 +5383,9 @@ export function createEventRouter(rt, eventLedger, {
         // raw folded deferred duplicates atomically so neither crash-restart nor same-entity
         // follow-up arrivals can strand or re-fold this delivery.
         if (effItem.deliveryKey) {
+          let promoted = false
           try {
-            promotePendingToImmediate(effItem.deliveryKey, {
+            promoted = promotePendingToImmediate(effItem.deliveryKey, {
               nowMs,
               token,
               mode: watch.mode,
@@ -5343,6 +5394,17 @@ export function createEventRouter(rt, eventLedger, {
               foldedDeliveryKeys: itemFoldedKeys,
               coalescedCount: effItem.count,
               removeKeys: foldedKeysSet,
+              fallbackEntry: {
+                eventId: effItem.event.id,
+                event: effItem.event,
+                watchId: watch.id,
+                watchVersion: effItem.watchVersion,
+                mode: watch.mode,
+                target: watch.target,
+                targetKey: targetKey(watch.target),
+                privateBotId: effItem.privateBotId ?? null,
+                createdAt: effItem.rawItems?.[0]?.at ?? nowMs,
+              },
             })
           } catch (promErr) {
             if (promErr?.code === 'ELOCKLOST' || promErr?.code === 'bot/read-only' || !isTokenValid(token)) {
@@ -5353,6 +5415,11 @@ export function createEventRouter(rt, eventLedger, {
             continue
           }
           if (!isTokenValid(token)) break
+          if (!promoted) {
+            rt.warn?.('ds-bot: deferred pending entry %s was not promoted to immediate; keeping deferred for retry', effItem.deliveryKey)
+            unresolvedRawItems.push(...effItem.rawItems)
+            continue
+          }
           currentItemPromoted = true
         }
         const retryEntryForItem = () => ({

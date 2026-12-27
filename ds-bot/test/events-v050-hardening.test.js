@@ -9343,3 +9343,251 @@ test('PR4697-R20-1: saveWatch transitions claimed one-shot cleanly, pauseWatch e
   )
   assert.equal(h.rt.events.router.getWatch(wCausal.id).status, 'active', 'clean turn_done must not trip causal_loop')
 })
+
+// =============================================================================
+// PR #4697 R21-1 (P1-1, P1-2, P2-1, P2-2, P2-3):
+//   - P1-1: RSS/Atom empty-title fallback & URL-shaped meta.itemId redacted via redactUrlForBot
+//   - P1-2 & P2-1: preservePendingBeforeCircuitBreakTransition splits keepPendingKeys vs
+//                  removeAfterFlushKeys (never drops settled non-pause folded leaders),
+//                  preserves onlyFiltered staged entries when staying circuit-paused, and
+//                  records denied_source_scope for !canWatchReceiveEvent buffered entries
+//   - P2-2: deleteWatch preserves inFlightDeliveries inside clearPendingForWatch
+//   - P2-3: drainDeferred checks promotePendingToImmediate return value instead of dropping items
+// =============================================================================
+test('PR4697-R21-1: RSS empty-title/itemId redaction, preservePending split keep/remove sets, deleteWatch in-flight guard, and drainDeferred unpromoted guard', async (t) => {
+  const h = createHost(t, { eventsConfig: { allowLoopbackHttp: true, recoveryRetryMs: 60_000 } })
+  await h.rt.load()
+  await h.rt.events.waitForRecovery()
+
+  const watchesPath = join(h.home, 'events', 'watches.json')
+  const pendingPath = join(h.home, 'events', 'pending-deliveries.json')
+  const now = Date.now()
+
+  // --- P1-1: RSS empty-title fallback + URL-shaped guid/itemId redaction (and Atom parity) ---
+  let feedStep = 0
+  const { baseUrl: feedUrl } = await startHttpServer(t, (_req, res) => {
+    feedStep += 1
+    res.writeHead(200, { 'Content-Type': 'application/rss+xml' })
+    const item2 = feedStep >= 2
+      ? '<item><guid>https://bob:topsecret@feeds.example.com/guid?secret=999</guid><title></title><link>https://bob:topsecret@feeds.example.com/post?token=xyz#h</link></item>'
+      : ''
+    res.end(`<?xml version="1.0"?><rss version="2.0"><channel><title>R21</title><item><guid>base-1</guid><title>Base</title><link>https://feeds.example.com/base</link></item>${item2}</channel></rss>`)
+  })
+  const wFeed = (await h.call('events-watch-save', {
+    watch: {
+      name: 'R21 RSS redaction',
+      kind: 'http',
+      target: { kind: 'bot', botId: 'b1' },
+      config: { url: `${feedUrl}/feed.xml`, mode: 'rss', fastPath: { coalesceMs: 0 } },
+    },
+  })).value.watch
+  await h.rt.events.probes.pollWatch(wFeed.id, { nowMs: now })
+  const poll2 = await h.rt.events.probes.pollWatch(wFeed.id, { nowMs: now + 60_000 })
+  assert.equal(poll2.ok, true)
+  const evFeed = h.rt.events.ledger.listEvents({ limit: 50 }).find(e => e.watchId === wFeed.id)
+  assert.ok(evFeed, 'RSS empty-title item must be emitted')
+  const combined = `${evFeed.title}\n${evFeed.summary}\n${evFeed.body}\n${evFeed.meta?.url}\n${evFeed.meta?.itemId}`
+  assert.equal(combined.includes('topsecret'), false, 'RSS event/meta must NEVER leak userinfo password')
+  assert.equal(combined.includes('token=xyz'), false, 'RSS event/meta must NEVER leak link query token')
+  assert.equal(combined.includes('secret=999'), false, 'RSS event/meta must NEVER leak guid query secret')
+  assert.equal(evFeed.title, 'https://feeds.example.com/post?[redacted]')
+  assert.equal(evFeed.meta?.url, 'https://feeds.example.com/post?[redacted]')
+  assert.equal(evFeed.meta?.itemId, 'https://feeds.example.com/guid?[redacted]')
+  // Third poll with identical item must dedupe cleanly via raw item.id in seenRssIds
+  const poll3 = await h.rt.events.probes.pollWatch(wFeed.id, { nowMs: now + 120_000 })
+  assert.equal(poll3.ok, true)
+  assert.equal(poll3.emitted, 0, 'seenRssIds must still deduplicate redacted URL itemId cleanly')
+  assert.equal(h.rt.events.ledger.listEvents({ limit: 50 }).filter(e => e.watchId === wFeed.id).length, 1)
+
+  // --- P1-2 & P2-1: preservePendingBeforeCircuitBreakTransition keeps settled non-pause folded leader A + onlyFiltered C while flushing B and denying D ---
+  const wCb = (await h.call('events-watch-save', {
+    watch: {
+      name: 'R21 circuit-break transition watch',
+      kind: 'push',
+      mode: 'wake',
+      only: ['urgent'],
+      target: { kind: 'bot', botId: 'b1' },
+      config: { match: { sourceId: 'r21-cb' }, fastPath: { coalesceMs: 0 } },
+    },
+  })).value.watch
+  // Pause watch to v2 with circuitBreakFromVersion: 1
+  const rawW = JSON.parse(readFileSync(watchesPath, 'utf8'))
+  const wRec = rawW.find(w => w.id === wCb.id)
+  wRec.enabled = false
+  wRec.status = 'paused'
+  wRec.pauseReason = 'rate_limit'
+  wRec.version = 2
+  wRec.circuitBreakFromVersion = 1
+  writeFileSync(watchesPath, JSON.stringify(rawW, null, 2))
+
+  // Entry A: leader L already settled 'delivered', folded F unsettled
+  const evL = await h.rt.events.ledger.recordEvent({ source: { kind: 'api', id: 'r21-cb', name: 'R21' }, eventType: 'ping', summary: 'urgent leader L', dedupeKey: 'r21-cb-L' }, { nowMs: now })
+  const evF = await h.rt.events.ledger.recordEvent({ source: { kind: 'api', id: 'r21-cb', name: 'R21' }, eventType: 'ping', summary: 'urgent folded F', dedupeKey: 'r21-cb-F' }, { nowMs: now + 1 })
+  const dkL = h.rt.events.router.deliveryKeyOf(evL.id, wCb.id, 'bot:b1')
+  const dkF = h.rt.events.router.deliveryKeyOf(evF.id, wCb.id, 'bot:b1')
+  await h.rt.events.ledger.recordDecision({ eventId: evL.id, deliveryKey: dkL, watchId: wCb.id, subId: wCb.id, target: wCb.target, outcome: 'delivered', reason: 'delivered_prior' }, { nowMs: now + 2 })
+  // Entry B: unpreserved candidate triggering flushPromise
+  const evB = await h.rt.events.ledger.recordEvent({ source: { kind: 'api', id: 'r21-cb', name: 'R21' }, eventType: 'ping', summary: 'urgent candidate B', dedupeKey: 'r21-cb-B' }, { nowMs: now + 3 })
+  const dkB = h.rt.events.router.deliveryKeyOf(evB.id, wCb.id, 'bot:b1')
+  // Entry C: onlyFiltered staged trailing entry
+  const evC = await h.rt.events.ledger.recordEvent({ source: { kind: 'api', id: 'r21-cb', name: 'R21' }, eventType: 'ping', summary: 'routine filtered C', dedupeKey: 'r21-cb-C' }, { nowMs: now + 4 })
+  const dkC = h.rt.events.router.deliveryKeyOf(evC.id, wCb.id, 'bot:b1')
+  // Entry D: private-Bot-scoped event failing canWatchReceiveEvent for b1
+  const evD = await h.rt.events.ledger.recordEvent({ source: { kind: 'api', id: 'r21-cb', name: 'R21' }, sourceScope: { kind: 'bot', botId: 'b2', private: true }, eventType: 'ping', summary: 'urgent private D', dedupeKey: 'r21-cb-D' }, { nowMs: now + 5 })
+  const dkD = h.rt.events.router.deliveryKeyOf(evD.id, wCb.id, 'bot:b1')
+
+  writeFileSync(pendingPath, JSON.stringify([
+    {
+      deliveryKey: dkL, kind: 'immediate', eventId: evL.id, event: evL, watchId: wCb.id, watchVersion: 1,
+      mode: 'wake', target: wCb.target, targetKey: 'bot:b1', privateBotId: null, coalescedCount: 2,
+      folded: [{ eventId: evF.id, deliveryKey: dkF, eventPrivateBotId: null }],
+      dueAt: now, createdAt: now, updatedAt: now,
+    },
+    {
+      deliveryKey: dkB, kind: 'immediate', eventId: evB.id, event: evB, watchId: wCb.id, watchVersion: 1,
+      mode: 'wake', target: wCb.target, targetKey: 'bot:b1', privateBotId: null, coalescedCount: 1,
+      dueAt: now, createdAt: now, updatedAt: now,
+    },
+    {
+      deliveryKey: dkC, kind: 'planned', eventId: evC.id, event: evC, watchId: wCb.id, watchVersion: 1,
+      mode: 'wake', target: wCb.target, targetKey: 'bot:b1', privateBotId: null, coalescedCount: 1,
+      isPrimaryWatch: true, onlyFiltered: true, pausedTrailing: true,
+      dueAt: now, createdAt: now, updatedAt: now,
+    },
+    {
+      deliveryKey: dkD, kind: 'immediate', eventId: evD.id, event: evD, watchId: wCb.id, watchVersion: 1,
+      mode: 'wake', target: wCb.target, targetKey: 'bot:b1', privateBotId: null, coalescedCount: 1,
+      dueAt: now, createdAt: now, updatedAt: now,
+    },
+  ], null, 2))
+  h.rt.events.router.reloadForLease(h.rt.events.leaseFence.sync())
+
+  // Edit watch while keeping it circuit-paused (v2 -> v3)
+  const saveRes = await h.call('events-watch-save', { watch: { id: wCb.id, name: 'R21 edited paused' } })
+  assert.ok(saveRes?.value?.watch, 'saveWatch on paused watch must succeed')
+  for (let i = 0; i < 80 && h.rt.events.router.listPendingDeliveries().some(p => p.deliveryKey === dkB); i += 1) {
+    await new Promise(r => setTimeout(r, 10))
+  }
+
+  // B flushed to DLQ and removed from pending
+  assert.ok(h.rt.events.router.listDeadLetters({ limit: 50 }).some(d => d.deliveryKey === dkB), 'candidate B must be written to DLQ')
+  assert.equal(h.rt.events.router.listPendingDeliveries().some(p => p.deliveryKey === dkB), false, 'flushed candidate B removed from pending')
+  // A MUST stay in pendingDeliveries (NOT removed by settlePromise!) and F MUST NOT be in DLQ
+  assert.ok(h.rt.events.router.listPendingDeliveries().some(p => p.deliveryKey === dkL), 'settled non-pause folded leader A MUST remain in pendingDeliveries after sibling flush')
+  assert.equal(h.rt.events.router.listDeadLetters({ limit: 50 }).some(d => d.deliveryKey === dkF), false, 'folded F of delivered leader must not be in DLQ')
+  // C (onlyFiltered) MUST remain in pendingDeliveries
+  assert.ok(h.rt.events.router.listPendingDeliveries().some(p => p.deliveryKey === dkC && p.onlyFiltered === true), 'onlyFiltered entry C must remain in pendingDeliveries when watch stays circuit-paused')
+  // D (!canWatchReceiveEvent) MUST record denied_source_scope
+  assert.ok(h.rt.events.ledger.readEvent(evD.id).decisions.some(d => d.deliveryKey === dkD && d.outcome === 'denied_source_scope'), 'denied entry D must record denied_source_scope')
+
+  // Recovery seals F as coalesced_into L and records aside + filtered_only for C
+  await h.rt.events.router.recoverPendingDeliveries({ nowMs: now + 500 })
+  assert.ok(h.rt.events.ledger.readEvent(evF.id).decisions.some(d => d.deliveryKey === dkF && d.outcome === 'coalesced_into' && d.reason === dkL), 'recovery seals F as coalesced_into L')
+  assert.ok(h.rt.events.ledger.readEvent(evC.id).decisions.some(d => d.deliveryKey === dkC && d.outcome === 'filtered_only'), 'recovery records filtered_only for C')
+  assert.ok(h.rt.events.router.getWatch(wCb.id)?.aside?.items?.some(it => it.title?.includes('routine filtered C')), 'recovery persists C to watch.aside')
+
+  // --- P2-2: deleteWatch preserves active inFlightDeliveries inside clearPendingForWatch ---
+  const wDel = (await h.call('events-watch-save', {
+    watch: {
+      name: 'R21 deleteWatch in-flight guard',
+      kind: 'push',
+      mode: 'wake',
+      target: { kind: 'bot', botId: 'b1' },
+      config: { match: { sourceId: 'r21-del' }, fastPath: { coalesceMs: 0 } },
+    },
+  })).value.watch
+  const origQueryDel = h.rt.queryDeliveryStatus
+  let delEntered = null
+  const delReady = new Promise((resolve) => { delEntered = resolve })
+  let releaseDel = null
+  let gatedDelKey = null
+  h.rt.queryDeliveryStatus = async (_sid, q) => {
+    if (!gatedDelKey && q?.idempotencyKey?.includes(wDel.id)) {
+      gatedDelKey = q.idempotencyKey
+      delEntered()
+      await new Promise((resolve) => { releaseDel = resolve })
+    }
+    return { status: 'not_found', consumed: false }
+  }
+  try {
+    const ingestPromise = h.rt.events.acceptEvent({
+      source: { kind: 'api', id: 'r21-del', name: 'R21Del' },
+      eventType: 'ping',
+      summary: 'r21-inflight-marker',
+      dedupeKey: 'r21-del-1',
+    })
+    await delReady
+    assert.ok(gatedDelKey, 'delivery must be suspended in flight before target acceptance')
+    assert.ok(
+      h.rt.events.router.listPendingDeliveries().some(p => p.deliveryKey === gatedDelKey),
+      'in-flight delivery must have pending entry before deleteWatch',
+    )
+    await h.call('events-watch-delete', { id: wDel.id })
+    assert.ok(
+      h.rt.events.router.listPendingDeliveries().some(p => p.deliveryKey === gatedDelKey),
+      'deleteWatch must preserve active inFlightDeliveries entry inside clearPendingForWatch',
+    )
+    releaseDel()
+    await ingestPromise
+  } finally {
+    h.rt.queryDeliveryStatus = origQueryDel
+  }
+
+  // --- P2-3: drainDeferred checks promotePendingToImmediate and re-upserts evicted pending row instead of dropping ---
+  const wDef = (await h.call('events-watch-save', {
+    watch: {
+      name: 'R21 drainDeferred unpromoted guard',
+      kind: 'push',
+      mode: 'wake',
+      target: { kind: 'bot', botId: 'b1' },
+      config: {
+        match: { sourceId: 'r21-def' },
+        fastPath: { coalesceMs: 0, quietHours: { start: '23:00', end: '07:00', tz: 'UTC', action: 'defer' } },
+      },
+    },
+  })).value.watch
+  // Quiet-hours active at 23:30 UTC -> defers into deferredQueue + pendingDeliveries
+  const quietNow = Date.UTC(2026, 11, 27, 23, 30, 0)
+  const defRes = await h.rt.events.acceptEvent({
+    source: { kind: 'api', id: 'r21-def', name: 'R21Def' },
+    eventType: 'ping',
+    entityKey: 'r21-def-ent',
+    summary: 'deferred item for unpromoted check',
+    dedupeKey: 'r21-def-1',
+  }, { nowMs: quietNow })
+  const defPending = h.rt.events.router.listPendingDeliveries().find(p => p.watchId === wDef.id && p.kind === 'deferred')
+  assert.ok(defPending, `expected deferred pending entry, got ${JSON.stringify(defRes)}`)
+  // Remove the pending row while keeping the item in in-memory deferredQueue (simulating PENDING_DELIVERIES_MAX eviction)
+  const tok = h.rt.events.leaseFence.sync()
+  h.rt.events.router.removePendingKeys([defPending.deliveryKey], tok)
+  assert.equal(h.rt.events.router.listPendingDeliveries().some(p => p.deliveryKey === defPending.deliveryKey), false)
+  // Quiet hours end at 07:30 UTC -> even if deliverNow returns deferred_status_unknown,
+  // promotePendingToImmediate atomically re-upserts the evicted pending row as 'immediate'
+  // so it is NEVER silently dropped.
+  const afterQuietNow = Date.UTC(2026, 11, 28, 7, 30, 0)
+  const origQueryDef = h.rt.queryDeliveryStatus
+  let failOnce = true
+  h.rt.queryDeliveryStatus = async (sid, q) => {
+    if (failOnce && q?.idempotencyKey === defPending.deliveryKey) {
+      failOnce = false
+      throw new Error('simulated transient queryDeliveryStatus failure')
+    }
+    return origQueryDef ? origQueryDef(sid, q) : { status: 'not_found', consumed: false }
+  }
+  try {
+    await h.rt.events.router.drainDeferred(afterQuietNow, tok)
+  } finally {
+    h.rt.queryDeliveryStatus = origQueryDef
+  }
+  assert.equal(failOnce, false, 'drainDeferred must attempt delivery after re-upserting evicted pending row')
+  assert.ok(
+    h.rt.events.router.listPendingDeliveries().some(p => p.deliveryKey === defPending.deliveryKey && p.kind === 'immediate'),
+    'evicted deferred item must be re-upserted as immediate in pendingDeliveries so deferred_status_unknown never drops it',
+  )
+  // Recovery now delivers the preserved immediate entry cleanly
+  await h.rt.events.router.recoverPendingDeliveries({ nowMs: afterQuietNow + 500 })
+  assert.ok(
+    h.rt.events.ledger.readEvent(defPending.eventId).decisions.some(d => d.deliveryKey === defPending.deliveryKey && d.outcome === 'delivered'),
+    're-upserted deferred item must eventually deliver cleanly on recovery',
+  )
+})

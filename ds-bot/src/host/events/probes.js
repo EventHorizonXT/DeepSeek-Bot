@@ -214,7 +214,7 @@ export function parseFeedItems(xml) {
     const published = extractXmlTag(block, 'pubDate') || extractXmlTag(block, 'dc:date')
     const id = guid || link || sha256(`${title}|${published}`).slice(0, 24)
     if (!id && !title) continue
-    items.push({ id, title: title || link || 'RSS item', link, summary: summary.slice(0, 1000), published })
+    items.push({ id, title: title || (link ? redactUrlForBot(link) : 'RSS item'), link, summary: summary.slice(0, 1000), published })
   }
   if (items.length > 0) return items
 
@@ -228,7 +228,7 @@ export function parseFeedItems(xml) {
     const published = extractXmlTag(block, 'published') || extractXmlTag(block, 'updated')
     const id = idTag || link || sha256(`${title}|${published}`).slice(0, 24)
     if (!id && !title) continue
-    items.push({ id, title: title || link || 'Atom entry', link, summary: summary.slice(0, 1000), published })
+    items.push({ id, title: title || (link ? redactUrlForBot(link) : 'Atom entry'), link, summary: summary.slice(0, 1000), published })
   }
   return items
 }
@@ -1844,7 +1844,11 @@ export function createProbeRunner(rt, router, { leaseFence, onEvent, onPausedTra
             ...(item.published ? [`Published: ${item.published}`] : []),
             ...(item.summary ? ['', item.summary] : []),
           ].join('\n'),
-          meta: { url: item.link ? redactUrlForBot(item.link) : safeUrl, feedUrl: safeUrl, itemId: item.id },
+          meta: {
+            url: item.link ? redactUrlForBot(item.link) : safeUrl,
+            feedUrl: safeUrl,
+            itemId: /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(item.id) ? redactUrlForBot(item.id) : item.id,
+          },
         })
       }
       rtState.seenRssIds = [...seenRss].slice(-SEEN_CAP)
