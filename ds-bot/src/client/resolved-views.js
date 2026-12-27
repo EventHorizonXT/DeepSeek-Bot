@@ -121,12 +121,16 @@ function retireEpoch(bucket, ep) {
 
 // Transitions a bucket to a new host boot epoch, retiring the old epoch so late
 // in-flight responses or not-yet-polled state frames from the old boot cannot win.
-// Initial `null -> epoch` assignment only binds the epoch without wiping entries or
-// doneTokens. Monotonic `<ms>-<id>` timestamps and `dispatchedEpoch === ''` checks
-// ensure an unanchored delayed RPC from an earlier boot never retires a newer live epoch.
-// With `keepVisible: true`, existing entries remain readable at rev -1 so mounted cards
-// do not blank out or flash duplicates before fresh values arrive.
-function switchEpoch(bucket, nextEpoch, { keepVisible = false, dispatchedEpoch = undefined } = {}) {
+// - Initial `null -> epoch` only binds the epoch without wiping entries or doneTokens.
+// - Authoritative `/api/bot/state` polls (`authoritative: true`) and anchored RPCs
+//   dispatched under the current epoch (`dispatchedEpoch === bucket.epoch`) always
+//   transition cleanly — even across backward NTP wall-clock steps or same-ms restarts.
+// - Unanchored RPCs (`dispatchedEpoch !== bucket.epoch`) only advance on strictly newer
+//   boot timestamps; older timestamps are retired, while equal/opaque timestamps are
+//   ignored without permanently retiring `nextEpoch`.
+// - With `keepVisible: true`, existing entries remain readable at rev -1 so mounted cards
+//   do not blank out or flash duplicates before fresh values arrive.
+function switchEpoch(bucket, nextEpoch, { keepVisible = false, dispatchedEpoch = undefined, authoritative = false } = {}) {
   if (typeof nextEpoch !== 'string' || nextEpoch === '') return true
   if (bucket.epoch === nextEpoch) return true
   if (bucket.retiredEpochs.has(nextEpoch)) return false
@@ -134,15 +138,16 @@ function switchEpoch(bucket, nextEpoch, { keepVisible = false, dispatchedEpoch =
     bucket.epoch = nextEpoch
     return true
   }
-  const curTs = epochTimestamp(bucket.epoch)
-  const nextTs = epochTimestamp(nextEpoch)
-  if (curTs !== null && nextTs !== null && nextTs < curTs) {
-    retireEpoch(bucket, nextEpoch)
-    return false
-  }
-  if (dispatchedEpoch === '' && !(curTs !== null && nextTs !== null && nextTs > curTs)) {
-    retireEpoch(bucket, nextEpoch)
-    return false
+  if (!authoritative && dispatchedEpoch !== bucket.epoch) {
+    const curTs = epochTimestamp(bucket.epoch)
+    const nextTs = epochTimestamp(nextEpoch)
+    if (curTs !== null && nextTs !== null && nextTs < curTs) {
+      retireEpoch(bucket, nextEpoch)
+      return false
+    }
+    if (!(curTs !== null && nextTs !== null && nextTs > curTs)) {
+      return false
+    }
   }
   retireEpoch(bucket, bucket.epoch)
   bucket.epoch = nextEpoch
@@ -453,18 +458,20 @@ export function useResolvedViews({ sessionId, query, roster, actions, done, refr
   const missingKeys = []
   const missingPrefixes = []
   let anyInFlight = false
-  let hasExisting = false
+  let hasNonNullExisting = false
+  let allQueriesCached = enabled
   let anyFailedSuppressed = false
   let hasStaleEpochEntry = false
 
   if (enabled) {
     for (const key of queryKeys) {
       if (inline !== undefined && Object.hasOwn(inline, key)) {
-        hasExisting = true
+        hasNonNullExisting = true
         continue
       }
       const record = bucket?.entries.get(key)
-      if (record !== undefined) hasExisting = true
+      if (record === undefined) allQueriesCached = false
+      else if (record.value !== null && record.value !== undefined) hasNonNullExisting = true
       if (record !== undefined && record.rev < 0) hasStaleEpochEntry = true
       const inFlight = (bucket?.inFlight.get(key) ?? 0) > 0 || bucket?.pending?.keys.has(key) === true
       if (inFlight) anyInFlight = true
@@ -477,7 +484,7 @@ export function useResolvedViews({ sessionId, query, roster, actions, done, refr
     for (const prefix of queryPrefixes) {
       const token = `p:${prefix}`
       const record = bucket?.prefixes.get(prefix)
-      if (record !== undefined) hasExisting = true
+      if (record === undefined) allQueriesCached = false
       if (record !== undefined && record.rev < 0) hasStaleEpochEntry = true
       const inFlight = (bucket?.inFlight.get(token) ?? 0) > 0 || bucket?.pending?.prefixes.has(prefix) === true
       if (inFlight) anyInFlight = true
@@ -488,6 +495,10 @@ export function useResolvedViews({ sessionId, query, roster, actions, done, refr
       }
     }
   }
+  // Treat the cell as already rendered if it has any resolved snapshot or all of its
+  // query keys/prefixes have settled once — never just because an unrelated reused
+  // short callId (e.g. `call_0`) already had a negative `{ value: null }` cache entry.
+  const hasExisting = hasNonNullExisting || allQueriesCached
 
   const missingKeysSig = missingKeys.join('\0')
   const missingPrefixesSig = missingPrefixes.join('\0')
@@ -571,7 +582,7 @@ export function useResolvedViews({ sessionId, query, roster, actions, done, refr
       }
       return
     }
-    if (hostEpoch !== '' && !switchEpoch(target, hostEpoch, { keepVisible: true })) return
+    if (hostEpoch !== '' && !switchEpoch(target, hostEpoch, { keepVisible: true, authoritative: true })) return
     if (!shouldFetch) return
     const keysToFetch = needsDoneRefresh ? queryKeys : missingKeys
     const prefixesToFetch = needsDoneRefresh ? queryPrefixes : missingPrefixes

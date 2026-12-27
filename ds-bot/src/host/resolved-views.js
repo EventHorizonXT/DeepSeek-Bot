@@ -61,8 +61,10 @@ export function install(rt) {
   const diskStamps = new Map()
   /** @type {Map<string, number>} Monotonic per-session sequence within this host boot; never decremented or reset. */
   const revSeq = new Map()
-  /** @type {Set<string>} Sessions known to hold non-empty persisted views. */
+  /** @type {Set<string>} Sessions known to hold non-empty persisted views (including optimistic writes). */
   const present = new Set()
+  /** @type {Set<string>} Sessions confirmed present on disk (authoritative baseline for lease-loss rollback). */
+  const committedPresent = new Set()
   /** @type {Set<string>} Tombstones for sessions whose unlink failed, preventing disk resurrection until overwritten. */
   const failedDeletes = new Set()
   /** @type {Set<string>} Sessions whose last disk read hit a non-ENOENT I/O error; guards against clobbering disk history. */
@@ -298,6 +300,7 @@ export function install(rt) {
         if (stamp !== null) diskStamps.set(sid, stamp)
         if (effective !== null) {
           present.add(sid)
+          if (disk !== null) committedPresent.add(sid)
           if (readOnlyNow && changed) {
             bumpRev(sid)
             rt.notifyLive?.()
@@ -306,6 +309,7 @@ export function install(rt) {
           }
         } else {
           present.delete(sid)
+          committedPresent.delete(sid)
           if (readOnlyNow && changed) {
             bumpRev(sid)
             rt.notifyLive?.()
@@ -360,41 +364,65 @@ export function install(rt) {
     }
   }
 
+  const rollbackUncommitted = (sid, expectedSeq) => {
+    if ((opSeq.get(sid) ?? 0) !== expectedSeq) return
+    cache.delete(sid)
+    diskStamps.delete(sid)
+    if (committedPresent.has(sid)) present.add(sid)
+    else present.delete(sid)
+    rt.notifyLive?.()
+  }
+
   // Updates one session's resolved views in memory, bumps its monotonic live revision,
   // and persists atomically to `<home>/resolved-views/<safe-session>.json` without
-  // bloating `state.json`. If a prior disk read hit a transient I/O error, retries reading
-  // disk inside the serialized queue before persisting so historical snapshots are never clobbered.
+  // bloating `state.json`. If a prior disk read hit a transient I/O error, preserves
+  // existing in-memory history and retries reading disk inside the serialized queue before
+  // persisting so historical snapshots are never clobbered.
   function setResolvedViews(sessionId, next) {
     const sid = sessionIdOf(sessionId)
     if (sid === undefined) return Promise.resolve(false)
+    if (dir !== undefined && (stopped || rt.readOnly?.() !== undefined)) return Promise.resolve(false)
     const clean = sanitizeMap(next) ?? null
     const seq = (opSeq.get(sid) ?? 0) + 1
     opSeq.set(sid, seq)
     failedDeletes.delete(sid)
     const hadReadError = readErrors.has(sid)
-    touchCache(sid, clean)
-    if (clean === null) present.delete(sid)
+    const prevCached = cache.get(sid)
+    const prevNorm = isPlainObject(prevCached) ? prevCached : null
+    // While disk is known unreadable, merge into any prior valid in-memory cache rather than
+    // discarding it, and keep legacy `state.resolvedViews[sid]` until disk persistence succeeds.
+    const memValue = hadReadError && clean !== null && prevNorm !== null ? { ...prevNorm, ...clean } : clean
+    touchCache(sid, memValue)
+    if (memValue === null) present.delete(sid)
     else present.add(sid)
     bumpRev(sid)
-    if (state.resolvedViews !== undefined && Object.hasOwn(state.resolvedViews, sid)) {
+    if (!hadReadError && state.resolvedViews !== undefined && Object.hasOwn(state.resolvedViews, sid)) {
       delete state.resolvedViews[sid]
     }
     rt.notifyLive?.()
-    if (dir === undefined || stopped || rt.readOnly?.() !== undefined) return Promise.resolve(false)
+    if (dir === undefined) {
+      if (memValue === null) committedPresent.delete(sid)
+      else committedPresent.add(sid)
+      return Promise.resolve(false)
+    }
     const lease = rt.teamWriteLease?.()
     return queueOp(sid, async () => {
-      if (stopped || rt.readOnly?.() !== undefined) return false
+      if (stopped || rt.readOnly?.() !== undefined) {
+        rollbackUncommitted(sid, seq)
+        return false
+      }
       try {
-        let toWrite = clean
+        let toWrite = memValue
         if (hadReadError || readErrors.has(sid)) {
           const existing = await readFromDisk(sid)
           if (existing.status === 'error') {
+            readErrors.add(sid)
             warn?.('ds-bot: skipped overwriting resolved views for %s because existing disk snapshot is unreadable', sid)
             return false
           }
           readErrors.delete(sid)
           if (existing.status === 'ok' && existing.data !== null) {
-            toWrite = clean === null ? existing.data : { ...existing.data, ...clean }
+            toWrite = memValue === null ? existing.data : { ...existing.data, ...memValue }
             if ((opSeq.get(sid) ?? 0) === seq) {
               touchCache(sid, toWrite)
               present.add(sid)
@@ -402,17 +430,22 @@ export function install(rt) {
           }
         }
         const result = await persistFile(sid, toWrite, lease)
+        if (result.saved) {
+          if (toWrite === null) committedPresent.delete(sid)
+          else committedPresent.add(sid)
+          if (state.resolvedViews !== undefined && Object.hasOwn(state.resolvedViews, sid)) {
+            delete state.resolvedViews[sid]
+          }
+        }
         if ((opSeq.get(sid) ?? 0) === seq && result.stamp !== null) diskStamps.set(sid, result.stamp)
         return result.saved
       } catch (error) {
         const isLeaseError = error?.code === 'ELOCKLOST' || error?.code === 'bot/read-only'
-        if (isLeaseError && (opSeq.get(sid) ?? 0) === seq) {
+        if (isLeaseError) {
           // Write was aborted due to lost lease or read-only mode; drop uncommitted
-          // cache and stale diskStamps so subsequent reads reload authoritative disk state.
-          cache.delete(sid)
-          diskStamps.delete(sid)
-        }
-        if (!isLeaseError) {
+          // cache/diskStamps and restore `present` from committed state.
+          rollbackUncommitted(sid, seq)
+        } else {
           warn?.('ds-bot: resolved views for %s not saved: %s', sid, error?.code ?? error)
         }
         return false
@@ -424,6 +457,7 @@ export function install(rt) {
     const raw = Array.isArray(sessionIds) ? sessionIds : [sessionIds]
     const ids = [...new Set(raw.map(sessionIdOf).filter(Boolean))]
     if (ids.length === 0) return Promise.resolve()
+    if (dir !== undefined && (stopped || rt.readOnly?.() !== undefined)) return Promise.resolve()
     const seqBySid = new Map()
     let notified = false
     for (const sid of ids) {
@@ -443,32 +477,34 @@ export function install(rt) {
       if (had) notified = true
     }
     if (notified) rt.notifyLive?.()
-    if (dir === undefined || stopped || rt.readOnly?.() !== undefined) return Promise.resolve()
+    if (dir === undefined) {
+      for (const sid of ids) committedPresent.delete(sid)
+      return Promise.resolve()
+    }
     const lease = rt.teamWriteLease?.()
     return Promise.all(ids.map(sid => queueOp(sid, async () => {
-      if (stopped || rt.readOnly?.() !== undefined) return
       const expectedSeq = seqBySid.get(sid)
+      if (stopped || rt.readOnly?.() !== undefined) {
+        rollbackUncommitted(sid, expectedSeq)
+        return
+      }
       // A newer setResolvedViews superseded this delete; do not unlink its file.
       if ((opSeq.get(sid) ?? 0) !== expectedSeq) return
       try {
         const result = await persistFile(sid, null, lease)
+        if (result.saved) committedPresent.delete(sid)
         if ((opSeq.get(sid) ?? 0) === expectedSeq) {
           failedDeletes.delete(sid)
           if (result.stamp !== null) diskStamps.set(sid, result.stamp)
         }
       } catch (error) {
         const isLeaseError = error?.code === 'ELOCKLOST' || error?.code === 'bot/read-only'
-        if ((opSeq.get(sid) ?? 0) === expectedSeq) {
-          if (isLeaseError) {
-            // Unlink was rejected because the write lease was lost (delete aborted);
-            // drop the uncommitted negative cache entry so the living session reloads from disk.
-            cache.delete(sid)
-            diskStamps.delete(sid)
-          } else {
-            failedDeletes.add(sid)
-          }
-        }
-        if (!isLeaseError) {
+        if (isLeaseError) {
+          // Unlink was rejected because the write lease was lost (delete aborted);
+          // drop uncommitted negative cache/diskStamps and restore `present` from committed state.
+          rollbackUncommitted(sid, expectedSeq)
+        } else {
+          if ((opSeq.get(sid) ?? 0) === expectedSeq) failedDeletes.add(sid)
           warn?.('ds-bot: resolved views for %s could not be deleted: %s', sid, error?.code ?? error)
         }
       }
@@ -514,6 +550,7 @@ export function install(rt) {
           touchCache(sid, merged)
           if (result.stamp !== null) diskStamps.set(sid, result.stamp)
           present.add(sid)
+          committedPresent.add(sid)
           ensureRev(sid)
           delete state.resolvedViews[sid]
           changed = true
@@ -578,13 +615,13 @@ export function install(rt) {
     if (sid === undefined || !isKnownSession(sid)) return { epoch, rev: 0, entries: {} }
     if (keys.length === 0 && prefixes.length === 0) return { epoch, rev: revSeqOf(sid), entries: {} }
     const saved = await loadResolvedViews(sid)
-    const rev = revSeqOf(sid)
-    if (!isPlainObject(saved)) {
-      if (readErrors.has(sid)) {
-        throw Object.assign(new Error('Resolved views could not be read from disk'), { code: 'bot/io' })
-      }
-      return { epoch, rev, entries: {} }
+    // Never return a partial/unmerged or empty snapshot as authoritative while the session's
+    // disk file is unreadable: failing with `bot/io` lets the client keep rendered cards and retry.
+    if (readErrors.has(sid)) {
+      throw Object.assign(new Error('Resolved views could not be read from disk'), { code: 'bot/io' })
     }
+    const rev = revSeqOf(sid)
+    if (!isPlainObject(saved)) return { epoch, rev, entries: {} }
     const entries = {}
     for (const key of keys) {
       if (Object.hasOwn(saved, key)) entries[key] = saved[key]

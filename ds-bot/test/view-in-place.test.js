@@ -755,9 +755,15 @@ test('read-only secondary host revalidates resolved-views disk stamps and concur
   }))).json()
   assert.equal(errRpc.ok, false, 'transient disk read error rejects RPC instead of returning empty 200')
   assert.equal(errRpc.error.code, 'bot/io')
-  // loadResolvedViews hit EISDIR -> must refuse to clobber disk while unreadable.
+  // loadResolvedViews hit EISDIR -> must refuse to clobber disk while unreadable AND keep throwing bot/io on RPC even after setResolvedViews.
   const writeDuringErr = await errRt.setResolvedViews('s1', { '@2:new': { callId: 'n1', base: 0, step: 1, revision: 1, title: '', view: metric(22), interactive: false } })
   assert.equal(writeDuringErr, false, 'setResolvedViews refuses to overwrite disk while prior read error persists')
+  const errRpcAfterWrite = await (await errRoute.fetch(new Request('http://localhost/api/bot', {
+    method: 'POST',
+    body: JSON.stringify({ endpoint: 'resolved-views', payload: { sessionId: 's1', keys: ['@1:old', '@2:new'] } }),
+  }))).json()
+  assert.equal(errRpcAfterWrite.ok, false, 'queryResolvedViews still rejects with bot/io while readErrors persists after aborted write')
+  assert.equal(errRpcAfterWrite.error.code, 'bot/io')
   // Once the transient I/O obstacle clears and real history is readable, next write merges rather than wiping history.
   rmSync(errRvFile, { recursive: true, force: true })
   writeFileSync(errRvFile, JSON.stringify({ '@1:old': { callId: 'o1', base: 0, step: 1, revision: 1, title: '', view: metric(11), interactive: false } }))
@@ -788,15 +794,17 @@ test('read-only secondary host revalidates resolved-views disk stamps and concur
   assert.equal(afterAbortedDelete?.['@1:old']?.view?.value, 11, 'ELOCKLOST in deleteResolvedViews never tombstones living session')
   assert.equal(afterAbortedDelete?.['@2:new']?.view?.value, 22)
 
-  // Part E: setResolvedViews aborted by ELOCKLOST drops uncommitted cache + stale diskStamps so
-  // a subsequent read-only load reloads authoritative disk state instead of serving uncommitted writes;
-  // overlapping loadResolvedViews + forceReload never rolls back to stale disk data.
+  // Part E: setResolvedViews aborted by ELOCKLOST drops uncommitted cache + stale diskStamps and restores committed `present`;
+  // read-only setResolvedViews/deleteResolvedViews bail out without mutating cache; overlapping load + forceReload never rolls back.
   writeFileSync(join(errHome, 'state.lock'), JSON.stringify({ pid: process.ppid, host: hostname(), token: 'other-owner-2', since: Date.now() }))
   const abortedWrite = await errRt.setResolvedViews('s1', { '@1:old': { callId: 'o1', base: 0, step: 1, revision: 9, title: '', view: metric(999), interactive: false } })
   assert.equal(abortedWrite, false, 'setResolvedViews rejects write on ELOCKLOST')
   await errRt.refresh()
+  assert.notEqual(errRt.readOnly(), undefined, 'host is now read-only under foreign lock')
+  const roWrite = await errRt.setResolvedViews('s1', { '@1:old': { callId: 'o1', base: 0, step: 1, revision: 10, title: '', view: metric(888), interactive: false } })
+  assert.equal(roWrite, false, 'read-only setResolvedViews bails out before mutating cache')
   const reloadedAfterLeaseLoss = await errRt.loadResolvedViews('s1')
-  assert.equal(reloadedAfterLeaseLoss?.['@1:old']?.view?.value, 11, 'lost-lease setResolvedViews drops uncommitted cache and reloads disk v0')
+  assert.equal(reloadedAfterLeaseLoss?.['@1:old']?.view?.value, 11, 'lost-lease / read-only setResolvedViews never leaves uncommitted cache')
 
   // Overlapping read + forceReload after a newer write: superseded read must never roll back newer snapshot.
   rmSync(join(errHome, 'state.lock'), { force: true })
@@ -1253,6 +1261,41 @@ test('WidgetCell coalesces on-demand resolved-views fetches, refreshes in place 
   await new Promise(resolve => setImmediate(resolve))
   tree = draw({ roster: liveNewBootRev2, calls: unanchoredCalls })
   assert.deepEqual(metricValues(tree), ['liveE2r2'])
+
+  // Backward NTP wall-clock step across host restart ('2000-newboot' -> '1500-ntpback'):
+  // authoritative /api/bot/state poll MUST transition cleanly instead of retiring '1500-ntpback'.
+  const ntpBackRoster = { ...liveNewBootRoster, resolvedViewsRev: { s1: '1500-ntpback:1' } }
+  draw({ roster: ntpBackRoster, calls: unanchoredCalls })
+  await Promise.resolve()
+  assert.equal(requests.length, 4, 'authoritative state poll accepts backward-clock restart epoch')
+  resolvers.shift().resolve({
+    epoch: '1500-ntpback',
+    rev: 1,
+    entries: { '@1:ua': { callId: 'u1', base: 0, step: 1, callTime: 30_001, revision: 1, title: '', view: metric('liveNtpBack'), interactive: false } },
+  })
+  await new Promise(resolve => setImmediate(resolve))
+  tree = draw({ roster: ntpBackRoster, calls: unanchoredCalls })
+  assert.deepEqual(metricValues(tree), ['liveNtpBack'])
+
+  // 10b. Reused short callId (`call_0`) cached as `{ value: null }` must NOT suppress waitingForInitial
+  //      for a new named card whose `@turn:viewId` key has not yet been fetched.
+  unmount()
+  resetResolvedViewsCache()
+  requests.length = 0
+  resolvers.length = 0
+  const reuseRoster = { ready: true, bots: [], byId: {}, roomsById: {}, views: {}, resolvedViewsRev: { s1: 'reuseE1:1' } }
+  const firstCall0 = [{ turn: 1, step: 1, callTime: 60_001, revision: 1, callId: 'call_0', done: true, args: { view_id: 'first', base_revision: 0, view: metric('firstRaw') } }]
+  draw({ roster: reuseRoster, calls: firstCall0 })
+  await Promise.resolve()
+  resolvers.shift().resolve({ epoch: 'reuseE1', rev: 1, entries: { '@1:first': { callId: 'call_0', base: 0, step: 1, callTime: 60_001, revision: 1, title: '', view: metric('firstSaved'), interactive: false } } })
+  await new Promise(resolve => setImmediate(resolve))
+  // Now `call_0` is cached as `{ value: null, rev: 1 }`; mount a second call reusing `call_0` under a new `@2:second` key.
+  const secondCall0 = [
+    ...firstCall0,
+    { turn: 2, step: 1, callTime: 60_002, revision: 1, callId: 'call_0', done: true, args: { view_id: 'second', base_revision: 1, view: metric('secondRaw') } },
+  ]
+  tree = draw({ roster: reuseRoster, calls: secondCall0 })
+  assert.deepEqual(metricValues(tree), ['firstSaved'], 'new @2:second stays in loading state despite reused call_0 having negative null cache')
 
   // 11. Active background task session is NOT misclassified as archived (waitingForInitial stays false at hostSeq 0).
   unmount()

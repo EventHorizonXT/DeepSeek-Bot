@@ -57864,7 +57864,7 @@ function retireEpoch(bucket, ep) {
     if (oldest !== void 0) bucket.retiredEpochs.delete(oldest);
   }
 }
-function switchEpoch(bucket, nextEpoch, { keepVisible = false, dispatchedEpoch = void 0 } = {}) {
+function switchEpoch(bucket, nextEpoch, { keepVisible = false, dispatchedEpoch = void 0, authoritative = false } = {}) {
   if (typeof nextEpoch !== "string" || nextEpoch === "") return true;
   if (bucket.epoch === nextEpoch) return true;
   if (bucket.retiredEpochs.has(nextEpoch)) return false;
@@ -57872,15 +57872,16 @@ function switchEpoch(bucket, nextEpoch, { keepVisible = false, dispatchedEpoch =
     bucket.epoch = nextEpoch;
     return true;
   }
-  const curTs = epochTimestamp(bucket.epoch);
-  const nextTs = epochTimestamp(nextEpoch);
-  if (curTs !== null && nextTs !== null && nextTs < curTs) {
-    retireEpoch(bucket, nextEpoch);
-    return false;
-  }
-  if (dispatchedEpoch === "" && !(curTs !== null && nextTs !== null && nextTs > curTs)) {
-    retireEpoch(bucket, nextEpoch);
-    return false;
+  if (!authoritative && dispatchedEpoch !== bucket.epoch) {
+    const curTs = epochTimestamp(bucket.epoch);
+    const nextTs = epochTimestamp(nextEpoch);
+    if (curTs !== null && nextTs !== null && nextTs < curTs) {
+      retireEpoch(bucket, nextEpoch);
+      return false;
+    }
+    if (!(curTs !== null && nextTs !== null && nextTs > curTs)) {
+      return false;
+    }
   }
   retireEpoch(bucket, bucket.epoch);
   bucket.epoch = nextEpoch;
@@ -58153,17 +58154,19 @@ function useResolvedViews({ sessionId, query, roster, actions, done, refreshKey 
   const missingKeys = [];
   const missingPrefixes = [];
   let anyInFlight = false;
-  let hasExisting = false;
+  let hasNonNullExisting = false;
+  let allQueriesCached = enabled;
   let anyFailedSuppressed = false;
   let hasStaleEpochEntry = false;
   if (enabled) {
     for (const key of queryKeys) {
       if (inline !== void 0 && Object.hasOwn(inline, key)) {
-        hasExisting = true;
+        hasNonNullExisting = true;
         continue;
       }
       const record = bucket?.entries.get(key);
-      if (record !== void 0) hasExisting = true;
+      if (record === void 0) allQueriesCached = false;
+      else if (record.value !== null && record.value !== void 0) hasNonNullExisting = true;
       if (record !== void 0 && record.rev < 0) hasStaleEpochEntry = true;
       const inFlight = (bucket?.inFlight.get(key) ?? 0) > 0 || bucket?.pending?.keys.has(key) === true;
       if (inFlight) anyInFlight = true;
@@ -58176,7 +58179,7 @@ function useResolvedViews({ sessionId, query, roster, actions, done, refreshKey 
     for (const prefix of queryPrefixes) {
       const token = `p:${prefix}`;
       const record = bucket?.prefixes.get(prefix);
-      if (record !== void 0) hasExisting = true;
+      if (record === void 0) allQueriesCached = false;
       if (record !== void 0 && record.rev < 0) hasStaleEpochEntry = true;
       const inFlight = (bucket?.inFlight.get(token) ?? 0) > 0 || bucket?.pending?.prefixes.has(prefix) === true;
       if (inFlight) anyInFlight = true;
@@ -58187,6 +58190,7 @@ function useResolvedViews({ sessionId, query, roster, actions, done, refreshKey 
       }
     }
   }
+  const hasExisting = hasNonNullExisting || allQueriesCached;
   const missingKeysSig = missingKeys.join("\0");
   const missingPrefixesSig = missingPrefixes.join("\0");
   const doneToken = enabled && done === true && refreshKey !== "" && (keysSig !== "" || prefixesSig !== "") ? `${keysSig}|${prefixesSig}::${refreshKey}` : "";
@@ -58249,7 +58253,7 @@ function useResolvedViews({ sessionId, query, roster, actions, done, refreshKey 
       }
       return;
     }
-    if (hostEpoch !== "" && !switchEpoch(target, hostEpoch, { keepVisible: true })) return;
+    if (hostEpoch !== "" && !switchEpoch(target, hostEpoch, { keepVisible: true, authoritative: true })) return;
     if (!shouldFetch) return;
     const keysToFetch = needsDoneRefresh ? queryKeys : missingKeys;
     const prefixesToFetch = needsDoneRefresh ? queryPrefixes : missingPrefixes;
