@@ -170,6 +170,11 @@ export function install(rt) {
     return 1
   }
 
+  const notifyLiveViews = () => {
+    if (typeof rt.notifyLive === 'function') rt.notifyLive('resolvedViewsRev')
+    else rt.bumpLive?.('resolvedViewsRev')
+  }
+
   const inlineOf = (sid) => {
     const raw = rt.own(state.resolvedViews, sid)
     if (raw === undefined) return undefined
@@ -344,7 +349,7 @@ export function install(rt) {
           present.add(sid)
           if (changed) {
             bumpRev(sid)
-            rt.notifyLive?.()
+            notifyLiveViews()
           } else if (!revSeq.has(sid)) {
             ensureRev(sid)
           }
@@ -421,7 +426,7 @@ export function install(rt) {
           present.add(sid)
           if (readOnlyNow && changed) {
             bumpRev(sid)
-            rt.notifyLive?.()
+            notifyLiveViews()
           } else if (!revSeq.has(sid)) {
             ensureRev(sid)
           }
@@ -429,7 +434,7 @@ export function install(rt) {
           present.delete(sid)
           if (readOnlyNow && changed) {
             bumpRev(sid)
-            rt.notifyLive?.()
+            notifyLiveViews()
           }
         }
       }
@@ -490,7 +495,7 @@ export function install(rt) {
     if (committedPresent.has(sid)) present.add(sid)
     else present.delete(sid)
     bumpRev(sid)
-    rt.notifyLive?.()
+    notifyLiveViews()
   }
 
   // Updates one session's resolved views in memory, bumps its monotonic live revision,
@@ -526,7 +531,7 @@ export function install(rt) {
     if (memValue === null) present.delete(sid)
     else present.add(sid)
     bumpRev(sid)
-    rt.notifyLive?.()
+    notifyLiveViews()
     if (dir === undefined) {
       if (memValue === null) committedPresent.delete(sid)
       else committedPresent.add(sid)
@@ -614,7 +619,7 @@ export function install(rt) {
       bumpRev(sid)
       if (had) notified = true
     }
-    if (notified) rt.notifyLive?.()
+    if (notified) notifyLiveViews()
     if (dir === undefined) {
       for (const sid of ids) {
         committedPresent.delete(sid)
@@ -808,7 +813,10 @@ export function install(rt) {
   }
 
   const offMigration = rt.registerStorageMigration?.('legacy-resolved-views', migrateLegacyResolvedViews)
-  const offLoad = rt.onLoad?.(() => warmActiveSessions())
+  const offLoad = rt.onLoad?.(async () => {
+    await warmActiveSessions()
+    if (!stopped && present.size > 0) notifyLiveViews()
+  })
   const offRefresh = rt.onRefresh?.(async () => {
     // Wait for any in-flight writes/deletes to settle before re-reading from disk so
     // an older disk image never overwrites a freshly queued in-memory update.
@@ -826,12 +834,14 @@ export function install(rt) {
       }
     }
     const changed = await warmActiveSessions({ prevCache, forceReload: true })
-    if (changed) rt.notifyLive?.()
+    if (changed) notifyLiveViews()
   })
   const offForgotten = rt.onSessionForgotten?.((sid) => {
     void deleteResolvedViews([sid])
   })
   // Drain any in-flight file renames/unlinks before `store.js` releases `state.lock`.
+  // Intentionally NOT unsubscribed in `ctx.effect` below: `store` installs before `resolved-views`,
+  // so Cordis LIFO teardown runs our disposer before `store` releases `state.lock`.
   rt.onBeforeLockRelease?.(() => drainPendingOps())
 
   ctx.effect(() => () => {

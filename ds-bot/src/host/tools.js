@@ -2293,7 +2293,7 @@ export function install(rt) {
       const inPlace = placeable && !checked.interactive
       const needsStore = placeable || (baseRevision !== undefined && exec.callId)
       if (needsStore) await rt.loadResolvedViews?.(id)
-      const existingSaved = needsStore ? (rt.resolvedViewsOf?.(id) ?? rt.own(state.resolvedViews, id)) : undefined
+      const existingSaved = needsStore ? (typeof rt.resolvedViewsOf === 'function' ? rt.resolvedViewsOf(id) : rt.own(state.resolvedViews, id)) : undefined
       const redrawn = inPlace && isDrawn(rt.own(existingSaved, placedViewKey(turn, viewId)))
       let recordedInline = false
       if (needsStore) {
@@ -3008,7 +3008,9 @@ export function install(rt) {
     if (rt.teamTools.some(tool => tool.name === def.name)) return
     rt.teamTools.push(def)
     teamToolsVersion += 1
+    rt.plugins?.invalidateDeniedRules?.()
     withToolMutation(undefined, () => {
+      const scopedDeniedByBot = new Map()
       for (const [id, held] of Array.from(scoped.entries())) {
         if (held.agent === undefined) continue
         if (isAgentInactive(held.agent)) {
@@ -3018,7 +3020,13 @@ export function install(rt) {
         if (held.relay || held.tools !== true || held.added?.has(def.name) || typeof held.agent?.ctx?.tools?.register !== 'function') continue
         if (hiddenTeamToolsFor(id, held.agent).has(def.name)) continue
         const botId = rt.selfOf(id)
-        const deniedByPlugin = Boolean(botId && rt.pluginDeniedRules?.(botId)?.scopedDenied?.has(def.name))
+        let deniedByPlugin = false
+        if (botId) {
+          if (!scopedDeniedByBot.has(botId)) {
+            scopedDeniedByBot.set(botId, rt.pluginDeniedRules?.(botId)?.scopedDenied ?? new Set())
+          }
+          deniedByPlugin = scopedDeniedByBot.get(botId).has(def.name)
+        }
         const deniedByConnector = Boolean(botId && isConnectorDeniedTool(botId, def.name))
         if (deniedByPlugin) (held.pluginHiddenScoped ??= new Set()).add(def.name)
         if (deniedByConnector) (held.connectorHiddenScoped ??= new Set()).add(def.name)
@@ -3040,6 +3048,7 @@ export function install(rt) {
     if (at !== -1) {
       rt.teamTools.splice(at, 1)
       teamToolsVersion += 1
+      rt.plugins?.invalidateDeniedRules?.()
     }
     withToolMutation(undefined, () => {
       for (const [id, held] of Array.from(scoped.entries())) {
@@ -3636,6 +3645,7 @@ export function install(rt) {
     // loop until clean so already-visited Bots still see the new tool. Otherwise
     // coalesce into one microtask; flushPendingToolMasks closes the window.
     externalToolsEpoch += 1
+    rt.plugins?.invalidateDeniedRules?.()
     if (reapplying) {
       externalToolsChanged = true
       reapplyQueued = true
