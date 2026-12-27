@@ -1421,7 +1421,8 @@ test('DM Worker replies and retries cannot cross an account rotation with the sa
   await finishDmWorker(s.rt, saved, 'parked')
   assert.equal(s.fake.sent.length, 1)
   s.fake.sent.length = 0
-  one.accountEpoch = 1
+  await s.rt.imEndpoint('im-update', { id: one.id, fields: { token: 'replacement-test-token' } })
+  assert.equal(one.accountEpoch, saved.accountEpoch + 1)
   await s.rt.imEndpoint('im-retry', { id: one.id })
   await finishDmWorker(s.rt, saved, 'stale receipt')
   await finishDmWorker(s.rt, legacy, 'legacy receipt')
@@ -1463,6 +1464,9 @@ test('approving an IM Worker does not claim an unrelated foreground turn', async
     s.fake.sent.length = 0
     const answer = ask({ agent: { session: { id: header.id, header } }, toolName: 'bash', reason: 'Worker test' }, assert.fail)
     await waitFor(() => s.fake.sent.some(m => m.text?.includes('bash')))
+    const [card] = s.rt.approvalsView()
+    assert.equal(card.ownerSessionId, s.rt.chatOf(worker.botId), 'the Router displays the approval')
+    assert.equal(s.rt.approvalById(card.id).ownerSessionId, worker.sessionId, 'IM looks up the executing Worker')
     await dm(s, 'u1', '1')
     assert.equal(await answer, 'allowed-once')
     assert.equal(s.rt.captureImOrigin('a'), undefined)
