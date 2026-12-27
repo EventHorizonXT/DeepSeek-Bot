@@ -83,3 +83,11 @@ test('stopGlide hands a glide over once, so the next move does not count it twic
   assert.deepEqual(stopGlide(node, 'drag'), { offset: 0, velocity: 0 })
   assert.deepEqual(glideHome(node, 30, SPRING_LIST, frame, { track: 'drag' }).frames[0], { y: 30 })
 })
+
+test('a row caught while two moves carry it is held by what is left of both', () => {
+  const node = { animate: frames => ({ frames, playState: 'running', currentTime: 0, cancel() { this.playState = 'idle' } }) }
+  const aside = glideHome(node, 50, SPRING_LIST, y => ({ y }))
+  const back = glideHome(node, 20, SPRING_SLIDE, y => ({ y }), { track: 'drag' })
+  assert.equal(stopGlide(node, 'drag').offset + stopGlide(node).offset, 70)
+  assert.deepEqual([aside.playState, back.playState], ['idle', 'idle'])
+})

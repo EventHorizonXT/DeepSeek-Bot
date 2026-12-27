@@ -769,8 +769,9 @@ function DragList({
     if (!node) return
     event.preventDefault()
     event.currentTarget.setPointerCapture?.(event.pointerId)
-    // A row caught on its way back is held where it is on screen.
-    const caught = stopGlide(node, 'drag').offset
+    // A row caught on its way, back from a drag or aside for another row, is held where it
+    // is on screen.
+    const caught = stopGlide(node, 'drag').offset + stopGlide(node).offset
     drag.current = { id: row.id, node, startY: event.clientY, startTop: node.offsetTop + caught, dy: 0, at: event.timeStamp, from: 0, v: 0 }
     setDragging(row.id)
   }

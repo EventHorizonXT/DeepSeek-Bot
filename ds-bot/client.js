@@ -45656,7 +45656,7 @@ function useMorph(box, key, { width: morphWidth = false, curve = morphWidth ? SP
     const curveH = springFrom(curve, travelH, speedH);
     const curveW = springFrom(curve, travelW, speedW);
     const redirected = curveH !== curve || curveW !== curve;
-    const duration = Math.max(curveH.duration, curveW.duration);
+    const duration = Math.max(dh ? curveH.duration : 0, dw ? curveW.duration : 0);
     const frames = redirected ? Array.from({ length: 33 }, (_, index) => {
       const ms = duration * index / 32;
       return {
@@ -51167,7 +51167,6 @@ function IslandNotice({ shown, icon: icon4 = null, label, className = "" }) {
     )
   );
 }
-var ISLAND_EXIT_MS = 230;
 var canAnimateExit = () => typeof Element !== "undefined" && typeof Element.prototype?.animate === "function" && !reducedEffects() && !reducedMotion();
 function useIslandExit(open, panel) {
   const slotRef = (0, import_react16.useRef)(null);
@@ -51199,7 +51198,7 @@ function useIslandExit(open, panel) {
       const timer3 = setTimeout(() => {
         setExiting(false);
         lastPanelRef.current = null;
-      }, ISLAND_EXIT_MS);
+      }, SPRING_SLIDE.duration);
       return () => clearTimeout(timer3);
     }
     lastPanelRef.current = null;
@@ -54869,7 +54868,7 @@ function useFoldCard(cardRef, bodyRef, hasDetail) {
       setLeaving(false);
       return void 0;
     }
-    const timer3 = setTimeout(() => setLeaving(false), 220);
+    const timer3 = setTimeout(() => setLeaving(false), SPRING_SLIDE.duration);
     return () => clearTimeout(timer3);
   }, [open, leaving]);
   const toggle = () => {
@@ -105540,7 +105539,7 @@ function DragList({
     if (!node) return;
     event.preventDefault();
     event.currentTarget.setPointerCapture?.(event.pointerId);
-    const caught = stopGlide(node, "drag").offset;
+    const caught = stopGlide(node, "drag").offset + stopGlide(node).offset;
     drag.current = { id: row.id, node, startY: event.clientY, startTop: node.offsetTop + caught, dy: 0, at: event.timeStamp, from: 0, v: 0 };
     setDragging(row.id);
   };

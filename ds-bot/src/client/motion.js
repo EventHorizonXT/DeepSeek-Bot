@@ -196,7 +196,7 @@ export function useMorph(box, key, { width: morphWidth = false, curve = morphWid
     const curveW = springFrom(curve, travelW, speedW)
     // Each side keeps its own speed, so a redirected morph samples both into one animation.
     const redirected = curveH !== curve || curveW !== curve
-    const duration = Math.max(curveH.duration, curveW.duration)
+    const duration = Math.max(dh ? curveH.duration : 0, dw ? curveW.duration : 0)
     const frames = redirected ? Array.from({ length: 33 }, (_, index) => {
       const ms = duration * index / 32
       return {
