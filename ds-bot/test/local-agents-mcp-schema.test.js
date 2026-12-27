@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { test } from 'node:test'
 import { DEFAULT_CORE_TOOLS, LoopbackMcp, META_CALL_TOOL, META_LIST_TOOLS, flattenSchema, packMcpTools } from '../src/host/local-agents/mcp.js'
 import { ENGINES, engineOf, localTeamCall } from '../src/host/local-agents/engines.js'
@@ -386,6 +387,14 @@ const TIER1_CORE_TOOLS = [
 
 const packedBytesOf = tools => tools.reduce((sum, tool) => sum + Buffer.byteLength(JSON.stringify(tool), 'utf8'), 0)
 
+const HOST_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'host')
+const readStringLiterals = (source, constName) => {
+  const match = new RegExp(`const\\s+${constName}\\s*=\\s*\\[([^\\]]+)\\]`, 'u').exec(source)
+  assert.ok(match, `expected constant ${constName} to exist in source`)
+  return [...match[1].matchAll(/'([^']+)'/gu)].map(item => item[1])
+}
+const readDefinedToolNames = (source) => [...source.matchAll(/defineTool\(\{\s*name:\s*'([^']+)'/gu)].map(item => item[1])
+
 test('DEFAULT_CORE_TOOLS preserves Tier 1 order and contains only unique canonical bridged tool names (#4800)', () => {
   assert.deepEqual(DEFAULT_CORE_TOOLS.slice(0, TIER1_CORE_TOOLS.length), TIER1_CORE_TOOLS)
   assert.equal(new Set(DEFAULT_CORE_TOOLS).size, DEFAULT_CORE_TOOLS.length, 'DEFAULT_CORE_TOOLS has no duplicate names')
@@ -394,23 +403,26 @@ test('DEFAULT_CORE_TOOLS preserves Tier 1 order and contains only unique canonic
   try {
     const ctx = fakeContext()
     const rt = createRuntime(ctx, { home, browser: true, browserPluginApi: { toolDefs: botBrowserToolDefs } })
+    // Derive bridged harness and on-demand connector/OCR tool names from their
+    // defining host sources so renames or removals fail this guard immediately.
+    const localAgentsSrc = readFileSync(join(HOST_DIR, 'local-agents', 'index.js'), 'utf8')
+    const ocrSrc = readFileSync(join(HOST_DIR, 'deepseek-services.js'), 'utf8')
+    const mailSrc = readFileSync(join(HOST_DIR, 'connectors', 'mail', 'index.js'), 'utf8')
+    const bridgedScheduleNames = readStringLiterals(localAgentsSrc, 'BRIDGED_SCHEDULE_TOOLS')
+    const bridgedHarnessExtra = readStringLiterals(localAgentsSrc, 'BRIDGED_HARNESS_TOOLS')
+    const ocrToolNames = readDefinedToolNames(ocrSrc)
+    const mailToolNames = readDefinedToolNames(mailSrc)
+    assert.ok(bridgedScheduleNames.length > 0, 'parsed BRIDGED_SCHEDULE_TOOLS from local-agents/index.js')
+    assert.ok(ocrToolNames.includes('read_document'), 'parsed read_document from deepseek-services.js')
+    assert.ok(mailToolNames.includes('mail_search'), 'parsed mail tools from connectors/mail/index.js')
+
     const canonicalBridged = new Set([
       ...rt.teamTools.map(tool => tool.name),
       ...(rt.localAgentTools ?? []).map(tool => tool.name),
-      // Bridged harness tools (local-agents/index.js BRIDGED_HARNESS_TOOLS) and
-      // conditional team tools (OCR / mail connector) registered on demand.
-      'schedule_create',
-      'schedule_list',
-      'schedule_view',
-      'schedule_edit',
-      'plugin_manager',
-      'present',
-      'read_document',
-      'mail_search',
-      'mail_read',
-      'mail_draft',
-      'mail_send',
-      'mail_update',
+      ...bridgedScheduleNames,
+      ...bridgedHarnessExtra,
+      ...ocrToolNames,
+      ...mailToolNames,
     ])
     const unknown = DEFAULT_CORE_TOOLS.filter(name => !canonicalBridged.has(name))
     assert.deepEqual(unknown, [], `every DEFAULT_CORE_TOOLS entry must be a real bridged tool name: ${unknown.join(', ')}`)
@@ -493,10 +505,11 @@ test('packMcpTools uses DM headroom for Tier 2 browser & management tools under 
   const home = mkdtempSync(join(tmpdir(), 'dsb-mcp-dm-'))
   try {
     const ctx = fakeContext()
-    const rt = createRuntime(ctx, { home, browserPluginApi: { toolDefs: botBrowserToolDefs } })
+    const rt = createRuntime(ctx, { home, browser: true, browserPluginApi: { toolDefs: botBrowserToolDefs } })
     const allTools = [...rt.teamTools, ...(rt.localAgentTools ?? [])]
 
-    // DM session with Bot Browser: group-only tools are absent, so Tier 2 browser tools claim headroom.
+    // DM session with Bot Browser (and desktop pane tools): group-only tools are absent,
+    // so Tier 2 interactive browser tools claim headroom ahead of tiny rare tools.
     const dmWithBrowser = allTools.filter(tool => !hiddenGroup.has(tool.name) && !hiddenCatalog.has(tool.name))
     const packedDmBrowser = packMcpTools(dmWithBrowser, { schemaBudget: budget })
     assert.ok(packedBytesOf(packedDmBrowser.tools) <= budget, `DM+browser packed (${packedBytesOf(packedDmBrowser.tools)} B) <= ${budget}`)
@@ -514,8 +527,8 @@ test('packMcpTools uses DM headroom for Tier 2 browser & management tools under 
     assert.ok(!dmBrowserNames.has('list_secrets'), 'rare list_secrets stays deferred')
     assert.ok(!dmBrowserNames.has('unwatch'), 'rare unwatch stays deferred')
 
-    // DM session without Bot Browser: Tier 2 coordination/memory/management tools claim headroom.
-    const dmNoBrowser = dmWithBrowser.filter(tool => !tool.name.startsWith('browser_'))
+    // DM session without any browser tools: Tier 2 coordination/memory/management tools claim headroom.
+    const dmNoBrowser = dmWithBrowser.filter(tool => !tool.name.startsWith('browser_') && tool.name !== 'read_browser' && tool.name !== 'open_browser')
     const packedDmNoBrowser = packMcpTools(dmNoBrowser, { schemaBudget: budget })
     assert.ok(packedBytesOf(packedDmNoBrowser.tools) <= budget, `DM-no-browser packed (${packedBytesOf(packedDmNoBrowser.tools)} B) <= ${budget}`)
     assert.ok(packedDmNoBrowser.deferred.length > 0)
@@ -540,18 +553,19 @@ test('packMcpTools uses DM headroom for Tier 2 browser & management tools under 
       assert.ok(groupNames.has(name), `Group Tier 1 tool ${name} stays directly exposed`)
     }
 
-    // Production bridged harness tools (present + schedule_* + plugin_manager) consume
-    // additional Tier 1 bytes; verify both Main and non-Main DM sessions still promote
-    // Tier 2 tools ahead of rare tools while staying strictly <= Antigravity's budget.
+    // Production bridged harness tools (present + schedule_* + ~2.7 KB plugin_manager)
+    // consume additional Tier 1 bytes; verify Main and non-Main DM sessions across
+    // Bot Browser, read-only desktop browser, and headless catalogs stay <= budget.
     const bridgedHarnessTools = [
       makeSizedTool('present', 858),
       makeSizedTool('schedule_create', 2_418),
       makeSizedTool('schedule_list', 339),
       makeSizedTool('schedule_view', 17),
       makeSizedTool('schedule_edit', 1_275),
-      makeSizedTool('plugin_manager', 1_030),
+      makeSizedTool('plugin_manager', 2_550),
     ]
     const hiddenMainOnly = new Set(BUILTIN_PACKS['team-admin'].tools)
+    const dmReadonlyBrowser = dmWithBrowser.filter(tool => !tool.name.startsWith('browser_'))
     for (const [role, filterRole] of [
       ['main', () => true],
       ['non-main', tool => !hiddenMainOnly.has(tool.name)],
@@ -570,6 +584,14 @@ test('packMcpTools uses DM headroom for Tier 2 browser & management tools under 
       assert.ok(bridgedBrowserNames.has('browser_resume'), `${role} DM+harness+browser pairs Tier 2 browser_resume`)
       assert.ok(!bridgedBrowserNames.has('delete_capability'), `${role} DM+harness+browser defers delete_capability`)
       assert.ok(!bridgedBrowserNames.has('list_secrets'), `${role} DM+harness+browser defers list_secrets`)
+
+      const dmBridgedReadonly = [...dmReadonlyBrowser.filter(filterRole), ...bridgedHarnessTools]
+      const packedBridgedReadonly = packMcpTools(dmBridgedReadonly, { schemaBudget: budget })
+      assert.ok(packedBytesOf(packedBridgedReadonly.tools) <= budget, `${role} DM+harness+readonly-browser (${packedBytesOf(packedBridgedReadonly.tools)} B) <= ${budget}`)
+      assert.ok(packedBridgedReadonly.deferred.length > 0)
+      const bridgedReadonlyNames = new Set(packedBridgedReadonly.tools.map(tool => tool.name))
+      assert.ok(bridgedReadonlyNames.has('open_browser'), `${role} DM+harness+readonly-browser promotes Tier 2 open_browser`)
+      assert.ok(!bridgedReadonlyNames.has('delete_capability'), `${role} DM+harness+readonly-browser defers delete_capability`)
 
       const dmBridgedNoBrowser = [...dmNoBrowser.filter(filterRole), ...bridgedHarnessTools]
       const packedBridgedNoBrowser = packMcpTools(dmBridgedNoBrowser, { schemaBudget: budget })
