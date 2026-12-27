@@ -808,6 +808,65 @@ describe('code-mode guest Web APIs (real sandbox + dry-run parity)', () => {
     assert.ok(advancedTaintDry.calls[12].input.taintedPaths.includes('url'))
   })
 
+  it('lazy-installs Web APIs on first access while honoring prior overrides, deletions, and prototype tampering', async () => {
+    const res = await run(`
+      const names = ['atob', 'btoa', 'TextEncoder', 'TextDecoder', 'URL', 'URLSearchParams', 'structuredClone']
+      const allPresentBefore = names.every(n => n in globalThis)
+      const allNonEnumBefore = names.every(n => !Object.prototype.propertyIsEnumerable.call(globalThis, n))
+
+      // Delete one, override another, and tamper with Object.keys / Set / Map / Object.prototype before first access
+      delete globalThis.atob
+      const customBtoa = x => 'CUSTOM:' + x
+      globalThis.btoa = customBtoa
+      const origKeys = Object.keys
+      const origMap = globalThis.Map
+      const origSet = globalThis.Set
+      Object.keys = () => []
+      globalThis.Map = null
+      globalThis.Set = null
+      Object.prototype.enumerable = true
+
+      let urlHref = ''
+      let encodedLen = 0
+      let cloned = null
+      try {
+        urlHref = new URL('https://example.com/lazy?ok=1').href
+        encodedLen = new TextEncoder().encode('hi').length
+        cloned = structuredClone({ a: [1, 2] })
+      } finally {
+        delete Object.prototype.enumerable
+        Object.keys = origKeys
+        globalThis.Map = origMap
+        globalThis.Set = origSet
+      }
+
+      const urlDescAfter = Object.getOwnPropertyDescriptor(globalThis, 'URL')
+      const atobStillDeleted = !('atob' in globalThis)
+      const btoaPreserved = globalThis.btoa === customBtoa && btoa('x') === 'CUSTOM:x'
+      return {
+        allPresentBefore,
+        allNonEnumBefore,
+        urlHref,
+        encodedLen,
+        cloned,
+        atobStillDeleted,
+        btoaPreserved,
+        urlDataAfter: Boolean(urlDescAfter && 'value' in urlDescAfter && urlDescAfter.writable && !urlDescAfter.enumerable && urlDescAfter.configurable),
+      }
+    `)
+    assert.equal(res.status, 'completed', JSON.stringify(res.error))
+    assert.deepEqual(res.returnValue, {
+      allPresentBefore: true,
+      allNonEnumBefore: true,
+      urlHref: 'https://example.com/lazy?ok=1',
+      encodedLen: 2,
+      cloned: { a: [1, 2] },
+      atobStillDeleted: true,
+      btoaPreserved: true,
+      urlDataAfter: true,
+    })
+  })
+
   it('end-to-end: primitive false/0/null tool returns stay falsy inside script logic', async () => {
     const runRes = await pool.run({
       code: `

@@ -1,7 +1,18 @@
-// Pure-JS, zero-IO Web APIs installed inside the QuickJS guest sandbox (and its dry-run
+// Pure-JS, zero-IO Web APIs installed lazily inside the QuickJS guest sandbox (and its dry-run
 // counterpart) so scripts can rely on standard URL, URLSearchParams, TextEncoder,
-// TextDecoder, atob, btoa, and structuredClone without touching host capabilities.
-export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dryHooks) {
+// TextDecoder, atob, btoa, and structuredClone without touching host capabilities or paying
+// bootstrap eval cost when unused.
+export const GUEST_WEB_API_NAMES = Object.freeze([
+  'atob',
+  'btoa',
+  'TextEncoder',
+  'TextDecoder',
+  'URL',
+  'URLSearchParams',
+  'structuredClone',
+])
+
+export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dryHooks, intrinsics) {
   'use strict'
 
   const isTaintedValue = dryHooks && typeof dryHooks.isTaintedValue === 'function' ? dryHooks.isTaintedValue : null
@@ -10,29 +21,34 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
     ? dryHooks.taintSentinel
     : (makeTainted ? String(makeTainted()) : null)
 
-  const _ObjectKeys = Object.keys
-  const _ObjectGetPrototypeOf = Object.getPrototypeOf
-  const _ObjectGetOwnPropertyDescriptor = Object.getOwnPropertyDescriptor
-  const _ObjectCreate = Object.create
-  const _ObjectDefineProperty = Object.defineProperty
-  const _ArrayIsArray = Array.isArray
-  const _ArrayBufferIsView = ArrayBuffer.isView
-  const _StringFromCharCode = String.fromCharCode
-  const _StringFromCodePoint = String.fromCodePoint
-  const _MapPrototype = Map.prototype
-  const _SetPrototype = Set.prototype
-  const _DatePrototype = Date.prototype
-  const _BigIntValueOf = typeof BigInt === 'function' ? BigInt.prototype.valueOf : null
-  const _SymbolValueOf = Symbol.prototype.valueOf
-  const _SymbolIterator = Symbol.iterator
-  const _SymbolToStringTag = Symbol.toStringTag
-  const _TypedArrayProto = _ObjectGetPrototypeOf(Uint8Array.prototype)
+  const I = intrinsics && typeof intrinsics === 'object' ? intrinsics : null
+  const _ObjectKeys = I ? I.ObjectKeys : Object.keys
+  const _ObjectGetPrototypeOf = I ? I.ObjectGetPrototypeOf : Object.getPrototypeOf
+  const _ObjectGetOwnPropertyDescriptor = I ? I.ObjectGetOwnPropertyDescriptor : Object.getOwnPropertyDescriptor
+  const _ObjectCreate = I ? I.ObjectCreate : Object.create
+  const _ObjectDefineProperty = I ? I.ObjectDefineProperty : Object.defineProperty
+  const _ArrayIsArray = I ? I.ArrayIsArray : Array.isArray
+  const _ArrayBufferIsView = I ? I.ArrayBufferIsView : ArrayBuffer.isView
+  const _StringFromCharCode = I ? I.StringFromCharCode : String.fromCharCode
+  const _StringFromCodePoint = I ? I.StringFromCodePoint : String.fromCodePoint
+  const _Map = I ? I.Map : Map
+  const _Set = I ? I.Set : Set
+  const _WeakMap = I ? I.WeakMap : WeakMap
+  const _MapPrototype = _Map.prototype
+  const _SetPrototype = _Set.prototype
+  const _DatePrototype = I ? I.DatePrototype : Date.prototype
+  const _BigIntValueOf = I ? I.BigIntValueOf : (typeof BigInt === 'function' ? BigInt.prototype.valueOf : null)
+  const _SymbolValueOf = I ? I.SymbolValueOf : Symbol.prototype.valueOf
+  const _SymbolIterator = I ? I.SymbolIterator : Symbol.iterator
+  const _SymbolToStringTag = I ? I.SymbolToStringTag : Symbol.toStringTag
+  const _Uint8Array = I ? I.Uint8Array : Uint8Array
+  const _TypedArrayProto = _ObjectGetPrototypeOf(_Uint8Array.prototype)
   const _TypedArrayNameGetter = _TypedArrayProto
     ? (_ObjectGetOwnPropertyDescriptor(_TypedArrayProto, _SymbolToStringTag)?.get ?? null)
     : null
-  const INTRINSIC_TYPED_ARRAYS = {
+  const INTRINSIC_TYPED_ARRAYS = I && I.TypedArrays ? I.TypedArrays : {
     Int8Array,
-    Uint8Array,
+    Uint8Array: _Uint8Array,
     Uint8ClampedArray,
     Int16Array,
     Uint16Array,
@@ -41,12 +57,14 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
     Float32Array,
     Float64Array,
   }
-  if (typeof Float16Array === 'function') INTRINSIC_TYPED_ARRAYS.Float16Array = Float16Array
-  if (typeof BigInt64Array === 'function') INTRINSIC_TYPED_ARRAYS.BigInt64Array = BigInt64Array
-  if (typeof BigUint64Array === 'function') INTRINSIC_TYPED_ARRAYS.BigUint64Array = BigUint64Array
-  const taintedBufferRanges = isTaintedValue ? new WeakMap() : null
-  const spState = new WeakMap()
-  const urlState = new WeakMap()
+  if (!I?.TypedArrays) {
+    if (typeof Float16Array === 'function') INTRINSIC_TYPED_ARRAYS.Float16Array = Float16Array
+    if (typeof BigInt64Array === 'function') INTRINSIC_TYPED_ARRAYS.BigInt64Array = BigInt64Array
+    if (typeof BigUint64Array === 'function') INTRINSIC_TYPED_ARRAYS.BigUint64Array = BigUint64Array
+  }
+  const taintedBufferRanges = isTaintedValue ? new _WeakMap() : null
+  const spState = new _WeakMap()
+  const urlState = new _WeakMap()
 
   function isTaintedInput(v) {
     if (!isTaintedValue) return false
@@ -304,12 +322,12 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
       const destTainted = isTaintedInput(destination)
       const coerced = source === undefined ? { tainted: false, value: '' } : coerceDryString(source)
       if (coerced.tainted || destTainted) {
-        if (taintedBufferRanges && destination instanceof Uint8Array && destination.buffer) {
+        if (taintedBufferRanges && destination instanceof _Uint8Array && destination.buffer) {
           markTaintedBufferRange(destination.buffer, destination.byteOffset, destination.byteOffset + destination.byteLength)
         }
         return { read: makeTainted(), written: makeTainted() }
       }
-      if (!(destination instanceof Uint8Array)) {
+      if (!(destination instanceof _Uint8Array)) {
         throw new TypeError('The "destination" argument must be an instance of Uint8Array.')
       }
       const str = coerced.value
@@ -366,7 +384,7 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
     0x0090, 0x2018, 0x2019, 0x201c, 0x201d, 0x2022, 0x2013, 0x2014,
     0x02dc, 0x2122, 0x0161, 0x203a, 0x0153, 0x009d, 0x017e, 0x0178,
   ]
-  const UTF8_LABELS = new Set([
+  const UTF8_LABELS = new _Set([
     'unicode-1-1-utf-8',
     'unicode11utf8',
     'unicode20utf8',
@@ -374,7 +392,7 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
     'utf8',
     'x-unicode20utf8',
   ])
-  const WIN1252_LABELS = new Set([
+  const WIN1252_LABELS = new _Set([
     'ansi_x3.4-1968',
     'ascii',
     'cp1252',
@@ -393,7 +411,7 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
     'windows-1252',
     'x-cp1252',
   ])
-  const UTF16LE_LABELS = new Set([
+  const UTF16LE_LABELS = new _Set([
     'csunicode',
     'iso-10646-ucs-2',
     'ucs-2',
@@ -402,7 +420,7 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
     'utf-16',
     'utf-16le',
   ])
-  const UTF16BE_LABELS = new Set([
+  const UTF16BE_LABELS = new _Set([
     'unicodefffe',
     'utf-16be',
   ])
@@ -416,7 +434,7 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
     throw new TypeError('The "input" argument must be an ArrayBuffer or ArrayBufferView.')
   }
 
-  const decState = new WeakMap()
+  const decState = new _WeakMap()
   function getDecState(self) {
     const st = decState.get(self)
     if (!st) throw new TypeError('Illegal invocation')
@@ -1046,7 +1064,7 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
         }
       } else if (typeof init === 'object') {
         const keys = _ObjectKeys(init)
-        const dedup = new Map()
+        const dedup = new _Map()
         for (let i = 0; i < keys.length; i++) {
           const k = keys[i]
           const val = init[k]
@@ -1993,7 +2011,7 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
     if (seen.has(val)) return seen.get(val)
 
     if (
-      val instanceof WeakMap ||
+      val instanceof _WeakMap ||
       val instanceof WeakSet ||
       val instanceof Promise ||
       val instanceof URL ||
@@ -2063,16 +2081,16 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
       seen.set(val, copy)
       return copy
     }
-    if (val instanceof Map) {
-      const copy = new Map()
+    if (val instanceof _Map) {
+      const copy = new _Map()
       seen.set(val, copy)
       _MapPrototype.forEach.call(val, (v, k) => {
         copy.set(cloneValue(k, seen), cloneValue(v, seen))
       })
       return copy
     }
-    if (val instanceof Set) {
-      const copy = new Set()
+    if (val instanceof _Set) {
+      const copy = new _Set()
       seen.set(val, copy)
       _SetPrototype.forEach.call(val, v => {
         copy.add(cloneValue(v, seen))
@@ -2138,7 +2156,7 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
       throw new TypeError("Failed to execute 'structuredClone': 1 argument required, but only 0 present.")
     }
     if (isTaintedValue && isTaintedValue(value)) return makeTainted()
-    const seen = new Map()
+    const seen = new _Map()
     const transferList = []
     if (options !== undefined && options !== null) {
       if (typeof options !== 'object') throw new TypeError('structuredClone options must be an object.')
@@ -2146,7 +2164,7 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
         if (typeof options.transfer[_SymbolIterator] !== 'function') {
           throw new TypeError('structuredClone transfer option must be iterable.')
         }
-        const seenTransfer = new Set()
+        const seenTransfer = new _Set()
         for (const item of options.transfer) {
           if (!(item instanceof ArrayBuffer)) {
             throw makeDomError('DataCloneError', 'Transferable item must be an ArrayBuffer.')
@@ -2173,6 +2191,7 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
   }
 
   const webGlobals = {
+    __proto__: null,
     atob,
     btoa,
     TextEncoder,
@@ -2181,12 +2200,17 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
     URLSearchParams,
     structuredClone,
   }
+  if (I && I.skipDefine === true) {
+    return webGlobals
+  }
   for (const name of _ObjectKeys(webGlobals)) {
     _ObjectDefineProperty(globalThis, name, {
+      __proto__: null,
       value: webGlobals[name],
       writable: true,
       enumerable: false,
       configurable: true,
     })
   }
+  return webGlobals
 })`

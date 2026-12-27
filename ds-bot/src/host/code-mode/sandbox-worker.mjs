@@ -17,7 +17,7 @@ import {
   omitImageData,
 } from './protocol.js'
 import { readMemoryAfterGrowth } from './quickjs-memory.js'
-import { GUEST_WEB_APIS_SOURCE } from './guest-web-apis.js'
+import { GUEST_WEB_API_NAMES, GUEST_WEB_APIS_SOURCE } from './guest-web-apis.js'
 
 const BASE64_PATTERN = /^[A-Za-z0-9+/=\s]+$/
 const DATA_IMAGE_URI_PATTERN = /^data:(image\/[a-zA-Z0-9.+-]+);base64,([\s\S]+)$/
@@ -448,6 +448,97 @@ const DESCRIBE_TOOL_SOURCE = `  const toolDocsExact = Object.create(null)
     return args.unlock === false
       ? found + ':\\n' + list
       : found + ' (ready to call in this script):\\n' + list + '\\n\\n' + describeTool(matches.map(m => m.name))
+  }
+`
+
+const LAZY_WEB_APIS_HELPER_SOURCE = `
+  function installLazyWebApis(dryHooks) {
+    const _defineProp = Object.defineProperty
+    const _getOwnPropDesc = Object.getOwnPropertyDescriptor
+    const _TypedArrays = {
+      __proto__: null,
+      Int8Array,
+      Uint8Array,
+      Uint8ClampedArray,
+      Int16Array,
+      Uint16Array,
+      Int32Array,
+      Uint32Array,
+      Float32Array,
+      Float64Array,
+    }
+    if (typeof Float16Array === 'function') _TypedArrays.Float16Array = Float16Array
+    if (typeof BigInt64Array === 'function') _TypedArrays.BigInt64Array = BigInt64Array
+    if (typeof BigUint64Array === 'function') _TypedArrays.BigUint64Array = BigUint64Array
+    const intrinsics = {
+      __proto__: null,
+      skipDefine: true,
+      ObjectKeys: Object.keys,
+      ObjectGetPrototypeOf: Object.getPrototypeOf,
+      ObjectGetOwnPropertyDescriptor: _getOwnPropDesc,
+      ObjectCreate: Object.create,
+      ObjectDefineProperty: _defineProp,
+      ArrayIsArray: Array.isArray,
+      ArrayBufferIsView: ArrayBuffer.isView,
+      StringFromCharCode: String.fromCharCode,
+      StringFromCodePoint: String.fromCodePoint,
+      Map,
+      Set,
+      WeakMap,
+      Uint8Array,
+      DatePrototype: Date.prototype,
+      BigIntValueOf: typeof BigInt === 'function' ? BigInt.prototype.valueOf : null,
+      SymbolValueOf: Symbol.prototype.valueOf,
+      SymbolIterator: Symbol.iterator,
+      SymbolToStringTag: Symbol.toStringTag,
+      TypedArrays: _TypedArrays,
+    }
+    const webApiNames = ${JSON.stringify(GUEST_WEB_API_NAMES)}
+    const lazyGetters = { __proto__: null }
+    let loadedWebApis = null
+    function ensureWebApis() {
+      if (loadedWebApis !== null) return loadedWebApis
+      const installer = bridge.loadWebApis()
+      const globalsMap = installer(dryHooks, intrinsics)
+      loadedWebApis = globalsMap
+      for (let i = 0; i < webApiNames.length; i++) {
+        const key = webApiNames[i]
+        const current = _getOwnPropDesc(globalThis, key)
+        if (current && current.get === lazyGetters[key]) {
+          _defineProp(globalThis, key, {
+            __proto__: null,
+            value: globalsMap[key],
+            writable: true,
+            enumerable: false,
+            configurable: true,
+          })
+        }
+      }
+      return loadedWebApis
+    }
+    for (let i = 0; i < webApiNames.length; i++) {
+      const key = webApiNames[i]
+      const getter = function () {
+        const globalsMap = ensureWebApis()
+        return globalsMap[key]
+      }
+      lazyGetters[key] = getter
+      _defineProp(globalThis, key, {
+        __proto__: null,
+        get: getter,
+        set(val) {
+          _defineProp(globalThis, key, {
+            __proto__: null,
+            value: val,
+            writable: true,
+            enumerable: false,
+            configurable: true,
+          })
+        },
+        enumerable: false,
+        configurable: true,
+      })
+    }
   }
 `
 
@@ -1097,7 +1188,8 @@ ${DESCRIBE_TOOL_SOURCE}
     })
   }
 
-  ${GUEST_WEB_APIS_SOURCE}(null)
+  ${LAZY_WEB_APIS_HELPER_SOURCE}
+  installLazyWebApis(null)
 
   return {
     registerExecuteResult(obj) {
@@ -1963,7 +2055,8 @@ ${DESCRIBE_TOOL_SOURCE}
     })
   }
 
-  ${GUEST_WEB_APIS_SOURCE}({ isTaintedValue, makeTainted, taintSentinel: TAINT_SENTINEL })
+  ${LAZY_WEB_APIS_HELPER_SOURCE}
+  installLazyWebApis({ isTaintedValue, makeTainted, taintSentinel: TAINT_SENTINEL })
 })`
 
 function toGuestHandle(ctx, value, budget = null) {
@@ -3129,6 +3222,20 @@ function runEvaluation(quickjs, frame, onDone) {
   ctx.setProp(bridgeObj, 'readStored', readStoredFn)
   readStoredFn.dispose()
 
+  const loadWebApisFn = ctx.newFunction('loadWebApis', () => {
+    if (ended || exited) return ctx.undefined
+    const res = ctx.evalCode(GUEST_WEB_APIS_SOURCE, '<guest-web-apis>')
+    if (res.error) return res
+    if (heapBytes > 0 && readMemoryUsedBytes(rt) > heapBytes) {
+      res.value.dispose()
+      oomTriggered = true
+      return { error: ctx.newError('out of memory') }
+    }
+    return res.value
+  })
+  ctx.setProp(bridgeObj, 'loadWebApis', loadWebApisFn)
+  loadWebApisFn.dispose()
+
   let configHandle
   try {
     const remaining = heapBytes > 0 ? Math.max(0, heapBytes - readMemoryUsedBytes(rt)) : Infinity
@@ -3629,6 +3736,20 @@ function runDryRunEvaluation(quickjs, frame, onDone) {
   })
   ctx.setProp(bridgeObj, 'emitExit', emitExitFn)
   emitExitFn.dispose()
+
+  const loadWebApisFn = ctx.newFunction('loadWebApis', () => {
+    if (ended || exited) return ctx.undefined
+    const res = ctx.evalCode(GUEST_WEB_APIS_SOURCE, '<guest-web-apis>')
+    if (res.error) return res
+    if (heapBytes > 0 && readMemoryUsedBytes(rt) > heapBytes) {
+      res.value.dispose()
+      oomTriggered = true
+      return { error: ctx.newError('out of memory') }
+    }
+    return res.value
+  })
+  ctx.setProp(bridgeObj, 'loadWebApis', loadWebApisFn)
+  loadWebApisFn.dispose()
 
   let configHandle
   try {
