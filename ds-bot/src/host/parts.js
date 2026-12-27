@@ -1300,7 +1300,7 @@ export function install(rt) {
       if (pendingUsers.length > 0) {
         return pendingTail.length === 0 || pendingUsers.some(item => !item.botLine)
       }
-      if (turnSteps.length > 0) {
+      if (answers.length === 0 && turnSteps.length > 0) {
         const oldest = turnSteps[turnSteps.length - 1]
         if (oldest.relayOpener === true) return false
         return pendingTail.length === 0 || oldest.users.some(item => !item.botLine)

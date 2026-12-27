@@ -216,7 +216,7 @@ export function installReview(rt, memory) {
       if (pendingUsers.length > 0) {
         return pendingTail.length === 0 || pendingUsers.some(item => !item.botLine)
       }
-      if (turnSteps.length > 0) {
+      if (answers.length === 0 && turnSteps.length > 0) {
         const oldest = turnSteps[turnSteps.length - 1]
         if (oldest.relayOpener === true) return false
         return pendingTail.length === 0 || oldest.users.some(item => !item.botLine)
@@ -648,6 +648,7 @@ export function installReview(rt, memory) {
   // own chat do.
   function groupBatch(room, since, blockedThrough) {
     const isEventEntry = item => item.eventSource === true || item.event === true
+    const hasExternalRpcId = item => typeof item?.rpcId === 'string' && (item.rpcId.startsWith('im:') || item.rpcId.startsWith('api:'))
     const isDirectOwnerEntry = item => !isEventEntry(item)
       && item.botId === undefined
       && item.who === 'User'
@@ -668,7 +669,7 @@ export function installReview(rt, memory) {
       if (reachable) through = entry.seq
       const line = reachable ? (rt.projectRoomLine?.(rt.roomOf(room.id) ?? room, entry) ?? entry) : undefined
       if (isEventEntry(entry) || entry.trust === 'external' || entry.trust === 'external_untrusted') {
-        if (entry.trust === 'internal' && entry.botId === undefined && entry.via === undefined && entry.imOrigin === undefined) {
+        if (entry.trust === 'internal' && entry.botId === undefined && entry.via === undefined && entry.imOrigin === undefined && !hasExternalRpcId(entry)) {
           // Automated Watch events — even `trust: 'internal'` — never clear an existing
           // `externalTurn` (only a verified direct owner post resets `externalTurn`).
           if (!externalTurn && line !== undefined) log.push(line)
@@ -676,7 +677,7 @@ export function installReview(rt, memory) {
           externalTurn = true
         }
       } else if (isDirectOwnerEntry(entry)) {
-        externalTurn = entry.via !== undefined || entry.imOrigin !== undefined
+        externalTurn = entry.via !== undefined || entry.imOrigin !== undefined || hasExternalRpcId(entry)
         if (!externalTurn && line !== undefined) log.push(line)
       } else if (!externalTurn && line !== undefined) {
         log.push(line)

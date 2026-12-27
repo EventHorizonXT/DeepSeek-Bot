@@ -991,10 +991,19 @@ export function install(rt) {
     || source.retried === true
     || source.resumed === true
     || source.resumedUpstream === true
+  const hasExternalRpcId = (source) => {
+    const rpcId = typeof source?.rpcId === 'string' ? source.rpcId : ''
+    return rpcId.startsWith('im:') || rpcId.startsWith('api:')
+  }
+  const externalViaOf = (post) => {
+    if (post?.via !== undefined) return post.via
+    if (hasExternalRpcId(post)) return post.rpcId.startsWith('api:') ? 'api' : 'im'
+    return undefined
+  }
   const isTrustedOwnerSessionMessage = (source, content) => {
     if (!source || typeof source !== 'object') return false
     if (isUntrustedEventSource(source)) return false
-    if (source.via !== undefined || source.imOrigin !== undefined || source.schedule === true) return false
+    if (source.via !== undefined || source.imOrigin !== undefined || source.schedule === true || hasExternalRpcId(source)) return false
     if (source.kind === 'user' || source.kind === REPLY_KIND) return viaOf(source) === undefined
     if (source.kind === SOURCE_KIND && source.role === 'room' && source.userOriginated === true && source.silent !== true) {
       if (isReplayOrRecoveryRoomSource(source)) return false
@@ -1018,21 +1027,21 @@ export function install(rt) {
   const isNonTriggerContextSource = (source, content) => {
     if (isSilentInternalEventSource(source)) return true
     if (!source || typeof source !== 'object') return false
-    if (source.via !== undefined || source.imOrigin !== undefined || viaOf(source) !== undefined) return false
+    if (source.via !== undefined || source.imOrigin !== undefined || viaOf(source) !== undefined || hasExternalRpcId(source)) return false
     if (isContextOnlySource(source)) return true
     return content !== undefined && isScheduleChangeNotice({ source, content })
   }
   // A clean turn trigger for taint/snapshot boundary checks: either a verified owner message
-  // (including direct `REPLY_KIND` card replies without IM `via`/`imOrigin`) OR a fresh clean
-  // non-silent `role: 'room'` delegation/invite/result delivery (because untrusted Watch
+  // (including direct `REPLY_KIND` card replies without IM `via`/`imOrigin`/`rpcId`) OR a fresh
+  // clean non-silent `role: 'room'` delegation/invite/result delivery (because untrusted Watch
   // wakes, tainted peer delegations/results, and IM/API user posts always carry
-  // `trust`/`via`/`imOrigin`). Automated Watch events — even `trust: 'internal'` — never
+  // `trust`/`via`/`imOrigin`/`rpcId`). Automated Watch events — even `trust: 'internal'` — never
   // clear an existing external Watch taint on a session.
   const isCleanTurnTrigger = (source, content) => {
     if (isTrustedOwnerSessionMessage(source, content)) return true
     if (!source || typeof source !== 'object') return false
     if (isUntrustedEventSource(source)) return false
-    if (source.via !== undefined || source.imOrigin !== undefined || source.schedule === true) return false
+    if (source.via !== undefined || source.imOrigin !== undefined || source.schedule === true || hasExternalRpcId(source)) return false
     if (isReplayOrRecoveryRoomSource(source)) return false
     if (content !== undefined && textOf(content) === PAUSE_NOTE) return false
     return source.kind === SOURCE_KIND && source.role === 'room' && source.silent !== true
@@ -9278,11 +9287,13 @@ export function install(rt) {
           const invite = resolveUserInvite({ members, adminId: room.admin, mode: room.mode, mentions })
           const speakers = addressedMembers(invite, members)
           const note = mentions.all || mentions.found.length > 0 ? 'the user mentioned you' : 'new message from the user'
+          const lineVia = externalViaOf(line)
           callIn(round, speakers, note, undefined, {
             ordered: invite.ordered === true,
             inviteText: line.text ?? '',
             userOriginated: true,
-            ...(line.via !== undefined ? { via: line.via } : {}),
+            ...(line.schedule === true ? { schedule: true } : {}),
+            ...(lineVia !== undefined ? { via: lineVia } : {}),
             ...(roomPostTrust(line) ? { trust: 'external_untrusted' } : {}),
             ...(Number.isInteger(activeRecord?.seq) ? { ledgerDispatchSeq: activeRecord.seq } : {}),
           })
@@ -10174,12 +10185,13 @@ export function install(rt) {
       rt.goalUserMessage?.(room.id)
       const mentions = mentionsIn(post.text ?? '', members)
       const invite = resolveUserInvite({ members, adminId: room.admin, mode: room.mode, mentions })
+      const postVia = externalViaOf(post)
       callIn(round, addressedMembers(invite, members), mentions.all || mentions.found.length > 0 ? 'the user mentioned you' : 'new message from the user', undefined, {
         ordered: invite.ordered === true,
         inviteText: post.text ?? '',
         userOriginated: true,
         ...(post.schedule === true ? { schedule: true } : {}),
-        ...(post.via !== undefined ? { via: post.via } : {}),
+        ...(postVia !== undefined ? { via: postVia } : {}),
         ...(roomPostTrust(post) ? { trust: 'external_untrusted' } : {}),
         ...(pendingNativeLedger !== undefined ? { ledgerDispatchSeq: pendingNativeLedger.seq } : {}),
         activitySeq: record?.seq,
@@ -10339,10 +10351,12 @@ export function install(rt) {
       } else if (event?.type === 'assistant/message' || event?.type === 'tool/call' || event?.type === 'tool/ptc-dispatch-start') {
         commitTentativeWatchTurn(sid)
       } else if (event?.type === 'user/message') {
+        const liveTurnRaw = rt.live?.get?.(sid)?.turn
+        const liveTurn = Number.isInteger(liveTurnRaw) && liveTurnRaw >= 0 ? liveTurnRaw : undefined
         if (isUntrustedEventSource(event.data?.source)) {
           const openTurn = Number.isInteger(event.data?.turn)
             ? event.data.turn
-            : sessionOpenTurn.get(sid)
+            : (sessionOpenTurn.get(sid) ?? liveTurn)
           if (Number.isInteger(openTurn)) recordTaintedSessionTurn(sid, openTurn)
           setBoundedSessionMap(sessionUntrustedContext, sid, {
             consumed: Number.isInteger(openTurn),
@@ -10356,7 +10370,7 @@ export function install(rt) {
         } else if (isCleanTurnTrigger(event.data?.source, event.data?.content)) {
           const pending = sessionUntrustedContext.get(sid)
           const explicitMsgTurn = Number.isInteger(event.data?.turn) ? event.data.turn : undefined
-          const msgTurn = explicitMsgTurn ?? sessionOpenTurn.get(sid)
+          const msgTurn = explicitMsgTurn ?? sessionOpenTurn.get(sid) ?? liveTurn
           if (pending !== undefined) {
             if (pending.consumed !== true || pending.preTurnNonClean === true) {
               // Unconsumed idle Watch injection or non-clean pre-turn message sits ahead of this
@@ -11056,7 +11070,7 @@ export function install(rt) {
             ...(poster !== undefined ? { invitePosterId: poster.id } : {}),
             ...(userPost(post) || post.goal === 'draft' || post.goal === 'resume' ? { userOriginated: true } : {}),
             ...(post.schedule === true ? { schedule: true } : {}),
-            ...(post.via !== undefined ? { via: post.via } : {}),
+            ...(externalViaOf(post) !== undefined ? { via: externalViaOf(post) } : {}),
             ...(postTrust ? { trust: postTrust } : {}),
             ...(Number.isInteger(effectiveLedgerSeq) ? { ledgerDispatchSeq: effectiveLedgerSeq } : {}),
           })
@@ -15045,12 +15059,13 @@ export function install(rt) {
         for (const item of batch) {
           running.userIdentities ??= new Set()
           for (const key of roomIdentityKeysOf({ inboxId: item.record.messageId, rpcId: item.record.rpcId })) running.userIdentities.add(key)
+          const itemVia = externalViaOf(item.record)
           callIn(running, item.speakers, item.note, undefined, {
             ordered: item.invite.ordered === true,
             inviteText: item.record.text ?? '',
             userOriginated: item.record.eventSource !== true && item.record.event !== true,
             ...(item.record.schedule === true ? { schedule: true } : {}),
-            ...(item.record.via !== undefined ? { via: item.record.via } : {}),
+            ...(itemVia !== undefined ? { via: itemVia } : {}),
             ...(roomPostTrust(item.record) ? { trust: 'external_untrusted' } : {}),
             ledgerDispatchSeq: item.record.seq,
           })
@@ -15185,6 +15200,7 @@ export function install(rt) {
     rewakeAfterStrippedPreStep.delete(sessionId)
     strippedPreStepByTurn.delete(sessionId)
     sessionOpenTurn.delete(sessionId)
+    sessionCleanObservedTurns.delete(sessionId)
     const pendingUntrusted = sessionUntrustedContext.get(sessionId)
     if (pendingUntrusted !== undefined && pendingUntrusted.consumingTurn !== undefined) {
       pendingUntrusted.consumingTurn = undefined

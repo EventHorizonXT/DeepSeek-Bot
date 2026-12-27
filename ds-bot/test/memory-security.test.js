@@ -4678,3 +4678,120 @@ test('PR4707-R19: internal Watch never flushes cross-turn pendingTail, partLines
   assert.match(b3Prompt, /R19_TTFT_OWNER_STEER/)
   assert.doesNotMatch(b3Prompt, /R19_TTFT_BOT_REPLY_MUST_TAINT/)
 })
+
+test('PR4707-R20: unattributed continuation after Watch stays tainted, adopted live turn catches turnless silent Watch, and api:/im: rpcId never clears group/session taint', async t => {
+  const cleanRoom = {
+    ...TEAM.rooms.r1,
+    sessions: { b2: 'g2', b3: 'g3' },
+    seq: 7,
+    log: [
+      { seq: 1, who: 'User', text: 'R20 owner baseline' },
+      { seq: 2, who: 'Chief', botId: 'b3', text: 'R20 owner baseline reply' },
+      { seq: 3, who: 'Watch', eventSource: true, trust: 'external_untrusted', text: 'R20_GROUP_WATCH_TAINT' },
+      { seq: 4, who: 'User', rpcId: 'api:tok-1', text: 'R20_API_RPCID_USER_MSG' },
+      { seq: 5, who: 'Chief', botId: 'b3', text: 'R20_API_BOT_REPLY_MUST_EXCLUDE' },
+      { seq: 6, who: 'User', text: 'R20 verified owner reset' },
+      { seq: 7, who: 'Chief', botId: 'b3', text: 'R20 clean reply after owner reset' },
+    ],
+  }
+  const history = {
+    // Turn 1 external Watch -> Turn 2 opens via unattributed continuation/subagent (no historyEntry)
+    // with A1 -> mid-turn owner steer -> A2 -> turn/end(2). Both A1 and A2 must inherit Watch taint.
+    m1: [
+      { event: { seq: 1, type: 'turn/start', data: { turn: 1 } } },
+      { event: { seq: 2, type: 'user/message', data: { source: { kind: 'bot', form: 'event', role: 'event', trust: 'external_untrusted' }, content: [{ type: 'text', text: 'R20_CONT_WATCH_T1' }] } } },
+      { event: { seq: 3, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'R20_CONT_T1_REPLY' }] } } } },
+      { event: { seq: 4, type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } } },
+      { event: { seq: 5, type: 'turn/start', data: { turn: 2 } } },
+      { event: { seq: 6, type: 'user/message', data: { source: { kind: 'subagent-settled' }, content: [{ type: 'text', text: 'Hidden continuation wake' }] } } },
+      { event: { seq: 7, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'R20_CONT_A1_UNATTRIBUTED' }] } } } },
+      { event: { seq: 8, type: 'user/message', data: { source: { kind: 'user' }, content: [{ type: 'text', text: 'R20_CONT_OWNER_STEER' }] } } },
+      { event: { seq: 9, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'R20_CONT_A2_AFTER_STEER' }] } } } },
+      { event: { seq: 10, type: 'turn/end', data: { turn: 2, reason: { kind: 'completed' } } } },
+    ],
+  }
+  const { ctx, rt, call, requests, stop } = start({
+    rooms: { r1: cleanRoom },
+    history,
+    replies: [
+      JSON.stringify({ changes: [] }),
+      JSON.stringify({ changes: [] }),
+    ],
+    config: { memoryReviewDelayMs: 0 },
+  })
+  t.after(stop)
+  const emitSessionEvent = (session, event) => {
+    for (const listener of [...(ctx.listeners.get('session/event') ?? [])]) {
+      listener(session, event)
+    }
+  }
+  ctx.sessions.flush = async () => {}
+
+  await call('state', {})
+  rt.ledger.open('group-r1')
+  rt.ledger.append('group-r1', { event: 'anchor', from: 1 })
+  await rt.ledger.written?.('group-r1')
+  const room = rt.roomOf('r1')
+  const chief = rt.botOf('b3')
+
+  // 1) Unattributed continuation A1 + mid-turn Owner steer + A2 after external Watch Turn 1
+  const m1Tracked = []
+  for await (const line of rt.partLines('m1', AbortSignal.timeout(5_000), { pages: 10, trackExternal: true })) m1Tracked.push(line)
+  const m1BySeq = new Map(m1Tracked.map(l => [l.seq, l]))
+  assert.equal(m1BySeq.get(7)?.external, true, 'partLines: unattributed continuation A1 must inherit Turn 1 Watch taint')
+  assert.equal(m1BySeq.get(8)?.external, undefined, 'partLines: verified owner steer remains owner')
+  assert.equal(m1BySeq.get(9)?.external, true, 'partLines: A2 after owner steer in unattributed continuation must inherit Turn 1 Watch taint')
+
+  await idleReview(ctx, call, 'm1')
+  assert.equal(requests.length, 1)
+  const m1Prompt = requests[0].messages[0].content[0].text
+  assert.match(m1Prompt, /R20_CONT_OWNER_STEER/)
+  assert.doesNotMatch(m1Prompt, /R20_CONT_A1_UNATTRIBUTED/)
+  assert.doesNotMatch(m1Prompt, /R20_CONT_A2_AFTER_STEER/)
+
+  // 2) groupBatch: api: rpcId without via/imOrigin must NOT clear externalTurn or enter prompt
+  await idleReview(ctx, call, 'g3')
+  assert.equal(requests.length, 2)
+  const groupPrompt = requests[1].messages[0].content[0].text
+  assert.match(groupPrompt, /R20 owner baseline/)
+  assert.match(groupPrompt, /R20 clean reply after owner reset/)
+  assert.doesNotMatch(groupPrompt, /R20_API_RPCID_USER_MSG/)
+  assert.doesNotMatch(groupPrompt, /R20_API_BOT_REPLY_MUST_EXCLUDE/)
+
+  // 3) Adopted live turn (`rt.live.turn = 7` without observed `turn/start(7)`):
+  //    mid-turn owner steer caches Turn 7 clean -> turnless silent untrusted Watch arrives ->
+  //    subsequent group post MUST carry `trust: 'external_untrusted'`.
+  const adoptedEvents = []
+  const adoptedSession = { id: 'g3', snapshotEvents: () => adoptedEvents }
+  rt.live.set('g3', { texts: [], shown: 0, ...(rt.live.get('g3') ?? {}), turn: 7 })
+  const steerEv = { seq: 10, type: 'user/message', data: { turn: 7, source: { kind: 'user' }, content: [{ type: 'text', text: 'Owner steer on adopted turn 7' }] } }
+  adoptedEvents.push(steerEv)
+  emitSessionEvent(adoptedSession, steerEv)
+  const silentWatchEv = { seq: 11, type: 'user/message', data: { source: { kind: 'bot', role: 'event', silent: true, trust: 'external_untrusted' }, content: [{ type: 'text', text: 'Turnless silent Watch on adopted turn 7' }] } }
+  adoptedEvents.push(silentWatchEv)
+  emitSessionEvent(adoptedSession, silentWatchEv)
+  await rt.postToRoom(room, chief, 'R20_ADOPTED_LIVE_TURN_WATCH_POST', { callerSessionId: 'g3', route: { kind: 'visible' } })
+  assert.equal(
+    room.log.find(line => line.text?.includes('R20_ADOPTED_LIVE_TURN_WATCH_POST'))?.trust,
+    'external_untrusted',
+    'adopted live turn receiving turnless silent Watch mid-turn must taint group posts',
+  )
+
+  // 4) External `api:` rpcId without `via`/`imOrigin` must NOT clear active Watch taint in groups.js
+  const end7 = { seq: 12, type: 'turn/end', data: { turn: 7 } }
+  adoptedEvents.push(end7)
+  emitSessionEvent(adoptedSession, end7)
+  const apiTrigger = { seq: 13, type: 'user/message', data: { source: { kind: 'user', rpcId: 'api:tok-2' }, content: [{ type: 'text', text: 'External API message without via' }] } }
+  adoptedEvents.push(apiTrigger)
+  emitSessionEvent(adoptedSession, apiTrigger)
+  const start8 = { seq: 14, type: 'turn/start', data: { turn: 8 } }
+  rt.live.set('g3', { texts: [], shown: 0, ...(rt.live.get('g3') ?? {}), turn: 8 })
+  adoptedEvents.push(start8)
+  emitSessionEvent(adoptedSession, start8)
+  await rt.postToRoom(room, chief, 'R20_API_RPCID_MUST_NOT_CLEAR_TAINT_POST', { callerSessionId: 'g3', route: { kind: 'visible' } })
+  assert.equal(
+    room.log.find(line => line.text?.includes('R20_API_RPCID_MUST_NOT_CLEAR_TAINT_POST'))?.trust,
+    'external_untrusted',
+    'external api: rpcId user message without via/imOrigin must not clear Watch taint',
+  )
+})
