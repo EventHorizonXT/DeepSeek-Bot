@@ -646,7 +646,7 @@ class ClaudeSession {
             this.messageStopReason = null
           }
         }
-        if (sawToolResult && !this.inMessage) this.resetStreamState()
+        if (sawToolResult && !this.inMessage && this.streamBlocks.every(entry => entry.consumed)) this.resetStreamState()
         // Once the last open tool completes, restore the normal idle window and
         // clear any stale tool indicator (same as AcpEngine on terminal tool_call_update).
         if (sawToolResult && hadOpenTool && this.cancelledPrompts === 0 && !this.engine.toolRunning(this)) {
@@ -903,7 +903,7 @@ class ClaudeSession {
 
   recordStreamBlockStart(index, type, initialText) {
     let entry = index !== null ? this.streamBlockByIndex.get(index) : undefined
-    if (entry === undefined || entry.type !== type || entry.consumed) {
+    if (entry === undefined || entry.type !== type || entry.closed || entry.consumed) {
       entry = { index, type, text: '', closed: false, consumed: false }
       this.streamBlocks.push(entry)
       if (index !== null) this.streamBlockByIndex.set(index, entry)
@@ -918,7 +918,7 @@ class ClaudeSession {
     let entry = index !== null
       ? this.streamBlockByIndex.get(index)
       : this.streamBlocks.findLast(item => item.index === null && item.type === type && !item.closed && !item.consumed)
-    if (entry === undefined || entry.type !== type || entry.consumed) {
+    if (entry === undefined || entry.type !== type || entry.closed || entry.consumed) {
       entry = { index, type, text: '', closed: false, consumed: false }
       this.streamBlocks.push(entry)
       if (index !== null) this.streamBlockByIndex.set(index, entry)
@@ -946,6 +946,20 @@ class ClaudeSession {
     if (prefix !== undefined) {
       prefix.consumed = true
       return finalText.length > prefix.text.length ? finalText.slice(prefix.text.length) : ''
+    }
+    // Some Claude Code / proxy streams emit leading newlines in deltas that the
+    // finalized assistant block strips; match after trimming leading whitespace
+    // only when the streamed block actually carried leading whitespace.
+    const leadTrim = this.streamBlocks.find((entry) => {
+      if (entry.consumed || entry.type !== type || entry.text === '') return false
+      const trimmed = entry.text.trimStart()
+      return trimmed !== '' && trimmed !== entry.text
+        && (finalText === trimmed || finalText.startsWith(trimmed) || trimmed.startsWith(finalText))
+    })
+    if (leadTrim !== undefined) {
+      leadTrim.consumed = true
+      const trimmed = leadTrim.text.trimStart()
+      return finalText.length > trimmed.length ? finalText.slice(trimmed.length) : ''
     }
     const empty = this.streamBlocks.find(entry => !entry.consumed && entry.type === type && entry.text === '')
     if (empty !== undefined) {

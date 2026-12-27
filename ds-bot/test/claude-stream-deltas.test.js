@@ -628,3 +628,97 @@ process.stdin.on('data', (chunk) => {
   assert.equal(deltaOnlyEvents.at(-1)?.usage?.outputTokens, 3)
   assert.equal(s2.dead, true)
 })
+
+test('claude: closed block index reuse, leading-whitespace trim, and steered tool_result keep dedup intact', async (t) => {
+  const dir = makeTempDir('dsb-claude-stream-p2-')
+  t.after(() => rmTempDir(dir))
+  const fixture = join(dir, 'fake-claude-p2.mjs')
+  writeFileSync(fixture, `
+const send = (m) => process.stdout.write(JSON.stringify(m) + '\\n')
+let buf = ''
+let turn = 0
+process.stdin.setEncoding('utf8')
+process.stdin.on('data', (chunk) => {
+  buf += chunk
+  let nl
+  while ((nl = buf.indexOf('\\n')) !== -1) {
+    const line = buf.slice(0, nl).trim(); buf = buf.slice(nl + 1)
+    if (!line) continue
+    let msg
+    try { msg = JSON.parse(line) } catch { continue }
+    if (msg.type !== 'user') continue
+    const text = (msg.message?.content ?? []).map(b => b.text ?? '').join('\\n')
+    turn += 1
+    if (text === 'index-reuse-and-lead-trim') {
+      send({ type: 'system', subtype: 'init', session_id: 's-p2-1', model: 'claude-sonnet' })
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'message_start', message: { id: 'msg_p2', usage: { input_tokens: 4, output_tokens: 1 } } } })
+      // Block at index 0 closes, then non-standard proxy reuses index 0 without a new message_start.
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } } })
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'First block.' } } })
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_stop', index: 0 } })
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } } })
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: '\\n\\nSecond block' } } })
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_stop', index: 0 } })
+      // Assistant carries both blocks separately and trims leading newlines on block 2 (plus an unstreamed suffix).
+      send({
+        type: 'assistant',
+        parent_tool_use_id: null,
+        message: {
+          id: 'msg_p2',
+          content: [
+            { type: 'text', text: 'First block.' },
+            { type: 'text', text: 'Second block!' },
+          ],
+          stop_reason: 'end_turn',
+          usage: { input_tokens: 4, output_tokens: 5 },
+        },
+      })
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'message_stop' } })
+      send({ type: 'result', subtype: 'success', session_id: 's-p2-1', result: 'ok', usage: { input_tokens: 4, output_tokens: 5 } })
+      continue
+    }
+    if (turn === 1) {
+      send({ type: 'system', subtype: 'init', session_id: 's-p2-2', model: 'claude-sonnet' })
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'message_start', message: { id: 'msg_st1', usage: { input_tokens: 5, output_tokens: 1 } } } })
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } } })
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Working on it' } } })
+    } else if (turn === 2) {
+      // After steer cleared inMessage, tool_result arrives BEFORE delayed assistant text frame of Turn 1.
+      send({ type: 'user', parent_tool_use_id: null, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_delayed', content: 'ok' }] } })
+      send({ type: 'assistant', parent_tool_use_id: null, message: { id: 'msg_st1', content: [{ type: 'text', text: 'Working on it' }], stop_reason: 'end_turn' } })
+      send({ type: 'result', subtype: 'success', session_id: 's-p2-2', result: 'Working on it', usage: { input_tokens: 5, output_tokens: 2 } })
+      send({ type: 'assistant', parent_tool_use_id: null, message: { id: 'msg_st2', content: [{ type: 'text', text: 'Steer done' }], stop_reason: 'end_turn' } })
+      send({ type: 'result', subtype: 'success', session_id: 's-p2-2', result: 'Steer done', usage: { input_tokens: 6, output_tokens: 2 } })
+    }
+  }
+})
+`)
+
+  const engine = makeClaudeEngine(fixture)
+  t.after(() => engine.close())
+
+  // 1. Reused closed block index + leading-whitespace trim with unstreamed suffix.
+  const s1 = await engine.open('p2-1', { cwd: dir, mode: 'default', model: 'claude-sonnet' })
+  await engine.prompt(s1, [{ type: 'text', text: 'index-reuse-and-lead-trim' }])
+  const e1 = await drainUntilDone(s1)
+  assert.deepEqual(
+    e1.filter(e => e.type === 'text'),
+    [
+      { type: 'text', text: 'First block.' },
+      { type: 'text', text: '\n\nSecond block' },
+      { type: 'text', text: '!' },
+    ],
+  )
+
+  // 2. Steer clears inMessage, then tool_result arrives before delayed assistant frame: still deduplicated.
+  const s2 = await engine.open('p2-2', { cwd: dir, mode: 'default', model: 'claude-sonnet' })
+  await engine.prompt(s2, [{ type: 'text', text: 'turn-1' }])
+  assert.deepEqual(await nextEvent(s2), { type: 'text', text: 'Working on it' })
+  await engine.steer(s2, [{ type: 'text', text: 'turn-2' }])
+  const t1Tail = await drainUntilDone(s2)
+  assert.deepEqual(t1Tail.filter(e => e.type === 'text'), [])
+  assert.equal(t1Tail.at(-1)?.type, 'done')
+  const t2Events = await drainUntilDone(s2)
+  assert.deepEqual(t2Events.filter(e => e.type === 'text'), [{ type: 'text', text: 'Steer done' }])
+  assert.equal(t2Events.at(-1)?.type, 'done')
+})
