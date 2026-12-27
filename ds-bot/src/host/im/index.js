@@ -1459,7 +1459,7 @@ export function install(rt) {
     return normalizeImOrigin(raw)
   }
   const extractWorkImOrigin = (work) => {
-    if (!work) return undefined
+    if (!work || work.kind === 'foreground') return undefined
     if (taintedCoordWorks.has(work.workId)) return { mixed: true }
     const apiMeta = work.apiMeta
     const meta = work.meta
@@ -1492,7 +1492,7 @@ export function install(rt) {
       if (taintedCoordWorks.has(call.parentWorkId) && (parent === undefined || parent.kind !== 'foreground')) {
         return { mixed: true }
       }
-      const fromParent = parent === undefined ? undefined : extractWorkImOrigin(parent)
+      const fromParent = (parent === undefined || parent.kind === 'foreground') ? undefined : extractWorkImOrigin(parent)
       if (fromParent?.mixed === true) return { mixed: true }
       if (fromParent !== undefined && direct !== undefined && !sameImOrigin(fromParent, direct)) {
         return { mixed: true }

@@ -2260,11 +2260,12 @@ export function install(rt) {
   }
 
   const workImOrigin = (id) => {
+    if (typeof id === 'string' && id.startsWith('fg:')) return undefined
     if (typeof id === 'string' && id !== '' && transientImOrigins.get(id)?.mixed === true) {
       return { mixed: true }
     }
     const work = findDbWork(id)
-    if (work === undefined) return undefined
+    if (work === undefined || work.kind === 'foreground') return undefined
     if (transientImOrigins.get(work.workId)?.mixed === true) return { mixed: true }
     const apiMeta = work.apiMeta && typeof work.apiMeta === 'object' ? work.apiMeta : undefined
     const meta = work.meta && typeof work.meta === 'object' ? work.meta : undefined
@@ -2351,8 +2352,10 @@ export function install(rt) {
   const lateWork = () => {}
   const answerMissed = () => {}
   const mergeWorkImOrigin = (id, nextImOrigin) => {
-    const existing = imReplyOrigin(id)
+    if (typeof id === 'string' && id.startsWith('fg:')) return
     const work = findDbWork(id)
+    if (work?.kind === 'foreground') return
+    const existing = imReplyOrigin(id)
     const nextMixed = nextImOrigin?.mixed === true
     const cleanNext = nextMixed ? undefined : normalizeImOrigin(nextImOrigin)
     const proactiveMerge = work?.meta?.proactiveOrigin === true

@@ -10596,6 +10596,7 @@ test('R23: cross-room dedup merge taints existing IM work, running-round postToR
   const s = await start({ seed })
   t.after(s.stop)
   const { one } = await pairedConn(s)
+  one.chats['dm-u1'] = { kind: 'dm', title: 'Alice', target: { botId: 'a' }, at: 1 }
   one.chats.g1 = { kind: 'group', title: 'Ops IM', target: { roomId: 'r1' }, at: 1 }
   one.chats.g2 = { kind: 'group', title: 'Other IM', target: { roomId: 'r1' }, at: 2 }
   await s.rt.save()
@@ -10806,6 +10807,11 @@ test('R23: cross-room dedup merge taints existing IM work, running-round postToR
   assert.equal(mixedBatchSource.imOrigin?.mixed, true, 'R23: mixed non-IM report + coordDb-only IM reply batch must resolve imOrigin.mixed === true')
   assert.equal(mixedBatchSource.replyTo, undefined, 'R23: mixed multi-message batch must strip replyTo')
   assert.equal(mixedBatchSource.callId, undefined, 'R23: mixed multi-message batch must strip callId')
+  // Complete the foreground turn so `fgA` acknowledges and yields cleanly before Section 6.
+  s.emitEvent('a', 'turn/start', { turn: 235 })
+  s.emitEvent('a', 'user/message', { source: mixedBatchSource, content: s.agentOf('a').lastFollowup.content })
+  s.emitEvent('a', 'turn/end', { turn: 235, reason: { kind: 'completed' } })
+  await waitFor(() => s.rt.coordDb.getWork(fgA.workId)?.status !== 'running')
 
   // 4) Helium P2 #2: Orphaned legacy `report.sub` (`sub !== id`) must taint `reportKey` (`report.sub`)
   //    AND persist `imOrigin: { mixed: true }` in `resultMeta`.
@@ -10828,4 +10834,222 @@ test('R23: cross-room dedup merge taints existing IM work, running-round postToR
   await waitFor(() => s.agentOf('b').lastFollowup !== undefined)
   assert.equal(s.rt.imReplyOrigin('sub-r23-legacy-key')?.mixed, true, 'R23: orphaned legacy report.sub must taint reportKey in transientImOrigins')
   assert.equal(s.agentOf('b').lastFollowup.source.imOrigin?.mixed, true, 'R23: orphaned legacy report delivery must carry imOrigin.mixed === true')
+
+  // 5) R24 Neon P1 #1: Coalesced 2-result clean proactive batch preserves replyTo/callId
+  //    (never falsely sets mixedMultiBatch), while mixing 1 proactive + 1 plain Web result
+  //    emits { mixed: true } and strips replyTo/callId!
+  const wProactiveParent = s.rt.coordDb.createWork({
+    workId: 'w-r24-proactive-parent',
+    botId: 'a',
+    kind: 'room_work',
+    logicalAddress: 'room:r1:a',
+    status: 'waiting',
+    priority: 'background',
+    roomId: 'r1',
+    sessionId: 'ga',
+    meta: { kind: 'room_call', roomId: 'r1', proactiveOrigin: true },
+  }).work
+  const wProactiveChild1 = s.rt.coordDb.createWork({
+    workId: 'w-r24-proactive-c1',
+    botId: 'b',
+    kind: 'task',
+    logicalAddress: 'work:b:w-r24-proactive-c1',
+    status: 'done',
+    priority: 'interactive',
+    parentWorkId: wProactiveParent.workId,
+    meta: { proactiveOrigin: true },
+  }).work
+  const wProactiveChild2 = s.rt.coordDb.createWork({
+    workId: 'w-r24-proactive-c2',
+    botId: 'c',
+    kind: 'task',
+    logicalAddress: 'work:c:w-r24-proactive-c2',
+    status: 'done',
+    priority: 'interactive',
+    parentWorkId: wProactiveParent.workId,
+    meta: { proactiveOrigin: true },
+  }).work
+  s.rt.coordDb.receiveMessage({
+    workId: wProactiveParent.workId,
+    kind: 'result',
+    senderAddress: 'work:b:w-r24-proactive-c1',
+    senderBotId: 'b',
+    bodyPreview: 'Proactive child 1',
+    payload: {
+      role: 'reply',
+      replyTo: wProactiveChild1.workId,
+      callId: 'c-r24-p1',
+      renderedText: '[Work]\nProactive child 1',
+      source: { replyTo: wProactiveChild1.workId, callId: 'c-r24-p1' },
+    },
+    wake: false,
+  })
+  s.rt.coordDb.receiveMessage({
+    workId: wProactiveParent.workId,
+    kind: 'result',
+    senderAddress: 'work:c:w-r24-proactive-c2',
+    senderBotId: 'c',
+    bodyPreview: 'Proactive child 2',
+    payload: {
+      role: 'reply',
+      replyTo: wProactiveChild2.workId,
+      callId: 'c-r24-p2',
+      renderedText: '[Work]\nProactive child 2',
+      source: { replyTo: wProactiveChild2.workId, callId: 'c-r24-p2' },
+    },
+    wake: true,
+  })
+  s.agentOf('ga').lastFollowup = undefined
+  await s.rt.kickScheduler({ botId: 'a', workId: wProactiveParent.workId })
+  await waitFor(() => s.agentOf('ga').lastFollowup !== undefined)
+  const cleanProactiveBatch = s.agentOf('ga').lastFollowup.source
+  assert.equal(cleanProactiveBatch.imOrigin, undefined, 'R24: homogeneous 2-result proactive batch must not emit mixed imOrigin')
+  assert.equal(cleanProactiveBatch.replyTo, wProactiveChild2.workId, 'R24: homogeneous 2-result proactive batch must preserve replyTo')
+  assert.equal(cleanProactiveBatch.callId, 'c-r24-p2', 'R24: homogeneous 2-result proactive batch must preserve callId')
+  s.emitEvent('ga', 'turn/start', { turn: 238 })
+  s.emitEvent('ga', 'user/message', { source: cleanProactiveBatch, content: s.agentOf('ga').lastFollowup.content })
+  s.emitEvent('ga', 'turn/end', { turn: 238, reason: { kind: 'completed' } })
+  await waitFor(() => s.rt.coordDb.getWork(wProactiveParent.workId)?.status !== 'running')
+
+  // Mixing 1 proactive + 1 plain Web result must emit { mixed: true } and strip replyTo/callId!
+  const wProactiveParentMix = s.rt.coordDb.createWork({
+    workId: 'w-r24-proactive-parent-mix',
+    botId: 'a',
+    kind: 'room_work',
+    logicalAddress: 'room:r1:a',
+    status: 'waiting',
+    priority: 'background',
+    roomId: 'r1',
+    sessionId: 'ga',
+    meta: { kind: 'room_call', roomId: 'r1', proactiveOrigin: true },
+  }).work
+  const wPlainWebChild = s.rt.coordDb.createWork({
+    workId: 'w-r24-plain-web-c',
+    botId: 'b',
+    kind: 'task',
+    logicalAddress: 'work:b:w-r24-plain-web-c',
+    status: 'done',
+    priority: 'interactive',
+    parentWorkId: wProactiveParentMix.workId,
+    meta: {},
+  }).work
+  s.rt.coordDb.receiveMessage({
+    workId: wProactiveParentMix.workId,
+    kind: 'result',
+    senderAddress: 'work:b:w-r24-plain-web-c',
+    senderBotId: 'b',
+    bodyPreview: 'Plain web child',
+    payload: {
+      role: 'reply',
+      replyTo: wPlainWebChild.workId,
+      callId: 'c-r24-web',
+      renderedText: '[Work]\nPlain web child',
+      source: { replyTo: wPlainWebChild.workId, callId: 'c-r24-web' },
+    },
+    wake: false,
+  })
+  s.rt.coordDb.receiveMessage({
+    workId: wProactiveParentMix.workId,
+    kind: 'result',
+    senderAddress: 'work:c:w-r24-proactive-c2',
+    senderBotId: 'c',
+    bodyPreview: 'Proactive child 2 again',
+    payload: {
+      role: 'reply',
+      replyTo: wProactiveChild2.workId,
+      callId: 'c-r24-p2b',
+      renderedText: '[Work]\nProactive child 2 again',
+      source: { replyTo: wProactiveChild2.workId, callId: 'c-r24-p2b' },
+    },
+    wake: true,
+  })
+  s.agentOf('ga').lastFollowup = undefined
+  await s.rt.kickScheduler({ botId: 'a', workId: wProactiveParentMix.workId })
+  await waitFor(() => s.agentOf('ga').lastFollowup !== undefined)
+  assert.equal(s.agentOf('ga').lastFollowup.source.imOrigin?.mixed, true, 'R24: mixed proactive + plain Web batch must emit imOrigin.mixed === true')
+  assert.equal(s.agentOf('ga').lastFollowup.source.replyTo, undefined, 'R24: mixed proactive + plain Web batch must strip replyTo')
+  assert.equal(s.agentOf('ga').lastFollowup.source.callId, undefined, 'R24: mixed proactive + plain Web batch must strip callId')
+  s.rt.coordDb.settleWork({ workId: wProactiveParentMix.workId, outcome: 'done', force: true, summary: 'done', notifyParents: false })
+
+  // 6) R24 Helium P1 #2 + P2 #2: `mergeWorkImOrigin` must NEVER poison singleton `fg:<botId>`,
+  //    and even an already-poisoned `fg:<botId>` row must NOT poison future deliveries or child calls!
+  s.rt.mergeWorkImOrigin(fgA.workId, dmOrigin)
+  s.rt.mergeWorkImOrigin(fgA.workId, { mixed: true })
+  assert.equal(s.rt.coordDb.getWork(fgA.workId)?.apiMeta?.imOriginMixed, undefined, 'R24: mergeWorkImOrigin must never write imOriginMixed onto singleton fg:<botId>')
+  assert.equal(s.rt.workImOrigin(fgA.workId), undefined, 'R24: workImOrigin must never report mixed for singleton fg:<botId>')
+  // Simulate pre-existing poisoned fg:<botId> row in SQLite and verify both dsh-adapter & extractCallImOrigin recover cleanly!
+  s.rt.coordDb.updateApiMeta(fgA.workId, cur => ({ ...cur, imOrigin: null, imOriginMixed: true }))
+  const wCleanChildOfFg = s.rt.createCall({
+    workId: 'w-r24-child-of-fg',
+    callId: 'c-r24-child-of-fg',
+    parentWorkId: fgA.workId,
+    callerBotId: 'a',
+    calleeBotId: 'b',
+    returnAddr: 'fg:a',
+    title: 'clean child under fg',
+    imOrigin: dmOrigin,
+    initialMessage: {
+      senderAddress: 'fg:a',
+      senderBotId: 'a',
+      bodyPreview: 'clean child under fg',
+      payload: { role: 'request', text: 'clean child under fg', imOrigin: dmOrigin },
+    },
+  }).work
+  s.rt.coordDb.receiveMessage({
+    workId: fgA.workId,
+    kind: 'result',
+    senderAddress: 'work:b:w-r24-child-of-fg',
+    senderBotId: 'b',
+    bodyPreview: 'Clean reply to fg',
+    payload: {
+      role: 'reply',
+      replyTo: wCleanChildOfFg.workId,
+      callId: 'c-r24-child-of-fg',
+      renderedText: '[Work]\nClean reply to fg',
+      source: { replyTo: wCleanChildOfFg.workId, callId: 'c-r24-child-of-fg' },
+    },
+    wake: true,
+  })
+  s.agentOf('a').lastFollowup = undefined
+  await s.rt.kickScheduler({ botId: 'a', workId: fgA.workId })
+  await waitFor(() => s.agentOf('a').lastFollowup !== undefined)
+  assert.equal(s.agentOf('a').lastFollowup.source.imOrigin, undefined, 'R24: poisoned fg:<botId> apiMeta must not stamp mixed onto clean IM reply')
+  s.fake.sent.length = 0
+  s.emitEvent('a', 'turn/start', { turn: 240 })
+  s.emitEvent('a', 'user/message', { source: s.agentOf('a').lastFollowup.source, content: s.agentOf('a').lastFollowup.content })
+  s.emitEvent('a', 'assistant/message', { message: { content: [{ type: 'text', text: 'R24 clean fg delivery' }] } })
+  s.emitEvent('a', 'turn/end', { turn: 240, reason: { kind: 'completed' } })
+  await waitFor(() => s.fake.sent.length === 1)
+  assert.deepEqual(s.fake.sent.map(entry => [entry.chat.key, entry.text]), [['dm-u1', 'R24 clean fg delivery']], 'R24: extractCallImOrigin must ignore foreground parent taint and route clean child reply to dm-u1')
+  s.rt.coordDb.updateApiMeta(fgA.workId, cur => { const next = { ...cur }; delete next.imOriginMixed; delete next.imOrigin; return next })
+  s.rt.coordDb.settleWork({ workId: wCleanChildOfFg.workId, outcome: 'done', force: true, summary: 'done', notifyParents: false })
+
+  // 7) R24 Neon P2 #1: `buildPartMessage` must consult live in-memory taint (`workImOrigin` / `coordWorkImOrigin`)
+  //    even when SQLite row still holds stale untainted `imOrigin`!
+  const wMemTainted = s.rt.coordDb.createWork({
+    workId: 'w-r24-mem-tainted',
+    botId: 'a',
+    kind: 'task',
+    logicalAddress: 'work:a:w-r24-mem-tainted',
+    status: 'waiting',
+    priority: 'interactive',
+    sessionId: 'a',
+    imOrigin: dmOrigin,
+    meta: { imOrigin: dmOrigin },
+  }).work
+  // Record mixed ONLY in transientImOrigins (simulating SQLITE_BUSY / persistence failure during mergeWorkImOrigin).
+  s.rt.rememberImReplyOrigin(wMemTainted.workId, { mixed: true })
+  s.rt.coordDb.receiveMessage({
+    workId: wMemTainted.workId,
+    kind: 'request',
+    senderAddress: 'fg:a',
+    bodyPreview: 'Continue work after in-memory taint',
+    payload: { role: 'request', text: 'Continue work after in-memory taint', renderedText: '[Work]\nContinue' },
+    wake: true,
+  })
+  s.agentOf('a').lastFollowup = undefined
+  await s.rt.kickScheduler({ botId: 'a', workId: wMemTainted.workId })
+  await waitFor(() => s.agentOf('a').lastFollowup !== undefined)
+  assert.equal(s.agentOf('a').lastFollowup.source.imOrigin?.mixed, true, 'R24: buildPartMessage must emit imOrigin.mixed === true when work is tainted in-memory')
+  s.rt.coordDb.settleWork({ workId: wMemTainted.workId, outcome: 'done', force: true, summary: 'done', notifyParents: false })
 })
