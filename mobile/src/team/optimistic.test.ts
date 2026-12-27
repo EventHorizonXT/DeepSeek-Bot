@@ -104,6 +104,14 @@ test('update-room drops the folder on empty and keeps it otherwise', () => {
   assert.equal(optimistic(withFolder, 'update-room', { id: 'r1', name: 'x' })!.rooms![0].workDir, '/work/a')
 })
 
+test('a group whose name is cleared goes by its members at once', () => {
+  const named = { ...team, rooms: (team.rooms ?? []).map(room => room.id === 'r1' ? { ...room, name: 'Daily', named: true } : room) }
+  const cleared = optimistic(named, 'update-room', { id: 'r1', name: '' })!.rooms![0]
+  assert.equal('named' in cleared, false)
+  const names = cleared.members!.map(id => team.bots.find(bot => bot.id === id)!.name)
+  assert.equal(cleared.name, ['You', ...names].join(', '))
+})
+
 test('update-room shallow-merges the patch into that room', () => {
   const next = optimistic(team, 'update-room', { id: 'r1', name: 'Daily', notice: 'Bring updates' })!
   assert.equal(next.rooms![0].name, 'Daily')
