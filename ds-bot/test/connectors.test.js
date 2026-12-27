@@ -401,4 +401,37 @@ test('connectors shutdown during in-flight startup load or reconcile never leaks
   assert.equal(rt3.connectorsInternals.gateways.gw, null, 'gateway reference cleared after dispose')
   assert.equal(mounts3.length, 0, 'late loadMcpPlugin resolution after stop does not mount plugin')
   await assert.rejects(fetch(boundUrl), 'bound gateway HTTP listener must be closed and refuse connections')
+
+  // 4) Rejected teardown steps (mount fiber dispose / gateway close) must log via rt.warn
+  //    while still settling cleanly without throwing unhandled rejections.
+  const warnings = []
+  const ctx4 = fakeContext({ services: { loader: loader1 } })
+  ctx4.plugin = () => ({
+    await: async () => {},
+    dispose: () => Promise.reject(new Error('boom-mount-dispose')),
+  })
+  const rt4 = {
+    ctx: ctx4,
+    config: {},
+    home,
+    state: { bots: {}, rooms: {}, connectors: { github: { account: 'octo', connectedAt: 1 } }, connectorRequests: {} },
+    load: async () => {},
+    loadSecrets: async () => {},
+    secretValue: name => (name === 'GITHUB_TOKEN' ? fresh() : undefined),
+    redactSecrets: value => value,
+    readOnly: () => undefined,
+    warn: (...args) => { warnings.push(args.join(' ')) },
+    teamTools: [],
+  }
+  installConnectors(rt4)
+  await rt4.connectorsInternals.sync(true)
+  assert.equal(rt4.connectorsInternals.mounts.size, 1, 'github connector mounted before teardown failure test')
+  const origClose = rt4.connectorsInternals.gateways.gw.close
+  rt4.connectorsInternals.gateways.gw.close = async () => {
+    await origClose()
+    throw new Error('boom-gateway-close')
+  }
+  await assert.doesNotReject(() => ctx4.dispose())
+  assert.ok(warnings.some(line => line.includes('connectors teardown failed') && line.includes('boom-mount-dispose')), 'mount fiber dispose rejection must be logged via rt.warn')
+  assert.ok(warnings.some(line => line.includes('connectors teardown failed') && line.includes('boom-gateway-close')), 'gateway close rejection must be logged via rt.warn')
 })

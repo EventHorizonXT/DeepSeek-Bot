@@ -2091,24 +2091,35 @@ export function install(rt) {
     offSecretsChanged?.()
     offSaved?.()
     offRefresh?.()
-    const closeActiveResources = () => {
+    const closeActiveResources = async () => {
       const released = [...pendings.values()].map(pending => {
         if (pending.timer !== undefined) clearTimeout(pending.timer)
-        return closeListener(pending.listener)
+        return Promise.resolve().then(() => closeListener(pending.listener))
       })
       pendings.clear()
-      const closing = [...mounts.values()].map(mount => Promise.resolve().then(() => mount.fiber?.dispose()).catch(() => {}))
+      const closing = [...mounts.values()].map(mount => Promise.resolve().then(() => mount.fiber?.dispose()))
       mounts.clear()
       const gw = gateways.gw
       gateways.gw = null
-      return Promise.all([...released, ...closing, gw?.close?.().catch(() => {})])
+      const tasks = [...released, ...closing, ...(gw?.close ? [Promise.resolve().then(() => gw.close())] : [])]
+      const settled = await Promise.allSettled(tasks)
+      for (const result of settled) {
+        if (result.status === 'rejected') {
+          rt.warn?.('ds-bot: connectors teardown failed: %s', reason(result.reason))
+        }
+      }
     }
     disposePromise = (async () => {
-      await Promise.allSettled([
+      const settled = await Promise.allSettled([
         closeActiveResources(),
-        mailApi.dispose(),
-        xApi.dispose(),
+        Promise.resolve().then(() => mailApi.dispose()),
+        Promise.resolve().then(() => xApi.dispose()),
       ])
+      for (const result of settled) {
+        if (result.status === 'rejected') {
+          rt.warn?.('ds-bot: connectors teardown failed: %s', reason(result.reason))
+        }
+      }
       // Give any in-flight reconcile/mountOne task a bounded unwind window without hanging
       // shutdown on a stuck third-party MCP `fiber.await()`, then sweep any residual
       // gateway/mount bound during unwind (plus a post-unwind sweep if it settles later).
