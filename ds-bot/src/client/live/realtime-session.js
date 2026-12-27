@@ -197,9 +197,19 @@ export function createRealtimeLiveSession({
     cancelAnimationFrame(levelFrame)
     levelFrame = 0
     clearPcmAudio()
-    try { dc?.close() } catch {}
-    try { pc?.close() } catch {}
-    try { ws?.close() } catch {}
+    if (dc) {
+      dc.onopen = dc.onclose = dc.onerror = dc.onmessage = null
+      try { dc.close() } catch {}
+    }
+    if (pc) {
+      pc.onconnectionstatechange = null
+      pc.ontrack = null
+      try { pc.close() } catch {}
+    }
+    if (ws) {
+      ws.onopen = ws.onmessage = ws.onerror = ws.onclose = null
+      try { ws.close() } catch {}
+    }
     if (remoteAudio) {
       remoteAudio.pause()
       remoteAudio.srcObject = null
@@ -474,9 +484,22 @@ export function createRealtimeLiveSession({
         void Promise.resolve(audioEl.play?.()).catch(() => {})
       }
     }
+    let resolveChannelOpen = null
+    let rejectChannelOpen = null
+    const channelReady = new Promise((resolve, reject) => {
+      resolveChannelOpen = resolve
+      rejectChannelOpen = reject
+    })
+    // Prevent unhandled rejection when caller tears down before awaiting channelReady.
+    channelReady.catch(() => {})
+
     peer.onconnectionstatechange = () => {
-      if (!active || ownStart !== startGen) return
+      if (!active || ownStart !== startGen || pc !== peer) return
       if (peer.connectionState === 'failed' || peer.connectionState === 'closed' || peer.connectionState === 'disconnected') {
+        if (!connected) {
+          rejectChannelOpen?.(new Error(`OpenAI WebRTC connection ${peer.connectionState}`))
+          return
+        }
         teardownTransport()
         muted = true
         onNote?.('Realtime session disconnected')
@@ -487,14 +510,6 @@ export function createRealtimeLiveSession({
 
     const channel = peer.createDataChannel('oai-events')
     dc = channel
-    let resolveChannelOpen = null
-    let rejectChannelOpen = null
-    const channelReady = new Promise((resolve, reject) => {
-      resolveChannelOpen = resolve
-      rejectChannelOpen = reject
-    })
-    // Prevent unhandled rejection when caller tears down before awaiting channelReady.
-    channelReady.catch(() => {})
 
     channel.onopen = () => {
       if (!active || ownStart !== startGen || dc !== channel) return
@@ -509,8 +524,9 @@ export function createRealtimeLiveSession({
       resolveChannelOpen?.()
     }
     channel.onclose = () => {
+      if (dc !== channel) return
       rejectChannelOpen?.(new Error('OpenAI Realtime data channel closed'))
-      if (active && ownStart === startGen && dc === channel && connected) {
+      if (active && ownStart === startGen && connected) {
         teardownTransport()
         muted = true
         onNote?.('Realtime session disconnected')
@@ -518,6 +534,7 @@ export function createRealtimeLiveSession({
       }
     }
     channel.onerror = () => {
+      if (dc !== channel) return
       rejectChannelOpen?.(new Error('OpenAI Realtime data channel error'))
     }
     channel.onmessage = (event) => {
@@ -890,6 +907,8 @@ export function createRealtimeLiveSession({
     },
     endPushToTalk() {
       if (!active || !pttHolding) return
+      // Flush trailing 0-60ms buffered PCM before muting so final syllables are not clipped.
+      capture?.flushPcm?.()
       pttHolding = false
       capture?.setMuted(true)
       if (wsKind === 'gemini') {

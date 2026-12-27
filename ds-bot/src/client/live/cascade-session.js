@@ -65,12 +65,21 @@ export function createCascadeLiveSession({
   let streamedCoverText = ''
   let streamedCoverSeq = null
   let browserBargeIn = false
+  let browserPttHolding = false
   let recordingUtterance = false
   let utteranceStart = 0
   let bargeActive = false
   let sawRunning = false
   const vad = createAdaptiveVad()
   const splitter = createSentenceSplitter({ limit: 800, minChars: 4 })
+
+  const isPtt = () => getInputMode?.() === 'ptt'
+  const speechOptions = () => {
+    const engine = getPrefs?.()?.voice?.asrEngine ?? 'auto'
+    const preferredEngine = engine === 'local' || engine === 'deepseek' ? engine : 'auto'
+    const allowDeepseekAsr = preferredEngine !== 'local' && getPrefs?.()?.deepseekServices?.asr !== false
+    return { allowDeepseekAsr, preferredEngine }
+  }
 
   const retireAttempt = (id, cover = '') => {
     if (id === null || id === undefined) return
@@ -146,6 +155,7 @@ export function createCascadeLiveSession({
       suspendedByReadAloud = true
       recordingUtterance = false
       browserBargeIn = false
+      browserPttHolding = false
       capture?.setMuted(true)
       vad.reset()
       try { browserRec?.stop() } catch {}
@@ -159,9 +169,9 @@ export function createCascadeLiveSession({
       if (!suspendedByReadAloud) return
       suspendedByReadAloud = false
       if (!active || muted) return
-      capture?.setMuted(false)
+      if (!isPtt()) capture?.setMuted(false)
       vad.reset()
-      if (browserRec) {
+      if (browserRec && !isPtt()) {
         try { browserRec.start() } catch {}
       }
       flushAnnouncement()
@@ -714,6 +724,7 @@ export function createCascadeLiveSession({
     const own = turnGen
     const maxSec = asrMode === 'openai' ? 115 : Math.max(1, (catalog.maxDurationSeconds ?? 120) - 1)
     const wave = capture.finishUtterance(maxSec)
+    if (isPtt()) capture.setMuted(true)
     if (!wave || !active || own !== turnGen) {
       if (active && own === turnGen && !recordingUtterance) {
         emitPhase(muted ? 'muted' : (getRunning?.() === true ? 'thinking' : 'listening'))
@@ -724,10 +735,10 @@ export function createCascadeLiveSession({
     if (!recordingUtterance) emitPhase('transcribing')
     const ctl = new AbortController()
     activeTranscribes.add(ctl)
-    const allowDeepseekAsr = getPrefs?.()?.deepseekServices?.asr !== false
+    const opts = speechOptions()
     const transcribePromise = asrMode === 'openai'
       ? transcribeOpenAiWave(actions.transcribeVoice, wave, ctl.signal)
-      : transcribeWave(speech, catalog, wave, ctl.signal, { allowDeepseekAsr })
+      : transcribeWave(speech, catalog, wave, ctl.signal, opts)
     // Attach no-op catch handler immediately so a rejected transcribePromise never triggers
     // an unhandledRejection before submitChain awaits it.
     transcribePromise.catch(() => {})
@@ -831,10 +842,11 @@ export function createCascadeLiveSession({
       emitPhase('unsupported')
       return
     }
+    const ptt = isPtt()
     const rec = new Api()
     rec.lang = navigator.language || 'zh-CN'
     rec.interimResults = true
-    rec.continuous = true
+    rec.continuous = !ptt
     rec.onresult = (event) => {
       if (!active || muted || suspendedByReadAloud) return
       let interim = ''
@@ -865,6 +877,7 @@ export function createCascadeLiveSession({
         try { rec.abort() } catch {}
         if (browserRec === rec) browserRec = null
         browserBargeIn = false
+        browserPttHolding = false
         muted = true
         onNote?.('Microphone access is blocked')
         emitPhase('muted')
@@ -872,13 +885,21 @@ export function createCascadeLiveSession({
     }
     rec.onend = () => {
       browserBargeIn = false
+      if (isPtt()) {
+        browserPttHolding = false
+        if (active && !muted && !suspendedByReadAloud && (phase === 'hearing' || phase === 'transcribing')) {
+          emitPhase(getRunning?.() === true ? 'thinking' : 'listening')
+          flushAnnouncement()
+        }
+        return
+      }
       if (active && !muted && !suspendedByReadAloud && browserRec === rec) {
         try { rec.start() } catch {}
       }
     }
     browserRec = rec
     try {
-      if (!muted && !suspendedByReadAloud) {
+      if (!muted && !suspendedByReadAloud && !ptt) {
         rec.start()
       }
       bindStream()
@@ -929,13 +950,13 @@ export function createCascadeLiveSession({
         speech = null
         catalog = { maxDurationSeconds: 120, maxAudioBytes: 8 * 1024 * 1024 }
         const opened = await openLiveAudioCapture({
-          preRollMs: 300,
+          preRollMs: isPtt() ? 0 : 300,
           maxUtteranceSeconds: 115,
           onLevel: (rawLevel, now) => stepVad(rawLevel, now),
         })
         if (!active || ownStart !== startGen) { opened.close(); return }
         capture = opened
-        if (muted || suspendedByReadAloud) capture.setMuted(true)
+        if (muted || suspendedByReadAloud || isPtt()) capture.setMuted(true)
         bindStream()
         emitPhase(muted ? 'muted' : 'listening')
         if (!muted) flushAnnouncement()
@@ -954,8 +975,7 @@ export function createCascadeLiveSession({
     speech = typeof actions?.speech === 'function' ? actions.speech() : undefined
     if (speech) {
       try {
-        const allowDeepseekAsr = getPrefs?.()?.deepseekServices?.asr !== false
-        const res = await speechCatalog(speech, { allowDeepseekAsr })
+        const res = await speechCatalog(speech, speechOptions())
         if (!active || ownStart !== startGen) return
         catalog = res.catalog
         if (!res.usable) {
@@ -965,13 +985,13 @@ export function createCascadeLiveSession({
         }
         const maxUtteranceSeconds = Math.max(2, (catalog?.maxDurationSeconds ?? 120) - 1)
         const opened = await openLiveAudioCapture({
-          preRollMs: 300,
+          preRollMs: isPtt() ? 0 : 300,
           maxUtteranceSeconds,
           onLevel: (rawLevel, now) => stepVad(rawLevel, now),
         })
         if (!active || ownStart !== startGen) { opened.close(); return }
         capture = opened
-        if (muted || suspendedByReadAloud) capture.setMuted(true)
+        if (muted || suspendedByReadAloud || isPtt()) capture.setMuted(true)
         bindStream()
         emitPhase(muted ? 'muted' : 'listening')
         if (!muted) flushAnnouncement()
@@ -1042,6 +1062,7 @@ export function createCascadeLiveSession({
       muted = true
       turnGen += 1
       browserBargeIn = false
+      browserPttHolding = false
       recordingUtterance = false
       for (const ctl of activeTranscribes) ctl.abort()
       activeTranscribes.clear()
@@ -1063,9 +1084,9 @@ export function createCascadeLiveSession({
       muted = false
       suspendedByReadAloud = false
       speechController.claimLive(liveAudioOwner)
-      capture?.setMuted(false)
+      if (!isPtt()) capture?.setMuted(false)
       vad.reset()
-      if (browserRec) {
+      if (browserRec && !isPtt()) {
         try { browserRec.start() } catch { void start(); return }
       }
       emitPhase(getRunning?.() === true ? 'thinking' : 'listening')
@@ -1077,6 +1098,18 @@ export function createCascadeLiveSession({
     },
     beginPushToTalk() {
       if (!active || muted || suspendedByReadAloud) return
+      if (!capture && browserRec) {
+        if (browserPttHolding) return
+        browserPttHolding = true
+        stopPlayback({ silenceCurrent: true })
+        try {
+          browserRec.start()
+          emitPhase('hearing')
+        } catch {
+          browserPttHolding = false
+        }
+        return
+      }
       if (!capture) return
       if (recordingUtterance) return
       bargeActive = false
@@ -1088,7 +1121,14 @@ export function createCascadeLiveSession({
       emitPhase('hearing')
     },
     endPushToTalk() {
-      if (!active || !recordingUtterance) return
+      if (!active) return
+      if (browserPttHolding && browserRec) {
+        browserPttHolding = false
+        try { browserRec.stop() } catch {}
+        emitPhase('transcribing')
+        return
+      }
+      if (!recordingUtterance) return
       bargeActive = false
       recordingUtterance = false
       void finishRecordedUtterance({ fromBargeIn: false })

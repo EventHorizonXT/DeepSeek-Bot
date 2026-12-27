@@ -126,8 +126,10 @@ function formatDictationTime(seconds) {
 
 export function ComposerVoice({ sessionId, inputActions, actions, useUi, useRoster, voiceChat = true, disabled = false }) {
   const enterToSend = useRoster(state => sendsOnEnter(state.prefs))
-  const allowDeepseekAsr = useRoster(state => state.prefs?.deepseekServices?.asr !== false)
+  const deepseekAsrEnabled = useRoster(state => state.prefs?.deepseekServices?.asr !== false)
   const asrEngine = useRoster(state => state.prefs?.voice?.asrEngine ?? 'auto')
+  const preferredAsrEngine = asrEngine === 'local' || asrEngine === 'deepseek' ? asrEngine : 'auto'
+  const allowDeepseekAsr = preferredAsrEngine !== 'local' && deepseekAsrEnabled
   const composerRoot = useRef(null)
   useEffect(() => {
     syncHostAncestors(composerRoot.current)
@@ -281,7 +283,7 @@ export function ComposerVoice({ sessionId, inputActions, actions, useUi, useRost
         if (!wave || ctl.signal.aborted || !mounted.current) return
         const text = mode === 'openai'
           ? await transcribeOpenAiWave(actions.transcribeVoice, wave, ctl.signal)
-          : await transcribeWave(speech, cat, wave, ctl.signal, { allowDeepseekAsr })
+          : await transcribeWave(speech, cat, wave, ctl.signal, { allowDeepseekAsr, preferredEngine: preferredAsrEngine })
         if (text && inputActions && !ctl.signal.aborted && mounted.current) {
           const at = inputActions.captureInsertion()
           const area = composerRoot.current?.closest?.('[data-bt-composer]')?.querySelector?.('textarea')
@@ -366,7 +368,7 @@ export function ComposerVoice({ sessionId, inputActions, actions, useUi, useRost
     }
     const gen = ++hostGen.current
     setHostBusy(true)
-    void speechCatalog(speech, { allowDeepseekAsr })
+    void speechCatalog(speech, { allowDeepseekAsr, preferredEngine: preferredAsrEngine })
       .then(async ({ catalog, usable }) => {
         if (!mounted.current || hostGen.current !== gen) return
         if (!usable) {

@@ -478,6 +478,10 @@ export async function openLiveAudioCapture({
       }
     },
     isMuted: () => muted,
+    flushPcm() {
+      if (closed || muted) return
+      flushPcmPending()
+    },
     beginUtterance() {
       if (closed || muted || capturing) return
       capturing = true

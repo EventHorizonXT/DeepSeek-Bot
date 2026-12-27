@@ -47,7 +47,7 @@ export function isAudioOnlyMediaPermission(permission, details) {
   if (typeof details?.mediaType === 'string' && details.mediaType !== '') {
     return details.mediaType === 'audio'
   }
-  return true
+  return false
 }
 
 export function getMicrophoneAccessStatus({ platform = process.platform, systemPreferences } = {}) {

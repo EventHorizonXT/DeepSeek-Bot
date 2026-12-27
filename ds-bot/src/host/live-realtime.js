@@ -159,7 +159,15 @@ function resolveProviderKeySpec(ctx, { providerIds, defaultRefs, officialOrigin,
   const sections = settings?.describe
     ? new Map(settings.describe({ redactSecrets: true }).map(section => [section.ns, section]))
     : null
-  const launchEnvironment = ctx.get?.('launchEnvironment')
+  // Mirror deepseek-services.js / launchEnvironmentOf(ctx): when the host does not seed
+  // the launchEnvironment slot, resolve against process.env as the inherited process layer;
+  // an injected launchEnvironment remains authoritative and is never bypassed.
+  const launchEnvironment = ctx.get?.('launchEnvironment') ?? {
+    get: name => (process.env[name] === undefined ? undefined : { value: process.env[name], source: 'process' }),
+    getFrom: (name, sources) => (sources?.includes?.('process') === true && process.env[name] !== undefined
+      ? { value: process.env[name], source: 'process' }
+      : undefined),
+  }
   const envGet = key => launchEnvironment?.get?.(key)?.value
   const ENV_URL_LAYERS = ['process', 'project-env', 'user-env']
   const envGetLayers = (key) => {
@@ -585,8 +593,7 @@ export function createLiveRealtimeWsRelay(rt, { loadWsImpl = loadWs, signal: hos
       ticketId = ''
     }
     sweepExpiredTickets()
-    const entry = ticketId ? deleteTicket(ticketId) : null
-    if (!entry) {
+    if (!ticketId || !tickets.has(ticketId)) {
       rejectUpgrade(socket, 401, 'Unauthorized')
       return
     }
@@ -594,20 +601,33 @@ export function createLiveRealtimeWsRelay(rt, { loadWsImpl = loadWs, signal: hos
       rejectUpgrade(socket, 429, 'Too Many Requests')
       return
     }
+    const entry = deleteTicket(ticketId)
+    if (!entry) {
+      rejectUpgrade(socket, 401, 'Unauthorized')
+      return
+    }
+
+    // Reserve a relay concurrency slot synchronously BEFORE awaiting loadWsImpl()
+    // so concurrent upgrades cannot race past RELAY_MAX_ACTIVE.
+    const pendingSlot = { close: () => { try { socket.destroy() } catch {} } }
+    activeRelays.add(pendingSlot)
 
     let WsCtor
     try {
       WsCtor = await loadWsImpl()
     } catch {
+      activeRelays.delete(pendingSlot)
       rejectUpgrade(socket, 503, 'Service Unavailable')
       return
     }
-    if (disposed || hostSignal?.aborted) {
+    if (disposed || hostSignal?.aborted || socket.destroyed) {
+      activeRelays.delete(pendingSlot)
       rejectUpgrade(socket, 503, 'Service Unavailable')
       return
     }
 
     wss.handleUpgrade(req, socket, head, (clientWs) => {
+      activeRelays.delete(pendingSlot)
       const upstreamUrl = entry.provider === 'gemini'
         ? GEMINI_LIVE_WS_DIRECT
         : `${OPENAI_REALTIME_WS}?model=${encodeURIComponent(entry.model)}`

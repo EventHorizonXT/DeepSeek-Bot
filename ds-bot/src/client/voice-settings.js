@@ -67,6 +67,17 @@ function micPermissionPill(perm) {
   return { state: 'warn', text: t('Not requested') }
 }
 
+const isLocalPreparingPhase = phase => phase === 'downloading' || phase === 'preparing'
+const localPrepPercent = (prep) => {
+  if (typeof prep?.totalBytes === 'number' && prep.totalBytes > 0) {
+    return Math.max(0, Math.min(100, Math.floor(((prep.completedBytes ?? 0) / prep.totalBytes) * 100)))
+  }
+  if (typeof prep?.progress?.percent === 'number') {
+    return Math.max(0, Math.min(100, Math.round(prep.progress.percent)))
+  }
+  return null
+}
+
 function asrStatusPill(engine, status, catalog, preparingPct) {
   if (preparingPct !== null) {
     return {
@@ -96,12 +107,12 @@ function asrStatusPill(engine, status, catalog, preparingPct) {
       if (phase === 'ready' || phase === 'standby' || phase === 'waking' || (!phase && status?.asr?.local?.ready)) {
         return { state: 'ready', text: t('Ready') }
       }
-      if (phase === 'preparing') {
-        const pct = localProvider.preparation?.progress?.percent
+      if (isLocalPreparingPhase(phase)) {
+        const pct = localPrepPercent(localProvider.preparation)
         return {
           state: 'warn',
-          text: typeof pct === 'number'
-            ? t('Downloading the speech model… {pct}%', { pct: Math.round(pct) })
+          text: pct !== null
+            ? t('Downloading the speech model… {pct}%', { pct })
             : t('Preparing voice input…'),
         }
       }
@@ -191,7 +202,7 @@ export function VoiceSettingsForm({
   const showLocalDownload = Boolean(
     localProvider
     && !localReady
-    && localPhase !== 'preparing'
+    && !isLocalPreparingPhase(localPhase)
     && preparingPct === null
     && (prefs.asrEngine === 'local' || prefs.asrEngine === 'auto')
     && typeof onDownloadLocalAsr === 'function',
@@ -492,19 +503,22 @@ export function VoiceSettingsPage({ roster, actions, run, Section, Row, Segmente
     }
   }, [actions, roster?.prefs?.deepseekServices?.asr])
 
-  // Poll local speech model preparation while downloading.
+  // Poll local speech model preparation while downloading (explicitly ignoring
+  // deepseek-asr so a ready cloud provider never short-circuits local progress).
+  const localCatalogPhase = (catalog?.providers ?? []).find(p => p?.id && p.id !== 'deepseek-asr')?.preparation?.phase
+  const pollingLocalDownload = preparingPct !== null || isLocalPreparingPhase(localCatalogPhase)
   useEffect(() => {
-    if (preparingPct === null) return undefined
+    if (!pollingLocalDownload) return undefined
     const speech = typeof actions?.speech === 'function' ? actions.speech() : undefined
     if (!speech) return undefined
     let stopped = false
     let timer
     const tick = async () => {
       try {
-        const { catalog: next } = await speechCatalog(speech, { allowDeepseekAsr: true })
+        const { catalog: next } = await speechCatalog(speech, { allowDeepseekAsr: false, preferredEngine: 'local' })
         if (stopped || !alive.current) return
         setCatalog(next)
-        const step = preparationStep(next, { allowDeepseekAsr: true })
+        const step = preparationStep(next, { allowDeepseekAsr: false, preferredEngine: 'local' })
         if (step.state === 'usable' || step.state === 'done') {
           setPreparingPct(null)
           return
@@ -518,7 +532,7 @@ export function VoiceSettingsPage({ roster, actions, run, Section, Row, Segmente
     }
     timer = setTimeout(tick, 800)
     return () => { stopped = true; clearTimeout(timer) }
-  }, [preparingPct !== null, actions])
+  }, [pollingLocalDownload, actions])
 
   const stopMicTest = () => {
     micTestGenRef.current += 1
@@ -595,20 +609,40 @@ export function VoiceSettingsPage({ roster, actions, run, Section, Row, Segmente
   }
 
   const onSelectAsr = (engine) => {
+    setLoadError('')
     save({ asrEngine: engine })
     const speech = typeof actions?.speech === 'function' ? actions.speech() : undefined
     if (!speech) return
+    const refreshCatalog = () => speechCatalog(speech, { allowDeepseekAsr: engine !== 'local' && roster?.prefs?.deepseekServices?.asr !== false })
+      .then(({ catalog: next }) => { if (alive.current && next) setCatalog(next) })
+      .catch(() => {})
+    const reportConfigureFailure = (failure) => {
+      if (alive.current) setLoadError(hostText(failure?.message ?? String(failure)))
+    }
     if (engine === 'local') {
       const local = (catalog?.providers ?? []).find(p => p?.id && p.id !== 'deepseek-asr')
-      if (local) {
+      if (local && typeof speech.configure === 'function') {
         const langs = Array.isArray(local.languages) ? local.languages : []
         const language = langs.length === 0 || langs.includes('auto') ? 'auto' : String(langs[0])
-        void speech.configure?.({ providerId: local.id, language }).catch(() => {})
+        void Promise.resolve(speech.configure({ providerId: local.id, language }))
+          .then((result) => {
+            if (result?.ok === false) throw new Error(result?.error?.message ?? t('Could not save. Try again.'))
+            return refreshCatalog()
+          })
+          .catch(reportConfigureFailure)
       }
     } else if (engine === 'deepseek' && status?.asr?.deepseek?.available && status?.asr?.deepseek?.configured) {
-      void Promise.resolve(speech.configure?.({ providerId: 'deepseek-asr', language: 'auto' }))
-        .then(() => actions?.setDeepseekServices?.({ asr: true }))
-        .catch(() => {})
+      if (typeof speech.configure === 'function') {
+        void Promise.resolve(speech.configure({ providerId: 'deepseek-asr', language: 'auto' }))
+          .then((result) => {
+            if (result?.ok === false) throw new Error(result?.error?.message ?? t('Could not save. Try again.'))
+            return actions?.setDeepseekServices?.({ asr: true })
+          })
+          .then(refreshCatalog)
+          .catch(reportConfigureFailure)
+      }
+    } else if (engine === 'auto') {
+      void refreshCatalog()
     }
   }
 

@@ -75,10 +75,18 @@ const isDesktopShell = () => {
   const scope = typeof window === 'undefined' ? globalThis : window
   return Boolean(scope?.dsBotApp ?? scope?.dshDesktop ?? globalThis.dsBotApp ?? globalThis.dshDesktop)
 }
-const isEditableTarget = (target) => {
+const INTERACTIVE_PTT_SELECTOR = 'input,textarea,select,button,a[href],summary,[contenteditable="true"],[role="button"],[role="menuitem"],[role="option"],[role="switch"],[role="slider"],[role="tab"],[role="checkbox"],[role="radio"]'
+const isInteractiveOrEditableTarget = (target) => {
   if (!target || typeof target !== 'object') return false
   const tag = String(target.tagName ?? '').toUpperCase()
-  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable === true
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'BUTTON' || tag === 'A' || tag === 'SUMMARY' || target.isContentEditable === true) {
+    return true
+  }
+  const role = typeof target.getAttribute === 'function' ? String(target.getAttribute('role') ?? '').toLowerCase() : ''
+  if (role === 'button' || role === 'menuitem' || role === 'option' || role === 'switch' || role === 'slider' || role === 'tab' || role === 'checkbox' || role === 'radio') {
+    return true
+  }
+  return typeof target.closest === 'function' && Boolean(target.closest(INTERACTIVE_PTT_SELECTOR))
 }
 const clipWorkSummary = (text) => {
   const clean = plainSpeakableText(text).replace(/\s+/g, ' ').trim()
@@ -372,12 +380,12 @@ export function LiveVoicePod({
     }
   }, [sessionId, engine, inputMode, actions])
 
-  // Spacebar Push-to-Talk shortcut when inputMode is 'ptt' and focus is outside editable fields.
+  // Spacebar Push-to-Talk shortcut when inputMode is 'ptt' and focus is outside editable or interactive controls.
   useEffect(() => {
     if (inputMode !== 'ptt' || typeof window === 'undefined' || typeof window.addEventListener !== 'function') return undefined
     const onKeyDown = (event) => {
       if (event.code !== 'Space' || event.repeat || event.metaKey || event.ctrlKey || event.altKey) return
-      if (isEditableTarget(event.target)) return
+      if (isInteractiveOrEditableTarget(event.target)) return
       event.preventDefault()
       setPttActive(true)
       sessionRef.current?.beginPushToTalk?.()
@@ -406,7 +414,8 @@ export function LiveVoicePod({
   }, [inputMode])
 
   // Poll speech model preparation while in 'preparing' phase.
-  const allowDeepseekAsr = roster?.prefs?.deepseekServices?.asr !== false
+  const preferredAsrEngine = voicePrefs.asrEngine === 'local' || voicePrefs.asrEngine === 'deepseek' ? voicePrefs.asrEngine : 'auto'
+  const allowDeepseekAsr = preferredAsrEngine !== 'local' && roster?.prefs?.deepseekServices?.asr !== false
   useEffect(() => {
     if (phase !== 'preparing' || engine !== 'cascade') return undefined
     const speech = typeof actions?.speech === 'function' ? actions.speech() : undefined
@@ -415,10 +424,10 @@ export function LiveVoicePod({
     let timer
     const tick = async () => {
       try {
-        const { catalog: next } = await speechCatalog(speech, { allowDeepseekAsr })
+        const { catalog: next } = await speechCatalog(speech, { allowDeepseekAsr, preferredEngine: preferredAsrEngine })
         if (stopped) return
         setSetupCatalog(next)
-        const step = preparationStep(next, { allowDeepseekAsr })
+        const step = preparationStep(next, { allowDeepseekAsr, preferredEngine: preferredAsrEngine })
         if (step.state === 'usable') {
           setPhase('connecting')
           void sessionRef.current?.start()
@@ -494,7 +503,7 @@ export function LiveVoicePod({
     void globalThis.dsBotApp?.microphone?.openSettings?.()
   }
 
-  const setupProviderId = selectedSpeechProvider(setupCatalog, { allowDeepseekAsr })?.id
+  const setupProviderId = selectedSpeechProvider(setupCatalog, { allowDeepseekAsr, preferredEngine: preferredAsrEngine })?.id
   const openSetup = phase === 'setup' && typeof actions?.voiceSetup === 'function'
     ? actions.voiceSetup(setupProviderId)
     : null

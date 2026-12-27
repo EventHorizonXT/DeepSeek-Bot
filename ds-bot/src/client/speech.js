@@ -12,7 +12,14 @@ const USABLE = new Set(['ready', 'standby', 'waking'])
 // refused while `mode === 'auto'` falls back to an eligible non-DeepSeek recognizer.
 export function selectedSpeechProvider(catalog, options = undefined) {
   const providers = Array.isArray(catalog?.providers) ? catalog.providers : []
-  const allowDeepseek = options?.allowDeepseekAsr !== false
+  const preferredEngine = options?.preferredEngine === 'local' || options?.preferredEngine === 'deepseek'
+    ? options.preferredEngine
+    : 'auto'
+  const allowDeepseek = preferredEngine !== 'local' && options?.allowDeepseekAsr !== false
+  if (preferredEngine === 'deepseek') {
+    if (!allowDeepseek) return undefined
+    return providers.find(item => typeof item?.id === 'string' && item.id.trim() === 'deepseek-asr')
+  }
   const allowed = provider => typeof provider?.id === 'string' && provider.id.trim() !== ''
     && (allowDeepseek || provider.id.trim() !== 'deepseek-asr')
   const rawId = typeof catalog?.selection?.providerId === 'string' ? catalog.selection.providerId.trim() : ''
@@ -20,7 +27,7 @@ export function selectedSpeechProvider(catalog, options = undefined) {
   if (rawId !== '') {
     const exact = providers.find(item => item?.id === rawId)
     if (exact !== undefined && allowed(exact)) return exact
-    if (!isAuto) return undefined
+    if (!isAuto && preferredEngine !== 'local') return undefined
   }
   const candidates = providers.filter(allowed)
   return candidates.find(item => item.preparation === undefined || USABLE.has(item.preparation?.phase))
@@ -204,10 +211,22 @@ export async function transcribeWave(speech, catalog, wave, signal, options = un
   const rawId = typeof sel.providerId === 'string' ? sel.providerId.trim() : ''
   const isAuto = sel.mode === 'auto'
   const language = (typeof sel.language === 'string' ? sel.language.trim() : '') || undefined
+  const preferredEngine = options?.preferredEngine === 'local' || options?.preferredEngine === 'deepseek'
+    ? options.preferredEngine
+    : 'auto'
   let providerId = rawId || undefined
-  if (options?.allowDeepseekAsr === false) {
-    if (isAuto || !providerId) {
-      const picked = selectedSpeechProvider(catalog, options)
+  if (preferredEngine === 'deepseek') {
+    if (options?.allowDeepseekAsr === false) {
+      throw Object.assign(new Error(DEEPSEEK_ASR_DISABLED_MESSAGE), { kind: 'service' })
+    }
+    const picked = selectedSpeechProvider(catalog, options)
+    providerId = picked && (picked.preparation === undefined || USABLE.has(picked.preparation?.phase)) ? picked.id.trim() : undefined
+    if (providerId !== 'deepseek-asr') {
+      throw Object.assign(new Error('DeepSeek speech recognition is not ready.'), { kind: 'service' })
+    }
+  } else if (preferredEngine === 'local' || options?.allowDeepseekAsr === false) {
+    if (preferredEngine === 'local' || isAuto || !providerId) {
+      const picked = selectedSpeechProvider(catalog, { ...options, allowDeepseekAsr: false })
       providerId = picked && (picked.preparation === undefined || USABLE.has(picked.preparation?.phase)) ? picked.id.trim() : undefined
     }
     if (!providerId || providerId === 'deepseek-asr') {

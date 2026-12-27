@@ -3164,3 +3164,299 @@ test('playSystemChunk runs keepalive + watchdog + rate + voiceURI, resamplePcm c
     else globalThis.SpeechSynthesisUtterance = prevUtt
   }
 })
+
+test('R1 regressions: OpenAI WebRTC->WS auto-fallback survives ICE failure/late peer closed and flushes trailing PTT PCM', async () => {
+  const prevNavDesc = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  const prevWin = globalThis.window
+  const prevAudioCtx = globalThis.AudioContext
+  const prevRtc = globalThis.RTCPeerConnection
+  const prevWs = globalThis.WebSocket
+  const prevRaf = globalThis.requestAnimationFrame
+  const prevCaf = globalThis.cancelAnimationFrame
+  const prevAudio = globalThis.Audio
+  const wsInstances = []
+  let scriptProcessor = null
+  const createdPeers = []
+
+  class FakeWs {
+    constructor(url) {
+      this.url = url
+      this.readyState = 0
+      this.sent = []
+      wsInstances.push(this)
+      queueMicrotask(() => {
+        this.readyState = 1
+        this.onopen?.()
+      })
+    }
+    send(payload) { this.sent.push(JSON.parse(payload)) }
+    close() { this.readyState = 3; this.onclose?.() }
+  }
+
+  class FakeAudioContext {
+    constructor() { this.sampleRate = 24000; this.state = 'running' }
+    createMediaStreamSource() { return { connect() {}, disconnect() {} } }
+    createGain() { return { gain: { value: 0 }, connect() {}, disconnect() {} } }
+    createScriptProcessor() {
+      scriptProcessor = { onaudioprocess: null, connect() {}, disconnect() {} }
+      return scriptProcessor
+    }
+    close() { return Promise.resolve() }
+  }
+
+  const fakeTrack = { enabled: true, stop() {} }
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: { mediaDevices: { getUserMedia: async () => ({ getTracks: () => [fakeTrack], getAudioTracks: () => [fakeTrack] }) } },
+  })
+  globalThis.window = { location: { protocol: 'http:', host: '127.0.0.1:4123', origin: 'http://127.0.0.1:4123' } }
+  globalThis.AudioContext = FakeAudioContext
+  globalThis.WebSocket = FakeWs
+  globalThis.Audio = class FakeAudio { pause() {}; play() { return Promise.resolve() } }
+  globalThis.requestAnimationFrame = () => 1
+  globalThis.cancelAnimationFrame = () => {}
+
+  try {
+    // 1. Peer transitions to 'failed' BEFORE channel.onopen; fallback WS session must open
+    // in 'listening' (NOT muted) with zero spurious disconnect notes, and a late 'closed'
+    // event from the discarded peer must NOT tear down the live WS fallback.
+    globalThis.RTCPeerConnection = class IceFailPeer {
+      constructor() { this.connectionState = 'connecting'; createdPeers.push(this) }
+      addTrack() {}
+      createDataChannel() {
+        return { readyState: 'connecting', close() {} }
+      }
+      async createOffer() { return { type: 'offer', sdp: 'v=0\r\n' } }
+      async setLocalDescription() {}
+      async setRemoteDescription() {
+        queueMicrotask(() => {
+          this.connectionState = 'failed'
+          this.onconnectionstatechange?.()
+        })
+      }
+      close() {}
+    }
+
+    const phases = []
+    const notes = []
+    const session = createRealtimeLiveSession({
+      provider: 'openai',
+      sessionId: 'b1',
+      hasWsRelay: () => true,
+      getTransport: () => 'auto',
+      getInputMode: () => 'ptt',
+      connectTimeoutMs: 500,
+      onState: p => phases.push(p),
+      onNote: n => notes.push(n),
+      actions: {
+        createRealtimeSession: async (body) => {
+          if (body.transport === 'ws') {
+            return {
+              provider: 'openai',
+              transport: 'ws',
+              protocol: 'ga',
+              relayPath: LIVE_REALTIME_WS_ROUTE,
+              ticket: 'tkt-fallback',
+              model: 'gpt-realtime',
+              instructions: 'Be concise',
+            }
+          }
+          return { provider: 'openai', transport: 'webrtc', protocol: 'ga', answerSdp: 'v=0\r\n' }
+        },
+      },
+    })
+    await session.start()
+    assert.equal(phases.at(-1), 'listening', `expected WS fallback in listening, got ${phases.join(' -> ')}`)
+    assert.deepEqual(notes, [], 'WebRTC auto-fallback must not emit spurious disconnect note')
+    assert.equal(wsInstances.length, 1)
+
+    // Simulate late async 'closed' firing on the discarded RTCPeerConnection.
+    createdPeers[0].connectionState = 'closed'
+    createdPeers[0].onconnectionstatechange?.()
+    assert.equal(wsInstances[0].readyState, 1, 'late peer closed must not destroy WS fallback')
+    assert.equal(phases.at(-1), 'listening')
+
+    // 2. Push-to-Talk flushes trailing <60ms PCM samples before muting & committing.
+    session.beginPushToTalk()
+    assert.equal(fakeTrack.enabled, true)
+    const shortSamples = new Float32Array(240).fill(0.25) // 10ms (< 60ms chunk threshold)
+    scriptProcessor.onaudioprocess({ inputBuffer: { getChannelData: () => shortSamples } })
+    assert.equal(wsInstances[0].sent.filter(m => m.type === 'input_audio_buffer.append').length, 0)
+    session.endPushToTalk()
+    assert.equal(fakeTrack.enabled, false, 'PTT release must mute capture track')
+    const appendIdx = wsInstances[0].sent.findIndex(m => m.type === 'input_audio_buffer.append')
+    const commitIdx = wsInstances[0].sent.findIndex(m => m.type === 'input_audio_buffer.commit')
+    assert.ok(appendIdx >= 0 && commitIdx > appendIdx, 'trailing PCM must flush before input_audio_buffer.commit')
+    session.stop()
+  } finally {
+    if (prevNavDesc) Object.defineProperty(globalThis, 'navigator', prevNavDesc)
+    globalThis.window = prevWin
+    globalThis.AudioContext = prevAudioCtx
+    globalThis.RTCPeerConnection = prevRtc
+    globalThis.WebSocket = prevWs
+    globalThis.Audio = prevAudio
+    globalThis.requestAnimationFrame = prevRaf
+    globalThis.cancelAnimationFrame = prevCaf
+  }
+})
+
+test('R1 regressions: Cascade PTT keeps mic muted when idle, drives browser SpeechRecognition on hold, and honors asrEngine=local strictly', async () => {
+  const prevNavDesc = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  const prevWin = globalThis.window
+  const prevAudioCtx = globalThis.AudioContext
+  const prevRaf = globalThis.requestAnimationFrame
+  const prevCaf = globalThis.cancelAnimationFrame
+  const fakeTrack = { enabled: true, stop() {} }
+  let scriptProcessor = null
+  const transcribeReqs = []
+
+  class FakeAudioContext {
+    constructor() { this.sampleRate = 16000; this.state = 'running' }
+    createMediaStreamSource() { return { connect() {}, disconnect() {} } }
+    createGain() { return { gain: { value: 0 }, connect() {}, disconnect() {} } }
+    createScriptProcessor() {
+      scriptProcessor = { onaudioprocess: null, connect() {}, disconnect() {} }
+      return scriptProcessor
+    }
+    close() { return Promise.resolve() }
+  }
+
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: { mediaDevices: { getUserMedia: async () => ({ getTracks: () => [fakeTrack], getAudioTracks: () => [fakeTrack] }) } },
+  })
+  globalThis.AudioContext = FakeAudioContext
+  globalThis.requestAnimationFrame = () => 1
+  globalThis.cancelAnimationFrame = () => {}
+
+  try {
+    // 1. Cascade PTT + explicit asrEngine='local' when catalog defaults to deepseek-asr:
+    //    mic must stay muted at start, stay muted after unmute(), never leak pre-PTT audio,
+    //    mute again on release, and NEVER route to deepseek-asr.
+    globalThis.window = { location: { protocol: 'http:', host: '127.0.0.1:4123', origin: 'http://127.0.0.1:4123' } }
+    const sent = []
+    const speech = {
+      catalog: async () => ({
+        ok: true,
+        value: {
+          maxDurationSeconds: 60,
+          maxAudioBytes: 4 * 1024 * 1024,
+          selection: { mode: 'explicit', providerId: 'deepseek-asr', language: 'auto' },
+          providers: [
+            { id: 'deepseek-asr' },
+            { id: 'sensevoice-local', preparation: { phase: 'ready' } },
+          ],
+        },
+      }),
+      transcribe: async (req) => {
+        transcribeReqs.push(req)
+        return { ok: true, value: { text: 'hello local ptt' } }
+      },
+    }
+    const pttSession = createCascadeLiveSession({
+      sessionId: 'b1',
+      getInputMode: () => 'ptt',
+      getPrefs: () => ({ voice: { asrEngine: 'local' }, deepseekServices: { asr: true } }),
+      actions: {
+        speech: () => speech,
+        send: async (_sid, text) => { sent.push(text) },
+      },
+    })
+    await pttSession.start()
+    assert.equal(fakeTrack.enabled, false, 'Cascade PTT must mute microphone immediately on start')
+    pttSession.unmute()
+    assert.equal(fakeTrack.enabled, false, 'Cascade PTT unmute() must keep mic muted until Talk is held')
+
+    pttSession.beginPushToTalk()
+    assert.equal(fakeTrack.enabled, true, 'Cascade PTT beginPushToTalk() must enable mic')
+    scriptProcessor.onaudioprocess({ inputBuffer: { getChannelData: () => new Float32Array(1600).fill(0.3) } })
+    pttSession.endPushToTalk()
+    assert.equal(fakeTrack.enabled, false, 'Cascade PTT endPushToTalk() must re-mute mic immediately')
+    await tick()
+    await tick()
+    assert.equal(transcribeReqs.length, 1)
+    assert.equal(transcribeReqs[0].providerId, 'sensevoice-local', 'asrEngine=local must never send audio to deepseek-asr')
+    assert.deepEqual(sent, ['hello local ptt'])
+    pttSession.stop()
+
+    // 2. Browser SpeechRecognition fallback under PTT must not auto-start continuous capture.
+    const recEvents = []
+    class FakeSpeechRec {
+      constructor() { this.continuous = false }
+      start() { recEvents.push('start') }
+      stop() { recEvents.push('stop'); this.onend?.() }
+      abort() { recEvents.push('abort') }
+    }
+    globalThis.window = { SpeechRecognition: FakeSpeechRec }
+    const browserPtt = createCascadeLiveSession({
+      sessionId: 'b1',
+      getInputMode: () => 'ptt',
+      actions: { send: async () => {} },
+    })
+    await browserPtt.start()
+    assert.deepEqual(recEvents, [], 'Browser SpeechRecognition fallback must stay idle in PTT until Talk is held')
+    browserPtt.beginPushToTalk()
+    assert.deepEqual(recEvents, ['start'])
+    browserPtt.endPushToTalk()
+    assert.deepEqual(recEvents, ['start', 'stop'])
+    browserPtt.stop()
+  } finally {
+    if (prevNavDesc) Object.defineProperty(globalThis, 'navigator', prevNavDesc)
+    globalThis.window = prevWin
+    globalThis.AudioContext = prevAudioCtx
+    globalThis.requestAnimationFrame = prevRaf
+    globalThis.cancelAnimationFrame = prevCaf
+  }
+})
+
+test('R1 regressions: Host WS relay reserves concurrency slots atomically before async loadWs', async () => {
+  const rt = {
+    ctx: {
+      get: () => undefined,
+      connection: { admit: () => ({ peer: { principal: { kind: 'owner' } } }) },
+    },
+  }
+  let releaseLoadWs
+  const loadWsGate = new Promise((resolve) => { releaseLoadWs = resolve })
+  const relay = createLiveRealtimeWsRelay(rt, {
+    loadWsImpl: async () => {
+      await loadWsGate
+      return class DummyUpstream {
+        constructor() { this.readyState = 1 }
+        on() {}
+        send() {}
+        close() {}
+        terminate() {}
+      }
+    },
+  })
+  const makeFakeSocket = () => {
+    const writes = []
+    return {
+      writes,
+      destroyed: false,
+      write(chunk) { writes.push(String(chunk)) },
+      destroy() { this.destroyed = true },
+    }
+  }
+  const pending = []
+  for (let i = 0; i < 4; i += 1) {
+    const { ticket } = relay.mintTicket({ provider: 'openai', model: 'gpt-realtime', secret: `sk-${i}` })
+    const sock = makeFakeSocket()
+    pending.push(relay.handleUpgrade({
+      url: `${LIVE_REALTIME_WS_ROUTE}?ticket=${encodeURIComponent(ticket)}`,
+      headers: { host: '127.0.0.1:4123', origin: 'http://127.0.0.1:4123' },
+    }, sock, Buffer.alloc(0)))
+  }
+  // 5th concurrent upgrade while the first 4 are still awaiting loadWsImpl() must hit 429 immediately.
+  const { ticket: fifthTicket } = relay.mintTicket({ provider: 'openai', model: 'gpt-realtime', secret: 'sk-5' })
+  const fifthSock = makeFakeSocket()
+  await relay.handleUpgrade({
+    url: `${LIVE_REALTIME_WS_ROUTE}?ticket=${encodeURIComponent(fifthTicket)}`,
+    headers: { host: '127.0.0.1:4123', origin: 'http://127.0.0.1:4123' },
+  }, fifthSock, Buffer.alloc(0))
+  assert.match(fifthSock.writes.join(''), /HTTP\/1\.1 429 Too Many Requests/)
+  relay.dispose()
+  releaseLoadWs()
+  await Promise.allSettled(pending)
+})

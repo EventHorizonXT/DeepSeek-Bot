@@ -381,3 +381,45 @@ test('liveVoiceRoutes blocks GOOGLE_GEMINI_BASE_URL, nativeAuth.env gateways, an
   await assert.rejects(() => routes['live-realtime-session'].handler({ body: { provider: 'openai' } }), err => err?.code === 'bot/unavailable')
   assert.equal(fetchCalls.length, 0)
 })
+
+test('liveVoiceRoutes falls back to process.env when launchEnvironment slot is absent and blocks env-sourced credentials behind gateway', async () => {
+  const prevBase = process.env.OPENAI_BASE_URL
+  process.env.OPENAI_BASE_URL = GATEWAY_BASE
+  try {
+    const fetchCalls = []
+    const makeHost = (source) => ({
+      ctx: {
+        llm: { listConfigurableProviders: () => [{ provider: 'openai', settingsNs: 'llm', settingsPath: ['openai'] }] },
+        get: (name) => {
+          if (name === 'credentials') {
+            return {
+              describe: async ref => (ref === 'OPENAI_API_KEY' ? { configured: true, source } : { configured: false }),
+              resolve: async ref => (ref === 'OPENAI_API_KEY' ? { value: 'sk-test', source } : undefined),
+            }
+          }
+          if (name === 'settings') return { describe: () => [{ ns: 'llm', value: { openai: { baseURL: 'https://api.openai.com/v1' } } }] }
+          // Intentionally omit launchEnvironment slot to verify process.env fallback.
+          return undefined
+        },
+      },
+      botOf: () => ({ id: 'b1', name: 'Coder' }),
+      selfOf: id => id,
+      load: async () => {},
+    })
+    const envRoutes = liveVoiceRoutes(makeHost('env'), { fetchImpl: async (u) => { fetchCalls.push(u); return { ok: true, json: async () => ({}) } } })
+    assert.equal((await envRoutes['live-realtime-status'].handler({})).providers.openai.configured, false)
+    await assert.rejects(() => envRoutes['live-realtime-session'].handler({ body: { provider: 'openai' } }), err => err?.code === 'bot/unavailable')
+    assert.equal(fetchCalls.length, 0)
+
+    // Persistent file credential remains allowed when profile explicitly points at official origin.
+    const fileRoutes = liveVoiceRoutes(makeHost('file'), {
+      fetchImpl: async (u) => { fetchCalls.push(u); return { ok: true, status: 200, json: async () => ({ value: 'eph-ok' }) } },
+    })
+    assert.equal((await fileRoutes['live-realtime-status'].handler({})).providers.openai.configured, true)
+    await fileRoutes['live-realtime-session'].handler({ body: { provider: 'openai' } })
+    assert.equal(fetchCalls.length, 1)
+  } finally {
+    if (prevBase === undefined) delete process.env.OPENAI_BASE_URL
+    else process.env.OPENAI_BASE_URL = prevBase
+  }
+})
