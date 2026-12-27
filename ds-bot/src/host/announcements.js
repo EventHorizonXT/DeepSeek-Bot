@@ -600,6 +600,11 @@ export function install(rt) {
     dismissedIds: [...data.dismissedIds],
   })
 
+  const publishLive = () => {
+    rt.bumpLive?.('announcements')
+    rt.publishLocalFeed?.('live', {})
+  }
+
   const cancelInFlight = () => {
     if (inFlightController) {
       try { inFlightController.abort() } catch {}
@@ -685,7 +690,7 @@ export function install(rt) {
                 etag: sameOrigin ? (result.etag ?? data.cached.etag) : null,
               }
               await persist()
-              rt.publishLocalFeed?.('live', {})
+              publishLive()
               return view()
             }
             data.cached = {
@@ -695,7 +700,7 @@ export function install(rt) {
               items: result.items,
             }
             await persist()
-            rt.publishLocalFeed?.('live', {})
+            publishLive()
             return view()
           } catch {
             // Try the next mirror on network, HTTP, timeout, or malformed JSON errors.
@@ -723,7 +728,7 @@ export function install(rt) {
     if (changed) {
       data.dismissedIds = next
       await persist()
-      rt.publishLocalFeed?.('live', {})
+      publishLive()
     }
     return view()
   }
@@ -739,7 +744,7 @@ export function install(rt) {
       stopTimers()
     }
     await persist()
-    rt.publishLocalFeed?.('live', {})
+    publishLive()
     if (enabled && !isDisabledByEnv()) {
       startPeriodicTimer()
       void refresh({ force: false })

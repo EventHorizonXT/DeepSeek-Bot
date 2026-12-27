@@ -67,8 +67,9 @@ export const ANNOUNCEMENT_CSS = `
 
 function ensureAnnouncementStyles() {
   if (typeof document === 'undefined' || !document.head) return
-  if (document.querySelector(`style[data-dsh-bot="${STYLE_TAG}"]`)) return
-  installStyles(ANNOUNCEMENT_CSS, STYLE_TAG)
+  if (document.querySelector(`style[data-plugin="ds-bot"][data-announcement-style="${STYLE_TAG}"]`)) return
+  const style = installStyles(ANNOUNCEMENT_CSS, STYLE_TAG)
+  style.dataset.announcementStyle = STYLE_TAG
 }
 
 function localizeBlock(entry, loc) {

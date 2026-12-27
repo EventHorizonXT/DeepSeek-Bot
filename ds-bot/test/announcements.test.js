@@ -835,16 +835,20 @@ test('host announcements publishes local live feed on changes and clears ETag af
     origPublish?.(event, data)
   }
 
+  const versionBeforeRefresh = rt.liveVersions.versionOf('announcements')
   await rt.announcements.refresh({ force: true })
   assert.equal(feedEvents.some(e => e.event === 'live'), true)
+  assert.equal(rt.liveVersions.versionOf('announcements'), versionBeforeRefresh + 1)
   // Cross-origin redirect must NOT persist target origin's ETag under primary.example.
   const disk = JSON.parse(readFileSync(join(home, 'announcements.json'), 'utf8'))
   assert.equal(disk.cached.sourceUrl, 'https://primary.example/announcements.json')
   assert.equal(disk.cached.etag, null)
 
   feedEvents.length = 0
+  const versionBeforeDismiss = rt.liveVersions.versionOf('announcements')
   await rt.announcements.dismiss('2026-12-25-critical')
   assert.equal(feedEvents.some(e => e.event === 'live'), true)
+  assert.equal(rt.liveVersions.versionOf('announcements'), versionBeforeDismiss + 1)
 
   feedEvents.length = 0
   await rt.announcements.setEnabled(false)
