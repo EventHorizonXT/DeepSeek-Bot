@@ -9244,7 +9244,10 @@ export function install(rt) {
         const proactiveConflictsWork = batchHasProactive
           && workOriginAuthoritative !== undefined
           && workOriginAuthoritative.mixed !== true
-        const resolvedImOrigin = (workOriginMixed || batchMixed || payloadConflictsWork || proactiveConflictsWork)
+        const explicitNullConflictsWork = batchExplicitNull
+          && workOriginAuthoritative !== undefined
+          && workOriginAuthoritative.mixed !== true
+        const resolvedImOrigin = (workOriginMixed || batchMixed || payloadConflictsWork || proactiveConflictsWork || explicitNullConflictsWork)
           ? { mixed: true }
           : (workOriginExplicitNull || batchExplicitNull || batchReturnOmitsOrigin
             ? undefined

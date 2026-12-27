@@ -2182,6 +2182,7 @@ export function install(rt) {
     const room = rt.roomOf(sessionId)
     if (room !== undefined) {
       roomWebRounds.delete(room.id)
+      rt.clearRoomOriginState?.(room.id)
       for (const memberSid of Object.values(room.sessions ?? {})) {
         if (typeof memberSid !== 'string' || memberSid === '') continue
         handoffTurnMixed.delete(memberSid)
@@ -2643,10 +2644,12 @@ export function install(rt) {
         const saved = task.dispatchApprovalOrigin
         const coordRoom = coordImOriginOfRoom(entry.roomId)
         if (coordRoom?.mixed === true) return undefined
-        const liveReport = coordRoom ?? rt.roomReportImOrigin?.(entry.roomId, entry.botId)
+        const hasRoomReports = typeof rt.roomReportImOrigin === 'function'
+        const liveReport = hasRoomReports ? rt.roomReportImOrigin(entry.roomId, entry.botId) : coordRoom
         if (
           liveReport !== undefined
           && liveReport.mixed !== true
+          && (coordRoom === undefined || sameImOrigin(coordRoom, liveReport))
           && sameImOrigin(liveReport, saved)
           && !hasCoordNonImRoomWork(entry.roomId, { expectedOrigin: saved })
         ) {
@@ -2682,10 +2685,12 @@ export function install(rt) {
       if (liveRoomOrigin !== undefined) return liveRoomOrigin
       const coordRoom = coordImOriginOfRoom(entry.roomId)
       if (coordRoom?.mixed === true) return undefined
-      const fallbackOrigin = coordRoom ?? rt.roomReportImOrigin?.(entry.roomId, entry.botId)
-      if (fallbackOrigin === undefined || fallbackOrigin.mixed === true) return undefined
-      if (hasCoordNonImRoomWork(entry.roomId, { expectedOrigin: fallbackOrigin })) return undefined
-      return originFromSaved(fallbackOrigin)
+      const hasRoomReports = typeof rt.roomReportImOrigin === 'function'
+      const liveReport = hasRoomReports ? rt.roomReportImOrigin(entry.roomId, entry.botId) : coordRoom
+      if (liveReport === undefined || liveReport.mixed === true) return undefined
+      if (coordRoom !== undefined && !sameImOrigin(coordRoom, liveReport)) return undefined
+      if (hasCoordNonImRoomWork(entry.roomId, { expectedOrigin: liveReport })) return undefined
+      return originFromSaved(liveReport)
     }
     const currentChat = chatOfBot(entry.botId)
     if (ownerSid !== undefined && currentChat !== undefined && ownerSid !== currentChat) {
@@ -6821,12 +6826,14 @@ export function install(rt) {
     if (source?.kind === 'subagent-settled') return { kind: 'child', id: source.senderSessionId, progress: false }
     return { kind: undefined, id: undefined, progress: false }
   }
-  const cleanRoomReportOrigin = (roomId) => {
+  const cleanRoomReportOrigin = (roomId, targetBotId) => {
     const coordRoom = coordImOriginOfRoom(roomId)
     if (coordRoom?.mixed === true) return undefined
-    const liveReport = rt.roomReportImOrigin?.(roomId)
+    const hasRoomReports = typeof rt.roomReportImOrigin === 'function'
+    const liveReport = hasRoomReports ? rt.roomReportImOrigin(roomId, targetBotId) : undefined
+    if (hasRoomReports && liveReport === undefined) return undefined
     if (coordRoom !== undefined && liveReport !== undefined && !sameImOrigin(coordRoom, liveReport)) return undefined
-    const reportOrigin = coordRoom ?? liveReport
+    const reportOrigin = liveReport ?? coordRoom
     if (reportOrigin === undefined || reportOrigin.mixed === true || originFromSaved(reportOrigin) === undefined) return undefined
     if (hasCoordNonImRoomWork(roomId, { expectedOrigin: reportOrigin })) return undefined
     return reportOrigin
@@ -6898,7 +6905,7 @@ export function install(rt) {
     const provenance = captureMemberLaunchProvenance(sessionId)
     return provenance?.kind === 'room-report' ? { ...provenance.origin } : undefined
   }
-  const cleanRoomReportOriginForRoom = (roomId) => {
+  const cleanRoomReportOriginForRoom = (roomId, targetBotId) => {
     const room = roomId === undefined ? undefined : rt.roomOf(roomId)
     const roomSid = room === undefined ? undefined : rt.sessionOfRoom(room)
     if (room === undefined || roomSid === undefined) return undefined
@@ -6910,7 +6917,7 @@ export function install(rt) {
       || proactiveTurns.has(roomSid)
       || roomWebRounds.has(room.id)
     ) return undefined
-    const reportOrigin = cleanRoomReportOrigin(room.id)
+    const reportOrigin = cleanRoomReportOrigin(room.id, targetBotId)
     return reportOrigin === undefined ? undefined : { ...normalizeImOrigin(reportOrigin), accountEpoch: reportOrigin.accountEpoch ?? 0 }
   }
   const hasCleanProactiveRoomReportForRoom = (roomId) => {
@@ -6938,7 +6945,7 @@ export function install(rt) {
     const im = captureImOrigin(sessionId, room.id)
     if (im !== undefined) return { kind: 'room-im', roomId: room.id, origin: { ...im } }
     if (!nonImTurn.has(roomSid) && !roomWebRounds.has(room.id) && !origins.has(roomSid)) {
-      const reportOrigin = cleanRoomReportOrigin(room.id)
+      const reportOrigin = cleanRoomReportOrigin(room.id, member.botId)
       if (reportOrigin !== undefined) {
         return { kind: 'room-report', roomId: room.id, origin: { ...normalizeImOrigin(reportOrigin), accountEpoch: reportOrigin.accountEpoch ?? 0 } }
       }
@@ -6979,7 +6986,7 @@ export function install(rt) {
     }
     if (provenance.kind === 'room-report') {
       if (origins.has(roomSid) || nonImTurn.has(roomSid) || roomWebRounds.has(room.id)) return false
-      const reportOrigin = cleanRoomReportOrigin(room.id)
+      const reportOrigin = cleanRoomReportOrigin(room.id, member.botId)
       return reportOrigin !== undefined && sameImOrigin(provenance.origin, reportOrigin)
     }
     if (provenance.kind === 'room-proactive') {
@@ -7080,7 +7087,7 @@ export function install(rt) {
             && saved.mixed !== true
             && originFromSaved(saved) !== undefined
             && !proactiveTurns.has(roomSid)
-            && sameImOrigin(saved, cleanRoomReportOrigin(room.id))
+            && sameImOrigin(saved, cleanRoomReportOrigin(room.id, rt.groupOwners.get(sessionId)?.botId))
           const isProactiveDelegation = memberProvenance?.kind === 'room-proactive'
             || memberProvenance?.kind === 'room-proactive-report'
           let delegationWorkClean = true
@@ -7581,7 +7588,7 @@ export function install(rt) {
                 if (memberRoom === undefined || workIds.length === 0) return false
                 const db = readableCoordDb()
                 if (!db) return false
-                const activeReportOrigin = liveRoomOrigin === undefined ? cleanRoomReportOrigin(memberRoom.id) : undefined
+                const activeReportOrigin = liveRoomOrigin === undefined ? cleanRoomReportOrigin(memberRoom.id, memberOwner.botId) : undefined
                 try {
                   for (const wid of workIds) {
                     const work = db.getWork(wid)
@@ -7681,7 +7688,7 @@ export function install(rt) {
                   && !apiOrigins.has(memberRoomSid)
                   && !nonImTurn.has(memberRoomSid)
                   && !roomWebRounds.has(memberRoom.id)
-                  && (cleanRoomReportOrigin(memberRoom.id) !== undefined
+                  && (cleanRoomReportOrigin(memberRoom.id, memberOwner.botId) !== undefined
                     || hasCleanProactiveRoomReport(memberRoom.id)
                     || (proactiveTurns.has(memberRoomSid) && !proactiveTainted.has(memberRoomSid)))
                 if (hasCleanReportOrProactive) {

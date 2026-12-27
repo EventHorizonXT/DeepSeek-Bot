@@ -11052,4 +11052,109 @@ test('R23: cross-room dedup merge taints existing IM work, running-round postToR
   await waitFor(() => s.agentOf('a').lastFollowup !== undefined)
   assert.equal(s.agentOf('a').lastFollowup.source.imOrigin?.mixed, true, 'R24: buildPartMessage must emit imOrigin.mixed === true when work is tainted in-memory')
   s.rt.coordDb.settleWork({ workId: wMemTainted.workId, outcome: 'done', force: true, summary: 'done', notifyParents: false })
+
+  // 8) R25 Neon P1 (Path A & Path B): `coordImOriginOfRoom` must NEVER bypass `rt.roomReportImOrigin`:
+  //    (a) scoped `report.ids: ['a']` must allow approval/cleanRoomReportOrigin for 'a' and BLOCK out-of-scope 'b';
+  //    (b) residual non-report IM `room_work` with zero active reports (or mixed roomOrigins) must NOT leak approvals!
+  s.rt.clearImOrigin(roomSid)
+  s.rt.clearRoomWebRound('r1')
+  s.rt.openRoomReportCall(room, {
+    id: 'rep-r25-scoped-a-only',
+    botId: 'a',
+    name: 'Chief',
+    ids: ['a'],
+    status: 'tracking',
+    fromSeq: room.seq + 1,
+    imOrigin: dmOrigin,
+  })
+  assert.equal(s.rt.cleanRoomReportOrigin('r1', 'a')?.chatKey, 'dm-u1', 'R25: in-scope member a must see scoped room-report origin')
+  assert.equal(s.rt.cleanRoomReportOrigin('r1', 'b'), undefined, 'R25: out-of-scope member b must be excluded by report.ids')
+  s.fake.sent.length = 0
+  const outOfScopeApp = s.fireApprovals(
+    { agent: s.agentOf('gb'), toolName: 'bash', callId: 'r25-out-of-scope', reason: 'R25_OUT_OF_SCOPE_APP', signal: new AbortController().signal },
+    () => new Promise(() => {}),
+  )
+  await s.flush()
+  assert.equal(s.fake.sent.some(m => m.text.includes('R25_OUT_OF_SCOPE_APP')), false, 'R25: out-of-scope member b approval must not leak to dm-u1 via coordRoom short-circuit')
+  for (const entry of s.rt.approvalsView()) s.rt.answerApproval(entry.id, 'reject')
+  await outOfScopeApp
+  // Path B1: when roomOrigins is tainted mixed while readOnly (SQLite row keeps untainted dmOrigin),
+  // BOTH cleanRoomReportOrigin and approvalOrigin must still fail closed!
+  const prevReadOnly = s.rt.readOnly
+  s.rt.readOnly = () => 'secondary-window'
+  try {
+    s.rt.taintRoomReportOrigins('r1', undefined)
+    assert.equal(s.rt.cleanRoomReportOrigin('r1', 'a'), undefined, 'R25: mixed roomOrigins in readOnly mode must block cleanRoomReportOrigin even when SQLite still holds dmOrigin')
+    s.fake.sent.length = 0
+    const roMixedApp = s.fireApprovals(
+      { agent: s.agentOf('ga'), toolName: 'bash', callId: 'r25-ro-mixed', reason: 'R25_RO_MIXED_APP', signal: new AbortController().signal },
+      () => new Promise(() => {}),
+    )
+    await s.flush()
+    assert.equal(s.fake.sent.some(m => m.text.includes('R25_RO_MIXED_APP')), false, 'R25: mixed roomOrigins in readOnly mode must block approvalOrigin even when SQLite still holds dmOrigin')
+    for (const entry of s.rt.approvalsView()) s.rt.answerApproval(entry.id, 'reject')
+    await roMixedApp
+  } finally {
+    s.rt.readOnly = prevReadOnly
+  }
+  s.rt.dropRoomReport('rep-r25-scoped-a-only')
+  s.rt.clearImOrigin(roomSid)
+
+  // Path B: residual non-report IM room_work with NO active room-report must NOT leak approvals!
+  s.rt.coordDb.createWork({
+    workId: 'rw-r25-residual-im',
+    botId: 'a',
+    kind: 'room_work',
+    logicalAddress: 'room:r1:a',
+    status: 'running',
+    priority: 'background',
+    roomId: 'r1',
+    originKind: 'group',
+    imOrigin: dmOrigin,
+    meta: { kind: 'room_call', roomId: 'r1', imOrigin: dmOrigin },
+  })
+  assert.equal(s.rt.cleanRoomReportOrigin('r1'), undefined, 'R25: residual non-report room_work without active room-report must not expose cleanRoomReportOrigin')
+  s.fake.sent.length = 0
+  const residualApp = s.fireApprovals(
+    { agent: s.agentOf('ga'), toolName: 'bash', callId: 'r25-residual', reason: 'R25_RESIDUAL_ROOM_WORK_APP', signal: new AbortController().signal },
+    () => new Promise(() => {}),
+  )
+  await s.flush()
+  assert.equal(s.fake.sent.some(m => m.text.includes('R25_RESIDUAL_ROOM_WORK_APP')), false, 'R25: residual non-report room_work must not leak approval when roomReportImOrigin is undefined')
+  for (const entry of s.rt.approvalsView()) s.rt.answerApproval(entry.id, 'reject')
+  await residualApp
+  s.rt.coordDb.settleWork({ workId: 'rw-r25-residual-im', outcome: 'stopped', force: true, summary: 'cleanup', notifyParents: false })
+
+  // 9) R25 Neon P2: explicit `imOrigin: null` on a revise payload against an IM-origin non-foreground
+  //    work must escalate `source.imOrigin` to `{ mixed: true }` even if `apiMeta` wasn't persisted!
+  const wExplicitNullConflict = s.rt.coordDb.createWork({
+    workId: 'w-r25-explicit-null-conflict',
+    botId: 'a',
+    kind: 'task',
+    logicalAddress: 'work:a:w-r25-explicit-null-conflict',
+    status: 'waiting',
+    priority: 'interactive',
+    sessionId: 'a',
+    imOrigin: dmOrigin,
+    meta: { imOrigin: dmOrigin },
+  }).work
+  s.rt.coordDb.receiveMessage({
+    workId: wExplicitNullConflict.workId,
+    kind: 'revise',
+    senderAddress: 'room:r1:b',
+    senderBotId: 'b',
+    bodyPreview: 'Web revision onto IM task',
+    payload: {
+      role: 'revise',
+      imOrigin: null,
+      text: 'Web revision onto IM task',
+      renderedText: '[Update]\nWeb revision onto IM task',
+    },
+    wake: true,
+  })
+  s.agentOf('a').lastFollowup = undefined
+  await s.rt.kickScheduler({ botId: 'a', workId: wExplicitNullConflict.workId })
+  await waitFor(() => s.agentOf('a').lastFollowup !== undefined)
+  assert.equal(s.agentOf('a').lastFollowup.source.imOrigin?.mixed, true, 'R25: explicit imOrigin: null on IM-origin work must escalate to { mixed: true }')
+  s.rt.coordDb.settleWork({ workId: wExplicitNullConflict.workId, outcome: 'done', force: true, summary: 'done', notifyParents: false })
 })

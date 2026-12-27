@@ -9638,6 +9638,7 @@ export function install(rt) {
     return false
   }
   rt.taintRoomReportOrigins = (roomId, incomingOrigin, opts) => roomReports.taintRoomReportOrigins(roomId, incomingOrigin, opts)
+  rt.clearRoomOriginState = (roomId) => roomReports.clearRoomOriginState?.(roomId)
   const clearRoomImOriginIfIdle = (room, { excludeInboxEventSeq, excludeInboxRpcId } = {}) => {
     if (room === undefined) return
     if (isRoomTrulyIdle(room, { excludeInboxEventSeq, excludeInboxRpcId })) {

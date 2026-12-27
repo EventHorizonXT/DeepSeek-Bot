@@ -384,6 +384,8 @@ export interface HostRuntime {
   clearProviderKey: any
   /** @owner src/host/groups.js */
   clearRoomIdleStreak: any
+  /** @owner src/host/groups.js */
+  clearRoomOriginState: any
   /** @owner src/host/im/index.js */
   clearRoomWebRound: any
   /** @owner src/host/turns.js */
