@@ -636,7 +636,7 @@ function remoteFolders(value) {
   return copy
 }
 
-export function sanitizeUsageForBrowser(view, { forceRecomputeMeta = false } = {}) {
+export function sanitizeUsageForBrowser(view, { forceRecomputeMeta = false, agentsExcluded = false } = {}) {
   if (!isPlainObject(view) || !Array.isArray(view.owners) || !Array.isArray(view.rows)) return view
   const ownerMap = new Map()
   const owners = []
@@ -655,8 +655,14 @@ export function sanitizeUsageForBrowser(view, { forceRecomputeMeta = false } = {
       : [],
   )
   const focusInvalid = typeof view.metaFocus === 'string' && (
-    (view.metaFocus.startsWith('owner:') && (view.metaFocus.startsWith('owner:agent:') || !keptOwnerKeys.has(view.metaFocus.slice('owner:'.length))))
-    || (view.metaFocus.startsWith('model:') && Array.isArray(view.models) && !initialModelKeys.has(view.metaFocus.slice('model:'.length)))
+    view.metaFocus.startsWith('owner:agent:')
+    || (!agentsExcluded && (
+      (view.metaFocus.startsWith('owner:') && !keptOwnerKeys.has(view.metaFocus.slice('owner:'.length)))
+      || (view.metaFocus.startsWith('model:')
+        && Array.isArray(view.models)
+        && !initialModelKeys.has(view.metaFocus.slice('model:'.length))
+        && !(isPlainObject(view.modelTotals) && Object.hasOwn(view.modelTotals, view.metaFocus.slice('model:'.length))))
+    ))
   )
   if (!strippedAgents && !focusInvalid && !forceRecomputeMeta) return view
   const rows = []
@@ -1672,7 +1678,7 @@ export function install(rt, {
         : browser && endpoint === 'hello' && answer?.ok === true && isPlainObject(answer.value)
           ? { ...answer, value: sanitizeHelloForBrowser(answer.value) }
           : browser && !browserAgentsStillAllowed && endpoint === 'usage' && answer?.ok === true && isPlainObject(answer.value)
-            ? { ...answer, value: sanitizeUsageForBrowser(answer.value, { forceRecomputeMeta: forceUsageMetaRecompute }) }
+            ? { ...answer, value: sanitizeUsageForBrowser(answer.value, { forceRecomputeMeta: forceUsageMetaRecompute, agentsExcluded: !forceUsageMetaRecompute }) }
             : browser && endpoint === 'notices' && answer?.ok === true && isPlainObject(answer.value) && Array.isArray(answer.value.notices)
               ? {
                   ...answer,

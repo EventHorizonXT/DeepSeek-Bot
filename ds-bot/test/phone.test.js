@@ -2990,4 +2990,75 @@ test('P2-18: plugin-mode paired browsers filter Classic DSH Agent owners and row
       await browserLink.client.close()
     }
   }
+
+  // Short-range non-agent metaFocus preservation: when `usageView` already ran with
+  // `excludeAgents: true` (`agentsExcluded: true`), a valid non-agent `owner:` or `model:`
+  // metaFocus with 52-week history but zero rows in the narrow `rows` window MUST preserve
+  // `metaFocus` and full 52-week metadata (while `owner:agent:*` is still fail-closed cleared).
+  {
+    const narrowExcludedOwnerFocus = {
+      owners: [{ key: 'm1', kind: 'bot', id: 'm1', name: 'Chief' }],
+      models: [{ key: 'deepseek/chat', provider: 'deepseek', model: 'chat', name: 'DeepSeek Chat' }],
+      kinds: ['chat'],
+      rows: [['2026-12-25 10', 0, 0, 0, 200, 10, 0, 80, 2]],
+      firstHour: '2026-06-01 09',
+      modelTotals: { 'deepseek/chat': 290, 'openai/gpt-5': 1200 },
+      dailyTotals: { '2026-06-01': 700, '2026-11-15': 500 },
+      activeDays: ['2026-06-01', '2026-11-15'],
+      metaFocus: 'owner:m2-historical',
+      now: '2026-12-25 12',
+      scanning: false,
+    }
+    const keptOwner = sanitizeUsageForBrowser(narrowExcludedOwnerFocus, { agentsExcluded: true })
+    assert.equal(keptOwner.metaFocus, 'owner:m2-historical')
+    assert.equal(keptOwner.firstHour, '2026-06-01 09')
+    assert.deepEqual(keptOwner.activeDays, ['2026-06-01', '2026-11-15'])
+    assert.deepEqual({ ...keptOwner.dailyTotals }, { '2026-06-01': 700, '2026-11-15': 500 })
+    assert.deepEqual({ ...keptOwner.modelTotals }, { 'deepseek/chat': 290, 'openai/gpt-5': 1200 })
+
+    const narrowModelFocus = { ...narrowExcludedOwnerFocus, metaFocus: 'model:openai/gpt-5' }
+    const keptModelDirect = sanitizeUsageForBrowser(narrowModelFocus)
+    assert.equal(keptModelDirect.metaFocus, 'model:openai/gpt-5')
+    assert.deepEqual(keptModelDirect.activeDays, ['2026-06-01', '2026-11-15'])
+
+    const blockedAgentFocus = sanitizeUsageForBrowser({ ...narrowExcludedOwnerFocus, metaFocus: 'owner:agent:a1' }, { agentsExcluded: true })
+    assert.equal(blockedAgentFocus.metaFocus, null)
+    assert.deepEqual(blockedAgentFocus.activeDays, ['2026-12-25'])
+
+    // End-to-end paired browser in plugin mode (`ownWindow: false`) preserves 52w metaFocus.
+    const home = mkdtempSync(join(tmpdir(), 'dsb-browser-usage-metafocus-'))
+    const ctx = fakeContext()
+    const rt = {
+      home,
+      ctx,
+      config: { ownWindow: false },
+      state: { revision: 1 },
+      load: async () => {},
+      readOnly: () => undefined,
+    }
+    installPhone(rt)
+    rt.phoneServe(async (endpoint, _payload, _signal, meta) => {
+      if (endpoint === 'usage') {
+        assert.equal(meta?.allowBrowserAgents, false)
+        return { ok: true, value: narrowExcludedOwnerFocus }
+      }
+      return { ok: true, value: { revision: 1 } }
+    })
+    t.after(async () => { await ctx.dispose(); rmSync(home, { recursive: true, force: true, maxRetries: 5 }) })
+    await rt.phoneEndpoint('phone-set', { server: server.url, on: true })
+    await until(async () => rt.phoneView(), view => view.status === 'online')
+    const pairBrowser = await rt.phoneEndpoint('phone-pair', {})
+    const browserLink = phone(parsePairingUri(pairBrowser.pairing.browserUri), { pairingCode: parsePairingUri(pairBrowser.pairing.browserUri).code, name: 'Web' })
+    await browserLink.client.connect()
+    const res = await browserLink.client.rpc('bot', {
+      endpoint: 'usage',
+      payload: { sinceMs: Date.UTC(2026, 11, 24), includeMeta: true, focusKey: 'owner:m2-historical' },
+    })
+    assert.equal(res.ok, true)
+    assert.equal(res.value.metaFocus, 'owner:m2-historical')
+    assert.equal(res.value.firstHour, '2026-06-01 09')
+    assert.deepEqual(res.value.activeDays, ['2026-06-01', '2026-11-15'])
+    assert.deepEqual({ ...res.value.dailyTotals }, { '2026-06-01': 700, '2026-11-15': 500 })
+    await browserLink.client.close()
+  }
 })

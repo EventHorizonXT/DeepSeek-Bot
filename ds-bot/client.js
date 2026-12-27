@@ -53139,6 +53139,7 @@ function plainSpeakableText(text) {
   s = s.replace(/!\[[^\]]*\]\([^)]*\)/g, " ");
   s = s.replace(/!\[[^\]\r\n]*(?:\](?:\([^)\r\n]*)?)?$/, "");
   s = s.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1");
+  s = s.replace(/\[[^\]\r\n]*\]\([^)\r\n]*$/, "");
   s = s.replace(/https?:\/\/\S+/g, " ");
   if (codeSpans.length > 0) {
     s = s.replace(/\uE000(\d+)\uE001/g, (_, idx) => codeSpans[Number(idx)] ?? "");
@@ -53323,7 +53324,7 @@ function createSentenceSplitter({ limit = 800, minChars = 4 } = {}) {
         baselineChunks = [];
         return [];
       }
-      const hasTrailingSpace = /\s$/.test(rawBuffer) || !rawBuffer.trimEnd().endsWith(".") || /(?:```[^\r\n]*|(?:^|\r?\n)[ \t]*\|[^\r\n]*|!\[[^\]\r\n]*(?:\](?:\([^)\r\n]*)?)?)$/.test(rawBuffer);
+      const hasTrailingSpace = /\s$/.test(rawBuffer) || !rawBuffer.trimEnd().endsWith(".") || /(?:```[^\r\n]*|(?:^|\r?\n)[ \t]*\|[^\r\n]*|!?\[[^\]\r\n]*\]\([^)\r\n]*|!\[[^\]\r\n]*\]?)$/.test(rawBuffer);
       const all = extractComplete(clean, { hasTrailingSpace });
       const { fresh, nextBaseline } = diffChunks(baselineChunks, all);
       baselineChunks = nextBaseline;
@@ -119982,7 +119983,8 @@ var isOtherPrivatePath = (filePath, root, roster, targetBotId) => {
   if (!filePath) return false;
   const tilde = isTildePath(filePath);
   const tildeInfo = tilde ? normalizeTildeSuffix(filePath) : null;
-  const knownHomes = tilde ? collectKnownHomeDirs(roster) : [];
+  let knownHomesCache = null;
+  const getKnownHomes = () => knownHomesCache ??= collectKnownHomeDirs(roster);
   const resolved = tilde ? "" : resolveEntryPath(filePath, root);
   if (!tilde && !resolved) return false;
   const isRelativeUnresolved = !tilde && !isAbsoluteNormPath(resolved);
@@ -119998,13 +120000,26 @@ var isOtherPrivatePath = (filePath, root, roster, targetBotId) => {
         if (!d) return true;
         return f === d || f.startsWith(`${d}/`);
       }
-      const candidates = new Set(knownHomes);
+      const candidates = new Set(getKnownHomes());
       const dirHome = extractHomeDir(dir);
       if (dirHome) candidates.add(dirHome);
       if (candidates.size === 0) return true;
       for (const home of candidates) {
         const expanded = tildeInfo.suffix ? `${home}/${tildeInfo.suffix}` : home;
         if (isPathWithinDir(expanded, dir, null)) return true;
+      }
+      return false;
+    }
+    if (isTildePath(dir)) {
+      const dirInfo = normalizeTildeSuffix(dir);
+      if (dirInfo.escaped) return true;
+      const candidates = new Set(getKnownHomes());
+      const fileHome = extractHomeDir(resolved);
+      if (fileHome) candidates.add(fileHome);
+      if (candidates.size === 0) return true;
+      for (const home of candidates) {
+        const expandedDir = dirInfo.suffix ? `${home}/${dirInfo.suffix}` : home;
+        if (isPathWithinDir(resolved, expandedDir, null)) return true;
       }
       return false;
     }
@@ -120020,7 +120035,7 @@ var isOtherPrivatePath = (filePath, root, roster, targetBotId) => {
         if (dir && checkDirMatch(dir)) return true;
       }
     }
-    if (tilde && knownHomes.length === 0 && !extractHomeDir(entry.workDir)) return true;
+    if (tilde && getKnownHomes().length === 0 && !extractHomeDir(entry.workDir)) return true;
     return false;
   };
   for (const bot of allRosterBots(roster)) {
@@ -120126,7 +120141,7 @@ function collectWorkspaceContext({ ui, roster, sessionId, browserPages, panelVis
         const tabRoot = (typeof activeFile.root === "string" && activeFile.root.trim() !== "" ? activeFile.root.trim() : null) ?? (typeof activeFile.resolvedRoot === "string" && activeFile.resolvedRoot.trim() !== "" ? activeFile.resolvedRoot.trim() : null) ?? (tagResolution.matched ? tagResolution.root : null) ?? (tagResolution.unresolvedHex ? null : resolveWorkDirFor(roster, tabSessionId ?? ownerId ?? sessionId, tabBotId ?? targetBotId) ?? (typeof bot?.workDir === "string" && bot.workDir.trim() !== "" ? bot.workDir.trim() : null));
         const rawNorm = normalizePathForCompare(rawPath);
         const displayNorm = normalizePathForCompare(displayPath);
-        const tabPrivateLeak = isOtherPrivatePath(rawPath || filePath, tabRoot, roster, targetBotId) || (displayPath && (!rawPath || !isAbsoluteNormPath(rawNorm) || isAbsoluteNormPath(displayNorm)) ? isOtherPrivatePath(displayPath, tabRoot, roster, targetBotId) : false);
+        const tabPrivateLeak = isOtherPrivatePath(rawPath || filePath, tabRoot, roster, targetBotId) || (displayPath && (!rawPath || !isAbsoluteNormPath(rawNorm) || isAbsoluteNormPath(displayNorm) || isTildePath(displayPath)) ? isOtherPrivatePath(displayPath, tabRoot, roster, targetBotId) : false);
         if (tabOwnerAllowed && !tabPrivateLeak) {
           if (filePath) context.filePath = filePath;
           if (typeof activeFile.app === "string" && activeFile.app) context.tab = activeFile.app;
@@ -120241,6 +120256,7 @@ function collectWorkspaceContext({ ui, roster, sessionId, browserPages, panelVis
       if (!startEl || !endEl) return false;
       if (!isAllowedPair(startEl, endEl, region)) return false;
       if (commonEl && hasBlockedSelectionAncestor(commonEl)) return false;
+      const commonInBenignAriaHidden = Boolean(commonEl && isBenignAriaHiddenNode(commonEl));
       if (commonEl && typeof commonEl.querySelectorAll === "function") {
         const blockedNodes = commonEl.querySelectorAll(BLOCKED_SELECTION_SELECTOR);
         if (blockedNodes && blockedNodes.length > 0) {
@@ -120263,13 +120279,23 @@ function collectWorkspaceContext({ ui, roster, sessionId, browserPages, panelVis
       if (typeof range.cloneContents === "function") {
         try {
           const frag = range.cloneContents();
+          const isAllowedFragNode = (node) => {
+            if (!node) return true;
+            if (isBenignAriaHiddenNode(node)) return true;
+            if (commonInBenignAriaHidden && typeof node.closest === "function" && !node.closest(HARD_BLOCKED_SELECTION_SELECTOR) && !(typeof node.matches === "function" && node.matches(HARD_BLOCKED_SELECTION_SELECTOR))) {
+              return true;
+            }
+            return false;
+          };
           if (frag && typeof frag.querySelectorAll === "function") {
             for (const node of frag.querySelectorAll(BLOCKED_SELECTION_SELECTOR)) {
-              if (!isBenignAriaHiddenNode(node)) return false;
+              if (!isAllowedFragNode(node)) return false;
             }
+          } else if (frag?.querySelector?.(HARD_BLOCKED_SELECTION_SELECTOR)) {
+            return false;
           } else if (frag?.querySelector?.(BLOCKED_SELECTION_SELECTOR)) {
             const hit = frag.querySelector(BLOCKED_SELECTION_SELECTOR);
-            if (!isBenignAriaHiddenNode(hit)) return false;
+            if (!isAllowedFragNode(hit)) return false;
           }
         } catch {
           return false;
@@ -120428,7 +120454,7 @@ function createCascadeLiveSession({
       if (oldest !== void 0) retiredAttempts.delete(oldest);
     }
   };
-  const recordEndedAttemptCover = (id, cover = "", meta = null, { afterUserBoundary = false, userSeq = null } = {}) => {
+  const recordEndedAttemptCover = (id, cover = "", meta = null, { afterUserBoundary = false, userSeq = null, unspoken = false } = {}) => {
     if (id === null || id === void 0 || retiredAttempts.has(id)) return;
     endedAttemptCovers.set(id, {
       cover: canonicalSpoken(cover),
@@ -120436,7 +120462,8 @@ function createCascadeLiveSession({
       turn: Number.isInteger(meta?.turn) ? meta.turn : null,
       step: Number.isInteger(meta?.step) ? meta.step : null,
       afterUserBoundary,
-      userSeq: Number.isInteger(userSeq) ? userSeq : null
+      userSeq: Number.isInteger(userSeq) ? userSeq : null,
+      unspoken: unspoken === true
     });
     if (endedAttemptCovers.size > 32) {
       const oldest = endedAttemptCovers.keys().next().value;
@@ -120756,7 +120783,8 @@ function createCascadeLiveSession({
           recordEndedAttemptCover(
             lastEndedAttempt.id,
             streamedCoverText || plainSpeakableText(lastStreamRaw),
-            lastEndedAttempt.meta
+            lastEndedAttempt.meta,
+            { unspoken: lastEndedAttempt.unspoken === true }
           );
         }
         replySilenced = false;
@@ -120792,7 +120820,8 @@ function createCascadeLiveSession({
           }
           return;
         }
-        if (!replySilenced && !awaitingNewAttempt && !turnTtsFailed && !muted && !suspendedByReadAloud && !recordingUtterance && activeReplyTurn && !SILENT_SENTINEL.test(lastStreamRaw)) {
+        const endedUnspoken = replySilenced || awaitingNewAttempt || turnTtsFailed || muted || suspendedByReadAloud || recordingUtterance || SILENT_SENTINEL.test(lastStreamRaw);
+        if (!endedUnspoken && activeReplyTurn) {
           const tail = splitter.flush();
           streamedCoverText = splitter.spokenSoFar();
           streamedCoverSeq = null;
@@ -120806,7 +120835,7 @@ function createCascadeLiveSession({
         streamInFlight = false;
         if (!recordingUtterance && (data.attemptId === void 0 || data.attemptId === activeAttemptId)) {
           if (activeAttemptId !== null) {
-            lastEndedAttempt = { id: activeAttemptId, meta: activeAttemptMeta };
+            lastEndedAttempt = { id: activeAttemptId, meta: activeAttemptMeta, unspoken: endedUnspoken };
           }
           activeAttemptId = null;
           activeAttemptMeta = { turn: null, step: null };
@@ -120827,7 +120856,8 @@ function createCascadeLiveSession({
           recordEndedAttemptCover(
             lastEndedAttempt.id,
             streamedCoverText || plainSpeakableText(lastStreamRaw),
-            lastEndedAttempt.meta
+            lastEndedAttempt.meta,
+            { unspoken: lastEndedAttempt.unspoken === true }
           );
         }
         replySilenced = false;
@@ -120896,12 +120926,16 @@ function createCascadeLiveSession({
             armZeroTextSilence(silencedAttemptId);
           }
         }
-        if (lastEndedAttempt !== null && streamedCoverText) {
+        if (lastEndedAttempt !== null && (streamedCoverText || lastEndedAttempt.unspoken)) {
           recordEndedAttemptCover(
             lastEndedAttempt.id,
             streamedCoverText,
             lastEndedAttempt.meta,
-            { afterUserBoundary: true, userSeq: Number.isInteger(data.item.seq) ? data.item.seq : lastUserMessageSeq }
+            {
+              afterUserBoundary: true,
+              userSeq: Number.isInteger(data.item.seq) ? data.item.seq : lastUserMessageSeq,
+              unspoken: lastEndedAttempt.unspoken === true
+            }
           );
         }
         lastEndedAttempt = null;
@@ -120971,10 +121005,25 @@ function createCascadeLiveSession({
       }
       if (matchedEndedId !== null) {
         const endedEntry = endedAttemptCovers.get(matchedEndedId);
+        if (endedEntry.unspoken) {
+          endedEntry.cover = "";
+          endedEntry.seq = msgSeq;
+          if (msgSeq !== null) silencedMessageSeq = msgSeq;
+          return;
+        }
         if (muted || suspendedByReadAloud || recordingUtterance || !text || SILENT_SENTINEL.test(text)) {
           if (endedEntry.seq === null || msgSeq === null || endedEntry.seq !== msgSeq) {
             endedAttemptCovers.delete(matchedEndedId);
           }
+          return;
+        }
+        const newerAttemptSpoke = activeReplyTurn || lastEndedAttempt !== null || Boolean(streamedCoverText);
+        const newerAttemptActive = activeReplyTurn || streamInFlight || activeAttemptId !== null;
+        if (newerAttemptSpoke) {
+          endedEntry.unspoken = true;
+          endedEntry.cover = "";
+          endedEntry.seq = msgSeq;
+          if (msgSeq !== null) silencedMessageSeq = msgSeq;
           return;
         }
         const cleanEnded = cleanPreview;
@@ -120999,15 +121048,17 @@ function createCascadeLiveSession({
         if (endedRemaining.length > 0) {
           const q2 = ensureQueue();
           if (q2) {
-            if (msgSeq !== null) activeMessageSeq = msgSeq;
             for (const sentence of endedRemaining) q2.enqueue(sentence);
-            const ownCycle = ++queueCycle;
-            void q2.finish().then((outcome) => {
-              if (!active || outcome === "aborted" || speechQueue !== q2 || ownCycle !== queueCycle || q2.isActive() || q2.isBusy()) return;
-              if (!recordingUtterance && (phase === "speaking" || phase === "thinking")) {
-                emitPhase(muted ? "muted" : getRunning?.() === true ? "thinking" : "listening");
-              }
-            });
+            if (!newerAttemptActive) {
+              if (msgSeq !== null) activeMessageSeq = msgSeq;
+              const ownCycle = ++queueCycle;
+              void q2.finish().then((outcome) => {
+                if (!active || outcome === "aborted" || speechQueue !== q2 || ownCycle !== queueCycle || q2.isActive() || q2.isBusy()) return;
+                if (!recordingUtterance && (phase === "speaking" || phase === "thinking")) {
+                  emitPhase(muted ? "muted" : getRunning?.() === true ? "thinking" : "listening");
+                }
+              });
+            }
           }
         }
         return;

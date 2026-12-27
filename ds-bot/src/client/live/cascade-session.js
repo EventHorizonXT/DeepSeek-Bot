@@ -112,7 +112,7 @@ export function createCascadeLiveSession({
   // Track already-spoken cover for normally-ended attempts whose settled message
   // hasn't arrived yet when a newer attempt or user turn starts: deduplicates
   // already-spoken text WITHOUT fully suppressing any unspoken tail.
-  const recordEndedAttemptCover = (id, cover = '', meta = null, { afterUserBoundary = false, userSeq = null } = {}) => {
+  const recordEndedAttemptCover = (id, cover = '', meta = null, { afterUserBoundary = false, userSeq = null, unspoken = false } = {}) => {
     if (id === null || id === undefined || retiredAttempts.has(id)) return
     endedAttemptCovers.set(id, {
       cover: canonicalSpoken(cover),
@@ -121,6 +121,7 @@ export function createCascadeLiveSession({
       step: Number.isInteger(meta?.step) ? meta.step : null,
       afterUserBoundary,
       userSeq: Number.isInteger(userSeq) ? userSeq : null,
+      unspoken: unspoken === true,
     })
     if (endedAttemptCovers.size > 32) {
       const oldest = endedAttemptCovers.keys().next().value
@@ -483,6 +484,7 @@ export function createCascadeLiveSession({
             lastEndedAttempt.id,
             streamedCoverText || plainSpeakableText(lastStreamRaw),
             lastEndedAttempt.meta,
+            { unspoken: lastEndedAttempt.unspoken === true },
           )
         }
         replySilenced = false
@@ -527,7 +529,8 @@ export function createCascadeLiveSession({
           // consumed silently instead of replaying from sentence 0.
           return
         }
-        if (!replySilenced && !awaitingNewAttempt && !turnTtsFailed && !muted && !suspendedByReadAloud && !recordingUtterance && activeReplyTurn && !SILENT_SENTINEL.test(lastStreamRaw)) {
+        const endedUnspoken = replySilenced || awaitingNewAttempt || turnTtsFailed || muted || suspendedByReadAloud || recordingUtterance || SILENT_SENTINEL.test(lastStreamRaw)
+        if (!endedUnspoken && activeReplyTurn) {
           const tail = splitter.flush()
           streamedCoverText = splitter.spokenSoFar()
           streamedCoverSeq = null
@@ -546,7 +549,7 @@ export function createCascadeLiveSession({
         // still retire the attempt by ID.
         if (!recordingUtterance && (data.attemptId === undefined || data.attemptId === activeAttemptId)) {
           if (activeAttemptId !== null) {
-            lastEndedAttempt = { id: activeAttemptId, meta: activeAttemptMeta }
+            lastEndedAttempt = { id: activeAttemptId, meta: activeAttemptMeta, unspoken: endedUnspoken }
           }
           activeAttemptId = null
           activeAttemptMeta = { turn: null, step: null }
@@ -578,6 +581,7 @@ export function createCascadeLiveSession({
             lastEndedAttempt.id,
             streamedCoverText || plainSpeakableText(lastStreamRaw),
             lastEndedAttempt.meta,
+            { unspoken: lastEndedAttempt.unspoken === true },
           )
         }
         replySilenced = false
@@ -654,12 +658,16 @@ export function createCascadeLiveSession({
             armZeroTextSilence(silencedAttemptId)
           }
         }
-        if (lastEndedAttempt !== null && streamedCoverText) {
+        if (lastEndedAttempt !== null && (streamedCoverText || lastEndedAttempt.unspoken)) {
           recordEndedAttemptCover(
             lastEndedAttempt.id,
             streamedCoverText,
             lastEndedAttempt.meta,
-            { afterUserBoundary: true, userSeq: Number.isInteger(data.item.seq) ? data.item.seq : lastUserMessageSeq },
+            {
+              afterUserBoundary: true,
+              userSeq: Number.isInteger(data.item.seq) ? data.item.seq : lastUserMessageSeq,
+              unspoken: lastEndedAttempt.unspoken === true,
+            },
           )
         }
         lastEndedAttempt = null
@@ -744,12 +752,30 @@ export function createCascadeLiveSession({
       if (matchedEndedId !== null) {
         // Late settled message for a normally-ended prior attempt (not silenced): deduplicate
         // against its recorded spoken cover and speak only any unspoken tail WITHOUT disturbing
-        // a newer active streaming attempt's splitter or cover state.
+        // a newer active streaming attempt's speechQueue, splitter, or cover state.
         const endedEntry = endedAttemptCovers.get(matchedEndedId)
+        if (endedEntry.unspoken) {
+          endedEntry.cover = ''
+          endedEntry.seq = msgSeq
+          if (msgSeq !== null) silencedMessageSeq = msgSeq
+          return
+        }
         if (muted || suspendedByReadAloud || recordingUtterance || !text || SILENT_SENTINEL.test(text)) {
           if (endedEntry.seq === null || msgSeq === null || endedEntry.seq !== msgSeq) {
             endedAttemptCovers.delete(matchedEndedId)
           }
+          return
+        }
+        const newerAttemptSpoke = activeReplyTurn || lastEndedAttempt !== null || Boolean(streamedCoverText)
+        const newerAttemptActive = activeReplyTurn || streamInFlight || activeAttemptId !== null
+        if (newerAttemptSpoke) {
+          // A newer attempt has already begun speaking into speechQueue (or already finished):
+          // consume this late settled message silently rather than splicing stale text behind
+          // the newer reply or mutating the newer reply's queue/cycle state.
+          endedEntry.unspoken = true
+          endedEntry.cover = ''
+          endedEntry.seq = msgSeq
+          if (msgSeq !== null) silencedMessageSeq = msgSeq
           return
         }
         const cleanEnded = cleanPreview
@@ -784,15 +810,20 @@ export function createCascadeLiveSession({
         if (endedRemaining.length > 0) {
           const q = ensureQueue()
           if (q) {
-            if (msgSeq !== null) activeMessageSeq = msgSeq
             for (const sentence of endedRemaining) q.enqueue(sentence)
-            const ownCycle = ++queueCycle
-            void q.finish().then((outcome) => {
-              if (!active || outcome === 'aborted' || speechQueue !== q || ownCycle !== queueCycle || q.isActive() || q.isBusy()) return
-              if (!recordingUtterance && (phase === 'speaking' || phase === 'thinking')) {
-                emitPhase(muted ? 'muted' : (getRunning?.() === true ? 'thinking' : 'listening'))
-              }
-            })
+            // When a newer attempt has already started (phase:'start') and may stream onto
+            // this shared speechQueue at any moment, do NOT overwrite activeMessageSeq, bump
+            // queueCycle, or call q.finish() (which marks ended=true on the shared queue).
+            if (!newerAttemptActive) {
+              if (msgSeq !== null) activeMessageSeq = msgSeq
+              const ownCycle = ++queueCycle
+              void q.finish().then((outcome) => {
+                if (!active || outcome === 'aborted' || speechQueue !== q || ownCycle !== queueCycle || q.isActive() || q.isBusy()) return
+                if (!recordingUtterance && (phase === 'speaking' || phase === 'thinking')) {
+                  emitPhase(muted ? 'muted' : (getRunning?.() === true ? 'thinking' : 'listening'))
+                }
+              })
+            }
           }
         }
         return

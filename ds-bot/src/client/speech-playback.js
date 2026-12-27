@@ -46,6 +46,9 @@ export function plainSpeakableText(text) {
   s = s.replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
   s = s.replace(/!\[[^\]\r\n]*(?:\](?:\([^)\r\n]*)?)?$/, '')
   s = s.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+  // Hold back unclosed trailing markdown link target mid-stream (`[label](url...`)
+  // so relative URLs containing dots/spaces never emit prematurely and replay on close.
+  s = s.replace(/\[[^\]\r\n]*\]\([^)\r\n]*$/, '')
   // Bare URLs
   s = s.replace(/https?:\/\/\S+/g, ' ')
   // Restore protected inline code spans & strip remaining backtick / formatting tokens
@@ -278,7 +281,7 @@ export function createSentenceSplitter({ limit = 800, minChars = 4 } = {}) {
       }
       const hasTrailingSpace = /\s$/.test(rawBuffer)
         || !rawBuffer.trimEnd().endsWith('.')
-        || /(?:```[^\r\n]*|(?:^|\r?\n)[ \t]*\|[^\r\n]*|!\[[^\]\r\n]*(?:\](?:\([^)\r\n]*)?)?)$/.test(rawBuffer)
+        || /(?:```[^\r\n]*|(?:^|\r?\n)[ \t]*\|[^\r\n]*|!?\[[^\]\r\n]*\]\([^)\r\n]*|!\[[^\]\r\n]*\]?)$/.test(rawBuffer)
       const all = extractComplete(clean, { hasTrailingSpace })
       const { fresh, nextBaseline } = diffChunks(baselineChunks, all)
       baselineChunks = nextBaseline

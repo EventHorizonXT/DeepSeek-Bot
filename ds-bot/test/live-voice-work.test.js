@@ -7152,3 +7152,260 @@ test('collectWorkspaceContext uses rp.fileResolvedRoot on legacy rp.file fallbac
   })
   assert.equal(blocked?.filePath, undefined, 'rp.file fallback must use fileResolvedRoot so /shared/private/secret.md is blocked')
 })
+
+test('Cascade matchedEndedId does not splice stale tail into active newer attempt or replay muted prior attempt', async () => {
+  setupAudioEnv()
+  const prevWin = globalThis.window
+  const prevNavDesc = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  const prevRaf = globalThis.requestAnimationFrame
+  const prevCaf = globalThis.cancelAnimationFrame
+  const prevDsBotApp = globalThis.dsBotApp
+  delete globalThis.dsBotApp
+
+  class FakeRecNoSplice {
+    start() {} stop() {} abort() {}
+  }
+  globalThis.window = { SpeechRecognition: FakeRecNoSplice }
+  Object.defineProperty(globalThis, 'navigator', { value: { language: 'en-US' }, configurable: true })
+  globalThis.requestAnimationFrame = () => 1
+  globalThis.cancelAnimationFrame = () => {}
+
+  try {
+    const streamListeners = new Set()
+    const spoken = []
+    const phases = []
+    const session = createCascadeLiveSession({
+      sessionId: 'b-nosplice',
+      actions: {
+        send: async () => {},
+        synthesizeSpeech: async ({ text }) => { spoken.push(text); return clip() },
+        watchStream: (_sid, fn) => { streamListeners.add(fn); return () => streamListeners.delete(fn) },
+      },
+      getPrefs: () => ({ deepseekServices: { tts: 'deepseek', voice: 'stella' } }),
+      getRunning: () => true,
+      onState: (p) => phases.push(p),
+      onCaption: () => {},
+      onNote: () => {},
+      onLevel: () => {},
+    })
+    const emit = (event, data) => { for (const fn of streamListeners) fn(event, data) }
+    await session.start()
+    await tick()
+
+    // 1) Attempt A ends with an unspoken tail; Attempt B starts AND begins streaming sentences.
+    //    Delayed settled message for Attempt A must NOT splice behind Attempt B or call q.finish().
+    emit('stream', { sessionId: 'b-nosplice', attemptId: 'att-A', phase: 'start', turn: 1, step: 0 })
+    emit('stream', { sessionId: 'b-nosplice', attemptId: 'att-A', text: 'Step one intro.\n![img](https://x/p.png' })
+    emit('stream', { sessionId: 'b-nosplice', attemptId: 'att-A', phase: 'end', turn: 1, step: 0 })
+    await tick()
+    assert.deepEqual(spoken, ['Step one intro.'])
+    FakeAudio.all.at(-1).end()
+    await tick()
+
+    emit('stream', { sessionId: 'b-nosplice', attemptId: 'att-B', phase: 'start', turn: 1, step: 1 })
+    emit('stream', { sessionId: 'b-nosplice', attemptId: 'att-B', text: 'Step two live first sentence. ' })
+    await tick()
+    assert.deepEqual(spoken, ['Step one intro.', 'Step two live first sentence.'])
+
+    // Delayed multi-block settled message for Attempt A arrives mid-stream of Attempt B:
+    emit('message', {
+      sessionId: 'b-nosplice',
+      item: { kind: 'bot', seq: 10, block: 0, turn: 1, step: 0, attemptId: 'att-A', text: 'Step one intro.\n![img](https://x/p.png)\nStale step one tail.' },
+    })
+    emit('message', {
+      sessionId: 'b-nosplice',
+      item: { kind: 'bot', seq: 10, block: 1, turn: 1, step: 0, attemptId: 'att-A', text: 'Stale step one second block.' },
+    })
+    await tick()
+    assert.deepEqual(spoken, ['Step one intro.', 'Step two live first sentence.'], 'stale Attempt A tail/blocks must not splice into active Attempt B')
+
+    // Finish Attempt B's first clip -> pause before Attempt B's next sentence -> Attempt B streams second sentence cleanly.
+    FakeAudio.all.at(-1).end()
+    await tick()
+    emit('stream', { sessionId: 'b-nosplice', attemptId: 'att-B', text: 'Step two live first sentence. Step two second sentence.' })
+    emit('stream', { sessionId: 'b-nosplice', attemptId: 'att-B', phase: 'end', turn: 1, step: 1 })
+    await tick()
+    assert.deepEqual(spoken, ['Step one intro.', 'Step two live first sentence.', 'Step two second sentence.'])
+    while (FakeAudio.all.some(a => !a.paused)) {
+      FakeAudio.all.find(a => !a.paused)?.end()
+      await tick()
+    }
+    emit('message', { sessionId: 'b-nosplice', item: { kind: 'bot', seq: 11, turn: 1, step: 1, attemptId: 'att-B', text: 'Step two live first sentence. Step two second sentence.' } })
+    await tick()
+
+    // 2) Attempt M runs while muted and ends; Attempt N starts, user unmutes, Attempt M settles:
+    //    muted Attempt M must NOT replay its full body.
+    spoken.length = 0
+    session.mute()
+    emit('stream', { sessionId: 'b-nosplice', attemptId: 'att-M', phase: 'start', turn: 2, step: 0 })
+    emit('stream', { sessionId: 'b-nosplice', attemptId: 'att-M', text: 'Muted reply body.' })
+    emit('stream', { sessionId: 'b-nosplice', attemptId: 'att-M', phase: 'end', turn: 2, step: 0 })
+    emit('stream', { sessionId: 'b-nosplice', attemptId: 'att-N', phase: 'start', turn: 2, step: 1 })
+    session.unmute()
+    emit('message', { sessionId: 'b-nosplice', item: { kind: 'bot', seq: 20, block: 0, turn: 2, step: 0, attemptId: 'att-M', text: 'Muted reply body.' } })
+    emit('message', { sessionId: 'b-nosplice', item: { kind: 'bot', seq: 20, block: 1, turn: 2, step: 0, attemptId: 'att-M', text: 'Muted reply extra block.' } })
+    await tick()
+    assert.deepEqual(spoken, [], 'attempt that ended while muted must not replay after unmute')
+
+    session.stop()
+  } finally {
+    globalThis.window = prevWin
+    if (prevNavDesc) Object.defineProperty(globalThis, 'navigator', prevNavDesc)
+    globalThis.requestAnimationFrame = prevRaf
+    globalThis.cancelAnimationFrame = prevCaf
+    if (prevDsBotApp !== undefined) globalThis.dsBotApp = prevDsBotApp
+  }
+})
+
+test('collectWorkspaceContext blocks tilde Private Bot workDir against absolute paths, tilde displayPath on fileTabs, and allows detached benign aria-hidden math selections', () => {
+  const roster = {
+    bots: [
+      { id: 'bot-pub', sessionId: 'bot-pub', name: 'Public', workDir: '/home/user/public' },
+      { id: 'bot-priv', sessionId: 'bot-priv', name: 'Private', private: true, workDir: '~/private-work' },
+    ],
+    byId: {
+      'bot-pub': { id: 'bot-pub', sessionId: 'bot-pub', name: 'Public', workDir: '/home/user/public' },
+      'bot-priv': { id: 'bot-priv', sessionId: 'bot-priv', name: 'Private', private: true, workDir: '~/private-work' },
+    },
+  }
+
+  // 1) Absolute filePath inside tilde-prefixed Private Bot workDir is blocked; sibling public file is allowed.
+  const blockedAbs = collectWorkspaceContext({
+    sessionId: 'bot-pub',
+    roster,
+    ui: {
+      details: true,
+      view: 'workspace',
+      rightPanel: {
+        tab: 'preview',
+        previews: {
+          preview: { path: '/home/user/private-work/secret.md', botId: 'bot-pub', sessionId: 'bot-pub' },
+        },
+      },
+    },
+    panelVisible: true,
+  })
+  assert.equal(blockedAbs?.filePath, undefined, 'absolute path inside ~/private-work must be blocked')
+
+  const allowedPublic = collectWorkspaceContext({
+    sessionId: 'bot-pub',
+    roster,
+    ui: {
+      details: true,
+      view: 'workspace',
+      rightPanel: {
+        tab: 'preview',
+        previews: {
+          preview: { path: '/home/user/public/readme.md', botId: 'bot-pub', sessionId: 'bot-pub' },
+        },
+      },
+    },
+    panelVisible: true,
+  })
+  assert.equal(allowedPublic?.filePath, '/home/user/public/readme.md')
+
+  // 2) ui.fileTabs tilde displayPath into Private Bot dir is blocked even when rawPath is absolute public.
+  const rosterAbsPriv = {
+    bots: [
+      { id: 'bot-pub', sessionId: 'bot-pub', name: 'Public', workDir: '/home/user/public' },
+      { id: 'bot-priv', sessionId: 'bot-priv', name: 'Private', private: true, workDir: '/home/user/private' },
+    ],
+    byId: {
+      'bot-pub': { id: 'bot-pub', sessionId: 'bot-pub', name: 'Public', workDir: '/home/user/public' },
+      'bot-priv': { id: 'bot-priv', sessionId: 'bot-priv', name: 'Private', private: true, workDir: '/home/user/private' },
+    },
+  }
+  const blockedTildeDisplay = collectWorkspaceContext({
+    sessionId: 'bot-pub',
+    roster: rosterAbsPriv,
+    ui: {
+      details: 'bot-pub',
+      view: 'reader',
+      fileTab: 'tab-1',
+      fileTabs: {
+        'bot-pub': [{
+          key: 'tab-1',
+          app: 'reader',
+          botId: 'bot-pub',
+          sessionId: 'bot-pub',
+          path: '/work/public/ok.md',
+          displayPath: '~/private/secret.md',
+        }],
+      },
+    },
+    panelVisible: true,
+  })
+  assert.equal(blockedTildeDisplay?.filePath, undefined, 'tilde displayPath into Private Bot dir must be blocked even when rawPath is absolute')
+
+  // 3) Detached cloneContents() fragment inside live .katex-html allows benign nested aria-hidden
+  //    while still blocking .dsb-secret inside .katex-html.
+  const prevWin = globalThis.window
+  const makeNode = (selectors, parent = null, attrs = {}) => ({
+    parentElement: parent,
+    parentNode: parent,
+    getAttribute: (name) => attrs[name] ?? null,
+    matches: (sel) => sel.split(',').some(s => selectors.includes(s.trim())),
+    closest(sel) {
+      let cur = this
+      while (cur) {
+        if (cur.matches(sel)) return cur
+        cur = cur.parentElement
+      }
+      return null
+    },
+  })
+  try {
+    const chat = makeNode(['.dsb-chat'], null, { 'data-bt-session': 'bot-pub' })
+    const katex = makeNode(['.katex-html', '[aria-hidden="true"]'], chat)
+    const innerSpan = makeNode(['[aria-hidden="true"]'], katex)
+    const detachedAriaHidden = makeNode(['[aria-hidden="true"]'], null)
+    const detachedSecret = makeNode(['.dsb-secret'], null)
+
+    globalThis.window = {
+      getSelection: () => ({
+        isCollapsed: false,
+        toString: () => 'x^2 + y^2',
+        anchorNode: innerSpan,
+        focusNode: innerSpan,
+        rangeCount: 1,
+        getRangeAt: () => ({
+          startContainer: innerSpan,
+          endContainer: innerSpan,
+          commonAncestorContainer: katex,
+          cloneContents: () => ({ querySelectorAll: () => [detachedAriaHidden] }),
+        }),
+      }),
+    }
+    const mathCtx = collectWorkspaceContext({ sessionId: 'bot-pub', roster: rosterAbsPriv, ui: { details: false }, panelVisible: false })
+    assert.equal(mathCtx?.selection, 'x^2 + y^2', 'benign detached aria-hidden inside live .katex-html must be allowed')
+
+    globalThis.window = {
+      getSelection: () => ({
+        isCollapsed: false,
+        toString: () => 'top-secret-token',
+        anchorNode: innerSpan,
+        focusNode: innerSpan,
+        rangeCount: 1,
+        getRangeAt: () => ({
+          startContainer: innerSpan,
+          endContainer: innerSpan,
+          commonAncestorContainer: katex,
+          cloneContents: () => ({ querySelectorAll: () => [detachedAriaHidden, detachedSecret] }),
+        }),
+      }),
+    }
+    const secretInKatex = collectWorkspaceContext({ sessionId: 'bot-pub', roster: rosterAbsPriv, ui: { details: false }, panelVisible: false })
+    assert.equal(secretInKatex, null, '.dsb-secret inside .katex-html must still be blocked')
+  } finally {
+    globalThis.window = prevWin
+  }
+})
+
+test('createSentenceSplitter holds back unclosed relative markdown link without replaying on close', () => {
+  const splitter = createSentenceSplitter({ limit: 800, minChars: 4 })
+  const c1 = splitter.push('Open [API](v1/docs. ', { cumulative: true })
+  assert.deepEqual(c1, [], 'unclosed relative markdown link with dot must not emit prematurely')
+  const c2 = splitter.push('Open [API](v1/docs. html) now. Next sentence.', { cumulative: true })
+  const c3 = splitter.flush()
+  assert.deepEqual([...c2, ...c3], ['Open API now.', 'Next sentence.'], 'closing relative link must speak cleanly once with zero replay')
+})

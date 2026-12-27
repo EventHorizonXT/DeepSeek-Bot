@@ -388,7 +388,8 @@ const isOtherPrivatePath = (filePath, root, roster, targetBotId) => {
   if (!filePath) return false
   const tilde = isTildePath(filePath)
   const tildeInfo = tilde ? normalizeTildeSuffix(filePath) : null
-  const knownHomes = tilde ? collectKnownHomeDirs(roster) : []
+  let knownHomesCache = null
+  const getKnownHomes = () => (knownHomesCache ??= collectKnownHomeDirs(roster))
   const resolved = tilde ? '' : resolveEntryPath(filePath, root)
   if (!tilde && !resolved) return false
   const isRelativeUnresolved = !tilde && !isAbsoluteNormPath(resolved)
@@ -404,13 +405,26 @@ const isOtherPrivatePath = (filePath, root, roster, targetBotId) => {
         if (!d) return true
         return f === d || f.startsWith(`${d}/`)
       }
-      const candidates = new Set(knownHomes)
+      const candidates = new Set(getKnownHomes())
       const dirHome = extractHomeDir(dir)
       if (dirHome) candidates.add(dirHome)
       if (candidates.size === 0) return true
       for (const home of candidates) {
         const expanded = tildeInfo.suffix ? `${home}/${tildeInfo.suffix}` : home
         if (isPathWithinDir(expanded, dir, null)) return true
+      }
+      return false
+    }
+    if (isTildePath(dir)) {
+      const dirInfo = normalizeTildeSuffix(dir)
+      if (dirInfo.escaped) return true
+      const candidates = new Set(getKnownHomes())
+      const fileHome = extractHomeDir(resolved)
+      if (fileHome) candidates.add(fileHome)
+      if (candidates.size === 0) return true
+      for (const home of candidates) {
+        const expandedDir = dirInfo.suffix ? `${home}/${dirInfo.suffix}` : home
+        if (isPathWithinDir(resolved, expandedDir, null)) return true
       }
       return false
     }
@@ -430,7 +444,7 @@ const isOtherPrivatePath = (filePath, root, roster, targetBotId) => {
     }
     // Fail closed for tilde paths when another protected entry exists without a
     // resolvable home directory (e.g. a private bot outside /Users or /home).
-    if (tilde && knownHomes.length === 0 && !extractHomeDir(entry.workDir)) return true
+    if (tilde && getKnownHomes().length === 0 && !extractHomeDir(entry.workDir)) return true
     return false
   }
   for (const bot of allRosterBots(roster)) {
@@ -591,7 +605,7 @@ export function collectWorkspaceContext({ ui, roster, sessionId, browserPages, p
         const rawNorm = normalizePathForCompare(rawPath)
         const displayNorm = normalizePathForCompare(displayPath)
         const tabPrivateLeak = isOtherPrivatePath(rawPath || filePath, tabRoot, roster, targetBotId)
-          || (displayPath && (!rawPath || !isAbsoluteNormPath(rawNorm) || isAbsoluteNormPath(displayNorm))
+          || (displayPath && (!rawPath || !isAbsoluteNormPath(rawNorm) || isAbsoluteNormPath(displayNorm) || isTildePath(displayPath))
             ? isOtherPrivatePath(displayPath, tabRoot, roster, targetBotId)
             : false)
         if (tabOwnerAllowed && !tabPrivateLeak) {
@@ -741,6 +755,7 @@ export function collectWorkspaceContext({ ui, roster, sessionId, browserPages, p
       if (!startEl || !endEl) return false
       if (!isAllowedPair(startEl, endEl, region)) return false
       if (commonEl && hasBlockedSelectionAncestor(commonEl)) return false
+      const commonInBenignAriaHidden = Boolean(commonEl && isBenignAriaHiddenNode(commonEl))
       if (commonEl && typeof commonEl.querySelectorAll === 'function') {
         const blockedNodes = commonEl.querySelectorAll(BLOCKED_SELECTION_SELECTOR)
         if (blockedNodes && blockedNodes.length > 0) {
@@ -759,13 +774,31 @@ export function collectWorkspaceContext({ ui, roster, sessionId, browserPages, p
       if (typeof range.cloneContents === 'function') {
         try {
           const frag = range.cloneContents()
+          const isAllowedFragNode = (node) => {
+            if (!node) return true
+            if (isBenignAriaHiddenNode(node)) return true
+            // When the live-DOM commonAncestor already sits inside a benign decorative
+            // wrapper (e.g. `.katex-html` or `svg`), the detached clone omits that outer
+            // wrapper; still reject any hard-blocked descendant (`.dsb-secret`, etc.).
+            if (
+              commonInBenignAriaHidden
+              && typeof node.closest === 'function'
+              && !node.closest(HARD_BLOCKED_SELECTION_SELECTOR)
+              && !(typeof node.matches === 'function' && node.matches(HARD_BLOCKED_SELECTION_SELECTOR))
+            ) {
+              return true
+            }
+            return false
+          }
           if (frag && typeof frag.querySelectorAll === 'function') {
             for (const node of frag.querySelectorAll(BLOCKED_SELECTION_SELECTOR)) {
-              if (!isBenignAriaHiddenNode(node)) return false
+              if (!isAllowedFragNode(node)) return false
             }
+          } else if (frag?.querySelector?.(HARD_BLOCKED_SELECTION_SELECTOR)) {
+            return false
           } else if (frag?.querySelector?.(BLOCKED_SELECTION_SELECTOR)) {
             const hit = frag.querySelector(BLOCKED_SELECTION_SELECTOR)
-            if (!isBenignAriaHiddenNode(hit)) return false
+            if (!isAllowedFragNode(hit)) return false
           }
         } catch {
           return false
