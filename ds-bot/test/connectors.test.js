@@ -231,6 +231,39 @@ test('a sign-in whose token is refused at once asks to sign in again', async (t)
   assert.equal((await rt.connectorsView()).connectors.find(row => row.id === 'github').state, 'needs-sign-in')
 })
 
+test('a device sign-in canceled before its code arrives stays canceled', async (t) => {
+  const realFetch = globalThis.fetch
+  t.after(() => { globalThis.fetch = realFetch })
+  const asked = Promise.withResolvers()
+  const gate = Promise.withResolvers()
+  globalThis.fetch = async () => {
+    asked.resolve()
+    await gate.promise
+    return answer(200, { device_code: 'DC', user_code: 'ABCD-1234', verification_uri: 'https://gh.test/login', interval: 5, expires_in: 600 })
+  }
+  const { ctx, home, rt } = setup({ github: { clientId: 'client', api: 'https://gh.test', endpoints: { deviceCode: 'https://gh.test/device', accessToken: 'https://gh.test/token' } } })
+  t.after(async () => { await ctx.dispose(); rmSync(home, { recursive: true, force: true, maxRetries: 5 }) })
+  await call(ctx, 'state', {})
+  const connect = call(ctx, 'connector-connect', { id: 'github' })
+  await asked.promise
+  await call(ctx, 'connector-cancel', { id: 'github' })
+  gate.resolve()
+  await connect
+  const row = (await rt.connectorsView()).connectors.find(entry => entry.id === 'github')
+  assert.equal(row.state, 'off')
+  assert.equal(row.pending, undefined)
+})
+
+test('the same key sent again clears an old refusal of a running connector', async (t) => {
+  const { ctx, home, rt, mounts } = setup()
+  t.after(async () => { await ctx.dispose(); rmSync(home, { recursive: true, force: true, maxRetries: 5 }) })
+  const connect = async () => (await call(ctx, 'connector-connect', { id: 'amap', key: 'good-key' })).value.connectors.find(row => row.id === 'amap').state
+  assert.equal(await connect(), 'ready')
+  rt.connectorsInternals.statuses.set('amap', { state: 'needs-sign-in', error: 'Sign in again', owner: 'refresh' })
+  assert.equal(await connect(), 'ready')
+  assert.equal(mounts.length, 1)
+})
+
 test('a new key replaces one that was refused and connects at once', async (t) => {
   let down = true
   const { ctx, home, mounts } = setup({ fail: () => down })

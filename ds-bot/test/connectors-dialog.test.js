@@ -20,7 +20,7 @@ const { createRoot } = requireReactPkg('react-dom/client')
 const { act, createElement: h } = React
 
 const { outputFiles } = await build({
-  stdin: { contents: "export { ConnectorTail } from './src/client/connectors.js'\nexport { ConnectorsPage } from './src/client/connectors-page.js'", resolveDir: PLUGIN },
+  stdin: { contents: "export { ConnectorTail } from './src/client/connectors.js'\nexport { ConnectorsPage } from './src/client/connectors-page.js'\nexport { InboxPane } from './src/client/inbox.js'", resolveDir: PLUGIN },
   bundle: true, format: 'cjs', platform: 'browser', write: false, logLevel: 'silent',
   external: ['react', 'react-dom', '@deepseek-ai/*'],
 })
@@ -166,4 +166,35 @@ test('a mailbox sign-in reopened while it waits comes back to its form when it f
   assert.equal(ui.step(), 'mail')
   await ui.click('Close')
   assert.equal(ui.$('.bt-app-status').textContent, 'Could not connect', 'the closed tile says it too')
+})
+
+test('a mailbox sign-in can be canceled while it waits', async (t) => {
+  const ui = mount(t)
+  const canceled = []
+  await ui.draw(h(ui.ConnectorsPage, { roster: { connectors: { connectors: [], mail: { accounts: [], google: true, pending: [{ kind: 'browser', url: 'https://accounts.test/login' }] } } }, actions: { connectorCancel: id => { canceled.push(id); return Promise.resolve() } } }))
+  await ui.click('Continue')
+  await ui.click('Cancel')
+  assert.deepEqual(canceled, ['mail'])
+})
+
+test('connecting from the inbox keeps the dialog after the card has gone', async (t) => {
+  const ui = mount(t)
+  const app = { id: 'context7', name: 'Context7', category: 'docs', about: '', auth: { kind: 'none' }, offFor: [], tools: 0, state: 'off' }
+  const bot = { id: 'b1', name: 'Chief', sessionId: 's1' }
+  const item = { id: 'connector:r1', kind: 'connector', group: 'decide', botId: 'b1', ref: 'r1', at: 1 }
+  const draw = (state, items) => ui.draw(h(ui.InboxPane, { paneLeft: 0, actions: { connectorConnect: () => Promise.resolve({ connectors: [] }) }, roster: {
+    bots: [bot], byId: { b1: bot }, rooms: [], roomsById: {}, inbox: { count: items.length, counts: {}, items },
+    connectors: { connectors: [{ ...app, state }], mail: { accounts: [] } },
+    connectorRequests: { b1: [{ id: 'r1', connectorId: 'context7', name: 'Context7', purpose: '', status: items.length ? 'pending' : 'connected', sessionId: 's1' }] },
+  } }))
+  await draw('connecting', [item])
+  await ui.click('Connect')
+  assert.equal(ui.step(), 'busy')
+  await draw('ready', [])
+  await wait(1000)
+  assert.equal(ui.$('.bt-connector-card') === null, true, 'the card has left')
+  assert.equal(ui.step(), 'done')
+  await wait(900) // act draws once it ends: the dialog starts leaving here,
+  await wait(300) // and is gone here.
+  assert.equal(ui.step(), null)
 })

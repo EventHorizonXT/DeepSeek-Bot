@@ -1650,6 +1650,13 @@ export function install(rt, host) {
             closeConnection: true,
           })
           rt.warn('ds-bot: mail Google sign-in failed: %s', url.searchParams.get('error') ?? 'no code')
+          // Google's own answer ends the attempt; anything else that calls this address does not.
+          if (url.searchParams.get('error') && url.searchParams.get('state') === pending.state && googlePendings.get(address) === pending) {
+            if (url.searchParams.get('error') !== 'access_denied') googleResult.set('state', 'failed')
+            clearTimeout(pending.timer)
+            googlePendings.delete(address)
+            closeGoogleListener(pending.listener, { response: res })
+          }
           return
         }
         sendOAuthCallbackPage(res, {
@@ -1899,6 +1906,9 @@ export function install(rt, host) {
   return {
     hasAccounts,
     mailView,
+    cancelSignIn() {
+      for (const key of [...googlePendings.keys()]) dropGooglePending(key)
+    },
     searchUnread,
     connect,
     async endpoint(name, body) {

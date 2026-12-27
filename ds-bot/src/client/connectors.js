@@ -913,6 +913,8 @@ export function mailboxOf(mail) {
   }
 }
 
+export const connectAppsOf = roster => [mailboxOf(roster?.connectors?.mail), ...(roster?.connectors?.connectors ?? []).filter(entry => entry.id !== 'mail')]
+
 const isAllowlisted = app => Boolean(app.auth?.allowlist && !app.auth.client?.id)
 
 // What has to be filled in before this app can connect, or null when a click is enough.
@@ -1058,9 +1060,9 @@ function ConnectSteps({ flow, app, leaving, mail, actions, run, onStart, onForm,
     content = [
       pasting ? h(PasteAddress, { key: 'paste', app, actions, run }) : null,
       wide(t('Open again'), () => openPage(app.pending.url)),
-      own ? h('div', { key: 'links', className: 'bt-cx-links' },
-        pasting ? null : quiet(t('Did not come back here?'), () => setPasting(true)),
-        quiet(t('Cancel'), onCancel)) : null,
+      h('div', { key: 'links', className: 'bt-cx-links' },
+        pasting || !own ? null : quiet(t('Did not come back here?'), () => setPasting(true)),
+        quiet(t('Cancel'), onCancel)),
     ]
   } else if (step === 'device') {
     content = h(DeviceCode, { app, links: [
@@ -1176,9 +1178,9 @@ function SettledConnector({ bot, request }) {
 }
 
 // Outlives the card's change from pending to settled, so the dialog can say it is done.
-export function ConnectorRequest({ sessionId, bot, request, roster, actions, inline = false, hidden = false, onOpen = null }) {
+function ConnectorRequest({ sessionId, bot, request, roster, actions, inline = false, hidden = false, onOpen = null }) {
   const mail = roster?.connectors?.mail ?? null
-  const apps = [mailboxOf(mail), ...(roster?.connectors?.connectors ?? []).filter(entry => entry.id !== 'mail')]
+  const apps = connectAppsOf(roster)
   const { start, dialog, open } = useConnect({ apps, mail, actions, readOnly: Boolean(roster?.readOnly) })
   const app = apps.find(entry => entry.id === request.connectorId)
   useEffect(() => { onOpen?.(open) }, [open])

@@ -409,10 +409,12 @@ export function install(rt) {
 
   // What a mount was started with, to tell whether a newer credential was saved since.
   const credentialKey = id => JSON.stringify(credentialOf(id) ?? null)
+  // Taken before a credential is saved: what it finds belongs to the old one.
+  const snapshot = id => ({ mount: mounts.get(id), status: statuses.get(id) })
   // The state between a finished sign-in and its loaded tools.
-  const loading = (id) => {
+  const loading = (id, before) => {
     const status = statuses.get(id)
-    if (status?.owner === 'refresh') return status
+    if (status?.owner === 'refresh' && status !== before.status) return status
     const mount = mounts.get(id)
     const loaded = mount?.fiber !== undefined && mount.connecting !== true && mount.credential === credentialKey(id)
     return loaded ? undefined : { state: 'connecting', owner: 'mount' }
@@ -689,16 +691,17 @@ export function install(rt) {
   })
 
   // After a credential was saved. Saving one already starts the connector, so a mount that
-  // began with this credential stays; one from before it starts over. `before` is the mount
-  // from before the save: the same credential sent again retries what had failed.
+  // began with this credential stays; one from before it starts over. `before` is the
+  // snapshot from before the save: the same credential sent again retries what had failed.
   const startWithCredential = (id, before) => enqueue(async () => {
     if (stopped || id === 'mail' || id === 'x') return
     await resolveConnectorSecrets(id)
     const mount = mounts.get(id)
     const running = mount?.fiber !== undefined && mount.connecting !== true
-    if (mount?.credential !== credentialKey(id) || (mount === before && !running)) return void await restartMount(id)
-    // A refused refresh or a newer sign-in keeps its own state.
-    if (statuses.get(id)?.owner === 'mount') statuses.delete(id)
+    if (mount?.credential !== credentialKey(id) || (mount === before.mount && !running)) return void await restartMount(id)
+    // A newer sign-in, or a refresh this credential was refused for, keeps its own state.
+    const status = statuses.get(id)
+    if (status?.owner === 'mount' || status === before.status) statuses.delete(id)
   })
 
   function remount(id, shouldRetry) {
@@ -1120,7 +1123,7 @@ export function install(rt) {
         issuer: typeof pending.discovery.metadata?.issuer === 'string' ? pending.discovery.metadata.issuer : undefined,
         tokenEndpointOrigin: oauth.tokenEndpointOrigin(pending.discovery.authorizationServerUrl, pending.discovery.metadata),
       } : undefined)
-      const before = mounts.get(id)
+      const before = snapshot(id)
       const committed = await finishTokens(id, entry, tokens, {
         oauth: oauthPin,
         client: pending.pendingClient,
@@ -1130,7 +1133,7 @@ export function install(rt) {
       if (!committed) return
       // Stays "connecting" until the tools are loaded: an open window is told at once, and
       // would see the state from before this sign-in for a moment.
-      await endPending(id, loading(id), pending, { response: result.response })
+      await endPending(id, loading(id, before), pending, { response: result.response })
       await startWithCredential(id, before)
     } catch (error) {
       const said = plainReason(entryFor(id), error)
@@ -1139,10 +1142,10 @@ export function install(rt) {
     }
   }
 
-  async function startDeviceFlow(id, entry, pending) {
+  async function startDeviceFlow(id, entry, pending, expectedPending) {
     const clientId = entry.auth.client.id
     const device = await oauth.deviceBegin(clientId, (entry.auth.scopes ?? []).join(' '), { endpoints: rt.config.github?.endpoints })
-    if (stopped) return
+    if (stopped || pendings.get(id) !== expectedPending) return
     const poll = async () => {
       const current = pendings.get(id)
       if (current === undefined || current.kind !== 'device' || stopped) return
@@ -1150,13 +1153,13 @@ export function install(rt) {
       try {
         const step = await oauth.devicePoll(clientId, current.device, { endpoints: rt.config.github?.endpoints })
         if (step.state === 'done') {
-          const before = mounts.get(id)
+          const before = snapshot(id)
           const committed = await finishTokens(id, entry, { access_token: step.token }, {
             canCommit: () => !stopped && pendings.get(id) === current,
             onCommitStart: () => { current.committing = true },
           })
           if (!committed) { await endPending(id, undefined, current); return }
-          await endPending(id, loading(id), current)
+          await endPending(id, loading(id, before), current)
           await startWithCredential(id, before)
           return
         }
@@ -1200,7 +1203,7 @@ export function install(rt) {
     try {
       // GitHub's own flow: device code through github.com, no discovery.
       if (entry.auth.client?.deviceFlow === true) {
-        await startDeviceFlow(id, entry, { previousStatus })
+        await startDeviceFlow(id, entry, { previousStatus }, marker)
         return
       }
       const remote = entry.remote?.url
@@ -1809,7 +1812,7 @@ export function install(rt) {
         await xApi.connect(body)
         return connectorsView()
       }
-      const before = mounts.get(entry.id)
+      const before = snapshot(entry.id)
       if (entry.auth.kind === 'none') {
         await saveState(entry.id, { connectedAt: Date.now() })
         await startWithCredential(entry.id, before)
@@ -1907,6 +1910,10 @@ export function install(rt) {
       retries.delete(entry.id)
       if (entry.id === 'x') {
         await xApi.cancel()
+        return connectorsView()
+      }
+      if (entry.id === 'mail') {
+        mailApi.cancelSignIn()
         return connectorsView()
       }
       const previous = pendings.get(entry.id)?.previousStatus

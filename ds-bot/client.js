@@ -80303,6 +80303,7 @@ function mailboxOf(mail) {
     ...accounts.length === 0 && pending.length > 0 ? { pending: { kind: "browser", url: pending.at(-1).url } } : {}
   };
 }
+var connectAppsOf = (roster) => [mailboxOf(roster?.connectors?.mail), ...(roster?.connectors?.connectors ?? []).filter((entry) => entry.id !== "mail")];
 var isAllowlisted = (app) => Boolean(app.auth?.allowlist && !app.auth.client?.id);
 function formOf(app) {
   const auth = app.auth ?? {};
@@ -80439,12 +80440,12 @@ function ConnectSteps({ flow, app, leaving, mail, actions, run: run2, onStart, o
     content = [
       pasting ? (0, import_react64.createElement)(PasteAddress, { key: "paste", app, actions, run: run2 }) : null,
       wide(t("Open again"), () => openPage(app.pending.url)),
-      own ? (0, import_react64.createElement)(
+      (0, import_react64.createElement)(
         "div",
         { key: "links", className: "bt-cx-links" },
-        pasting ? null : quiet2(t("Did not come back here?"), () => setPasting(true)),
+        pasting || !own ? null : quiet2(t("Did not come back here?"), () => setPasting(true)),
         quiet2(t("Cancel"), onCancel)
-      ) : null
+      )
     ];
   } else if (step === "device") {
     content = (0, import_react64.createElement)(DeviceCode, { app, links: [
@@ -80584,7 +80585,7 @@ function SettledConnector({ bot, request: request2 }) {
 }
 function ConnectorRequest({ sessionId, bot, request: request2, roster, actions, inline = false, hidden = false, onOpen = null }) {
   const mail = roster?.connectors?.mail ?? null;
-  const apps = [mailboxOf(mail), ...(roster?.connectors?.connectors ?? []).filter((entry) => entry.id !== "mail")];
+  const apps = connectAppsOf(roster);
   const { start, dialog, open } = useConnect({ apps, mail, actions, readOnly: Boolean(roster?.readOnly) });
   const app = apps.find((entry) => entry.id === request2.connectorId);
   (0, import_react64.useEffect)(() => {
@@ -126914,7 +126915,7 @@ function ItemBody({ item, bot, payload, locked, summary, roster, actions, hooks,
     case "secret":
       return payload && bot ? (0, import_react141.createElement)(SecretCard, { sessionId: payload.sessionId ?? currentPart(bot), bot, request: payload, roster, actions, inline: true }) : openFallback();
     case "connector":
-      return payload && bot ? (0, import_react141.createElement)(ConnectorRequest, { sessionId: payload.sessionId ?? currentPart(bot), bot, request: payload, roster, actions, inline: true }) : openFallback();
+      return payload && bot ? (0, import_react141.createElement)(ConnectorCard, { sessionId: payload.sessionId ?? currentPart(bot), bot, request: payload, actions, inline: true, onConnect: hooks.connect(payload.connectorId) }) : openFallback();
     case "mail":
       return payload && bot ? (0, import_react141.createElement)(MailSendCard, { sessionId: payload.sessionId ?? currentPart(bot), bot, request: payload, roster, actions, inline: true }) : openFallback();
     case "handoff":
@@ -127264,7 +127265,13 @@ function InboxPane({ paneLeft, modal, roster, actions, useSessions, useWork, use
   const asks = (useComputer ?? useNothing)((computer) => computer?.asks) ?? {};
   const computerHolds = (useComputer ?? useNothing)((computer) => computer?.holds) ?? {};
   const browserHolds = (useBrowserHolds ?? useNothing)((holds) => holds) ?? {};
-  const hooks = { approvals, asks, computerHolds, browserHolds, browser: { useBrowserTabs, useBrowserPages } };
+  const apps = connectAppsOf(roster);
+  const { start: startConnect, dialog: connectDialog } = useConnect({ apps, mail: roster?.connectors?.mail ?? null, actions, readOnly: Boolean(roster?.readOnly) });
+  const connect = (id) => {
+    const app = apps.find((entry) => entry.id === id);
+    return app ? () => startConnect(app) : null;
+  };
+  const hooks = { approvals, asks, computerHolds, browserHolds, connect, browser: { useBrowserTabs, useBrowserPages } };
   const visible = [...items, ...[...gone.values()].map((entry) => entry.item)].filter((item, index, all) => all.findIndex((other) => other.id === item.id) === index);
   const rawSources = [];
   for (const item of visible) {
@@ -127618,7 +127625,8 @@ function InboxPane({ paneLeft, modal, roster, actions, useSessions, useWork, use
           )))
         )
       )
-    )
+    ),
+    connectDialog
   );
 }
 var INBOX_CSS = `

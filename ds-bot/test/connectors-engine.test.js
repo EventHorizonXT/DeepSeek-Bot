@@ -2550,9 +2550,19 @@ test('Google loopback catches a rejected sign-in callback instead of an unhandle
   await new Promise(resolve => setImmediate(resolve))
   assert.ok((await rt.diagnostics.entries()).some(row => /mail Google sign-in failed/.test(row.text)))
 
+  // Denied at Google: the attempt is over at once, and so is one the user cancels here.
+  const again = async () => (await rt.connectorEndpoint('mail-account-add', { address: addressAt('gmail.com'), google: true })).pending[0].url
+  const pendingNow = async () => (await rt.connectorsView()).mail.pending
+  await fetch(`${callback}?error=access_denied&state=other`)
+  assert.equal((await pendingNow()).length, 1, 'only an answer to this attempt ends it')
+  await fetch(`${callback}?error=access_denied&state=${new URL(view.pending[0].url).searchParams.get('state')}`)
+  assert.equal(await pendingNow(), undefined)
+  await again()
+  await rt.connectorEndpoint('connector-cancel', { id: 'mail' })
+  assert.equal(await pendingNow(), undefined)
   // Google said yes, but the token request fails: the mailbox says so instead of going blank.
-  const url = new URL(view.pending[0].url)
-  await fetch(`${callback}?code=C&state=${url.searchParams.get('state')}`)
+  const url = new URL(await again())
+  await fetch(`${url.searchParams.get('redirect_uri')}?code=C&state=${url.searchParams.get('state')}`)
   let mail
   for (let i = 0; i < 200 && !mail?.error; i++) {
     mail = (await rt.connectorsView()).mail
