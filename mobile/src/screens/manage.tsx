@@ -294,7 +294,7 @@ function BotCapabilities({ bot, team, run }: { bot: Bot; team: TeamState | null;
 export function BotEdit({ route, navigation }: any) {
   const { p, dark } = useTheme()
   const { team } = useTeam()
-  const { run, error } = useWrite(navigation)
+  const { run, once, error, busy } = useWrite(navigation)
   const [photoError, setPhotoError] = useState('')
   const open = useOpenWhenListed(navigation)
   // What is still being typed goes with the Bot, not after it.
@@ -358,7 +358,7 @@ export function BotEdit({ route, navigation }: any) {
         </Section>
         <BotCapabilities bot={bot} team={team} run={run} />
         <Section>
-          {bot.private === true ? null : <Row action label={t('Duplicate')} hint={t('A copy with the same job and model, and fresh memory.')} onPress={() => void run('duplicate-bot', { id: bot.id }, value => open({ kind: 'bot', id: (value as Bot).id }))} />}
+          {bot.private === true ? null : <Row action disabled={busy} label={t('Duplicate')} hint={t('A copy with the same job and model, and fresh memory.')} onPress={() => void once('duplicate-bot', { id: bot.id }, value => open({ kind: 'bot', id: (value as Bot).id }))} />}
           <Row danger label={t('Delete Bot')} onPress={() => confirmDanger(t('Delete {name}?', { name: bot.name }), t('Delete Bot'), remove)} />
         </Section>
       </PageScroll>

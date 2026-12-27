@@ -59,8 +59,7 @@ export function Providers({ navigation }: any) {
       (f: { message?: string }) => { setLoadError(f?.message ?? String(f)) },
     ).finally(() => setLoading(false))
   }
-  useEffect(() => { load() }, [])
-  useEffect(() => { if (online && view === null) load() }, [online])
+  useEffect(() => { if (view === null) load() }, [online])
   const apply = (task: Promise<unknown>, after?: () => void) => task.then(() => { setError(null); after?.() }, (f: { code?: string; message?: string }) => { if (f?.code !== 'unlock/canceled') setError(f?.message ?? String(f)) })
   const saveKey = (id: string) => { if (key === '') return; const next = key; setKey(''); void apply(call('provider-key', { provider: id, value: next }), () => { setSaved(id); load() }) }
   const typed = draft.typed.split(/[\s,]+/).map(s => s.trim()).filter(Boolean)
@@ -141,7 +140,7 @@ export function Providers({ navigation }: any) {
         {adding ? (
           <Section label={t('Add a provider')}>
             <View style={styles.control}>
-              <Segmented value={mode} onPick={setMode} options={[{ id: 'known', label: t('Known provider') }, { id: 'custom', label: t('Custom API') }]} />
+              <Segmented value={mode} onPick={next => { if (next === mode) return; setMode(next); setDraft(d => ({ ...d, provider: '' })) }} options={[{ id: 'known', label: t('Known provider') }, { id: 'custom', label: t('Custom API') }]} />
             </View>
             {mode === 'known' ? (
               <Fragment key="known">
