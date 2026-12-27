@@ -53370,7 +53370,7 @@ function createSentenceSplitter({ limit = 800, minChars = 4 } = {}) {
   let lastClean = "";
   const normChunk = (chunk) => String(chunk ?? "").replace(/[[\]()!|`*_~]+/g, "").replace(/\s+/g, " ").trim();
   const diffChunks = (baseline, all) => {
-    if (all.length === 0) return { fresh: [], nextBaseline: [] };
+    if (all.length === 0) return { fresh: [], nextBaseline: baseline };
     const fresh = [];
     let b2 = 0;
     let a = 0;
@@ -53451,10 +53451,7 @@ function createSentenceSplitter({ limit = 800, minChars = 4 } = {}) {
       rawBuffer = cumulative ? String(raw ?? "") : `${rawBuffer}${String(raw ?? "")}`;
       const clean = plainSpeakableText(rawBuffer);
       lastClean = clean;
-      if (!clean) {
-        baselineChunks = [];
-        return [];
-      }
+      if (!clean) return [];
       const hasTrailingSpace = /\s$/.test(rawBuffer) || !rawBuffer.trimEnd().endsWith(".") || /(?:```[^\r\n]*|(?:^|\r?\n)[ \t]*\|[^\r\n]*|!?\[[^\]\r\n]*\]\([^)\r\n]*|!\[[^\]\r\n]*\]?)$/.test(rawBuffer);
       const all = extractComplete(clean, { hasTrailingSpace });
       const { fresh, nextBaseline } = diffChunks(baselineChunks, all);
@@ -53465,10 +53462,7 @@ function createSentenceSplitter({ limit = 800, minChars = 4 } = {}) {
       if (finalRaw !== void 0) rawBuffer = String(finalRaw);
       const clean = finalRaw !== void 0 ? plainSpeakableText(rawBuffer) : lastClean;
       lastClean = clean;
-      if (!clean) {
-        baselineChunks = [];
-        return [];
-      }
+      if (!clean) return [];
       const all = splitSpeech(clean, limit);
       const { fresh, nextBaseline } = diffChunks(baselineChunks, all);
       baselineChunks = nextBaseline;
@@ -121733,6 +121727,16 @@ function createCascadeLiveSession({
     }, ZERO_TEXT_SETTLE_GRACE_MS);
     zeroTextGraceTimer?.unref?.();
   };
+  const armCoverlessGraceIfIdle = () => {
+    if (!active || getRunning?.() === true || streamInFlight || recordingUtterance || speechQueue?.isBusy?.() === true) return;
+    if (!replySilenced && !pendingZeroTextSilence) return;
+    const hasSilencedCover = Boolean(
+      silencedCoverText || silencedAttemptId !== null && retiredAttempts.get(silencedAttemptId)?.cover
+    );
+    if (!hasSilencedCover && zeroTextGraceTimer === null) {
+      scheduleZeroTextGrace();
+    }
+  };
   const armZeroTextSilence = (attemptId) => {
     const meta = attemptId !== null && attemptId !== void 0 ? retiredAttempts.get(attemptId) : null;
     pendingZeroTextSilence = true;
@@ -121942,6 +121946,7 @@ function createCascadeLiveSession({
             emitPhase(muted ? "muted" : getRunning?.() === true ? "thinking" : "listening");
           }
           flushAnnouncement();
+          armCoverlessGraceIfIdle();
         }
       }
     });
@@ -121976,9 +121981,11 @@ function createCascadeLiveSession({
         emitPhase(muted ? "muted" : getRunning?.() === true ? "thinking" : "listening");
         flushAnnouncement();
       }
+      armCoverlessGraceIfIdle();
       return;
     }
-    const priorInFlight = streamInFlight || activeReplyTurn || replySilenced;
+    const running = getRunning?.() === true;
+    const priorInFlight = streamInFlight || activeReplyTurn || running && replySilenced;
     const hadZeroTextSilence = pendingZeroTextSilence;
     const priorZeroTextMeta = pendingZeroTextMeta;
     const priorSilencedId = silencedAttemptId;
@@ -122011,14 +122018,14 @@ function createCascadeLiveSession({
     } else {
       replySilenced = false;
       const hadUnsettledAttempt = activeAttemptId !== null || lastEndedAttempt !== null || Boolean(priorCover);
-      silencedAttemptId = hadUnsettledAttempt ? priorAttempt : hadZeroTextSilence ? priorSilencedId : null;
+      silencedAttemptId = hadUnsettledAttempt ? priorAttempt : running && hadZeroTextSilence ? priorSilencedId : null;
       if (hadUnsettledAttempt) retireAttempt(priorAttempt, priorCover, priorMeta);
       silencedCoverText = priorCover;
-      if (hadZeroTextSilence && !hadUnsettledAttempt) {
+      if (running && hadZeroTextSilence && !hadUnsettledAttempt) {
         pendingZeroTextSilence = true;
         pendingZeroTextMeta = priorZeroTextMeta;
         expectingSteerUserMessage = true;
-      } else if (hadUnsettledAttempt && !priorCover) {
+      } else if (running && hadUnsettledAttempt && !priorCover) {
         armZeroTextSilence(priorAttempt);
         expectingSteerUserMessage = true;
       } else {
@@ -122034,9 +122041,8 @@ function createCascadeLiveSession({
       earlySettledEnd = 0;
       earlySettledSeq = null;
     }
-    sawRunning = getRunning?.() === true;
+    sawRunning = running;
     if (!recordingUtterance) emitPhase("thinking");
-    const running = getRunning?.() === true;
     const liveContext = buildLiveContextPayload({
       attachWorkspace: getAttachWorkspace?.() === true,
       workspace: getAttachWorkspace?.() === true ? getWorkspaceContext?.() : null
@@ -122738,6 +122744,7 @@ function createCascadeLiveSession({
       if (active && own === turnGen && !recordingUtterance) {
         emitPhase(muted ? "muted" : getRunning?.() === true ? "thinking" : "listening");
         flushAnnouncement();
+        armCoverlessGraceIfIdle();
       }
       return;
     }
@@ -122757,6 +122764,7 @@ function createCascadeLiveSession({
         } else if (!recordingUtterance && activeTranscribes.size <= 1) {
           emitPhase(muted ? "muted" : getRunning?.() === true ? "thinking" : "listening");
           flushAnnouncement();
+          armCoverlessGraceIfIdle();
         }
       } catch (error) {
         if (!active || own !== turnGen || ctl.signal.aborted) return;
@@ -122765,6 +122773,7 @@ function createCascadeLiveSession({
         if (!recordingUtterance && activeTranscribes.size <= 1) {
           emitPhase(muted ? "muted" : getRunning?.() === true ? "thinking" : "listening");
           flushAnnouncement();
+          armCoverlessGraceIfIdle();
         }
       } finally {
         activeTranscribes.delete(ctl);
@@ -123037,14 +123046,7 @@ function createCascadeLiveSession({
         }
         flushAnnouncement();
       }
-      if (!streamInFlight && !recordingUtterance && !queueBusy && (replySilenced || pendingZeroTextSilence)) {
-        const hasSilencedCover = Boolean(
-          silencedCoverText || silencedAttemptId !== null && retiredAttempts.get(silencedAttemptId)?.cover
-        );
-        if (!hasSilencedCover && zeroTextGraceTimer === null) {
-          scheduleZeroTextGrace();
-        }
-      }
+      armCoverlessGraceIfIdle();
       sawRunning = false;
     },
     mute() {

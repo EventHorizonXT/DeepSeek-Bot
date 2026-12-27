@@ -112,6 +112,17 @@ export function createCascadeLiveSession({
     }, ZERO_TEXT_SETTLE_GRACE_MS)
     zeroTextGraceTimer?.unref?.()
   }
+  const armCoverlessGraceIfIdle = () => {
+    if (!active || getRunning?.() === true || streamInFlight || recordingUtterance || speechQueue?.isBusy?.() === true) return
+    if (!replySilenced && !pendingZeroTextSilence) return
+    const hasSilencedCover = Boolean(
+      silencedCoverText
+      || (silencedAttemptId !== null && retiredAttempts.get(silencedAttemptId)?.cover),
+    )
+    if (!hasSilencedCover && zeroTextGraceTimer === null) {
+      scheduleZeroTextGrace()
+    }
+  }
   const armZeroTextSilence = (attemptId) => {
     const meta = attemptId !== null && attemptId !== undefined ? retiredAttempts.get(attemptId) : null
     pendingZeroTextSilence = true
@@ -333,6 +344,7 @@ export function createCascadeLiveSession({
             emitPhase(muted ? 'muted' : (getRunning?.() === true ? 'thinking' : 'listening'))
           }
           flushAnnouncement()
+          armCoverlessGraceIfIdle()
         }
       },
     })
@@ -378,13 +390,16 @@ export function createCascadeLiveSession({
         emitPhase(muted ? 'muted' : (getRunning?.() === true ? 'thinking' : 'listening'))
         flushAnnouncement()
       }
+      armCoverlessGraceIfIdle()
       return
     }
+    const running = getRunning?.() === true
     // Always silence any queued pre-steer TTS before submitting the new spoken turn
     // so old sentences never interleave with the steered reply. Only expect an
     // unsettled Turn 1 reply to drop when an assistant stream is actually in flight
-    // (not merely when tools are running with no open assistant stream).
-    const priorInFlight = streamInFlight || activeReplyTurn || replySilenced
+    // (or mid-work steer while `running === true`); a brand-new post-idle turn must
+    // not inherit dead coverless zero-text grace debt as a steer.
+    const priorInFlight = streamInFlight || activeReplyTurn || (running && replySilenced)
     const hadZeroTextSilence = pendingZeroTextSilence
     const priorZeroTextMeta = pendingZeroTextMeta
     const priorSilencedId = silencedAttemptId
@@ -417,17 +432,19 @@ export function createCascadeLiveSession({
     } else {
       replySilenced = false
       const hadUnsettledAttempt = activeAttemptId !== null || lastEndedAttempt !== null || Boolean(priorCover)
-      silencedAttemptId = hadUnsettledAttempt ? priorAttempt : (hadZeroTextSilence ? priorSilencedId : null)
+      silencedAttemptId = hadUnsettledAttempt ? priorAttempt : (running && hadZeroTextSilence ? priorSilencedId : null)
       if (hadUnsettledAttempt) retireAttempt(priorAttempt, priorCover, priorMeta)
       silencedCoverText = priorCover
-      // Preserve an already-armed zero-text silence debt (from an interrupted zero-text
-      // attempt whose phase:'end' already ran before submitSpoken), or arm one when a
-      // zero-text attempt ended cleanly right before speech submission without settling.
-      if (hadZeroTextSilence && !hadUnsettledAttempt) {
+      // Preserve an already-armed zero-text silence debt (or arm one for an unsettled
+      // zero-text attempt) ONLY for mid-work steers (`running === true`); on a brand-new
+      // post-idle turn (`!running`), clear coverless grace debt so the new turn's reply
+      // cannot be swallowed (late settled messages from retired attempts remain blocked
+      // by `retiredAttempts` and `msgSeq < lastUserMessageSeq`).
+      if (running && hadZeroTextSilence && !hadUnsettledAttempt) {
         pendingZeroTextSilence = true
         pendingZeroTextMeta = priorZeroTextMeta
         expectingSteerUserMessage = true
-      } else if (hadUnsettledAttempt && !priorCover) {
+      } else if (running && hadUnsettledAttempt && !priorCover) {
         armZeroTextSilence(priorAttempt)
         expectingSteerUserMessage = true
       } else {
@@ -443,9 +460,8 @@ export function createCascadeLiveSession({
       earlySettledEnd = 0
       earlySettledSeq = null
     }
-    sawRunning = getRunning?.() === true
+    sawRunning = running
     if (!recordingUtterance) emitPhase('thinking')
-    const running = getRunning?.() === true
     const liveContext = buildLiveContextPayload({
       attachWorkspace: getAttachWorkspace?.() === true,
       workspace: getAttachWorkspace?.() === true ? getWorkspaceContext?.() : null,
@@ -1324,6 +1340,7 @@ export function createCascadeLiveSession({
       if (active && own === turnGen && !recordingUtterance) {
         emitPhase(muted ? 'muted' : (getRunning?.() === true ? 'thinking' : 'listening'))
         flushAnnouncement()
+        armCoverlessGraceIfIdle()
       }
       return
     }
@@ -1346,6 +1363,7 @@ export function createCascadeLiveSession({
         } else if (!recordingUtterance && activeTranscribes.size <= 1) {
           emitPhase(muted ? 'muted' : (getRunning?.() === true ? 'thinking' : 'listening'))
           flushAnnouncement()
+          armCoverlessGraceIfIdle()
         }
       } catch (error) {
         if (!active || own !== turnGen || ctl.signal.aborted) return
@@ -1354,6 +1372,7 @@ export function createCascadeLiveSession({
         if (!recordingUtterance && activeTranscribes.size <= 1) {
           emitPhase(muted ? 'muted' : (getRunning?.() === true ? 'thinking' : 'listening'))
           flushAnnouncement()
+          armCoverlessGraceIfIdle()
         }
       } finally {
         activeTranscribes.delete(ctl)
@@ -1645,15 +1664,7 @@ export function createCascadeLiveSession({
         }
         flushAnnouncement()
       }
-      if (!streamInFlight && !recordingUtterance && !queueBusy && (replySilenced || pendingZeroTextSilence)) {
-        const hasSilencedCover = Boolean(
-          silencedCoverText
-          || (silencedAttemptId !== null && retiredAttempts.get(silencedAttemptId)?.cover),
-        )
-        if (!hasSilencedCover && zeroTextGraceTimer === null) {
-          scheduleZeroTextGrace()
-        }
-      }
+      armCoverlessGraceIfIdle()
       sawRunning = false
     },
     mute() {

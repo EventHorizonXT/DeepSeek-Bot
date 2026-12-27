@@ -181,7 +181,7 @@ export function createSentenceSplitter({ limit = 800, minChars = 4 } = {}) {
   // image or link closing mid-stream) so subsequent sentences are never silenced
   // while already-spoken chunks are never replayed.
   const diffChunks = (baseline, all) => {
-    if (all.length === 0) return { fresh: [], nextBaseline: [] }
+    if (all.length === 0) return { fresh: [], nextBaseline: baseline }
     const fresh = []
     let b = 0
     let a = 0
@@ -275,10 +275,7 @@ export function createSentenceSplitter({ limit = 800, minChars = 4 } = {}) {
       rawBuffer = cumulative ? String(raw ?? '') : `${rawBuffer}${String(raw ?? '')}`
       const clean = plainSpeakableText(rawBuffer)
       lastClean = clean
-      if (!clean) {
-        baselineChunks = []
-        return []
-      }
+      if (!clean) return []
       const hasTrailingSpace = /\s$/.test(rawBuffer)
         || !rawBuffer.trimEnd().endsWith('.')
         || /(?:```[^\r\n]*|(?:^|\r?\n)[ \t]*\|[^\r\n]*|!?\[[^\]\r\n]*\]\([^)\r\n]*|!\[[^\]\r\n]*\]?)$/.test(rawBuffer)
@@ -291,10 +288,7 @@ export function createSentenceSplitter({ limit = 800, minChars = 4 } = {}) {
       if (finalRaw !== undefined) rawBuffer = String(finalRaw)
       const clean = finalRaw !== undefined ? plainSpeakableText(rawBuffer) : lastClean
       lastClean = clean
-      if (!clean) {
-        baselineChunks = []
-        return []
-      }
+      if (!clean) return []
       const all = splitSpeech(clean, limit)
       const { fresh, nextBaseline } = diffChunks(baselineChunks, all)
       baselineChunks = nextBaseline

@@ -7767,7 +7767,36 @@ test('Cascade fails closed on unattributed post-user turnless replies (zero-text
     assert.deepEqual(zSpoken, ['Recovered non-streamed reply after zero-text abort.'], 'coverless zero-text silence must release after settle grace when aborted attempt never commits a message')
     FakeAudio.all.at(-1)?.end()
     await tick()
+
+    // 9. Neon P1 Path B: Brand-new post-idle spoken turn within the 1500ms grace window
+    //    (getRunning() === false) must clear dead coverless grace debt instead of propagating
+    //    it as a steer and swallowing the new turn's non-streamed reply.
+    zSpoken.length = 0
+    zRunning = true
+    emitZ('stream', { sessionId: 'b-zero-grace', attemptId: 'z-2', phase: 'start' })
+    zSession.interrupt()
+    emitZ('stream', { sessionId: 'b-zero-grace', attemptId: 'z-2', phase: 'end' })
+    zRunning = false
+    zSession.syncRunning(false)
+    // Immediately speak a brand-new post-idle turn BEFORE 1500ms elapses:
+    const zRec = recognizers.at(-1)
+    zRec.onresult({ resultIndex: 0, results: [{ isFinal: true, 0: { transcript: 'Brand new post-idle question' } }] })
+    await tick()
+    zRunning = true
+    emitZ('message', { sessionId: 'b-zero-grace', item: { kind: 'user', seq: 210, text: 'Brand new post-idle question' } })
+    emitZ('message', { sessionId: 'b-zero-grace', item: { kind: 'bot', seq: 211, text: 'Fresh non-streamed answer for new turn.' } })
+    await tick()
+    assert.deepEqual(zSpoken, ['Fresh non-streamed answer for new turn.'], 'brand-new post-idle turn within 1500ms grace must not swallow its own non-streamed reply')
+    FakeAudio.all.at(-1)?.end()
+    await tick()
     zSession.stop()
+
+    // 10. Neon P2: createSentenceSplitter preserves monotonic baselineChunks when unclosed
+    //     Markdown temporarily shrinks clean text or complete chunks to empty.
+    const mdSplitter = createSentenceSplitter()
+    assert.deepEqual(mdSplitter.push('[Build passed! ', { cumulative: true }), ['[Build passed!'])
+    assert.deepEqual(mdSplitter.push('[Build passed! ](https://example.com/1', { cumulative: true }), [])
+    assert.deepEqual(mdSplitter.push('[Build passed! ](https://example.com/1) Done. ', { cumulative: true }), ['Done.'])
   } finally {
     globalThis.window = prevWin
     if (prevNavDesc) Object.defineProperty(globalThis, 'navigator', prevNavDesc)
