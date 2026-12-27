@@ -2803,13 +2803,13 @@ export function createProbeRunner(rt, router, { leaseFence, onEvent, onPausedTra
               return { ok: false, skipped: 'stale_lease', emitted: deliveredCount }
             }
             if (typeof onPausedTrailingEvent === 'function') {
-              await onPausedTrailingEvent(result.events[j], watchObj, {
+              const trailingRes = await onPausedTrailingEvent(result.events[j], watchObj, {
                 nowMs: effectiveNowMs,
                 pauseReason: pollPauseReason,
                 reason: pollPauseDetail,
                 token,
               })
-              trailingDeadLettered += 1
+              if (trailingRes?.dlqEntry != null) trailingDeadLettered += 1
             }
           }
           break

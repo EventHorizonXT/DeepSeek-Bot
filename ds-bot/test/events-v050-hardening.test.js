@@ -5753,3 +5753,595 @@ test('PR4697-R12-3: legacy coalescing contextQueue receipt isolation, onPausedTr
     'missing fanout target on trailing event must be recovered cleanly via persisted deliveryPlan',
   )
 })
+
+// =============================================================================
+// PR #4697 R13-1 (P1-1): saveWatch & toggleWatch(false) on circuit-broken watch
+// ALWAYS preserve unpreserved pre-pause events to DLQ (fail-closed if DLQ fails)
+// and keep preserved keys in pendingDeliveries until async recordDecision commits
+// =============================================================================
+test('PR4697-R13-1: saveWatch edit and toggleWatch(false) on circuit-broken watch preserve unpreserved pending events to DLQ and do not wipe pending before ledger flush', async (t) => {
+  const h = createHost(t, { eventsConfig: { recoveryRetryMs: 60_000 } })
+  await h.rt.load()
+  await h.rt.events.waitForRecovery()
+
+  const dlqPath = join(h.home, 'events', 'dead-letters.json')
+  const blockDlq = () => {
+    const backup = existsSync(dlqPath) ? readFileSync(dlqPath, 'utf8') : null
+    rmSync(dlqPath, { recursive: true, force: true })
+    mkdirSync(dlqPath, { recursive: true })
+    return () => {
+      rmSync(dlqPath, { recursive: true, force: true })
+      if (backup !== null) writeFileSync(dlqPath, backup)
+    }
+  }
+
+  // --- Subcase A: saveWatch edit on circuit-broken watch (enabled forced false by isCircuitPaused) ---
+  const wEdit = (await h.call('events-watch-save', {
+    watch: {
+      name: 'R13 saveWatch circuit-broken watch',
+      kind: 'push',
+      target: { kind: 'bot', botId: 'b1' },
+      config: { match: { sourceId: 'r13-edit-cb' }, fastPath: { coalesceMs: 60_000, maxPerHour: 1 } },
+    },
+  })).value.watch
+
+  const eEdit = await h.rt.events.acceptEvent({
+    source: { kind: 'api', id: 'r13-edit-cb', name: 'R13EditCb' },
+    eventType: 'alert',
+    entityKey: 'ent-edit-1',
+    summary: 'Unpreserved event before saveWatch edit on circuit-broken watch',
+    dedupeKey: 'pr4697-r13-edit-1',
+  })
+  const kEdit = h.rt.events.router.deliveryKeyOf(eEdit.event.id, wEdit.id, 'bot:b1')
+
+  let restoreDlq = blockDlq()
+  h.rt.events.router.pauseWatch(wEdit.id, 'rate_limit', { lastError: 'Rate limit exceeded' })
+  assert.equal(h.rt.events.router.getWatch(wEdit.id).status, 'paused')
+  assert.equal(h.rt.events.router.getWatch(wEdit.id).version, 2)
+  assert.equal(h.rt.events.router.listPendingDeliveries().some(p => p.deliveryKey === kEdit), true)
+
+  // Editing while DLQ is broken MUST fail closed (watch stays v2 paused, pending intact)
+  assert.throws(() => h.rt.events.router.saveWatch({
+    id: wEdit.id,
+    name: 'R13 saveWatch circuit-broken watch',
+    kind: 'push',
+    enabled: true,
+    target: { kind: 'bot', botId: 'b1' },
+    config: { match: { sourceId: 'r13-edit-cb' }, fastPath: { coalesceMs: 60_000, maxPerHour: 10 } },
+  }, { isUser: true }))
+  assert.equal(h.rt.events.router.getWatch(wEdit.id).version, 2)
+  assert.equal(h.rt.events.router.listPendingDeliveries().some(p => p.deliveryKey === kEdit), true)
+
+  // Restore DLQ, gate async recordDecision so we prove clearPendingForWatch does NOT wipe kEdit prematurely!
+  restoreDlq()
+  const origRecordDecision = h.rt.events.ledger.recordDecision
+  let releaseDecision = null
+  const decisionGate = new Promise((resolve) => { releaseDecision = resolve })
+  let decisionEntered = false
+  h.rt.events.ledger.recordDecision = async (rec, opts) => {
+    if (rec?.deliveryKey === kEdit && rec?.outcome === 'paused_rate_limit') {
+      decisionEntered = true
+      await decisionGate
+    }
+    return await origRecordDecision(rec, opts)
+  }
+
+  const edited = h.rt.events.router.saveWatch({
+    id: wEdit.id,
+    name: 'R13 saveWatch circuit-broken watch',
+    kind: 'push',
+    enabled: true,
+    target: { kind: 'bot', botId: 'b1' },
+    config: { match: { sourceId: 'r13-edit-cb' }, fastPath: { coalesceMs: 60_000, maxPerHour: 10 } },
+  }, { isUser: true })
+  assert.equal(edited.status, 'paused', 'circuit-broken watch remains paused across saveWatch edit')
+  assert.equal(edited.enabled, false)
+  assert.equal(edited.version, 3)
+  assert.ok(
+    h.rt.events.router.listDeadLetters({ limit: 50 }).some(d => d.deliveryKey === kEdit && d.pauseReason === 'rate_limit'),
+    'saveWatch on circuit-broken watch MUST preserve unpreserved event into DLQ',
+  )
+  assert.equal(decisionEntered, true)
+  assert.equal(
+    h.rt.events.router.listPendingDeliveries().some(p => p.deliveryKey === kEdit),
+    true,
+    'clearPendingForWatch inside saveWatch must NOT wipe kEdit before async recordDecision commits',
+  )
+
+  releaseDecision()
+  h.rt.events.ledger.recordDecision = origRecordDecision
+  await waitFor(() => !h.rt.events.router.listPendingDeliveries().some(p => p.deliveryKey === kEdit))
+  assert.ok(
+    h.rt.events.ledger.readEvent(eEdit.event.id).decisions.some(d => d.deliveryKey === kEdit && d.outcome === 'paused_rate_limit'),
+    'async circuit-break decision must commit paused_rate_limit',
+  )
+  assert.equal(
+    h.rt.events.ledger.readEvent(eEdit.event.id).decisions.some(d => d.deliveryKey === kEdit && d.outcome === 'skipped_stale_watch'),
+    false,
+  )
+
+  // --- Subcase B: toggleWatch(id, false) disabling a circuit-broken watch ---
+  const wTog = (await h.call('events-watch-save', {
+    watch: {
+      name: 'R13 toggleWatch(false) circuit-broken watch',
+      kind: 'push',
+      target: { kind: 'bot', botId: 'b1' },
+      config: { match: { sourceId: 'r13-tog-cb' }, fastPath: { coalesceMs: 60_000, maxPerHour: 1 } },
+    },
+  })).value.watch
+  const eTog = await h.rt.events.acceptEvent({
+    source: { kind: 'api', id: 'r13-tog-cb', name: 'R13TogCb' },
+    eventType: 'alert',
+    entityKey: 'ent-tog-1',
+    summary: 'Unpreserved event before toggleWatch(false) on circuit-broken watch',
+    dedupeKey: 'pr4697-r13-tog-1',
+  })
+  const kTog = h.rt.events.router.deliveryKeyOf(eTog.event.id, wTog.id, 'bot:b1')
+
+  restoreDlq = blockDlq()
+  h.rt.events.router.pauseWatch(wTog.id, 'rate_limit', { lastError: 'Rate limit exceeded' })
+  assert.throws(() => h.rt.events.router.toggleWatch(wTog.id, false, { isUser: true }))
+  assert.equal(h.rt.events.router.getWatch(wTog.id).status, 'paused')
+  assert.equal(h.rt.events.router.getWatch(wTog.id).version, 2)
+
+  restoreDlq()
+  const disabled = h.rt.events.router.toggleWatch(wTog.id, false, { isUser: true })
+  assert.equal(disabled.status, 'disabled')
+  assert.equal(disabled.version, 3)
+  await waitFor(() => !h.rt.events.router.listPendingDeliveries().some(p => p.deliveryKey === kTog))
+  assert.ok(
+    h.rt.events.router.listDeadLetters({ limit: 50 }).some(d => d.deliveryKey === kTog && d.pauseReason === 'rate_limit'),
+    'toggleWatch(false) on circuit-broken watch MUST preserve unpreserved event into DLQ',
+  )
+  assert.ok(
+    h.rt.events.ledger.readEvent(eTog.event.id).decisions.some(d => d.deliveryKey === kTog && d.outcome === 'paused_rate_limit'),
+  )
+})
+
+// =============================================================================
+// PR #4697 R13-2 (P1-2): dispatchForWatch does NOT pre-stamp attemptedSessionIds
+// on unattempted immediate pending entries so circuit-break DLQ & disable cleanup work
+// =============================================================================
+test('PR4697-R13-2: unattempted immediate pending entries do not pre-stamp attemptedSessionIds and are preserved to DLQ on pauseWatch / cleared on disable', async (t) => {
+  const h = createHost(t, { eventsConfig: { recoveryRetryMs: 60_000 } })
+  await h.rt.load()
+  await h.rt.events.waitForRecovery()
+
+  const w = (await h.call('events-watch-save', {
+    watch: {
+      name: 'R13 immediate no-premature-attempt watch',
+      kind: 'push',
+      target: { kind: 'bot', botId: 'b1' },
+      config: { match: { sourceId: 'r13-imm-attempt' }, fastPath: { coalesceMs: 0, maxPerHour: 10 } },
+    },
+  })).value.watch
+
+  // Force Step 0 checkTargetAlreadyAccepted to return uncertain (`claimed`) BEFORE deliverToTarget runs
+  const origQuery = h.rt.queryDeliveryStatus
+  h.rt.queryDeliveryStatus = async () => ({ status: 'claimed', consumed: false })
+  const e1 = await h.rt.events.acceptEvent({
+    source: { kind: 'api', id: 'r13-imm-attempt', name: 'R13ImmAttempt' },
+    eventType: 'alert',
+    summary: 'Immediate event deferred in Step 0 before deliverToTarget',
+    dedupeKey: 'pr4697-r13-imm-1',
+  })
+  h.rt.queryDeliveryStatus = origQuery
+  const k1 = h.rt.events.router.deliveryKeyOf(e1.event.id, w.id, 'bot:b1')
+  const pending1 = h.rt.events.router.listPendingDeliveries().find(p => p.deliveryKey === k1)
+  assert.ok(pending1, 'unattempted immediate event must remain pending after deferred_status_unknown')
+  assert.equal(pending1.attemptedSessionIds, undefined, 'dispatchForWatch MUST NOT stamp attemptedSessionIds before deliverToTarget')
+
+  // Circuit-break pauseWatch MUST preserve E1 into DLQ (NOT skip it as already attempted!)
+  h.rt.events.router.pauseWatch(w.id, 'rate_limit', { lastError: 'Rate limit exceeded' })
+  await waitFor(() => !h.rt.events.router.listPendingDeliveries().some(p => p.deliveryKey === k1))
+  assert.ok(
+    h.rt.events.router.listDeadLetters({ limit: 50 }).some(d => d.deliveryKey === k1 && d.pauseReason === 'rate_limit'),
+    'unattempted immediate pending entry MUST be preserved into DLQ on circuit-break pauseWatch',
+  )
+  assert.ok(
+    h.rt.events.ledger.readEvent(e1.event.id).decisions.some(d => d.deliveryKey === k1 && d.outcome === 'paused_rate_limit'),
+  )
+
+  // Resume and confirm an unattempted immediate entry on a manually disabled watch is cleanly purged by clearPendingForWatch
+  h.rt.events.router.resumeWatch(w.id)
+  h.rt.queryDeliveryStatus = async () => ({ status: 'claimed', consumed: false })
+  const e2 = await h.rt.events.acceptEvent({
+    source: { kind: 'api', id: 'r13-imm-attempt', name: 'R13ImmAttempt' },
+    eventType: 'alert',
+    summary: 'Immediate event before manual disable',
+    dedupeKey: 'pr4697-r13-imm-2',
+  })
+  h.rt.queryDeliveryStatus = origQuery
+  const k2 = h.rt.events.router.deliveryKeyOf(e2.event.id, w.id, 'bot:b1')
+  assert.equal(h.rt.events.router.listPendingDeliveries().find(p => p.deliveryKey === k2)?.attemptedSessionIds, undefined)
+  h.rt.events.router.toggleWatch(w.id, false, { isUser: true })
+  assert.equal(
+    h.rt.events.router.listPendingDeliveries().some(p => p.deliveryKey === k2),
+    false,
+    'clearPendingForWatch must remove unattempted immediate pending entry on manual disable',
+  )
+})
+
+// =============================================================================
+// PR #4697 R13-3 (P2-1 + P2-2 + P2-4):
+//   (1) dispatchPlanEntryInner & flushCoalescedEntry reconcile existingCbDlq as
+//       paused_* instead of skipped_stale_watch after crash during resumeWatch;
+//   (2) preserveEventsOnCircuitBreak passes includeFolded:false so folded items
+//       always get their own independent paused_* ledger decision;
+//   (3) drainDeferred does NOT propagate circuit-break DLQ to remaining entities
+//       when pauseWatch fails leaving the watch active.
+// =============================================================================
+test('PR4697-R13-3: existingCbDlq reconciliation in planned/coalesced recovery, includeFolded:false on circuit-break decisions, and drainDeferred pauseWatch failure guard', async (t) => {
+  const h = createHost(t, { eventsConfig: { recoveryRetryMs: 60_000, quietDrainMs: 60_000 } })
+  await h.rt.load()
+  await h.rt.events.waitForRecovery()
+
+  // --- (1) existingCbDlq reconciliation in dispatchPlanEntryInner & flushCoalescedEntry ---
+  const wRec = (await h.call('events-watch-save', {
+    watch: {
+      name: 'R13 existingCbDlq planned & coalesced recovery watch',
+      kind: 'push',
+      target: { kind: 'bot', botId: 'b1' },
+      config: { match: { sourceId: 'r13-cb-dlq-rec' }, fastPath: { coalesceMs: 0 } },
+    },
+  })).value.watch
+  // Bump watch to active v3 (simulating v1 -> paused v2 -> resumed active v3)
+  h.rt.events.router.pauseWatch(wRec.id, 'rate_limit', { lastError: 'Rate limit exceeded' })
+  h.rt.events.router.resumeWatch(wRec.id)
+  assert.equal(h.rt.events.router.getWatch(wRec.id).version, 3)
+
+  const evPlan = await h.rt.events.ledger.recordEvent({
+    source: { kind: 'api', id: 'r13-cb-dlq-rec', name: 'R13CbRec' },
+    trust: 'external_untrusted',
+    eventType: 'alert',
+    summary: 'Planned event persisted in DLQ before crash during resumeWatch',
+    dedupeKey: 'pr4697-r13-plan-1',
+  })
+  const evCoalFold = await h.rt.events.ledger.recordEvent({
+    source: { kind: 'api', id: 'r13-cb-dlq-rec', name: 'R13CbRec' },
+    trust: 'external_untrusted',
+    eventType: 'alert',
+    summary: 'Folded coalesced event persisted in DLQ before crash',
+    dedupeKey: 'pr4697-r13-coal-fold',
+  })
+  const evCoalLead = await h.rt.events.ledger.recordEvent({
+    source: { kind: 'api', id: 'r13-cb-dlq-rec', name: 'R13CbRec' },
+    trust: 'external_untrusted',
+    eventType: 'alert',
+    summary: 'Leader coalesced event persisted in DLQ before crash',
+    dedupeKey: 'pr4697-r13-coal-lead',
+  })
+  const kPlan = h.rt.events.router.deliveryKeyOf(evPlan.id, wRec.id, 'bot:b1')
+  const kFold = h.rt.events.router.deliveryKeyOf(evCoalFold.id, wRec.id, 'bot:b1')
+  const kLead = h.rt.events.router.deliveryKeyOf(evCoalLead.id, wRec.id, 'bot:b1')
+
+  // Seed DLQ entries for all 3 (as if preservePendingBeforeCircuitBreakTransition wrote dead-letters.json before crash)
+  h.rt.events.router.recordDeadLetter(evPlan, wRec, { deliveryKey: kPlan, pauseReason: 'rate_limit', reason: 'Rate limit exceeded' })
+  h.rt.events.router.recordDeadLetter(evCoalLead, wRec, { deliveryKey: kLead, pauseReason: 'rate_limit', reason: 'Rate limit exceeded' })
+  h.rt.events.router.recordDeadLetter(evCoalFold, wRec, { deliveryKey: kFold, pauseReason: 'rate_limit', reason: 'Rate limit exceeded' })
+
+  // Seed pending-deliveries.json with stale v1 `planned` + `coalescing` entries (due immediately)
+  const pendingPath = join(h.home, 'events', 'pending-deliveries.json')
+  const pastMs = Date.now() - 10_000
+  writeFileSync(pendingPath, JSON.stringify([
+    {
+      deliveryKey: kPlan,
+      kind: 'planned',
+      eventId: evPlan.id,
+      event: evPlan,
+      watchId: wRec.id,
+      watchVersion: 1,
+      mode: 'wake',
+      target: wRec.target,
+      targetKey: 'bot:b1',
+      isVirtual: false,
+      createdAt: pastMs,
+      updatedAt: pastMs,
+    },
+    {
+      deliveryKey: kLead,
+      kind: 'coalescing',
+      coalesceKey: `${wRec.id}\u0000ent-r13-coal`,
+      eventId: evCoalLead.id,
+      event: evCoalLead,
+      watchId: wRec.id,
+      watchVersion: 1,
+      mode: 'wake',
+      target: wRec.target,
+      targetKey: 'bot:b1',
+      isVirtual: false,
+      coalescedCount: 2,
+      folded: [{ eventId: evCoalFold.id, deliveryKey: kFold }],
+      foldedDeliveryKeys: [kFold],
+      dueAt: pastMs,
+      createdAt: pastMs,
+      updatedAt: pastMs,
+    },
+  ], null, 2))
+  h.rt.events.router.reloadForLease(h.rt.events.leaseFence.sync())
+  await h.rt.events.router.recoverPendingDeliveries()
+
+  assert.ok(
+    h.rt.events.ledger.readEvent(evPlan.id).decisions.some(d => d.deliveryKey === kPlan && d.outcome === 'paused_rate_limit'),
+    'planned recovery with existingCbDlq must record paused_rate_limit (not skipped_stale_watch)',
+  )
+  assert.equal(h.rt.events.ledger.readEvent(evPlan.id).decisions.some(d => d.outcome === 'skipped_stale_watch'), false)
+  assert.ok(
+    h.rt.events.ledger.readEvent(evCoalLead.id).decisions.some(d => d.deliveryKey === kLead && d.outcome === 'paused_rate_limit'),
+    'coalesced leader recovery with existingCbDlq must record paused_rate_limit',
+  )
+  assert.ok(
+    h.rt.events.ledger.readEvent(evCoalFold.id).decisions.some(d => d.deliveryKey === kFold && d.outcome === 'paused_rate_limit'),
+    'coalesced folded recovery with existingCbDlq must record its own independent paused_rate_limit decision',
+  )
+  assert.equal(h.rt.events.ledger.readEvent(evCoalLead.id).decisions.some(d => d.outcome === 'skipped_stale_watch'), false)
+  assert.equal(h.rt.events.router.listPendingDeliveries().length, 0)
+
+  // --- (2) P2-4: preserveEventsOnCircuitBreak uses includeFolded:false for independent folded decisions ---
+  const wFoldInd = (await h.call('events-watch-save', {
+    watch: {
+      name: 'R13 includeFolded false watch',
+      kind: 'push',
+      target: { kind: 'bot', botId: 'b1' },
+      config: { match: { sourceId: 'r13-fold-ind' }, fastPath: { coalesceMs: 60_000 } },
+    },
+  })).value.watch
+  const evInd1 = await h.rt.events.ledger.recordEvent({
+    source: { kind: 'api', id: 'r13-fold-ind', name: 'R13FoldInd' },
+    trust: 'external_untrusted',
+    eventType: 'alert',
+    summary: 'Folded event with leader foldedDeliveryKeys already recorded',
+    dedupeKey: 'pr4697-r13-ind-1',
+  })
+  const evInd2 = await h.rt.events.ledger.recordEvent({
+    source: { kind: 'api', id: 'r13-fold-ind', name: 'R13FoldInd' },
+    trust: 'external_untrusted',
+    eventType: 'alert',
+    summary: 'Leader event already terminal',
+    dedupeKey: 'pr4697-r13-ind-2',
+  })
+  const kInd1 = h.rt.events.router.deliveryKeyOf(evInd1.id, wFoldInd.id, 'bot:b1')
+  const kInd2 = h.rt.events.router.deliveryKeyOf(evInd2.id, wFoldInd.id, 'bot:b1')
+  // Pre-seed kInd1 in DLQ (so persistDeadLetters returns inserted: false) AND record leader decision referencing foldedDeliveryKeys:[kInd1]
+  h.rt.events.router.recordDeadLetter(evInd1, wFoldInd, { deliveryKey: kInd1, pauseReason: 'rate_limit', reason: 'Rate limit exceeded' })
+  await h.rt.events.ledger.recordDecision({
+    eventId: evInd2.id,
+    deliveryKey: kInd2,
+    watchId: wFoldInd.id,
+    subId: wFoldInd.id,
+    outcome: 'paused_rate_limit',
+    reason: 'Rate limit exceeded',
+    target: wFoldInd.target,
+    foldedDeliveryKeys: [kInd1],
+  })
+  writeFileSync(pendingPath, JSON.stringify([{
+    deliveryKey: kInd2,
+    kind: 'immediate',
+    eventId: evInd2.id,
+    event: evInd2,
+    watchId: wFoldInd.id,
+    watchVersion: wFoldInd.version,
+    mode: 'wake',
+    target: wFoldInd.target,
+    targetKey: 'bot:b1',
+    isVirtual: false,
+    coalescedCount: 2,
+    folded: [{ eventId: evInd1.id, deliveryKey: kInd1 }],
+    foldedDeliveryKeys: [kInd1],
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+  }], null, 2))
+  h.rt.events.router.reloadForLease(h.rt.events.leaseFence.sync())
+  h.rt.events.router.pauseWatch(wFoldInd.id, 'rate_limit', { lastError: 'Rate limit exceeded' })
+  await waitFor(() => h.rt.events.ledger.readEvent(evInd1.id).decisions.some(d => d.deliveryKey === kInd1 && d.outcome === 'paused_rate_limit'))
+  assert.ok(
+    h.rt.events.ledger.readEvent(evInd1.id).decisions.some(d => d.deliveryKey === kInd1 && d.outcome === 'paused_rate_limit'),
+    'preserveEventsOnCircuitBreak must record independent paused_rate_limit decision for folded item even when leader foldedDeliveryKeys includes it',
+  )
+
+  // --- (3) P2-2: drainDeferred does NOT falsely DLQ remaining entities when pauseWatch fails ---
+  const baseDay = new Date()
+  const qHour = baseDay.getUTCHours()
+  const pad2 = n => String(n).padStart(2, '0')
+  const qStart = `${pad2(qHour)}:00`
+  const qEnd = `${pad2(qHour)}:30`
+  const inQuietTs = Date.UTC(baseDay.getUTCFullYear(), baseDay.getUTCMonth(), baseDay.getUTCDate(), qHour, 5)
+  const postQuietTs = Date.UTC(baseDay.getUTCFullYear(), baseDay.getUTCMonth(), baseDay.getUTCDate(), qHour, 35)
+  const wDefFail2 = (await h.call('events-watch-save', {
+    watch: {
+      name: 'R13 drainDeferred pauseWatch fail watch',
+      kind: 'push',
+      target: { kind: 'bot', botId: 'b1' },
+      config: {
+        match: { sourceId: 'r13-def-pf2' },
+        fastPath: { coalesceMs: 0, maxPerHour: 1, quietHours: { start: qStart, end: qEnd, tz: 'UTC', action: 'defer' } },
+      },
+    },
+  })).value.watch
+  // Queue 3 entities during quiet hours with maxPerHour: 1; on drainDeferred outside quiet hours,
+  // ent-a delivers (consuming the 1/hr slot), ent-b hits rate_limit while watches.json fails
+  // (leaving the watch active), and ent-c MUST NOT receive phantom DLQ / paused_rate_limit!
+  const eDefA = await h.rt.events.acceptEvent({
+    source: { kind: 'api', id: 'r13-def-pf2', name: 'R13DefPf2' },
+    eventType: 'alert',
+    entityKey: 'ent-a',
+    summary: 'Deferred entity A (consumes quota)',
+    dedupeKey: 'pr4697-r13-pf2-a',
+  }, { nowMs: inQuietTs })
+  const eDefB = await h.rt.events.acceptEvent({
+    source: { kind: 'api', id: 'r13-def-pf2', name: 'R13DefPf2' },
+    eventType: 'alert',
+    entityKey: 'ent-b',
+    summary: 'Deferred entity B (trips rate_limit while watches.json blocked)',
+    dedupeKey: 'pr4697-r13-pf2-b',
+  }, { nowMs: inQuietTs + 1_000 })
+  const eDefC = await h.rt.events.acceptEvent({
+    source: { kind: 'api', id: 'r13-def-pf2', name: 'R13DefPf2' },
+    eventType: 'alert',
+    entityKey: 'ent-c',
+    summary: 'Deferred entity C (must NOT be falsely dead-lettered)',
+    dedupeKey: 'pr4697-r13-pf2-c',
+  }, { nowMs: inQuietTs + 2_000 })
+
+  // Block watches.json so pauseWatch fails during drainDeferred!
+  const watchesPath = join(h.home, 'events', 'watches.json')
+  const watchesBackup = readFileSync(watchesPath, 'utf8')
+  rmSync(watchesPath, { recursive: true, force: true })
+  mkdirSync(watchesPath, { recursive: true })
+  try {
+    await h.rt.events.router.drainDeferred(postQuietTs)
+  } finally {
+    rmSync(watchesPath, { recursive: true, force: true })
+    writeFileSync(watchesPath, watchesBackup)
+  }
+
+  assert.equal(h.rt.events.router.getWatch(wDefFail2.id).status, 'active', 'watch remains active when watches.json failed')
+  assert.ok(
+    h.rt.events.ledger.readEvent(eDefA.event.id).decisions.some(d => d.outcome === 'delivered'),
+    'entity A must deliver and consume the 1/hr quota slot',
+  )
+  const dlqPf2 = h.rt.events.router.listDeadLetters({ limit: 50 }).filter(d => d.watchId === wDefFail2.id)
+  assert.equal(dlqPf2.length, 0, 'neither entity B nor entity C may receive phantom DLQ entries when pauseWatch failed')
+  assert.equal(
+    h.rt.events.ledger.readEvent(eDefB.event.id).decisions.some(d => d.outcome === 'paused_rate_limit'),
+    false,
+    'entity B must NOT record paused_rate_limit when pauseWatch failed',
+  )
+  assert.equal(
+    h.rt.events.ledger.readEvent(eDefC.event.id).decisions.some(d => d.outcome === 'paused_rate_limit'),
+    false,
+    'drainDeferred must NOT propagate phantom paused_rate_limit to remaining deferred entity C when pauseWatch failed',
+  )
+  const kDefB = h.rt.events.router.deliveryKeyOf(eDefB.event.id, wDefFail2.id, 'bot:b1')
+  const kDefC = h.rt.events.router.deliveryKeyOf(eDefC.event.id, wDefFail2.id, 'bot:b1')
+  assert.equal(h.rt.events.router.listPendingDeliveries().some(p => p.deliveryKey === kDefB), true, 'entity B must stay pending for retry')
+  assert.equal(h.rt.events.router.listPendingDeliveries().some(p => p.deliveryKey === kDefC), true, 'entity C must stay pending for retry')
+})
+
+// =============================================================================
+// PR #4697 R13-4 (P2-3 + P2-5):
+//   (1) pollWatch does NOT increment trailingDeadLettered on causal_loop (dlqEntry === null);
+//   (2) onPausedTrailingEvent honors watchObj.only filter (skipping primary DLQ / paused_*
+//       decision for filtered events while still fanning out to independent push watches).
+// =============================================================================
+test('PR4697-R13-4: pollWatch trailingDeadLettered counts only actual DLQ writes and onPausedTrailingEvent honors watchObj.only filter', async (t) => {
+  const h = createHost(t, { eventsConfig: { allowLoopbackHttp: true } })
+  await h.rt.load()
+
+  const { baseUrl: ghR13Url } = await startHttpServer(t, (req, res) => {
+    const s = req.url ?? ''
+    if (s.includes('/pulls?state=open')) {
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end('[]')
+      return
+    }
+    const m = /\/pulls\/(\d+)$/.exec(s)
+    if (m) {
+      const n = Number(m[1])
+      const title = n === 52 ? 'Routine docs chore' : `Urgent outage fix #${n}`
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({
+        number: n,
+        title,
+        state: 'closed',
+        merged: true,
+        draft: false,
+        html_url: `https://github.com/acme/r13-trail/pull/${n}`,
+        user: { login: 'dev' },
+        head: { sha: `r13s${n}` },
+      }))
+      return
+    }
+    res.writeHead(404)
+    res.end('{}')
+  })
+
+  // --- (1) P2-3: causal_loop trailing event has dlqEntry:null -> trailingDeadLettered === 0 ---
+  const wLoop = (await h.call('events-watch-save', {
+    watch: {
+      name: 'GH causal_loop trailingDeadLettered watch',
+      kind: 'github',
+      target: { kind: 'bot', botId: 'b1' },
+      config: {
+        repo: 'acme/r13-trail',
+        apiBase: ghR13Url,
+        watch: ['pr_state'],
+        maxPrs: 10,
+        tokenSecret: '',
+        fastPath: { coalesceMs: 0, maxPerHour: 10 },
+      },
+    },
+  })).value.watch
+  mkdirSync(join(h.home, 'events', 'runtime'), { recursive: true })
+  writeFileSync(join(h.home, 'events', 'runtime', `${wLoop.id}.json`), JSON.stringify({
+    baselined: true,
+    openPageTracked: true,
+    etags: {},
+    trackedPrs: {
+      '60': { number: 60, title: 'PR 60', state: 'open', merged: false, draft: false, headSha: 'r13s60', url: 'https://github.com/acme/r13-trail/pull/60', author: 'alice', actor: 'alice', trackedAt: 1000, onOpenPage: true },
+      '61': { number: 61, title: 'PR 61', state: 'open', merged: false, draft: false, headSha: 'r13s61', url: 'https://github.com/acme/r13-trail/pull/61', author: 'bob', actor: 'bob', trackedAt: 1000, onOpenPage: true },
+    },
+  }, null, 2))
+  let firstLoop = true
+  const origExec = h.rt.events.router.executeDeliveryPlan
+  h.rt.events.router.executeDeliveryPlan = async (ev, plan, opts) => {
+    if (firstLoop && plan.some(e => e.watchId === wLoop.id)) {
+      firstLoop = false
+      h.rt.events.router.pauseWatch(wLoop.id, 'causal_loop', { lastError: 'Causal loop detected', token: opts?.token })
+      return [{ watchId: wLoop.id, outcome: 'blocked_causal_loop', pauseReason: 'causal_loop', reason: 'Causal loop detected' }]
+    }
+    return await origExec(ev, plan, opts)
+  }
+  const loopPollRes = await h.rt.events.probes.pollWatch(wLoop.id, { nowMs: Date.now() })
+  h.rt.events.router.executeDeliveryPlan = origExec
+  assert.equal(loopPollRes.trailingDeadLettered, 0, 'causal_loop trailing event writes no DLQ entry so trailingDeadLettered must be 0')
+  assert.equal(h.rt.events.router.listDeadLetters({ limit: 50 }).filter(d => d.watchId === wLoop.id).length, 0)
+
+  // --- (2) P2-5: onPausedTrailingEvent honors watchObj.only filter ---
+  const wOnly = (await h.call('events-watch-save', {
+    watch: {
+      name: 'GH only-filtered trailing watch',
+      kind: 'github',
+      only: ['urgent'],
+      target: { kind: 'bot', botId: 'b1' },
+      config: {
+        repo: 'acme/r13-trail',
+        apiBase: ghR13Url,
+        watch: ['pr_state'],
+        maxPrs: 10,
+        tokenSecret: '',
+        fastPath: { coalesceMs: 0, maxPerHour: 1 },
+      },
+    },
+  })).value.watch
+  await h.call('events-watch-save', {
+    watch: {
+      name: 'Independent push fanout for only-filtered trailing',
+      kind: 'push',
+      target: { kind: 'bot', botId: 'b2' },
+      config: { match: { sourceKind: 'github', sourceId: wOnly.id }, fastPath: { coalesceMs: 0 } },
+    },
+  })
+  writeFileSync(join(h.home, 'events', 'runtime', `${wOnly.id}.json`), JSON.stringify({
+    baselined: true,
+    openPageTracked: true,
+    etags: {},
+    trackedPrs: {
+      '50': { number: 50, title: 'Urgent outage fix #50', state: 'open', merged: false, draft: false, headSha: 'r13s50', url: 'https://github.com/acme/r13-trail/pull/50', author: 'alice', actor: 'alice', trackedAt: 1000, onOpenPage: true },
+      '51': { number: 51, title: 'Urgent outage fix #51', state: 'open', merged: false, draft: false, headSha: 'r13s51', url: 'https://github.com/acme/r13-trail/pull/51', author: 'bob', actor: 'bob', trackedAt: 1000, onOpenPage: true },
+      '52': { number: 52, title: 'Routine docs chore', state: 'open', merged: false, draft: false, headSha: 'r13s52', url: 'https://github.com/acme/r13-trail/pull/52', author: 'carol', actor: 'carol', trackedAt: 1000, onOpenPage: true },
+    },
+  }, null, 2))
+  const onlyPollRes = await h.rt.events.probes.pollWatch(wOnly.id, { nowMs: Date.now() })
+  assert.equal(onlyPollRes.trailingDeadLettered, 0, 'trailing event filtered out by watchObj.only must not increment trailingDeadLettered')
+  const onlyDlq = h.rt.events.router.listDeadLetters({ limit: 50 }).filter(d => d.watchId === wOnly.id)
+  assert.equal(onlyDlq.length, 1, 'only PR #51 (matching only) should be in primary DLQ; PR #52 (non-matching) must NOT enter DLQ')
+  assert.match(onlyDlq[0].summary, /PR #51/)
+  assert.equal(onlyDlq.some(d => d.summary.includes('PR #52')), false)
+  // Independent push watch targeting b2 STILL receives trailing PR #52!
+  assert.equal(
+    h.followups.filter(f => f.sessionId === 'b2' && JSON.stringify(f.msg).includes('PR #52')).length,
+    1,
+    'independent push watch must still receive trailing event filtered out by primary watch only keywords',
+  )
+})
