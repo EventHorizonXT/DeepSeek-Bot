@@ -449,6 +449,9 @@ export function AccountRow({ account, readOnly = false, nested = false, quota = 
   onLoginOpenRef.current = onLoginOpenChange
   const effectiveOpen = open && !readOnly
   useEffect(() => {
+    if (readOnly && open) setOpen(false)
+  }, [readOnly, open])
+  useEffect(() => {
     if (wasOpen.current && !effectiveOpen && !readOnly) (actionsRef.current?.querySelector?.('button.bt-la-more') ?? actionsRef.current?.querySelector?.('button'))?.focus()
     if (wasOpen.current !== effectiveOpen) onLoginOpenRef.current?.(effectiveOpen)
     wasOpen.current = effectiveOpen

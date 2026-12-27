@@ -302,7 +302,7 @@ export function LocalAgentsPage({ run, readOnly = false }) {
       account,
       nested,
       readOnly,
-      quota: supportsQuota ? h(QuotaGlance, { result: quota, loading }) : null,
+      quota: supportsQuota && account.signedIn === true ? h(QuotaGlance, { result: quota, loading }) : null,
       onAdd: account.isGlobal && group.canAdd ? () => edit(`add:${group.agent.route}`) : undefined,
       onEdit: () => edit(key),
       onRemove: () => askRemove(account),

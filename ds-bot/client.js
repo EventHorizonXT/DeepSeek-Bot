@@ -100678,6 +100678,9 @@ function AccountRow({ account, readOnly = false, nested = false, quota = null, o
   onLoginOpenRef.current = onLoginOpenChange;
   const effectiveOpen = open && !readOnly;
   (0, import_react98.useEffect)(() => {
+    if (readOnly && open) setOpen(false);
+  }, [readOnly, open]);
+  (0, import_react98.useEffect)(() => {
     if (wasOpen.current && !effectiveOpen && !readOnly) (actionsRef.current?.querySelector?.("button.bt-la-more") ?? actionsRef.current?.querySelector?.("button"))?.focus();
     if (wasOpen.current !== effectiveOpen) onLoginOpenRef.current?.(effectiveOpen);
     wasOpen.current = effectiveOpen;
@@ -101079,7 +101082,7 @@ function LocalAgentsPage({ run: run2, readOnly = false }) {
       account,
       nested,
       readOnly,
-      quota: supportsQuota ? (0, import_react99.createElement)(QuotaGlance, { result: quota, loading }) : null,
+      quota: supportsQuota && account.signedIn === true ? (0, import_react99.createElement)(QuotaGlance, { result: quota, loading }) : null,
       onAdd: account.isGlobal && group.canAdd ? () => edit(`add:${group.agent.route}`) : void 0,
       onEdit: () => edit(key),
       onRemove: () => askRemove(account),

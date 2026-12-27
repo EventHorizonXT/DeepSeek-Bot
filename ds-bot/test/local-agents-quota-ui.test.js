@@ -931,3 +931,70 @@ test('a reading that is not a number never hides the real quota of a row', async
   assert.equal(tree.props['aria-label'], 'Weekly · 40%')
   harness.unmount()
 })
+
+test('LocalAgentsPage hides inline QuotaGlance when signedIn is null or pending so it never crowds Sign in', async () => {
+  const code = await loadClientBundle("export { LocalAgentsPage } from './src/client/local-agents-page.js'")
+  const harness = makeStatefulReact()
+  const module = { exports: {} }
+  const ok = value => ({ ok: true, json: async () => ({ ok: true, value }) })
+  const snap = {
+    status: 'ok',
+    fetchedAt: Date.now(),
+    groups: [{ label: null, description: null, windows: [{ window: '5h', remainingFraction: 0.75, resetAt: null, disabled: false }] }],
+  }
+  runInNewContext(code, {
+    module, exports: module.exports, btoa, TextEncoder, setTimeout, clearTimeout,
+    window: menuWindow(), document: menuDocument(),
+    require: name => (name === 'react' ? harness.React : name === 'react-dom' ? { createPortal: node => node } : {}),
+    fetch: async (_url, init) => {
+      const request = JSON.parse(init.body)
+      if (request.endpoint === 'local-agents') {
+        return ok({
+          detected: [
+            { route: 'local-codex-cli', name: 'Codex CLI', path: '/usr/local/bin/codex', signIn: 'codex login', signedIn: true, supportsQuota: true, quota: snap },
+            { route: 'local-antigravity', name: 'Antigravity', path: '/usr/local/bin/agy', signIn: 'agy login', signedIn: null, signInCheckable: false, supportsQuota: true, quota: snap },
+            { route: 'local-claude-code', name: 'Claude Code', path: '/usr/local/bin/claude', signIn: 'claude', signedIn: 'pending', supportsQuota: true, quota: snap },
+          ],
+          profiles: [],
+          custom: [],
+        })
+      }
+      if (request.endpoint === 'local-agent-accounts') {
+        return ok({
+          accounts: [
+            { route: 'local-codex-cli', baseRoute: 'local-codex-cli', loginState: 'signed-in', capabilities: { loginFlows: ['device'], logout: true } },
+            { route: 'local-antigravity', baseRoute: 'local-antigravity', loginState: 'unknown', capabilities: { loginFlows: ['device'], logout: false } },
+            { route: 'local-claude-code', baseRoute: 'local-claude-code', loginState: 'pending', capabilities: { loginFlows: ['code'], logout: false } },
+          ],
+        })
+      }
+      if (request.endpoint === 'local-agent-quota') return ok(snap)
+      return ok({})
+    },
+  })
+  const settle = () => new Promise(resolve => setImmediate(resolve))
+  const draw = () => harness.render(harness.React.createElement(module.exports.LocalAgentsPage, { run: promise => promise }), attachMenus)
+  draw()
+  await settle()
+  draw()
+  await settle()
+  const tree = draw()
+  const rows = findAll(tree, node => typeof node.props.className === 'string' && node.props.className.includes('bt-la-row'))
+  assert.equal(rows.length, 3)
+  const hasGlance = row => findAll(row, node => typeof node.props.className === 'string' && node.props.className.includes('bt-la-glance')).length > 0
+  const hasSignIn = row => findAll(row, node => node.type === 'button' && text(node) === 'Sign in').length > 0
+  assert.equal(hasGlance(rows[0]), true, 'signed-in row renders inline QuotaGlance')
+  assert.equal(hasSignIn(rows[0]), false, 'signed-in row hides inline Sign in')
+  assert.equal(hasGlance(rows[1]), false, 'unknown signedIn row hides inline QuotaGlance')
+  assert.equal(hasSignIn(rows[1]), true, 'unknown signedIn row shows inline Sign in')
+  assert.equal(hasGlance(rows[2]), false, 'pending signedIn row hides inline QuotaGlance')
+  assert.equal(hasSignIn(rows[2]), true, 'pending signedIn row shows inline Sign in')
+  // Hover card quota lookup stays intact when signedIn is unknown or pending.
+  const hoverRows = findAll(tree, node => typeof node.props.className === 'string' && node.props.className.includes('bt-la-hover-quota'))
+  assert.equal(hoverRows.length, 3)
+  hoverRows[1].props.onClick({ target: { closest: () => null } })
+  const pinnedTree = draw()
+  assert.ok(findAll(pinnedTree, node => typeof node.props.className === 'string' && node.props.className.includes('bt-la-q-pop')).length === 1)
+  assert.ok(findAll(pinnedTree, node => text(node) === '75%').length > 0, 'hover popover keeps quota lookup intact')
+  harness.unmount()
+})

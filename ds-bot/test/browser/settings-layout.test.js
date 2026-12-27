@@ -809,8 +809,17 @@ test('narrow Bot/group/task/IM settings cards stack inputs and pickers instead o
   } finally { await browser.close() }
 })
 
-test('a setting shown alone keeps what its page says about it, and nothing else of the page', async () => {
-  const browser = await launchBrowser()
+test('a setting shown alone keeps what its page says about it, and nothing else of the page', async (t) => {
+  let browser
+  try {
+    browser = await launchBrowser()
+  } catch (error) {
+    if (!process.env.CI && /not found|doesn't exist|not installed/i.test(error.message)) {
+      t.skip('Chromium or Chrome is required for the settings layout regression')
+      return
+    }
+    throw error
+  }
   try {
     const page = await browser.newPage()
     await page.setContent(`<style>${aloneStyle('one', '[data-setting="api-tokens"]')}</style><div data-live="one"><div class="bt-live-page"><div class="page">

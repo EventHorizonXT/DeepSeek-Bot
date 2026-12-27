@@ -1130,3 +1130,51 @@ test('a form left open does not come back after the page was read-only or its CL
   await refresh()
   assert.equal(forms(), 0)
 })
+
+test('entering readOnly clears an open login panel so it does not restart login when editable again', async (t) => {
+  const { harness, AccountRow } = await load()
+  const calls = installFetch(t, async (endpoint) => {
+    if (endpoint === 'local-agent-login-begin') {
+      return { flow: 'device', url: 'https://auth.openai.com/codex/device', userCode: 'RO-0001', expiresAt: Date.now() + 60_000, acceptsCode: false, state: 'waiting' }
+    }
+    if (endpoint === 'local-agent-login-cancel') return { state: 'cancelled' }
+    if (endpoint === 'local-agent-login-status') {
+      return { flow: 'device', url: 'https://auth.openai.com/codex/device', userCode: 'RO-0001', expiresAt: Date.now() + 60_000, acceptsCode: false, state: 'waiting' }
+    }
+    throw new Error(`unexpected endpoint ${endpoint}`)
+  })
+  const account = {
+    route: 'local-codex-cli', isGlobal: true, title: 'Codex CLI', name: 'Codex CLI', version: '0.80.0',
+    signIn: 'codex login', signedIn: false, available: true, canLogin: true, canLogout: false,
+  }
+  const openStates = []
+  let readOnly = false
+  const render = () => harness.render(harness.React.createElement(AccountRow, {
+    account, readOnly, onLoginOpenChange: isOpen => openStates.push(isOpen),
+  }))
+  t.after(() => harness.unmount())
+
+  let tree = render()
+  buttonByText(tree, 'Sign in').props.onClick()
+  tree = render()
+  await flush()
+  tree = render()
+  assert.ok(find(tree, node => node.props?.className?.includes?.('bt-la-login')), 'login panel opened')
+  assert.equal(calls.filter(call => call.endpoint === 'local-agent-login-begin').length, 1)
+
+  readOnly = true
+  tree = render()
+  assert.equal(find(tree, node => node.props?.className?.includes?.('bt-la-login')), undefined, 'readOnly unmounts login panel')
+  await flush()
+  tree = render()
+  assert.equal(calls.filter(call => call.endpoint === 'local-agent-login-cancel').length, 1, 'unmounting cancels host login once')
+
+  readOnly = false
+  tree = render()
+  await flush()
+  tree = render()
+  assert.equal(find(tree, node => node.props?.className?.includes?.('bt-la-login')), undefined, 'panel stays closed after leaving readOnly')
+  assert.equal(calls.filter(call => call.endpoint === 'local-agent-login-begin').length, 1, 'login does not restart automatically')
+  assert.equal(buttonByText(tree, 'Sign in').props.disabled, false, 'Sign in button is re-enabled once editable')
+  assert.deepEqual(openStates, [true, false])
+})
