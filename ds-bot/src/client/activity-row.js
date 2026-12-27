@@ -97,6 +97,7 @@ function useRunningHost(active) {
     let currentHost = null
     let currentSlot = null
     let watchMode = ''
+    let watchRoot = null
     const hasValidSlot = () => Boolean(
       currentHost?.isConnected
       && currentHost.hasAttribute('data-bt-flow')
@@ -111,18 +112,20 @@ function useRunningHost(active) {
       }
     }
     const attachSubtree = (rootNode) => {
-      watchMode = rootNode === currentHost ? 'host-subtree' : 'global-subtree'
+      watchRoot = rootNode
+      watchMode = 'global-subtree'
       observer.disconnect()
       if (!rootNode) return
       observer.observe(rootNode, {
         childList: true,
         subtree: true,
         attributes: true,
-        attributeFilter: ['data-bt-flow', 'data-bt-running'],
+        attributeFilter: ['data-bt-flow', 'data-bt-running', 'data-bt-scroll'],
       })
-      if (watchMode === 'host-subtree') observeAncestors(rootNode)
+      if (rootNode !== document.body && rootNode !== document.documentElement) observeAncestors(rootNode)
     }
     const attachNarrow = (node, slot) => {
+      watchRoot = node
       watchMode = 'narrow'
       observer.disconnect()
       observer.observe(node, { childList: true, attributes: true, attributeFilter: ['data-bt-flow'] })
@@ -137,12 +140,10 @@ function useRunningHost(active) {
         attachNarrow(currentHost, currentSlot)
         return
       }
+      // Keep observing scrollRoot (not a single flow) until a valid [data-bt-running]
+      // slot exists, so sibling branches under scrollRoot can mount another flow.
       const scrollRoot = document.querySelector('[data-bt-scroll]') ?? document.body
-      if (currentHost?.isConnected && scrollRoot?.querySelectorAll?.('[data-bt-flow]').length === 1) {
-        attachSubtree(currentHost)
-      } else {
-        attachSubtree(scrollRoot)
-      }
+      attachSubtree(scrollRoot)
     }
     const find = () => {
       frame = 0
@@ -151,35 +152,51 @@ function useRunningHost(active) {
       const node = findHost()
       currentHost = node
       currentSlot = node && runningSlot?.host === node ? runningSlot.slot : null
-      if (!watchMode || node !== prevHost || currentSlot !== prevSlot || (hasValidSlot() ? watchMode !== 'narrow' : watchMode === 'narrow')) {
+      const staleRoot = watchMode === 'global-subtree' && !watchRoot?.isConnected
+      if (!watchMode || staleRoot || node !== prevHost || currentSlot !== prevSlot || (hasValidSlot() ? watchMode !== 'narrow' : watchMode === 'narrow')) {
         syncObserver()
       }
       setHost(prev => (prev === node ? prev : node))
     }
+    const isRelevantAncestorChange = (record) => {
+      if (!watchRoot || watchRoot.contains?.(record.target)) return false
+      if (!watchRoot.isConnected) return true
+      for (const removed of record.removedNodes) {
+        if (removed.nodeType === 1 && removed.contains?.(watchRoot)) return true
+      }
+      for (const added of record.addedNodes) {
+        if (nodeMatchesOrContains(added, '[data-bt-flow],[data-bt-running],[data-bt-scroll]')) return true
+      }
+      return false
+    }
     const observer = new MutationObserver((records) => {
       if (hasValidSlot()) return
-      if (watchMode === 'host-subtree' || watchMode === 'global-subtree') {
-        const selector = watchMode === 'host-subtree' ? '[data-bt-running]' : '[data-bt-flow],[data-bt-running]'
+      if (watchMode === 'global-subtree') {
+        const selector = '[data-bt-flow],[data-bt-running]'
         let relevant = false
         let ancestorChanged = false
         for (const record of records) {
-          if (record.type === 'attributes') { relevant = true; break }
-          if (currentHost && !currentHost.isConnected) { relevant = true; break }
-          if (watchMode === 'host-subtree' && !currentHost?.contains?.(record.target)) {
+          if (record.type === 'attributes') {
             relevant = true
-            ancestorChanged = true
-            break
-          }
-          for (const added of record.addedNodes) {
-            if (nodeMatchesOrContains(added, selector)) { relevant = true; break }
-          }
-          if (relevant) break
-          if (!currentHost) {
-            for (const removed of record.removedNodes) {
-              if (nodeMatchesOrContains(removed, selector)) { relevant = true; break }
+            if (record.attributeName === 'data-bt-scroll') ancestorChanged = true
+          } else if (watchRoot && !watchRoot.contains?.(record.target)) {
+            if (isRelevantAncestorChange(record)) {
+              relevant = true
+              ancestorChanged = true
             }
-            if (relevant) break
+          } else if (currentHost && !currentHost.isConnected) {
+            relevant = true
+          } else {
+            for (const added of record.addedNodes) {
+              if (nodeMatchesOrContains(added, selector)) { relevant = true; break }
+            }
+            if (!relevant && !currentHost) {
+              for (const removed of record.removedNodes) {
+                if (nodeMatchesOrContains(removed, selector)) { relevant = true; break }
+              }
+            }
           }
+          if (relevant && ancestorChanged) break
         }
         if (!relevant) return
         if (ancestorChanged) syncObserver()

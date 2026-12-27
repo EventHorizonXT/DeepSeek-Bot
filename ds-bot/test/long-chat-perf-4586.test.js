@@ -967,3 +967,184 @@ test('4586 round-2 review fixes: stale _flowItem data-bt-emptied clears on resyn
     env.cleanupAll()
   }
 })
+
+test('4586 round-3 review fixes: useRunningHost survives [data-bt-scroll] replacement, sibling-branch flow mount, and body portal churn; seedScroller keeps self-attributed data-chat-following-tail', async () => {
+  // 1. Replacing [data-bt-scroll] while in global-subtree mode rebinds observer and discovers the new running flow,
+  //    while unrelated document.body portals (HoverTip/PopoverMenu) cause zero running queries or observer rebinds.
+  {
+    const env = createEnv(`<!doctype html><body>
+      <div id="shell">
+        <div data-bt-scroll id="scroll1"></div>
+      </div>
+    </body>`)
+    const { document, exports } = env
+    let runningQueries = 0
+    const origDocQs = document.querySelector.bind(document)
+    document.querySelector = (sel) => {
+      if (String(sel).includes('[data-bt-running]')) runningQueries += 1
+      return origDocQs(sel)
+    }
+
+    exports.ActivityIndicator({
+      sessionId: 'b1',
+      useRoster: fn => fn({ byId: { b1: { id: 'b1', name: 'Bot' } }, roomsById: {} }),
+      useSessionStatus: fn => fn(new Map([['b1', { running: true }]])),
+      useLive: fn => fn({}),
+      useWork: fn => fn({ turns: { b1: 1000 } }),
+      actions: { clearLive() {} },
+    })
+    env.flushEffects()
+    env.flushRaf()
+    assert.equal(env.getLastState(), null)
+
+    const mo = env.observerStats.instances[0]
+    const callsBeforePortal = mo.calls.length
+    runningQueries = 0
+    env.resetRafScheduled()
+
+    const tip = document.createElement('div')
+    tip.className = 'bt-hover-tip'
+    tip.textContent = 'Tooltip'
+    document.body.appendChild(tip)
+    await tick()
+    tip.remove()
+    await tick()
+    env.flushRaf()
+    assert.equal(runningQueries, 0, 'unrelated document.body portal churn must not trigger [data-bt-running] queries')
+    assert.equal(env.getRafScheduled(), 0, 'unrelated document.body portal churn must not schedule find()')
+    assert.equal(mo.calls.length, callsBeforePortal, 'unrelated document.body portal churn must not rebind observer')
+
+    // Replace [data-bt-scroll] with a new scroller containing a flow and running slot.
+    const scroll2 = document.createElement('div')
+    scroll2.id = 'scroll2'
+    scroll2.setAttribute('data-bt-scroll', '')
+    const flow2 = document.createElement('div')
+    flow2.id = 'flow2'
+    flow2.setAttribute('data-bt-flow', '')
+    const run2 = document.createElement('div')
+    run2.setAttribute('data-bt-running', '')
+    flow2.appendChild(run2)
+    scroll2.appendChild(flow2)
+    document.getElementById('scroll1').replaceWith(scroll2)
+    await tick()
+    env.flushRaf()
+    assert.equal(env.getLastState()?.id, 'flow2', 'replacing [data-bt-scroll] in global-subtree mode must discover new flow')
+
+    // Also verify replacing [data-bt-scroll] with an empty scroller keeps watching the new scroller for late flows.
+    run2.remove()
+    flow2.remove()
+    const scroll3 = document.createElement('div')
+    scroll3.id = 'scroll3'
+    scroll3.setAttribute('data-bt-scroll', '')
+    scroll2.replaceWith(scroll3)
+    await tick()
+    env.flushRaf()
+    assert.equal(env.getLastState(), null)
+    const flow3 = document.createElement('div')
+    flow3.id = 'flow3'
+    flow3.setAttribute('data-bt-flow', '')
+    scroll3.appendChild(flow3)
+    await tick()
+    env.flushRaf()
+    assert.equal(env.getLastState()?.id, 'flow3', 'late flow inside replacement [data-bt-scroll] must be discovered')
+
+    env.cleanupAll()
+  }
+
+  // 2. Single [data-bt-flow] without [data-bt-running] under [data-bt-scroll] must still migrate when a second
+  //    [data-bt-flow] with [data-bt-running] mounts inside a sibling branch wrapper.
+  {
+    const env = createEnv(`<!doctype html><body>
+      <div data-bt-scroll id="scroll">
+        <div id="branch1"><div data-bt-flow id="flow1"></div></div>
+        <div id="branch2"></div>
+      </div>
+    </body>`)
+    const { document, exports } = env
+    exports.ActivityIndicator({
+      sessionId: 'b1',
+      useRoster: fn => fn({ byId: { b1: { id: 'b1', name: 'Bot' } }, roomsById: {} }),
+      useSessionStatus: fn => fn(new Map([['b1', { running: true }]])),
+      useLive: fn => fn({}),
+      useWork: fn => fn({ turns: { b1: 1000 } }),
+      actions: { clearLive() {} },
+    })
+    env.flushEffects()
+    env.flushRaf()
+    assert.equal(env.getLastState()?.id, 'flow1')
+
+    const mo = env.observerStats.instances[0]
+    const callsBeforePortal = mo.calls.length
+    env.resetRafScheduled()
+    const popover = document.createElement('div')
+    popover.className = 'bt-popover'
+    document.body.appendChild(popover)
+    await tick()
+    popover.remove()
+    await tick()
+    env.flushRaf()
+    assert.equal(env.getRafScheduled(), 0, 'body portal churn while awaiting [data-bt-running] must not schedule find()')
+    assert.equal(mo.calls.length, callsBeforePortal, 'body portal churn while awaiting [data-bt-running] must not rebind observer')
+
+    const flow2 = document.createElement('div')
+    flow2.id = 'flow2'
+    flow2.setAttribute('data-bt-flow', '')
+    const run2 = document.createElement('div')
+    run2.setAttribute('data-bt-running', '')
+    flow2.appendChild(run2)
+    document.getElementById('branch2').appendChild(flow2)
+    await tick()
+    env.flushRaf()
+    assert.equal(env.getLastState()?.id, 'flow2', 'must migrate to second [data-bt-flow] mounted inside sibling branch')
+
+    env.cleanupAll()
+  }
+
+  // 3. createTailTracker().seedScroller preserves self-attributed [data-conversation-scroll][data-chat-following-tail]
+  //    both when data-conversation-scroll is added dynamically and on synchronous CellEmpty ancestor sync before MO flush.
+  {
+    const env = createEnv(`<!doctype html><body>
+      <div id="dynScroll" data-chat-following-tail>
+        <div class="abc_toBottomSlot"><button id="dynBtn">v</button></div>
+      </div>
+    </body>`)
+    const { document, exports } = env
+    const stop = exports.installDshAdapter(document)
+    try {
+      const dynScroll = document.getElementById('dynScroll')
+      dynScroll.setAttribute('data-conversation-scroll', '')
+      await tick()
+      assert.equal(dynScroll.getAttribute('data-bt-following-tail'), 'true', 'dynamic seedScroller must preserve self data-chat-following-tail')
+
+      dynScroll.removeAttribute('data-chat-following-tail')
+      await tick()
+      assert.equal(dynScroll.getAttribute('data-bt-following-tail'), 'false', 'removing self data-chat-following-tail flips state to false')
+
+      // Synchronous host-ancestor sync on a newly mounted self-attributed scroller before MutationObserver flushes.
+      const syncScroll = document.createElement('div')
+      syncScroll.setAttribute('data-conversation-scroll', '')
+      syncScroll.setAttribute('data-chat-following-tail', '')
+      const toBottom = document.createElement('div')
+      toBottom.className = 'abc_toBottomSlot'
+      const btn = document.createElement('button')
+      toBottom.appendChild(btn)
+      const slot = document.createElement('div')
+      slot.setAttribute('data-slot', 'conversation.chat.node')
+      const marker = document.createElement('span')
+      marker.setAttribute('data-bt-empty', '')
+      slot.appendChild(marker)
+      syncScroll.append(toBottom, slot)
+      document.body.appendChild(syncScroll)
+
+      exports.CellEmpty({})
+      env.refs[0].current = marker
+      env.flushEffects()
+      assert.equal(syncScroll.getAttribute('data-bt-following-tail'), 'true', 'syncHostAncestors -> seedScroller before MO flush must preserve self data-chat-following-tail')
+      await tick()
+      assert.equal(syncScroll.getAttribute('data-bt-following-tail'), 'true')
+    } finally {
+      stop()
+      env.cleanupAll()
+    }
+  }
+})

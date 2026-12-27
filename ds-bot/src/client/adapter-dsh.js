@@ -141,6 +141,7 @@ function createTailTracker() {
     const refs = ensureRefs(scroller)
     refs.following.clear()
     refs.toBottom.clear()
+    if (scroller.hasAttribute('data-chat-following-tail')) refs.following.add(scroller)
     for (const el of scroller.querySelectorAll?.('[data-chat-following-tail]') ?? []) {
       refs.following.add(el)
     }
