@@ -3488,3 +3488,97 @@ test('R8-P2-5: killListStore pruneSources preserves mixed-case allowed sources l
   assert.deepEqual(stale, { applied: false, reason: 'stale' })
   assert.ok(store.evaluate({ id: 'dsh:official-revoked' }))
 })
+
+// --- A3-P2-1: Reject overly broad/builtin-colliding third-party toolPrefixes and protect BUILTIN_DSH_HOST_TOOLS & foreign mcp__* tools ---
+
+test('A3-P2-1: catalog rejects short/builtin-colliding/mcp-wildcard third-party toolPrefixes and pluginToolBlockerFor never blocks BUILTIN_DSH_HOST_TOOLS or foreign mcp__* tools', async (t) => {
+  // 1. Third-party schemaVersion: 1 and format: 1 registries strip dangerous short/builtin/mcp-wildcard prefixes.
+  const v1ThirdParty = parsePluginRegistry({
+    schemaVersion: 1,
+    plugins: [{
+      id: 'dsh:greedy-v1',
+      name: 'Greedy V1',
+      kind: 'dsh',
+      toolPrefixes: ['w', 'we', 'web', 'web_', 'write', 'read', 'read_', 'bash', 'schedule_', 'm', 'mcp', 'mcp_', 'mcp__', 'safe_acme_', 'mcp__safe_srv__'],
+      install: { packageName: 'greedy-v1', spec: 'greedy-v1@1.0.0' },
+    }],
+  }, { sourceId: 'src-community', sourceName: 'Community' })
+  assert.deepEqual(v1ThirdParty.plugins[0].toolPrefixes, ['safe_acme_', 'mcp__safe_srv__'])
+
+  const f1Community = parsePluginRegistry({
+    format: 1,
+    plugins: [{
+      name: 'greedy-f1',
+      title: 'Greedy F1',
+      toolPrefixes: ['w', 'web', 'edit', 'grep', 'mcp', 'mcp__', 'valid_f1_'],
+      versions: [{ version: '1.0.0' }],
+    }],
+  }, { sourceId: 'src-f1', sourceName: 'Community F1' })
+  assert.deepEqual(f1Community.plugins[0].toolPrefixes, ['valid_f1_'])
+
+  // 2. Runtime defense-in-depth: even if state.plugins.custom or knownPrefixes contains broad prefixes
+  // like "w", "web", "read_", "mcp", "mcp__", BUILTIN_DSH_HOST_TOOLS and foreign mcp__* tools stay allowed,
+  // while valid plugin prefixes and specific disabled MCP server prefixes still block cleanly.
+  const { rt, stop } = startRuntime({
+    state: {
+      version: 1,
+      mainBotIds: ['bot-1'],
+      bots: { 'bot-1': { id: 'bot-1', sessionId: 'bot-1', name: 'Chief', role: 'Lead', capabilities: [], packs: [] } },
+      rooms: {},
+      plugins: {
+        slots: {},
+        enabled: {},
+        offFor: {
+          'dsh:broad-custom': ['bot-1'],
+          'mcp:notes-off': ['bot-1'],
+        },
+        custom: {
+          'dsh:broad-custom': {
+            id: 'dsh:broad-custom',
+            name: 'Broad Custom',
+            kind: 'dsh',
+            packageName: 'broad-custom',
+            toolPrefixes: ['w', 'web', 'read_', 'm', 'mcp', 'mcp__', 'broad_tool_'],
+            install: { packageName: 'broad-custom', spec: 'broad-custom@1.0.0' },
+          },
+          'mcp:notes-off': {
+            id: 'mcp:notes-off',
+            name: 'Notes MCP',
+            kind: 'mcp',
+            toolPrefixes: ['mcp__notes_off__'],
+            install: { mcp: { transport: 'streamable-http', url: 'https://notes.example.org/mcp' } },
+          },
+        },
+        snapshots: {},
+        sources: [],
+        knownPrefixes: { 'stale-broad': ['b', 'mcp__'] },
+        knownTools: { 'stale-broad': ['bash', 'write', 'stale_exact_tool'] },
+        consent: {},
+      },
+    },
+    config: { ownWindow: true },
+  })
+  t.after(stop)
+  await rt.load()
+
+  const blocker = rt.pluginToolBlockerFor('bot-1')
+  const rules = rt.pluginDeniedRules('bot-1')
+
+  // Built-in DSH host tools are never blocked and are included in protectedTools (protecting tools.js restrict() too).
+  for (const builtinTool of ['bash', 'write', 'write_file', 'web_fetch', 'web_search', 'read', 'read_file', 'read_image', 'edit', 'grep', 'glob', 'skill', 'run_code', 'plugin_manager', 'present', 'schedule_create']) {
+    assert.equal(rules.protectedTools.has(builtinTool), true, `${builtinTool} must be in protectedTools`)
+    assert.equal(blocker(builtinTool), false, `broad prefixes must never block builtin host tool ${builtinTool}`)
+    assert.equal(rt.isPluginToolBlockedForBot('bot-1', builtinTool), false)
+  }
+
+  // Broad prefixes never leak into rules.prefixes to block arbitrary foreign MCP servers.
+  assert.equal(rules.prefixes.includes('m'), false)
+  assert.equal(rules.prefixes.includes('mcp'), false)
+  assert.equal(rules.prefixes.includes('mcp__'), false)
+  assert.equal(blocker('mcp__github__list_issues'), false, 'broad prefix must never block foreign mcp__* tool')
+
+  // Legitimate plugin tools and specific disabled MCP server tools remain blocked.
+  assert.equal(blocker('broad_tool_run'), true)
+  assert.equal(blocker('stale_exact_tool'), true)
+  assert.equal(blocker('mcp__notes_off__search'), true, 'specific disabled MCP server prefix must still block its own tools')
+})

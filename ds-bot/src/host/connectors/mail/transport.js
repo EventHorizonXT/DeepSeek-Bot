@@ -371,6 +371,24 @@ export function connectGmail(account, deps = {}) {
       combined.removeEventListener('abort', onAbort)
     }
   }
+  let refreshPromise = null
+  let tokenGeneration = 0
+  const coalesceRefresh = (seenGeneration, seenToken, signal) => {
+    if (tokenGeneration !== seenGeneration || deps.token() !== seenToken) {
+      return Promise.resolve(true)
+    }
+    if (!refreshPromise) {
+      const pending = Promise.resolve().then(() => deps.refresh()).then((ok) => {
+        if (ok === true) tokenGeneration += 1
+        return ok
+      })
+      refreshPromise = pending
+      pending.finally(() => {
+        if (refreshPromise === pending) refreshPromise = null
+      }).catch(() => {})
+    }
+    return awaitOpen(refreshPromise, signal)
+  }
   const send = async (path, init = {}, retried = false) => {
     const { assertBeforeDispatch, ...fetchInit } = init
     ensureOpen(fetchInit.signal)
@@ -378,15 +396,17 @@ export function connectGmail(account, deps = {}) {
     ensureOpen(fetchInit.signal)
     const timeoutSignal = fetchInit.signal ?? AbortSignal.timeout(30_000)
     const signal = AbortSignal.any([timeoutSignal, closeController.signal])
+    const seenGeneration = tokenGeneration
+    const seenToken = deps.token()
     const response = await (deps.fetch ?? fetch)(`https://gmail.googleapis.com/gmail/v1/users/me${path}`, {
       ...fetchInit,
       signal,
-      headers: { Authorization: `Bearer ${deps.token()}`, 'Content-Type': 'application/json', ...fetchInit.headers },
+      headers: { Authorization: `Bearer ${seenToken}`, 'Content-Type': 'application/json', ...fetchInit.headers },
     })
     if (response.status === 401 && !retried && deps.refresh) {
       await response.body?.cancel?.().catch(() => {})
       ensureOpen(fetchInit.signal)
-      const refreshed = await awaitOpen(Promise.resolve(deps.refresh()), fetchInit.signal)
+      const refreshed = await coalesceRefresh(seenGeneration, seenToken, fetchInit.signal)
       ensureOpen(fetchInit.signal)
       if (refreshed === true) return send(path, init, true)
     }

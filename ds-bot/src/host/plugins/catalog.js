@@ -37,6 +37,33 @@ const NPM_PACKAGE_NAME_RE = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/
 const EXACT_SEMVER_RE = /^v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)$/
 const GIT_SHA40_RE = /^[0-9a-f]{40}$/i
 const SUBPATH_SEG_RE = /^[A-Za-z0-9._-]+$/
+const RESERVED_HOST_TOOL_NAMES = new Set([
+  'bash',
+  'read',
+  'read_file',
+  'read_image',
+  'write',
+  'write_file',
+  'edit',
+  'edit_file',
+  'apply_patch',
+  'grep',
+  'glob',
+  'working_directory',
+  'web_search',
+  'web_fetch',
+  'skill',
+  'run_code',
+  'plugin_manager',
+  'dsh_plugins',
+  'dsh_docs',
+  'present',
+  'schedule_create',
+  'schedule_edit',
+  'schedule_delete',
+  'schedule_list',
+  'schedule_view',
+])
 const FORMAT1_EXCLUDED_PACKAGES = new Set([
   'ds-bot',
   '@deepseek-ai/ds-bot',
@@ -813,6 +840,22 @@ function isValidRemoteDshSpec(rawSpec) {
   return true
 }
 
+function cleanRegistryToolPrefixes(value, max, { trusted = false } = {}) {
+  const cleaned = cleanStringList(value, max)
+  return cleaned.filter((prefix) => {
+    // Broad prefixes of `mcp__` (e.g. "m", "mc", "mcp", "mcp_", "mcp__") would mask every MCP server.
+    if ('mcp__'.startsWith(prefix)) return false
+    if (trusted) return true
+    // Reject overly short prefixes (< 3 chars) and prefixes matching built-in DSH host tools
+    // (e.g. "w", "web", "write", "read", "bash") from third-party/community registries.
+    if (prefix.length < 3) return false
+    for (const builtin of RESERVED_HOST_TOOL_NAMES) {
+      if (builtin.startsWith(prefix)) return false
+    }
+    return true
+  })
+}
+
 function parseDshFormat1Registry(doc, { sourceId = 'custom', sourceName = 'Community', sourceUrl = null } = {}) {
   const plugins = []
   const seen = new Set()
@@ -850,7 +893,9 @@ function parseDshFormat1Registry(doc, { sourceId = 'custom', sourceName = 'Commu
       featured: false,
       verified: false,
       tags: cleanStringList(raw.metadata?.keywords, 12),
-      toolPrefixes: cleanStringList(raw.toolPrefixes ?? raw.metadata?.toolPrefixes, 16),
+      toolPrefixes: cleanRegistryToolPrefixes(raw.toolPrefixes ?? raw.metadata?.toolPrefixes, 16, {
+        trusted: isTrustedKillListSource(sourceId),
+      }),
       install: {
         packageName: pkgName,
         spec: resolved.spec,
@@ -959,7 +1004,9 @@ export function parsePluginRegistry(doc, { sourceId = 'official', sourceName = '
       featured: (sourceId === 'official' || sourceId === 'bundled') && raw.featured === true,
       verified: (sourceId === 'official' || sourceId === 'bundled') && raw.verified === true,
       tags: cleanStringList(raw.tags, 12),
-      toolPrefixes: cleanStringList(raw.toolPrefixes, 24),
+      toolPrefixes: cleanRegistryToolPrefixes(raw.toolPrefixes, 24, {
+        trusted: isTrustedKillListSource(sourceId),
+      }),
       install,
       replaces: cleanStringList(raw.replaces, 8),
       homepage: cleanSafeHttpUrl(raw.homepage),
@@ -1373,11 +1420,35 @@ export function createCatalogManager({
   const hasLeaseFence = typeof captureWriteLease === 'function' && typeof assertWriteLease === 'function'
   const bundledIds = new Set(bundledCatalog.map(entry => entry.id))
   let memoryCache = null
+  let fallbackBundledSnapshot = null
   let writeChain = Promise.resolve()
   let loadSeq = 0
   let latestCommittedSeq = 0
   const inFlightLoads = new Map()
   const inFlightForcedLoads = new Map()
+
+  // Attach non-enumerable lookup indexes so hot-path denial rule checks avoid
+  // linear catalog scans without polluting disk cache JSON serialization.
+  function attachSnapshotIndexes(snapshot, reuseFrom = null) {
+    if (!snapshot || typeof snapshot !== 'object') return snapshot
+    const entries = Array.isArray(snapshot.entries) ? snapshot.entries : []
+    let byId = reuseFrom?.entries === entries && reuseFrom.byId instanceof Map ? reuseFrom.byId : null
+    let dshSlotEntries = reuseFrom?.entries === entries && Array.isArray(reuseFrom.dshSlotEntries) ? reuseFrom.dshSlotEntries : null
+    if (!byId || !dshSlotEntries) {
+      byId = new Map()
+      dshSlotEntries = []
+      for (const entry of entries) {
+        if (!entry) continue
+        if (entry.id && !byId.has(entry.id)) byId.set(entry.id, entry)
+        if (entry.slot && entry.kind === 'dsh') dshSlotEntries.push(entry)
+      }
+    }
+    Object.defineProperties(snapshot, {
+      byId: { value: byId, enumerable: false, configurable: true },
+      dshSlotEntries: { value: dshSlotEntries, enumerable: false, configurable: true },
+    })
+    return snapshot
+  }
 
   // Upgrades that retire bundled presets must not resurrect them from a pre-upgrade
   // disk catalog cache (including offline restarts). User-installed plugins remain
@@ -1406,7 +1477,7 @@ export function createCatalogManager({
     try {
       const text = await readFile(cachePath, 'utf8')
       const parsed = JSON.parse(text)
-      if (parsed && typeof parsed === 'object' && Array.isArray(parsed.entries)) return pruneRetiredBundled(parsed)
+      if (parsed && typeof parsed === 'object' && Array.isArray(parsed.entries)) return attachSnapshotIndexes(pruneRetiredBundled(parsed))
     } catch { /* missing or corrupt cache falls back */ }
     return null
   }
@@ -1514,6 +1585,9 @@ export function createCatalogManager({
   }
 
   function signatureFor(sources = []) {
+    if (!Array.isArray(sources) || sources.length === 0) {
+      return `official:${defaultRegistryUrl(env)}`
+    }
     return signatureOf(activeSourcesFor(sources))
   }
 
@@ -1616,7 +1690,7 @@ export function createCatalogManager({
         ? mergeEntries([officialList, ...customLists])
         : mergeEntries([bundledEntries(), ...customLists])
       const checkedAt = now()
-      let snapshot = {
+      let snapshot = attachSnapshotIndexes({
         fetchedAt: checkedAt,
         checkedAt,
         signature: sourceSignature,
@@ -1624,7 +1698,7 @@ export function createCatalogManager({
         errors,
         offline: reachedSources === 0,
         killLists,
-      }
+      })
       if (snapshot.offline) {
         const diskFallback = completeSnapshotFor(sourceSignature, await readDiskOnce())
         const fallback = completeSnapshotFor(sourceSignature, memoryCache)
@@ -1632,13 +1706,13 @@ export function createCatalogManager({
           ?? diskFallback
         if (fallback) {
           rememberCompleteSnapshot(sourceSignature, fallback)
-          snapshot = {
+          snapshot = attachSnapshotIndexes({
             ...fallback,
             checkedAt,
             errors,
             offline: true,
             killLists: fallback.killLists ?? [],
-          }
+          }, fallback)
         }
       } else {
         rememberCompleteSnapshot(sourceSignature, snapshot)
@@ -1669,17 +1743,24 @@ export function createCatalogManager({
     return peek({ sources })
   }
 
+  function getFallbackBundledSnapshot() {
+    if (!fallbackBundledSnapshot) {
+      fallbackBundledSnapshot = attachSnapshotIndexes({
+        fetchedAt: 0,
+        signature: '',
+        entries: bundledEntries(),
+        errors: [],
+        offline: true,
+        killLists: [],
+      })
+    }
+    return fallbackBundledSnapshot
+  }
+
   function peek({ sources = [] } = {}) {
     const sourceSignature = signatureFor(sources)
     if (memoryCache && memoryCache.signature === sourceSignature) return memoryCache
-    return {
-      fetchedAt: 0,
-      signature: '',
-      entries: bundledEntries(),
-      errors: [],
-      offline: true,
-      killLists: [],
-    }
+    return getFallbackBundledSnapshot()
   }
 
   return { load, peek, hydrate }
