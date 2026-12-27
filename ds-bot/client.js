@@ -3566,6 +3566,8 @@ var init_zh = __esm({
       [/^Could not connect$/, "连接失败"],
       [/^Could not reach (.+)\. Check your network and try again\.$/, "连不上 $1，请检查网络后重试。"],
       [/^(.+) did not accept the connection\. Check the key and try again\.$/, "$1 没有接受这次连接，请检查密钥后重试。"],
+      [/^(.+) is getting too many requests\. Try again in a moment\.$/, "$1 请求太多，稍后再试。"],
+      [/^(.+) did not accept the connection\. Check that your account or key has access\.$/, "$1 没有接受这次连接，请检查账号或密钥是否有权限。"],
       [/^No MCP server answered at this address\. Check it and try again\.$/, "这个地址没有 MCP 服务器应答，请检查后重试。"],
       [/^No model is available yet\. Add one in Settings\.$/, "还没有可用的模型，请在设置里添加。"],
       [/^The request contains a secret$/, "这句话里有密钥，没有发给模型。"],
@@ -8414,6 +8416,8 @@ var init_ja = __esm({
       [/^Could not connect$/, "接続できませんでした"],
       [/^Could not reach (.+)\. Check your network and try again\.$/, "$1 に接続できません。ネットワークを確認して、もう一度お試しください。"],
       [/^(.+) did not accept the connection\. Check the key and try again\.$/, "$1 が接続を受け付けませんでした。キーを確認して、もう一度お試しください。"],
+      [/^(.+) is getting too many requests\. Try again in a moment\.$/, "$1 へのリクエストが多すぎます。しばらくしてからもう一度お試しください。"],
+      [/^(.+) did not accept the connection\. Check that your account or key has access\.$/, "$1 が接続を受け付けませんでした。アカウントまたはキーに権限があるか確認してください。"],
       [/^No MCP server answered at this address\. Check it and try again\.$/, "このアドレスでは MCP サーバーが応答しませんでした。確認して、もう一度お試しください。"],
       [/^No model is available yet\. Add one in Settings\.$/, "使えるモデルがまだありません。設定で追加してください。"],
       [/^The request contains a secret$/, "シークレットが含まれているため、モデルには送っていません。"],
@@ -13232,6 +13236,8 @@ var init_ko = __esm({
       [/^Could not connect$/, "연결할 수 없습니다"],
       [/^Could not reach (.+)\. Check your network and try again\.$/, "$1에 연결할 수 없습니다. 네트워크를 확인하고 다시 시도하세요."],
       [/^(.+) did not accept the connection\. Check the key and try again\.$/, "$1에서 연결을 허용하지 않았습니다. 키를 확인하고 다시 시도하세요."],
+      [/^(.+) is getting too many requests\. Try again in a moment\.$/, "$1에 요청이 너무 많습니다. 잠시 후 다시 시도하세요."],
+      [/^(.+) did not accept the connection\. Check that your account or key has access\.$/, "$1이(가) 연결을 허용하지 않았습니다. 계정이나 키에 권한이 있는지 확인하세요."],
       [/^No MCP server answered at this address\. Check it and try again\.$/, "이 주소에서 MCP 서버가 응답하지 않았습니다. 주소를 확인하고 다시 시도하세요."],
       [/^No model is available yet\. Add one in Settings\.$/, "아직 사용할 수 있는 모델이 없습니다. 설정에서 추가하세요."],
       [/^The request contains a secret$/, "비밀 값이 있어 모델에 보내지 않았습니다."],
@@ -18051,6 +18057,8 @@ var init_es = __esm({
       [/^Could not connect$/, "No se pudo conectar"],
       [/^Could not reach (.+)\. Check your network and try again\.$/, "No se pudo conectar con $1. Revisa la red e inténtalo de nuevo."],
       [/^(.+) did not accept the connection\. Check the key and try again\.$/, "$1 no aceptó la conexión. Revisa la clave e inténtalo de nuevo."],
+      [/^(.+) is getting too many requests\. Try again in a moment\.$/, "$1 recibe demasiadas solicitudes. Inténtalo de nuevo en un momento."],
+      [/^(.+) did not accept the connection\. Check that your account or key has access\.$/, "$1 no aceptó la conexión. Comprueba que tu cuenta o clave tenga acceso."],
       [/^No MCP server answered at this address\. Check it and try again\.$/, "Ningún servidor MCP respondió en esta dirección. Revísala e inténtalo de nuevo."],
       [/^No model is available yet\. Add one in Settings\.$/, "Aún no hay ningún modelo disponible. Añade uno en Ajustes."],
       [/^The request contains a secret$/, "La petición contiene un secreto y no se envió."],
@@ -22826,6 +22834,8 @@ var init_fr = __esm({
       [/^Could not connect$/, "Connexion impossible"],
       [/^Could not reach (.+)\. Check your network and try again\.$/, "Impossible de joindre $1. Vérifiez le réseau et réessayez."],
       [/^(.+) did not accept the connection\. Check the key and try again\.$/, "$1 n’a pas accepté la connexion. Vérifiez la clé et réessayez."],
+      [/^(.+) is getting too many requests\. Try again in a moment\.$/, "$1 reçoit trop de requêtes. Réessayez dans un instant."],
+      [/^(.+) did not accept the connection\. Check that your account or key has access\.$/, "$1 n’a pas accepté la connexion. Vérifiez que votre compte ou votre clé y a accès."],
       [/^No MCP server answered at this address\. Check it and try again\.$/, "Aucun serveur MCP n’a répondu à cette adresse. Vérifiez-la et réessayez."],
       [/^No model is available yet\. Add one in Settings\.$/, "Aucun modèle n’est encore disponible. Ajoutez-en un dans les réglages."],
       [/^The request contains a secret$/, "La demande contient un secret et n’a pas été envoyée."],
@@ -27644,6 +27654,8 @@ var init_de = __esm({
       [/^Could not connect$/, "Verbindung fehlgeschlagen"],
       [/^Could not reach (.+)\. Check your network and try again\.$/, "$1 ist nicht erreichbar. Prüfe dein Netzwerk und versuche es erneut."],
       [/^(.+) did not accept the connection\. Check the key and try again\.$/, "$1 hat die Verbindung nicht akzeptiert. Prüfe den Schlüssel und versuche es erneut."],
+      [/^(.+) is getting too many requests\. Try again in a moment\.$/, "$1 erhält zu viele Anfragen. Versuche es gleich noch einmal."],
+      [/^(.+) did not accept the connection\. Check that your account or key has access\.$/, "$1 hat die Verbindung nicht akzeptiert. Prüfe, ob dein Konto oder Schlüssel Zugriff hat."],
       [/^No MCP server answered at this address\. Check it and try again\.$/, "Unter dieser Adresse hat kein MCP-Server geantwortet. Prüfe sie und versuche es erneut."],
       [/^No model is available yet\. Add one in Settings\.$/, "Noch kein Modell verfügbar. Füge eines in den Einstellungen hinzu."],
       [/^The request contains a secret$/, "Die Anfrage enthält ein Geheimnis und wurde nicht gesendet."],
@@ -80290,7 +80302,9 @@ function useConnect({ apps, mail = null, actions, readOnly = false, onUseLocal =
     const auth = app2.auth ?? {};
     if (auth.kind === "cli") return signIn(app2, { mode: "cli" });
     if (auth.kind === "oauth" && (app2.state !== "error" || app2.readOnly === void 0)) return signIn(app2);
+    const key = live2.current?.key;
     if (app2.state === "error") return void run2(actions.connectorRetry(app2.id), (view) => {
+      if (live2.current?.key !== key) return;
       const page = view?.connectors?.find((entry) => entry.id === app2.id)?.pending;
       if (page?.kind === "browser") openPage(page.url);
     });

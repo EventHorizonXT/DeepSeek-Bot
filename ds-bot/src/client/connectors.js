@@ -950,7 +950,9 @@ export function useConnect({ apps, mail = null, actions, readOnly = false, onUse
     // A row with no credential has nothing to retry with: it signs in again.
     if (auth.kind === 'oauth' && (app.state !== 'error' || app.readOnly === undefined)) return signIn(app)
     // Trying again can find that the server wants a sign-in after all.
+    const key = live.current?.key
     if (app.state === 'error') return void run(actions.connectorRetry(app.id), (view) => {
+      if (live.current?.key !== key) return
       const page = view?.connectors?.find(entry => entry.id === app.id)?.pending
       if (page?.kind === 'browser') openPage(page.url)
     })

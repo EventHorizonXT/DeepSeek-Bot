@@ -194,8 +194,10 @@ export function install(rt) {
     if (detail === undefined) return message
     const status = Number(detail.match(/\bHTTP (\d{3})\b/)?.[1])
     if (status >= 500) return unreachable
-    const refused = status === 401 || status === 403
-    if (entry.auth.kind === 'key' || (entry.custom?.url !== undefined && refused)) return `${entry.name} did not accept the connection. Check the key and try again.`
+    if (status === 429) return `${entry.name} is getting too many requests. Try again in a moment.`
+    // A key service may answer a wrong key with no HTTP error at all.
+    if (entry.auth.kind === 'key' && status !== 404) return `${entry.name} did not accept the connection. Check the key and try again.`
+    if (entry.custom?.url !== undefined && (status === 401 || status === 403)) return `${entry.name} did not accept the connection. Check that your account or key has access.`
     if (entry.custom?.url !== undefined && (status >= 400 || /^(?:Error POSTing|Version negotiation probe failed)/.test(detail))) return 'No MCP server answered at this address. Check it and try again.'
     return detail
   }
@@ -662,6 +664,7 @@ export function install(rt) {
   async function restartMount(id) {
     await unmount(id)
     if (!stopped && hasCredential(id)) await mountOne(id)
+    else if (statuses.get(id)?.owner === 'mount') statuses.delete(id)
   }
 
   // Starts the one connector the user is connecting. The others keep their tools, and a
@@ -1129,21 +1132,25 @@ export function install(rt) {
     const poll = async () => {
       const current = pendings.get(id)
       if (current === undefined || current.kind !== 'device' || stopped) return
-      if (Date.now() >= current.device.expiresAt) { await expire(id); return }
+      if (Date.now() >= current.device.expiresAt) { await expire(id, current); return }
       try {
         const step = await oauth.devicePoll(clientId, current.device, { endpoints: rt.config.github?.endpoints })
         if (step.state === 'done') {
-          await endPending(id, { state: 'connecting', owner: 'mount' })
-          if (!await finishTokens(id, entry, { access_token: step.token })) { statuses.delete(id); return }
+          const committed = await finishTokens(id, entry, { access_token: step.token }, {
+            canCommit: () => !stopped && pendings.get(id) === current,
+            onCommitStart: () => { current.committing = true },
+          })
+          if (!committed) { await endPending(id, undefined, current); return }
+          await endPending(id, { state: 'connecting', owner: 'mount' }, current)
           await startOne(id)
           return
         }
-        if (step.state === 'error') { await endPending(id, { state: 'error', error: reason(step.error), owner: 'sign-in' }); return }
+        if (step.state === 'error') { await endPending(id, { state: 'error', error: reason(step.error), owner: 'sign-in' }, current); return }
         if (step.state === 'slow_down') current.interval += 5
       } catch (error) {
         const said = plainReason(entryFor(id), error)
         rt.warn('ds-bot: connector %s sign-in failed: %s', id, reason(error))
-        await endPending(id, { state: 'error', error: said, owner: 'sign-in' })
+        await endPending(id, { state: 'error', error: said, owner: 'sign-in' }, current)
         return
       }
       current.timer = setTimeout(() => void poll(), current.interval * 1000)
@@ -1771,6 +1778,9 @@ export function install(rt) {
     return connectorsView()
   }
 
+  // The latest Try again of each connector; a cancel forgets it.
+  const retries = new Map()
+
   const endpoints = {
     async 'connector-connect'(body) {
       const entry = known(body.id)
@@ -1847,15 +1857,30 @@ export function install(rt) {
         return connectorsView()
       }
       // The sign-in may not have been found when the address was added: the server was away.
-      const { url, headers, oauth: signsIn } = entry.custom ?? {}
-      if (connectorState(entry.id).state === 'error' && url !== undefined && !signsIn && Object.keys(headers ?? {}).length === 0 && rt.readOnly() === undefined && await oauth.wantsSignIn(url)) {
+      const attempt = {}
+      retries.set(entry.id, attempt)
+      const current = () => retries.get(entry.id) === attempt
+      const unsigned = () => {
         const custom = state.connectors?.[entry.id]?.custom
-        if (custom?.url !== url) throw new Error('No such connector')
-        await unmount(entry.id, { invalidate: true })
-        await saveState(entry.id, { custom: { ...custom, oauth: true } })
-        await beginSignIn(entry.id)
-        return connectorsView()
+        const open = custom?.url !== undefined && !custom.oauth && Object.keys(custom.headers ?? {}).length === 0
+        return open && current() && !stopped && rt.readOnly() === undefined && !isCatalogCapabilityCollision(entry.id) && connectorState(entry.id).state === 'error' ? custom : undefined
       }
+      const url = unsigned()?.url
+      if (url !== undefined && await oauth.wantsSignIn(url)) {
+        // Checked again in the queue that removal uses: it may have gone while the server answered.
+        const switched = await mutateConnector(entry.id, async () => {
+          const custom = unsigned()
+          if (custom?.url !== url) return false
+          await saveState(entry.id, { custom: { ...custom, oauth: true } })
+          return true
+        })
+        if (switched) {
+          await unmount(entry.id, { invalidate: true })
+          if (current() && entryFor(entry.id) !== undefined) await beginSignIn(entry.id)
+          return connectorsView()
+        }
+      }
+      if (!current() || entryFor(entry.id) === undefined) return connectorsView()
       statuses.delete(entry.id)
       await rt.loadSecrets()
       await startOne(entry.id)
@@ -1863,6 +1888,7 @@ export function install(rt) {
     },
     async 'connector-cancel'(body) {
       const entry = known(body.id)
+      retries.delete(entry.id)
       if (entry.id === 'x') {
         await xApi.cancel()
         return connectorsView()

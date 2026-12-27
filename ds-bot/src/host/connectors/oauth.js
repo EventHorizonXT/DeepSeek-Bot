@@ -64,8 +64,8 @@ export async function discover(serverUrl, { fetch: request = fetch, originFallba
 
 // Whether an address the user typed asks for a browser sign-in: it refuses an
 // anonymous request and says where to sign in. An unreachable one says neither.
-// A server may reject the empty request before it asks who is calling; then only its
-// own resource document counts, not whatever else its origin publishes.
+// Any other refusal counts only when the address itself points to a sign-in, because its
+// origin may publish one for something else.
 export async function wantsSignIn(serverUrl, { fetch: request = fetch } = {}) {
   if (!/^https:\/\//i.test(String(serverUrl))) return false
   try {
@@ -73,7 +73,7 @@ export async function wantsSignIn(serverUrl, { fetch: request = fetch } = {}) {
     await probe.body?.cancel()
     if (probe.status < 400) return false
     const found = await discover(serverUrl, { fetch: request, probe })
-    return found.metadata !== undefined && (probe.status === 401 || probe.status === 403 || found.resourceMetadata !== undefined)
+    return found.metadata !== undefined && (probe.status === 401 || probe.headers.has('www-authenticate') || found.resourceMetadata !== undefined)
   } catch {
     return false
   }
