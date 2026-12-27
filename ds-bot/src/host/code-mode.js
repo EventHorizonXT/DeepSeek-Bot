@@ -490,6 +490,8 @@ export class CodeModeRegistry extends NativeToolRegistry {
   get(name, scope) {
     if (name === 'run_code') return this.runCodeTool
     if (name === 'wait_for_script') return this.waitForScriptTool
+    // Hidden from getAll() outside layered mode, but retained on get() so a stray
+    // call reaches tool_search.execute() and returns mode-specific searchTools() guidance.
     if (name === 'tool_search') return this.toolSearchTool
     const tool = super.get(name, scope)
     if (tool === undefined || this.config.mode === 'code-only' || this.visibleTools([tool]).length === 0) return undefined
@@ -1482,10 +1484,12 @@ export class CodeModeRegistry extends NativeToolRegistry {
           return capResultContent(result, outerCap)
         }
         if (
-          (registry.config.mode === 'script' || registry.config.mode === 'layered')
+          !registry._disposeResult
+          && (registry.config.mode === 'script' || registry.config.mode === 'layered')
           && !registry.config.strictScriptDirectCalls
           && !exec.parent
           && !result.isError
+          && !result.additionalContexts?.some(m => m?.source?.kind === 'code-mode')
           && !(registry.config.mode === 'layered' ? CONTROL_PLANE_TOOLS : TOP_LEVEL_ONLY_TOOLS).has(exec.name)
         ) {
           const dotPath = dotPathForToolName(exec.name)

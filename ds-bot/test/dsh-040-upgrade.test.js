@@ -139,25 +139,20 @@ test('session-lifecycle releases sessions on DSH 0.4.0 workspace/session-deleted
     warn: () => {},
   }
   installSessionLifecycle(rt)
-  const originalRelease = rt.releaseSession
-  assert.equal(typeof originalRelease, 'function')
-  // Verify the workspace/session-deleted listener is registered and processes sessionIds array.
+  assert.equal(typeof rt.releaseSession, 'function')
+  rt.onSessionReleased((sessionId, info) => {
+    released.push({ sessionId, reason: info.reason })
+  })
+
   const deletedListeners = ctx.listeners.get('workspace/session-deleted') ?? []
   assert.ok(deletedListeners.length > 0, 'session-lifecycle must listen for workspace/session-deleted')
-
-  // Track release by seeding a cached agent handle through rt.sessionLifecycle.
-  let disposed = 0
-  ctx.agents = {
-    get: () => undefined,
-  }
-  ctx.sessionPool = {
-    release: (id, opts) => { released.push({ id, opts }); disposed += 1 },
-  }
   for (const listener of deletedListeners) {
     await listener({ sessionIds: ['s-del-1', 's-del-2'] })
   }
-  // Listener completes cleanly without throwing even when sessions are cold/unloaded.
-  assert.ok(disposed >= 0)
+  assert.deepEqual(released, [
+    { sessionId: 's-del-1', reason: 'deleted' },
+    { sessionId: 's-del-2', reason: 'deleted' },
+  ])
   await ctx.dispose()
 })
 
