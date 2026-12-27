@@ -602,10 +602,16 @@ class ClaudeSession {
         // Finalized assistant frames replay text/thinking already streamed via
         // top-level stream_event deltas for the same message; deduplicate only
         // matching top-level blocks so subagents and unstreamed blocks emit intact.
+        // Live deltas are emitted append-only as they arrive for low latency, so if
+        // a non-standard multi-block finalized frame appends a retroactive suffix to
+        // an earlier block after a later block already streamed, that suffix emits
+        // upon arrival; standard Claude Code streams finalize each block in order.
         const blocks = Array.isArray(event.message?.content) ? event.message.content : []
         const canDedup = topLevel
           && this.streamBlocks.length > 0
-          && !(msgId !== null && this.streamMessageId !== null && msgId !== this.streamMessageId)
+          && (msgId !== null
+            ? msgId === this.streamMessageId
+            : this.streamMessageId === null && (this.inMessage || this.messageStopped))
         const indexAligned = canDedup
           && blocks.length > 1
           && this.streamBlockByIndex.size === this.streamBlocks.length
@@ -613,15 +619,31 @@ class ClaudeSession {
             const entry = this.streamBlockByIndex.get(idx)
             return entry === undefined || entry.type === block?.type
           })
+        const frameStopReason = typeof event.message?.stop_reason === 'string' && event.message.stop_reason !== ''
+          ? event.message.stop_reason
+          : null
+        const usedInFrame = new Set()
         for (let blockIdx = 0; blockIdx < blocks.length; blockIdx += 1) {
           const block = blocks[blockIdx]
           if (block?.type === 'text') {
             const raw = typeof block.text === 'string' ? block.text : ''
-            const text = canDedup ? this.unstreamedBlockText('text', raw, indexAligned ? blockIdx : null) : raw
+            const text = canDedup
+              ? this.unstreamedBlockText('text', raw, {
+                  alignedIndex: indexAligned ? blockIdx : null,
+                  usedInFrame,
+                  isIntermediateSnapshot: frameStopReason === null,
+                })
+              : raw
             if (text !== '') this.emit({ type: 'text', text })
           } else if (block?.type === 'thinking') {
             const raw = typeof block.thinking === 'string' ? block.thinking : ''
-            const text = canDedup ? this.unstreamedBlockText('thinking', raw, indexAligned ? blockIdx : null) : raw
+            const text = canDedup
+              ? this.unstreamedBlockText('thinking', raw, {
+                  alignedIndex: indexAligned ? blockIdx : null,
+                  usedInFrame,
+                  isIntermediateSnapshot: frameStopReason === null,
+                })
+              : raw
             if (text !== '') this.emit({ type: 'thought', text })
           } else if (block?.type === 'tool_use') {
             // Shells, subagents and custom tools may change cwd without reporting it.
@@ -913,7 +935,7 @@ class ClaudeSession {
   recordStreamBlockStart(index, type, initialText) {
     let entry = index !== null ? this.streamBlockByIndex.get(index) : undefined
     if (entry === undefined || entry.type !== type || entry.closed || entry.consumed) {
-      entry = { index, type, text: '', closed: false, consumed: false }
+      entry = { index, type, text: '', closed: false, consumed: false, snapshotOnly: false }
       this.streamBlocks.push(entry)
       if (index !== null) this.streamBlockByIndex.set(index, entry)
     }
@@ -926,75 +948,78 @@ class ClaudeSession {
   recordStreamDelta(index, type, text) {
     let entry = index !== null
       ? this.streamBlockByIndex.get(index)
-      : this.streamBlocks.findLast(item => item.index === null && item.type === type && !item.closed && !item.consumed)
-    if (entry === undefined || entry.type !== type || entry.closed || entry.consumed) {
-      entry = { index, type, text: '', closed: false, consumed: false }
+      : this.streamBlocks.findLast(item => item.index === null && item.type === type && !item.closed)
+    if (entry === undefined || entry.type !== type || entry.closed) {
+      entry = { index, type, text: '', closed: false, consumed: false, snapshotOnly: false }
       this.streamBlocks.push(entry)
       if (index !== null) this.streamBlockByIndex.set(index, entry)
+    } else if (entry.consumed) {
+      // An intermediate assistant snapshot arrived before content_block_stop and
+      // matched the streamed prefix so far; keep accumulating on this same open
+      // entry so the finalized assistant frame matches the full cumulative text.
+      entry.consumed = false
+      entry.snapshotOnly = false
     }
     entry.text += text
     this.emitStreamBlock(type, text)
   }
 
-  unstreamedBlockText(type, finalText, alignedIndex = null) {
+  unstreamedBlockText(type, finalText, { alignedIndex = null, usedInFrame = null, isIntermediateSnapshot = false } = {}) {
+    const isAvailable = entry => entry !== undefined
+      && entry.type === type
+      && !usedInFrame?.has(entry)
+      && (!entry.consumed || entry.snapshotOnly)
+    const consume = (entry, suffix) => {
+      usedInFrame?.add(entry)
+      entry.consumed = true
+      entry.snapshotOnly = !entry.closed && isIntermediateSnapshot
+      if (entry.snapshotOnly && suffix !== '') entry.text = finalText
+      return suffix
+    }
     if (alignedIndex !== null) {
       const indexed = this.streamBlockByIndex.get(alignedIndex)
-      if (indexed !== undefined && !indexed.consumed && indexed.type === type) {
-        if (indexed.text === '') {
-          indexed.consumed = true
-          return finalText
-        }
+      if (isAvailable(indexed)) {
+        if (indexed.text === '') return consume(indexed, finalText)
         const suffix = suffixAfterStreamed(indexed.text, finalText)
-        if (suffix !== null) {
-          indexed.consumed = true
-          return suffix
-        }
+        if (suffix !== null) return consume(indexed, suffix)
       }
     }
     if (finalText === '') {
-      const empty = this.streamBlocks.find(entry => !entry.consumed && entry.type === type && entry.text === '')
-      if (empty !== undefined) empty.consumed = true
+      const empty = this.streamBlocks.find(entry => isAvailable(entry) && entry.text === '')
+      if (empty !== undefined) consume(empty, '')
       return ''
     }
-    const exact = this.streamBlocks.find(entry => !entry.consumed && entry.type === type && entry.text === finalText)
-    if (exact !== undefined) {
-      exact.consumed = true
-      return ''
-    }
+    const exact = this.streamBlocks.find(entry => isAvailable(entry) && entry.text === finalText)
+    if (exact !== undefined) return consume(exact, '')
     let bestPrefix
     for (const entry of this.streamBlocks) {
-      if (entry.consumed || entry.type !== type || entry.text === '') continue
+      if (!isAvailable(entry) || entry.text === '') continue
       if (!(finalText.startsWith(entry.text) || entry.text.startsWith(finalText))) continue
-      if (bestPrefix === undefined || entry.text.length > bestPrefix.text.length) bestPrefix = entry
+      if (isCloserCandidate(entry.text, bestPrefix?.text, finalText)) bestPrefix = entry
     }
     if (bestPrefix !== undefined) {
-      bestPrefix.consumed = true
-      return finalText.length > bestPrefix.text.length ? finalText.slice(bestPrefix.text.length) : ''
+      return consume(bestPrefix, finalText.length > bestPrefix.text.length ? finalText.slice(bestPrefix.text.length) : '')
     }
     // Some Claude Code / proxy streams emit leading or trailing whitespace in
     // deltas that the finalized assistant block strips; match after trimming
     // only when the streamed block actually carried edge whitespace.
     let bestTrimmed
-    let bestTrimmedText = ''
+    let bestTrimmedText
     for (const entry of this.streamBlocks) {
-      if (entry.consumed || entry.type !== type || entry.text === '') continue
+      if (!isAvailable(entry) || entry.text === '') continue
       const trimmed = entry.text.trim()
       if (trimmed === '' || trimmed === entry.text) continue
       if (!(finalText === trimmed || finalText.startsWith(trimmed) || trimmed.startsWith(finalText))) continue
-      if (bestTrimmed === undefined || trimmed.length > bestTrimmedText.length) {
+      if (isCloserCandidate(trimmed, bestTrimmedText, finalText)) {
         bestTrimmed = entry
         bestTrimmedText = trimmed
       }
     }
     if (bestTrimmed !== undefined) {
-      bestTrimmed.consumed = true
-      return finalText.length > bestTrimmedText.length ? finalText.slice(bestTrimmedText.length) : ''
+      return consume(bestTrimmed, finalText.length > bestTrimmedText.length ? finalText.slice(bestTrimmedText.length) : '')
     }
-    const empty = this.streamBlocks.find(entry => !entry.consumed && entry.type === type && entry.text === '')
-    if (empty !== undefined) {
-      empty.consumed = true
-      return finalText
-    }
+    const empty = this.streamBlocks.find(entry => isAvailable(entry) && entry.text === '')
+    if (empty !== undefined) return consume(empty, finalText)
     return finalText
   }
 
@@ -1268,6 +1293,16 @@ function claudeContent(blocks) {
     }
   }
   return out.length > 0 ? out : [{ type: 'text', text: '' }]
+}
+
+function isCloserCandidate(candidateText, bestText, finalText) {
+  if (bestText === undefined) return true
+  const candDiff = Math.abs(candidateText.length - finalText.length)
+  const bestDiff = Math.abs(bestText.length - finalText.length)
+  if (candDiff !== bestDiff) return candDiff < bestDiff
+  const candIsPrefixOfFinal = finalText.startsWith(candidateText)
+  const bestIsPrefixOfFinal = finalText.startsWith(bestText)
+  return candIsPrefixOfFinal && !bestIsPrefixOfFinal
 }
 
 function suffixAfterStreamed(streamedText, finalText) {

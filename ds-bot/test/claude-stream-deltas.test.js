@@ -769,3 +769,165 @@ process.stdin.on('data', (chunk) => {
   assert.deepEqual(t2Events.filter(e => e.type === 'text'), [{ type: 'text', text: 'Steer done' }])
   assert.equal(t2Events.at(-1)?.type, 'done')
 })
+
+test('claude: intermediate assistant snapshots before trailing deltas, closest-length prefix match, and strict message.id dedup', async (t) => {
+  const dir = makeTempDir('dsb-claude-stream-p2b-')
+  t.after(() => rmTempDir(dir))
+  const fixture = join(dir, 'fake-claude-p2b.mjs')
+  writeFileSync(fixture, `
+const send = (m) => process.stdout.write(JSON.stringify(m) + '\\n')
+let buf = ''
+process.stdin.setEncoding('utf8')
+process.stdin.on('data', (chunk) => {
+  buf += chunk
+  let nl
+  while ((nl = buf.indexOf('\\n')) !== -1) {
+    const line = buf.slice(0, nl).trim(); buf = buf.slice(nl + 1)
+    if (!line) continue
+    let msg
+    try { msg = JSON.parse(line) } catch { continue }
+    if (msg.type !== 'user') continue
+    const text = (msg.message?.content ?? []).map(b => b.text ?? '').join('\\n')
+    send({ type: 'system', subtype: 'init', session_id: 's-p2b', model: 'claude-sonnet' })
+    if (text === 'intermediate-snapshot') {
+      // Progressive intermediate assistant snapshot before content_block_stop followed by trailing delta + finalized assistant.
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'message_start', message: { id: 'msg_snap_1', usage: { input_tokens: 4, output_tokens: 1 } } } })
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } } })
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Hello' } } })
+      send({ type: 'assistant', parent_tool_use_id: null, message: { id: 'msg_snap_1', content: [{ type: 'text', text: 'Hello' }], stop_reason: null } })
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: ' world' } } })
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_stop', index: 0 } })
+      send({ type: 'assistant', parent_tool_use_id: null, message: { id: 'msg_snap_1', content: [{ type: 'text', text: 'Hello world' }], stop_reason: 'end_turn', usage: { input_tokens: 4, output_tokens: 3 } } })
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'message_stop' } })
+      send({ type: 'result', subtype: 'success', session_id: 's-p2b', result: 'Hello world', usage: { input_tokens: 4, output_tokens: 3 } })
+      continue
+    }
+    if (text === 'intermediate-snapshot-no-trailing') {
+      // Intermediate snapshot before content_block_stop with NO further deltas, followed by finalized assistant with identical text.
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'message_start', message: { id: 'msg_snap_2', usage: { input_tokens: 4, output_tokens: 1 } } } })
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } } })
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Complete' } } })
+      send({ type: 'assistant', parent_tool_use_id: null, message: { id: 'msg_snap_2', content: [{ type: 'text', text: 'Complete' }], stop_reason: null } })
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_stop', index: 0 } })
+      send({ type: 'assistant', parent_tool_use_id: null, message: { id: 'msg_snap_2', content: [{ type: 'text', text: 'Complete' }], stop_reason: 'end_turn', usage: { input_tokens: 4, output_tokens: 2 } } })
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'message_stop' } })
+      send({ type: 'result', subtype: 'success', session_id: 's-p2b', result: 'Complete', usage: { input_tokens: 4, output_tokens: 2 } })
+      continue
+    }
+    if (text === 'closest-length-unaligned') {
+      // Non-index-aligned (omitted index) multi-block stream with overlapping prefix where block 0 was trimmed in final assistant.
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'message_start', message: { id: 'msg_close', usage: { input_tokens: 4, output_tokens: 1 } } } })
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_start', content_block: { type: 'text', text: '' } } })
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_delta', delta: { type: 'text_delta', text: 'Summary ' } } })
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_stop' } })
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_start', content_block: { type: 'text', text: '' } } })
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_delta', delta: { type: 'text_delta', text: 'Summary of all changes made today' } } })
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_stop' } })
+      send({
+        type: 'assistant',
+        parent_tool_use_id: null,
+        message: {
+          id: 'msg_close',
+          content: [
+            { type: 'text', text: 'Summary' },
+            { type: 'text', text: 'Summary of all changes made today' },
+          ],
+          stop_reason: 'end_turn',
+          usage: { input_tokens: 4, output_tokens: 8 },
+        },
+      })
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'message_stop' } })
+      send({ type: 'result', subtype: 'success', session_id: 's-p2b', result: 'ok', usage: { input_tokens: 4, output_tokens: 8 } })
+      continue
+    }
+    if (text === 'strict-message-id') {
+      // 1. Streamed message has id='msg_a' (unconsumed), then synthetic assistant without message.id must NOT dedup against msg_a.
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'message_start', message: { id: 'msg_a', usage: { input_tokens: 4, output_tokens: 1 } } } })
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } } })
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'OK' } } })
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_stop', index: 0 } })
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'message_stop' } })
+      send({ type: 'assistant', parent_tool_use_id: null, message: { content: [{ type: 'text', text: 'OK' }], stop_reason: 'end_turn' } })
+      // 2. Symmetric: streamed message has NO id, then assistant with id='msg_b' must NOT dedup against id-less stream.
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'message_start', message: { usage: { input_tokens: 4, output_tokens: 1 } } } })
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } } })
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Done' } } })
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_stop', index: 0 } })
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'message_stop' } })
+      send({ type: 'assistant', parent_tool_use_id: null, message: { id: 'msg_b', content: [{ type: 'text', text: 'Done' }], stop_reason: 'end_turn' } })
+      send({ type: 'result', subtype: 'success', session_id: 's-p2b', result: 'ok', usage: { input_tokens: 4, output_tokens: 4 } })
+      continue
+    }
+    if (text === 'per-block-finalized') {
+      // Standard per-block finalized stream (thinking block finalized before text block starts): clean ordered output.
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'message_start', message: { id: 'msg_std', usage: { input_tokens: 4, output_tokens: 1 } } } })
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '' } } })
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_delta', index: 0, delta: { type: 'thinking_delta', thinking: 'Step 1. ' } } })
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_stop', index: 0 } })
+      send({ type: 'assistant', parent_tool_use_id: null, message: { id: 'msg_std', content: [{ type: 'thinking', thinking: 'Step 1. Done.' }], stop_reason: null } })
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_start', index: 1, content_block: { type: 'text', text: '' } } })
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_delta', index: 1, delta: { type: 'text_delta', text: 'Final ' } } })
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_stop', index: 1 } })
+      send({ type: 'assistant', parent_tool_use_id: null, message: { id: 'msg_std', content: [{ type: 'text', text: 'Final answer.' }], stop_reason: 'end_turn' } })
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'message_stop' } })
+      send({ type: 'result', subtype: 'success', session_id: 's-p2b', result: 'Final answer.', usage: { input_tokens: 4, output_tokens: 5 } })
+    }
+  }
+})
+`)
+
+  const engine = makeClaudeEngine(fixture)
+  t.after(() => engine.close())
+
+  // 1. Intermediate snapshot before trailing deltas must never duplicate the block on finalization.
+  const s1 = await engine.open('snap-1', { cwd: dir, mode: 'default', model: 'claude-sonnet' })
+  await engine.prompt(s1, [{ type: 'text', text: 'intermediate-snapshot' }])
+  const e1 = await drainUntilDone(s1)
+  assert.deepEqual(
+    e1.filter(e => e.type === 'text'),
+    [{ type: 'text', text: 'Hello' }, { type: 'text', text: ' world' }],
+  )
+
+  // 2. Intermediate snapshot before content_block_stop with no trailing deltas also deduplicates finalized assistant.
+  const s2 = await engine.open('snap-2', { cwd: dir, mode: 'default', model: 'claude-sonnet' })
+  await engine.prompt(s2, [{ type: 'text', text: 'intermediate-snapshot-no-trailing' }])
+  const e2 = await drainUntilDone(s2)
+  assert.deepEqual(e2.filter(e => e.type === 'text'), [{ type: 'text', text: 'Complete' }])
+
+  // 3. Closest-length candidate matching consumes 'Summary ' for 'Summary', preserving 'Summary of all changes made today' without duplicating trailing text.
+  const s3 = await engine.open('close-1', { cwd: dir, mode: 'default', model: 'claude-sonnet' })
+  await engine.prompt(s3, [{ type: 'text', text: 'closest-length-unaligned' }])
+  const e3 = await drainUntilDone(s3)
+  assert.deepEqual(
+    e3.filter(e => e.type === 'text'),
+    [{ type: 'text', text: 'Summary ' }, { type: 'text', text: 'Summary of all changes made today' }],
+  )
+
+  // 4. Null vs non-null message.id never cross-deduplicates.
+  const s4 = await engine.open('id-1', { cwd: dir, mode: 'default', model: 'claude-sonnet' })
+  await engine.prompt(s4, [{ type: 'text', text: 'strict-message-id' }])
+  const e4 = await drainUntilDone(s4)
+  assert.deepEqual(
+    e4.filter(e => e.type === 'text'),
+    [
+      { type: 'text', text: 'OK' },
+      { type: 'text', text: 'OK' },
+      { type: 'text', text: 'Done' },
+      { type: 'text', text: 'Done' },
+    ],
+  )
+
+  // 5. Standard per-block finalized stream delivers ordered thought then ordered text.
+  const s5 = await engine.open('std-1', { cwd: dir, mode: 'default', model: 'claude-sonnet' })
+  await engine.prompt(s5, [{ type: 'text', text: 'per-block-finalized' }])
+  const e5 = await drainUntilDone(s5)
+  assert.deepEqual(
+    e5.filter(e => e.type === 'thought' || e.type === 'text'),
+    [
+      { type: 'thought', text: 'Step 1. ' },
+      { type: 'thought', text: 'Done.' },
+      { type: 'text', text: 'Final ' },
+      { type: 'text', text: 'answer.' },
+    ],
+  )
+})
