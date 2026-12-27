@@ -17,6 +17,16 @@ const MAX_DIAGNOSTICS = 8
 
 const MODULE_SYNTAX_RE = /\b(import|export)\b/i
 const ACORN_LOC_SUFFIX_RE = /\s*\(\d+:\d+\)\s*$/
+const TOOLS_REACH_IDENTIFIERS = new Set([
+  'tools',
+  'globalThis',
+  'self',
+  'window',
+  'global',
+  'eval',
+  'Function',
+  'constructor',
+])
 
 function normalizeBindings(bindings) {
   const map = new Map()
@@ -227,6 +237,7 @@ export function preflightScript({
 
   const diagnostics = []
   const calls = []
+  let mayInvokeTools = false
 
   function validateBoundCall(node, binding, dotPath) {
     const rawSchema = schemaMap.get(binding.toolName)
@@ -328,6 +339,15 @@ export function preflightScript({
 
   function walk(node, toolsShadowed) {
     if (!node || typeof node.type !== 'string') return
+    if (
+      !mayInvokeTools &&
+      (node.type === 'ThisExpression' ||
+        node.type === 'WithStatement' ||
+        node.type === 'MetaProperty' ||
+        (node.type === 'Identifier' && TOOLS_REACH_IDENTIFIERS.has(node.name)))
+    ) {
+      mayInvokeTools = true
+    }
 
     switch (node.type) {
       case 'Program': {
@@ -484,7 +504,7 @@ export function preflightScript({
   walk(ast, false)
 
   if (diagnostics.length === 0) {
-    return { ok: true, calls }
+    return { ok: true, calls, mayInvokeTools }
   }
 
   // Deduplicate, sort deterministically by (line, column), and cap to 8 diagnostics.

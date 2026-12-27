@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import { probePermissionFlag as probePermissionWithEnv, unpackedAsarPath, workerReadAllowArgs } from '../sandbox-permission.js'
 import {
@@ -160,11 +161,24 @@ function normalizeWorkerBindings(bindings) {
   return out
 }
 
+function computeDiscoveryFingerprint(catalog, toolDocs) {
+  const hasCatalog = Array.isArray(catalog) && catalog.length > 0
+  const hasToolDocs = toolDocs !== null && typeof toolDocs === 'object'
+  const catalogJson = hasCatalog ? JSON.stringify(catalog) : ''
+  const toolDocsJson = hasToolDocs ? JSON.stringify(toolDocs) : ''
+  const toolDocsBytes = toolDocsJson ? Buffer.byteLength(toolDocsJson, 'utf8') : 0
+  const digest = (catalogJson || toolDocsJson)
+    ? createHash('sha1').update(catalogJson).update('\0').update(toolDocsJson).digest('hex')
+    : 'empty'
+  return { digest, toolDocsBytes }
+}
+
 class WorkerHandle {
   constructor(child) {
     this.child = child
     this.alive = true
     this.heldBytes = 0
+    this.discoveryDigest = null
     this.stderrTail = ''
     this.onFrame = null
     this.onProtocolError = null
@@ -236,6 +250,7 @@ class WorkerHandle {
   kill(signal = 'SIGKILL') {
     this.alive = false
     this.heldBytes = 0
+    this.discoveryDigest = null
     this.onFrame = null
     this.onProtocolError = null
     this.onExit = null
@@ -747,9 +762,10 @@ export class ScriptWorkerPool {
           }
 
           if (frame.type === 'exit') {
+            const queued = Number.isInteger(frame.queuedCalls) && frame.queuedCalls > 0 ? frame.queuedCalls : 0
             const out = {
               status: 'exited',
-              inFlightCount: inFlight.size,
+              inFlightCount: inFlight.size + queued,
               storeOps: Array.isArray(frame.storeOps) ? frame.storeOps : [],
             }
             if (typeof frame.storeOpsError === 'string' && frame.storeOpsError) {
@@ -835,12 +851,11 @@ export class ScriptWorkerPool {
           return
         }
 
+        let discovery
         let inputBytes
         try {
-          const toolDocsBytes = toolDocs && typeof toolDocs === 'object'
-            ? Buffer.byteLength(JSON.stringify(toolDocs), 'utf8')
-            : 0
-          inputBytes = measureLiftedBytes(liftedPayload) + toolDocsBytes
+          discovery = computeDiscoveryFingerprint(catalog, toolDocs)
+          inputBytes = measureLiftedBytes(liftedPayload) + discovery.toolDocsBytes
         } catch (err) {
           finish({
             status: 'failed',
@@ -864,6 +879,7 @@ export class ScriptWorkerPool {
         }
         hold(inputBytes)
 
+        const reuseDiscovery = worker.discoveryDigest !== null && worker.discoveryDigest === discovery.digest
         const evalHeader = {
           type: 'eval',
           code: String(code ?? ''),
@@ -872,8 +888,12 @@ export class ScriptWorkerPool {
           scriptOrigin,
           heldElsewhere,
         }
-        if (Array.isArray(catalog)) evalHeader.catalog = catalog
-        if (toolDocs && typeof toolDocs === 'object') evalHeader.toolDocs = toolDocs
+        if (reuseDiscovery) {
+          evalHeader.reuseDiscovery = true
+        } else {
+          if (Array.isArray(catalog)) evalHeader.catalog = catalog
+          if (toolDocs && typeof toolDocs === 'object') evalHeader.toolDocs = toolDocs
+        }
         if (storeLimits && typeof storeLimits === 'object') evalHeader.storeLimits = storeLimits
         if (hasStoreSnapshot) {
           evalHeader.slotTarget = 'payload'
@@ -890,7 +910,9 @@ export class ScriptWorkerPool {
             error: { origin: 'runtime', message: 'Failed to write eval frame to sandbox worker' },
             inFlightCount: 0,
           }, false)
+          return
         }
+        worker.discoveryDigest = discovery.digest
       }, err => {
         if (cancelled) {
           finish({ status: 'cancelled', inFlightCount: 0 }, false)
@@ -1134,6 +1156,22 @@ export class ScriptWorkerPool {
           ...(limits && typeof limits === 'object' ? limits : {}),
         }
 
+        let discovery
+        try {
+          discovery = computeDiscoveryFingerprint(catalog, toolDocs)
+        } catch (err) {
+          finish({
+            ok: false,
+            truncated: true,
+            reason: 'error',
+            error: `Failed to serialize discovery metadata: ${formatErrorMessage(err)}`,
+            recordedCalls: [],
+            unboundCalls: [],
+          }, true)
+          return
+        }
+
+        const reuseDiscovery = worker.discoveryDigest !== null && worker.discoveryDigest === discovery.digest
         const dryHeader = {
           type: 'dry_run',
           code: String(code ?? ''),
@@ -1144,8 +1182,12 @@ export class ScriptWorkerPool {
           slotTarget: 'inputs',
           inputs: liftedInputs.skeleton,
         }
-        if (Array.isArray(catalog)) dryHeader.catalog = catalog
-        if (toolDocs && typeof toolDocs === 'object') dryHeader.toolDocs = toolDocs
+        if (reuseDiscovery) {
+          dryHeader.reuseDiscovery = true
+        } else {
+          if (Array.isArray(catalog)) dryHeader.catalog = catalog
+          if (toolDocs && typeof toolDocs === 'object') dryHeader.toolDocs = toolDocs
+        }
         if (Array.isArray(storeKeysMeta)) dryHeader.storeKeysMeta = storeKeysMeta
         if (liftedInputs.slots.length > 0) dryHeader.slots = liftedInputs.slots
 
@@ -1158,7 +1200,9 @@ export class ScriptWorkerPool {
             recordedCalls: [],
             unboundCalls: [],
           }, false)
+          return
         }
+        worker.discoveryDigest = discovery.digest
       }, err => {
         finish({
           ok: false,

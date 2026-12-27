@@ -894,7 +894,11 @@ export class CodeModeExecutor {
         const sessionStore = self.#storeFor(sessionId)
         const storeKeysMeta = sessionStore ? sessionStore.keys() : []
 
-        if (self.config.dryRunPreflight && typeof self.workerPool.runDryRun === 'function') {
+        if (
+          self.config.dryRunPreflight &&
+          check.mayInvokeTools !== false &&
+          typeof self.workerPool.runDryRun === 'function'
+        ) {
           const oracle = await dryRunScript({
             workerPool: self.workerPool,
             code: execCode,
@@ -952,8 +956,8 @@ export class CodeModeExecutor {
           const agent = exec.agent
           // Clone toolArgs so middleware mutations on nestedExec.arguments never diverge
           // `tool/ptc-dispatch` from its matching `tool/ptc-dispatch-start` payload.
-          const dispatchArgs = cloneToolArgs(toolArgs)
           const nestedArgs = cloneToolArgs(toolArgs)
+          const startArgs = cloneToolArgs(toolArgs)
           const emitInProcessDispatch = (type, data) => {
             try {
               self.ctx.emit?.('ds-bot/ptc-dispatch', {
@@ -972,7 +976,7 @@ export class CodeModeExecutor {
             parentCallId: exec.callId,
             subCallId,
             name: toolName,
-            arguments: cloneToolArgs(dispatchArgs),
+            arguments: startArgs,
           }
           let startAppended = false
           if (agent?.session?.append && self.canAppendToolEvent(agent, originLog)) {
@@ -984,10 +988,7 @@ export class CodeModeExecutor {
             }
           }
           if (!startAppended) {
-            emitInProcessDispatch('tool/ptc-dispatch-start', {
-              ...startData,
-              arguments: cloneToolArgs(dispatchArgs),
-            })
+            emitInProcessDispatch('tool/ptc-dispatch-start', startData)
           }
           const nestedExec = {
             callId: subCallId,
@@ -1037,12 +1038,13 @@ export class CodeModeExecutor {
                 isError: result.isError,
                 content: result.content,
               })
+              const endArgs = cloneToolArgs(toolArgs)
               const endData = {
                 rootCallId,
                 parentCallId: exec.callId,
                 subCallId,
                 name: toolName,
-                arguments: cloneToolArgs(dispatchArgs),
+                arguments: endArgs,
                 isError: result.isError,
                 ...(result.error?.info === undefined ? {} : { error: result.error.info }),
                 content: logged,
@@ -1058,10 +1060,7 @@ export class CodeModeExecutor {
                 }
               }
               if (!endAppended) {
-                emitInProcessDispatch('tool/ptc-dispatch', {
-                  ...endData,
-                  arguments: cloneToolArgs(dispatchArgs),
-                })
+                emitInProcessDispatch('tool/ptc-dispatch', endData)
               }
             } catch (err) {
               self.ctx.logger?.warn?.('ds-bot: ptc-dispatch log failed: %s', err)
