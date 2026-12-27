@@ -354,6 +354,46 @@ test('a read-only host leaves what a Bot takes care of as it is', () => {
   }
 })
 
+test('a memory the computer refuses stays open with the reason, under the topic it has', async () => {
+  let refuse = true
+  const sent: [string, any][] = []
+  const view = screen(settingsTeam({}), async (name, body) => {
+    if (name === 'memory-view') return { entries: [{ scope: 'own', topic: 'Work', text: 'First' }] }
+    sent.push([name, body])
+    if (refuse) throw new Error('Already in memory')
+    return {}
+  })
+  const props = { route: { params: { id: 'b1' } }, navigation: { goBack: () => {} } }
+  const tick = () => new Promise(resolve => setTimeout(resolve))
+  const page = () => nodes(view.render('Memory', props))
+  const save = () => page().find(node => node.props.label === 'Save' && node.props.onPress !== undefined)!
+  const sheet = () => page().find(node => node.props.onClose !== undefined && node.props.visible !== undefined)!
+  page(); await tick()
+  page().find(node => node.type === 'press' && nodes(node.props.children).some(child => child.props.children === 'First'))!.props.onPress()
+  assert.ok(!page().some(node => node.props.label === 'Topic'), 'an entry stays in its topic')
+  save().props.onPress(); await tick()
+  assert.equal(sheet().props.visible, true)
+  assert.ok(page().some(node => node.props.text === 'Already in memory'))
+  refuse = false
+  save().props.onPress(); await tick()
+  assert.equal(sheet().props.visible, false)
+  assert.deepEqual(sent.map(([name, body]) => [name, body.topic, body.text]), [['memory-edit', 'Work', 'First'], ['memory-edit', 'Work', 'First']])
+})
+
+test('a Bot or group being deleted is not deleted again', async () => {
+  for (const [name, params, label] of [['BotEdit', { botId: 'b1' }, 'Delete Bot'], ['GroupSettings', { roomId: 'room-1' }, 'Delete group']] as const) {
+    const team: Record<string, unknown> = settingsTeam({})
+    team.bots = [{ id: 'b1', name: 'Chief', sessionId: 's-1' }]
+    const sent: string[] = []
+    const view = screen(team, name => { sent.push(name); return new Promise(() => {}) })
+    const row = () => nodes(view.render(name, { route: { params }, navigation: { navigate: () => {}, goBack: () => {} } })).find(node => node.props.label === label && node.props.onPress !== undefined)!
+    const first = row()
+    first.props.onPress(); first.props.onPress()
+    assert.equal(sent.length, 1, label)
+    assert.equal(row().props.disabled, true, label)
+  }
+})
+
 test('a read-only host leaves nothing on the Bot page to change', () => {
   for (const readOnly of [undefined, 'Opened in another window']) {
     const team: Record<string, unknown> = settingsTeam({}, { readOnly })

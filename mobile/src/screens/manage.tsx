@@ -81,7 +81,8 @@ function useWrite(navigation: any) {
     setBusy(true)
     try { return await run(...args) } finally { inflight.current = false; setBusy(false) }
   }
-  return { run, once, error, busy }
+  const clear = () => setError(null)
+  return { run, once, error, clear, busy }
 }
 
 // Like the desktop, a Bot or group the user just made (or duplicated) opens
@@ -96,7 +97,8 @@ function useOpenWhenListed(navigation: any) {
     setTarget(null)
     openChat(navigation, target)
   }, [target, team])
-  return setTarget
+  // Still waiting for it, a second tap would make another.
+  return [setTarget, target !== null] as const
 }
 
 // ------------------------------------------------------------ Bot details
@@ -319,7 +321,7 @@ export function BotEdit({ route, navigation }: any) {
   const { team } = useTeam()
   const { run, once, error, busy } = useWrite(navigation)
   const [photoError, setPhotoError] = useState('')
-  const open = useOpenWhenListed(navigation)
+  const [open, opening] = useOpenWhenListed(navigation)
   // What is still being typed goes with the Bot, not after it.
   const deleting = useRef(false)
   // A text sent alone switches the duty on; one still being typed when it is switched off must not.
@@ -331,15 +333,15 @@ export function BotEdit({ route, navigation }: any) {
   gone.current = bot === undefined
   const readOnly = Boolean(team?.readOnly)
   const readOnlyNow = useRef(readOnly)
-  if (bot === undefined) return <Page><TopBar title="" onBack={() => navigation.goBack()} /></Page>
   readOnlyNow.current = readOnly
+  if (bot === undefined) return <Page><TopBar title="" onBack={() => navigation.goBack()} /></Page>
   // The switch shows its new state at once (optimistic.ts), so this follows it with no wait for the computer.
   dutyOn.current = bot.duty?.on === true
   const save = async (patch: Record<string, unknown>) => !readOnlyNow.current && !deleting.current && !gone.current && await run('update-bot', { id: bot.id, ...patch })
   const remove = () => {
-    if (readOnlyNow.current) return
+    if (readOnlyNow.current || deleting.current || gone.current) return
     deleting.current = true
-    void run('delete-bot', { id: bot.id }, () => openChat(navigation)).then(done => { deleting.current = done })
+    void once('delete-bot', { id: bot.id }, () => openChat(navigation)).then(done => { deleting.current = done })
   }
   const upload = async () => {
     setPhotoError('')
@@ -394,8 +396,8 @@ export function BotEdit({ route, navigation }: any) {
         </Section>
         <BotCapabilities bot={bot} team={team} run={run} />
         <Section>
-          {bot.private === true ? null : <Row action disabled={busy || readOnly} label={t('Duplicate')} hint={t('A copy with the same job and model, and fresh memory.')} onPress={() => void once('duplicate-bot', { id: bot.id }, value => open({ kind: 'bot', id: (value as Bot).id }))} />}
-          <Row danger label={t('Delete Bot')} disabled={readOnly} onPress={() => confirmDanger(t('Delete {name}?', { name: bot.name }), t('Delete Bot'), remove)} />
+          {bot.private === true ? null : <Row action disabled={busy || opening || readOnly} label={t('Duplicate')} hint={t('A copy with the same job and model, and fresh memory.')} onPress={() => void once('duplicate-bot', { id: bot.id }, value => open({ kind: 'bot', id: (value as Bot).id }))} />}
+          <Row danger label={t('Delete Bot')} disabled={readOnly || busy} onPress={() => confirmDanger(t('Delete {name}?', { name: bot.name }), t('Delete Bot'), remove)} />
         </Section>
       </PageScroll>
     </Page>
@@ -438,7 +440,7 @@ export function NewBot({ navigation }: any) {
     const usable = models.filter(m => !isLocalRoute(m.ref) && !m.needsKey)
     return (usable.find(m => m.ref === team?.defaultModel) ?? usable[0])?.ref
   })
-  const open = useOpenWhenListed(navigation)
+  const [open, opening] = useOpenWhenListed(navigation)
   const finalName = name.trim() || t('New Bot')
   const clash = (team?.bots ?? []).some(bot => bot.name.toLowerCase() === finalName.toLowerCase())
   const create = () => {
@@ -448,7 +450,7 @@ export function NewBot({ navigation }: any) {
   }
   return (
     <Sheet>
-      <SheetHeader title={t('Create new Bot')} onClose={() => navigation.goBack()} action={{ label: t('Create'), onPress: create, disabled: busy || clash }} />
+      <SheetHeader title={t('Create new Bot')} onClose={() => navigation.goBack()} action={{ label: t('Create'), onPress: create, disabled: busy || opening || clash }} />
       <PageScroll>
         <ErrorNote text={error} />
         {/* The Bot as it will look, over its name, as the picks change. */}
@@ -535,7 +537,7 @@ export function GroupDetails({ route, navigation }: any) {
 export function GroupSettings({ route, navigation }: any) {
   const { p, dark } = useTheme()
   const { team, hello } = useTeam()
-  const { run, error } = useWrite(navigation)
+  const { run, once, error, busy } = useWrite(navigation)
   const [photoError, setPhotoError] = useState('')
   // The host can turn read-only while a photo picker or a delete confirm is open:
   // those check the latest state when they finish, not the one they opened with.
@@ -560,9 +562,9 @@ export function GroupSettings({ route, navigation }: any) {
   // A read-only host keeps every edit off, as the desktop group settings do.
   const update = async (patch: Record<string, unknown>) => !readOnlyNow.current && !deleting.current && !gone.current && await run('update-room', { id: room.id, ...patch })
   const remove = () => {
-    if (readOnlyNow.current) return
+    if (readOnlyNow.current || deleting.current || gone.current) return
     deleting.current = true
-    void run('delete-room', { id: room.id }, () => openChat(navigation)).then(done => { deleting.current = done })
+    void once('delete-room', { id: room.id }, () => openChat(navigation)).then(done => { deleting.current = done })
   }
   const setPermission = (permission: string | null) => {
     if (!readOnlyNow.current) pickPreset(permission, () => update({ permission }))
@@ -656,7 +658,7 @@ export function GroupSettings({ route, navigation }: any) {
           })}
         </Section>
         <Section>
-          <Row danger label={t('Delete group')} disabled={readOnly} onPress={() => confirmDanger(t('Delete {name}?', { name: title }), t('Delete group'), remove)} />
+          <Row danger label={t('Delete group')} disabled={readOnly || busy} onPress={() => confirmDanger(t('Delete {name}?', { name: title }), t('Delete group'), remove)} />
         </Section>
       </PageScroll>
     </Page>
@@ -670,7 +672,7 @@ export function NewGroup({ navigation }: any) {
   const [picked, setPicked] = useState<Set<string>>(new Set())
   const [admin, setAdmin] = useState<string | null>(null)
   const bots = team?.bots ?? []
-  const open = useOpenWhenListed(navigation)
+  const [open, opening] = useOpenWhenListed(navigation)
   // As on the desktop: an admin and at least one more Bot, and the admin opens
   // by asking what the group is for. The first Bot picked leads until another is chosen.
   const lead = admin !== null && picked.has(admin) ? admin : [...picked][0] ?? null
@@ -682,7 +684,7 @@ export function NewGroup({ navigation }: any) {
   }
   return (
     <Sheet>
-      <SheetHeader title={t('Create group chat')} onClose={() => navigation.goBack()} action={{ label: t('Create'), onPress: create, disabled: !ready || busy }} />
+      <SheetHeader title={t('Create group chat')} onClose={() => navigation.goBack()} action={{ label: t('Create'), onPress: create, disabled: !ready || busy || opening }} />
       <PageScroll>
         <ErrorNote text={error} />
         {/* One list: tick the members; among them, the admin is marked and another
@@ -731,7 +733,8 @@ export function Memory({ route, navigation }: any) {
   const [asking, setAsking] = useState(false)
   const [question, setQuestion] = useState('')
   const [answer, setAnswer] = useState<string | null>(null)
-  // `was` is the entry's text as it was opened, which names it to the computer; none for a new one.
+  const { run, once, error, clear, busy } = useWrite(navigation)
+  // `was` is the entry's text as it was opened, which names it to the computer with its topic; none for a new one.
   const [editor, setEditor] = useState<{ was: string | null; scope: string; topic: string; text: string } | null>(null)
   const words = useRef<ComponentRef<typeof TextInput>>(null)
   const owner = isGroup ? { roomId: id } : { botId: id }
@@ -740,13 +743,14 @@ export function Memory({ route, navigation }: any) {
   }, [call, id, isGroup])
   useEffect(() => { load() }, [load])
   const forget = (entry: { scope: string; topic: string | null; text: string }) =>
-    confirmDanger(t('Remove from memory'), t('Remove'), () => void call('memory-forget', { ...owner, scope: entry.scope, topic: entry.topic, text: entry.text }).then(load).catch(() => {}), entry.text)
+    confirmDanger(t('Remove from memory'), t('Remove'), () => void run('memory-forget', { ...owner, scope: entry.scope, topic: entry.topic, text: entry.text }).then(load), entry.text)
+  const edit = (entry: NonNullable<typeof editor>) => { clear(); setEditor(entry) }
   const saveEditor = () => {
     if (editor === null || !editor.text.trim()) return
     const entry = { ...owner, scope: editor.scope, topic: editor.topic.trim() || null }
     const text = editor.text.trim()
-    setEditor(null)
-    void (editor.was === null ? call('memory-add', { ...entry, text }) : call('memory-edit', { ...entry, text: editor.was, next: text })).then(load).catch(() => {})
+    const saved = () => setEditor(null)
+    void (editor.was === null ? once('memory-add', { ...entry, text }, saved) : once('memory-edit', { ...entry, text: editor.was, next: text }, saved)).then(load)
   }
   const ask = () => { if (!question.trim()) return; setAsking(true); void call('memory-ask', { ...owner, text: question.trim() }).then(v => { const r = v as { reply?: string; view?: typeof view }; setAnswer(typeof r.reply === 'string' ? r.reply : null); if (r.view !== undefined) setView(r.view) }).catch(() => {}).finally(() => setAsking(false)) }
   const summary = memorySummaryText(view?.summary)
@@ -754,6 +758,7 @@ export function Memory({ route, navigation }: any) {
     <Page>
       <TopBar title={t('Memory')} onBack={() => navigation.goBack()} />
       <PageScroll>
+        <ErrorNote text={editor === null ? error : null} />
         <Section>
           <InputRow value={question} onChangeText={setQuestion} placeholder={t('Ask memory')} returnKeyType="search" onSubmitEditing={ask}
             end={<Button label={t('Ask')} busy={asking} disabled={!question.trim()} onPress={ask} />} />
@@ -766,7 +771,7 @@ export function Memory({ route, navigation }: any) {
             const meta = [entry.added, by].filter(Boolean).join(' · ')
             return (
               <View key={i} style={styles.split}>
-                <Press onPress={() => setEditor({ was: entry.text, scope: entry.scope, topic: entry.topic ?? '', text: entry.text })} style={styles.splitMain}>
+                <Press onPress={() => edit({ was: entry.text, scope: entry.scope, topic: entry.topic ?? '', text: entry.text })} style={styles.splitMain}>
                   {entry.topic ? <Text style={[typeScale.small, { color: p.ink3 }]}>{entry.topic}</Text> : null}
                   <Text style={[typeScale.settingsRow, { color: p.ink }]}>{entry.text}</Text>
                   {meta !== '' ? <Text style={[typeScale.small, { color: p.ink3, marginTop: 2 }]}>{meta}</Text> : null}
@@ -776,16 +781,18 @@ export function Memory({ route, navigation }: any) {
             )
           })}
           {view !== null && (view.entries ?? []).length === 0 ? <Row label={t('Nothing saved yet')} disabled /> : null}
-          <Row action label={t('Add')} onPress={() => setEditor({ was: null, scope: 'own', topic: '', text: '' })} />
+          <Row action label={t('Add')} onPress={() => edit({ was: null, scope: 'own', topic: '', text: '' })} />
         </Section>
       </PageScroll>
-      <BottomSheet visible={editor !== null} title={editor?.was === null ? t('Add to memory') : t('Edit memory')}
-        onWindow={() => words.current?.focus()} onClose={() => setEditor(null)}>
+      <BottomSheet visible={editor !== null} title={editor?.was === null ? t('Add to memory') : t('Edit memory')} locked={busy}
+        onWindow={() => words.current?.focus()} onClose={() => { clear(); setEditor(null) }}>
         <ScrollView style={styles.sheetForm} bounces={false} keyboardShouldPersistTaps="handled">
-          <InputRow label={t('Topic')} value={editor?.topic ?? ''} onChangeText={topic => setEditor(prev => prev === null ? null : { ...prev, topic })} />
+          {/* The computer keeps an entry in the topic it was saved under. */}
+          {editor?.was === null ? <InputRow label={t('Topic')} value={editor.topic} onChangeText={topic => setEditor(prev => prev === null ? null : { ...prev, topic })} /> : null}
           <InputRow label={t('Text')} value={editor?.text ?? ''} onChangeText={text => setEditor(prev => prev === null ? null : { ...prev, text })} multiline ref={words} autoFocus={Platform.OS !== 'android'} style={{ maxHeight: 180 }} />
         </ScrollView>
-        <View style={styles.sheetCta}><Button wide variant="primary" label={t('Save')} disabled={!editor?.text.trim()} onPress={saveEditor} /></View>
+        <ErrorNote text={error} />
+        <View style={styles.sheetCta}><Button wide variant="primary" label={t('Save')} busy={busy} disabled={!editor?.text.trim()} onPress={saveEditor} /></View>
       </BottomSheet>
     </Page>
   )
