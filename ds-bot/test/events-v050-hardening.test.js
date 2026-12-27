@@ -9093,3 +9093,253 @@ test('PR4697-R19-2: pollWatch trailing loop aborts on concurrent watch delete, p
   )
   assert.equal(h.rt.events.router.listPendingDeliveries().some(p => p.deliveryKey === dkL), false)
 })
+
+// =============================================================================
+// PR #4697 R20-1 (P1 + P2-1..P2-4):
+//   - P1: saveWatch on a claimed one-shot watch transitions status 'claimed' ->
+//         'disabled' (or 'active' when enabled:true), never persisting corrupt
+//         { status: 'claimed', claimedDeliveryKey: undefined }
+//   - P2-1: pauseWatch excludes onlyFiltered: true staged pending entries from
+//           circuit-break DLQ and skipped_stale_watch pruning
+//   - P2-2: probeGithub ignores ETag on non-array 200 responses (pulls & pullsClosed)
+//   - P2-3: probeHttp RSS redacts item.link credentials/query params in meta.url
+//   - P2-4: activeAgentSessions aligns with ACTIVE_AGENT_STATUSES so unknown
+//           agent/status values do not block turn/end causal cleanup
+// =============================================================================
+test('PR4697-R20-1: saveWatch transitions claimed one-shot cleanly, pauseWatch excludes onlyFiltered pending, GitHub ignores bad-200 ETag, RSS redacts item.link, and unknown agent/status does not pin causal chain', async (t) => {
+  const h = createHost(t, { eventsConfig: { allowLoopbackHttp: true, recoveryRetryMs: 60_000 } })
+  await h.rt.load()
+  await h.rt.events.waitForRecovery()
+
+  const watchesPath = join(h.home, 'events', 'watches.json')
+  const pendingPath = join(h.home, 'events', 'pending-deliveries.json')
+  const now = Date.now()
+
+  // --- P1: saveWatch on a durable claimed one-shot watch NEVER persists { status: 'claimed', claimedDeliveryKey: undefined } ---
+  const wClaim1 = (await h.call('events-watch-save', {
+    watch: {
+      name: 'R20 claimed one-shot metadata edit',
+      kind: 'push',
+      mode: 'wake',
+      persistent: false,
+      target: { kind: 'bot', botId: 'b1' },
+      config: { match: { sourceId: 'r20-claim-1' }, fastPath: { coalesceMs: 0 } },
+    },
+  })).value.watch
+  const wClaim2 = (await h.call('events-watch-save', {
+    watch: {
+      name: 'R20 claimed one-shot explicit disable',
+      kind: 'push',
+      mode: 'wake',
+      persistent: false,
+      target: { kind: 'bot', botId: 'b1' },
+      config: { match: { sourceId: 'r20-claim-2' }, fastPath: { coalesceMs: 0 } },
+    },
+  })).value.watch
+  const wClaim3 = (await h.call('events-watch-save', {
+    watch: {
+      name: 'R20 claimed one-shot re-enable',
+      kind: 'push',
+      mode: 'wake',
+      persistent: false,
+      target: { kind: 'bot', botId: 'b1' },
+      config: { match: { sourceId: 'r20-claim-3' }, fastPath: { coalesceMs: 0 } },
+    },
+  })).value.watch
+  const rawW = JSON.parse(readFileSync(watchesPath, 'utf8'))
+  for (const wid of [wClaim1.id, wClaim2.id, wClaim3.id]) {
+    const rec = rawW.find(w => w.id === wid)
+    rec.enabled = false
+    rec.status = 'claimed'
+    rec.claimedDeliveryKey = `dk_${wid}`
+  }
+  writeFileSync(watchesPath, JSON.stringify(rawW, null, 2))
+  h.rt.events.router.reloadForLease(h.rt.events.leaseFence.sync())
+
+  const saveWatchOrFail = async (watch) => {
+    const res = await h.call('events-watch-save', { watch })
+    assert.ok(res?.value?.watch, `events-watch-save failed: ${JSON.stringify(res)}`)
+    return res.value.watch
+  }
+  const savedEdit = await saveWatchOrFail({ id: wClaim1.id, name: 'Edited while claimed' })
+  assert.equal(savedEdit.status, 'disabled', 'metadata edit on claimed watch must transition status to disabled instead of corrupt claimed-without-key')
+  assert.equal(savedEdit.claimedDeliveryKey, undefined)
+  assert.equal(savedEdit.intervalSec, null, 'normalizeWatchRecord must preserve null intervalSec instead of coercing null -> 0')
+  assert.equal(savedEdit.lastCheckedAt, null, 'normalizeWatchRecord must preserve null lastCheckedAt')
+  assert.equal(savedEdit.lastEventAt, null, 'normalizeWatchRecord must preserve null lastEventAt')
+  const savedDisable = await saveWatchOrFail({ id: wClaim2.id, enabled: false })
+  assert.equal(savedDisable.status, 'disabled', 'enabled:false on claimed watch must transition status to disabled')
+  assert.equal(savedDisable.claimedDeliveryKey, undefined)
+  const savedEnable = await saveWatchOrFail({ id: wClaim3.id, enabled: true })
+  assert.equal(savedEnable.status, 'active', 'enabled:true on claimed watch must transition status to active')
+  assert.equal(savedEnable.claimedDeliveryKey, undefined)
+
+  const diskWatches = JSON.parse(readFileSync(watchesPath, 'utf8'))
+  for (const wid of [wClaim1.id, wClaim2.id, wClaim3.id]) {
+    const rec = diskWatches.find(w => w.id === wid)
+    assert.notEqual(rec.status, 'claimed', 'watches.json must NEVER persist corrupt claimed record without claimedDeliveryKey')
+  }
+
+  // --- P2-1: pauseWatch excludes onlyFiltered: true staged pending entries from DLQ and stale pruning ---
+  const wOnlyPause = (await h.call('events-watch-save', {
+    watch: {
+      name: 'R20 pauseWatch onlyFiltered guard',
+      kind: 'push',
+      mode: 'wake',
+      only: ['urgent'],
+      target: { kind: 'bot', botId: 'b1' },
+      config: { match: { sourceId: 'r20-only-pause' }, fastPath: { coalesceMs: 0 } },
+    },
+  })).value.watch
+  const evOnlyPend = await h.rt.events.ledger.recordEvent({
+    source: { kind: 'api', id: 'r20-only-pause', name: 'R20Only' },
+    eventType: 'ping',
+    summary: 'Routine chore filtered by only',
+    dedupeKey: 'pr4697-r20-only-1',
+  }, { nowMs: now })
+  const dkOnlyPend = h.rt.events.router.deliveryKeyOf(evOnlyPend.id, wOnlyPause.id, 'bot:b1')
+  writeFileSync(pendingPath, JSON.stringify([{
+    deliveryKey: dkOnlyPend,
+    kind: 'planned',
+    eventId: evOnlyPend.id,
+    event: evOnlyPend,
+    watchId: wOnlyPause.id,
+    watchVersion: wOnlyPause.version,
+    mode: 'wake',
+    target: wOnlyPause.target,
+    isVirtual: false,
+    isPrimaryWatch: true,
+    onlyFiltered: true,
+    pausedTrailing: true,
+    targetKey: 'bot:b1',
+    privateBotId: null,
+    coalescedCount: 1,
+    dueAt: now,
+    createdAt: now,
+    updatedAt: now,
+  }], null, 2))
+  h.rt.events.router.reloadForLease(h.rt.events.leaseFence.sync())
+  h.rt.events.router.pauseWatch(wOnlyPause.id, 'rate_limit', { lastError: 'Rate limit hit', nowMs: now + 100 })
+  assert.equal(
+    h.rt.events.router.listDeadLetters({ limit: 50 }).some(d => d.deliveryKey === dkOnlyPend),
+    false,
+    'pauseWatch MUST NOT write onlyFiltered staged entry into dead-letters.json',
+  )
+  assert.ok(
+    h.rt.events.router.listPendingDeliveries().some(p => p.deliveryKey === dkOnlyPend && p.onlyFiltered === true),
+    'pauseWatch must keep onlyFiltered staged entry pending for recovery',
+  )
+  await h.rt.events.router.recoverPendingDeliveries({ nowMs: now + 200 })
+  assert.ok(
+    h.rt.events.router.getWatch(wOnlyPause.id)?.aside?.items?.some(it => it.title?.includes('Routine chore')),
+    'recovery must persist onlyFiltered entry into watch.aside',
+  )
+  assert.ok(
+    h.rt.events.ledger.readEvent(evOnlyPend.id).decisions.some(d => d.deliveryKey === dkOnlyPend && d.outcome === 'filtered_only'),
+    'recovery must commit filtered_only (not paused_rate_limit or skipped_stale_watch)',
+  )
+
+  // --- P2-2: probeGithub does NOT cache ETag on malformed non-array 200 response ---
+  let ghOpenCalls = 0
+  let sawBadEtagInIfNoneMatch = false
+  const { baseUrl: ghBadEtagUrl } = await startHttpServer(t, (req, res) => {
+    const s = req.url ?? ''
+    if (s.includes('/pulls?state=open')) {
+      ghOpenCalls += 1
+      if (req.headers['if-none-match'] === '"bad-200-etag"') sawBadEtagInIfNoneMatch = true
+      if (ghOpenCalls === 1) {
+        res.writeHead(200, { 'Content-Type': 'application/json', ETag: '"bad-200-etag"' })
+        res.end(JSON.stringify({ message: 'degraded proxy object' }))
+      } else {
+        res.writeHead(200, { 'Content-Type': 'application/json', ETag: '"good-array-etag"' })
+        res.end('[]')
+      }
+      return
+    }
+    res.writeHead(404)
+    res.end('{}')
+  })
+  const wGhEtag = (await h.call('events-watch-save', {
+    watch: {
+      name: 'R20 GitHub bad-200 ETag guard',
+      kind: 'github',
+      target: { kind: 'bot', botId: 'b1' },
+      config: { repo: 'acme/r20-etag', apiBase: ghBadEtagUrl, watch: ['pr_state'], maxPrs: 5, tokenSecret: '' },
+    },
+  })).value.watch
+  await h.rt.events.probes.pollWatch(wGhEtag.id, { nowMs: now })
+  await h.rt.events.probes.pollWatch(wGhEtag.id, { nowMs: now + 60_000 })
+  assert.equal(sawBadEtagInIfNoneMatch, false, 'probeGithub must NOT cache ETag from non-array 200 response')
+
+  // --- P2-3: probeHttp RSS redacts item.link userinfo & query credentials in meta.url ---
+  let rssStep = 0
+  const { baseUrl: rssUrl } = await startHttpServer(t, (_req, res) => {
+    rssStep += 1
+    res.writeHead(200, { 'Content-Type': 'application/rss+xml' })
+    const extraItem = rssStep >= 2
+      ? '<item><guid>r20-rss-2</guid><title>Secret Feed Item</title><link>https://alice:topsecret@feeds.example.com/item?api_key=sk_live_999&amp;token=abc#frag</link></item>'
+      : ''
+    res.end(`<?xml version="1.0"?><rss version="2.0"><channel><title>R20</title><item><guid>r20-rss-1</guid><title>Baseline</title><link>https://feeds.example.com/base</link></item>${extraItem}</channel></rss>`)
+  })
+  const wRss = (await h.call('events-watch-save', {
+    watch: {
+      name: 'R20 RSS link redaction watch',
+      kind: 'http',
+      target: { kind: 'bot', botId: 'b1' },
+      config: { url: `${rssUrl}/feed.xml`, mode: 'rss', fastPath: { coalesceMs: 0 } },
+    },
+  })).value.watch
+  await h.rt.events.probes.pollWatch(wRss.id, { nowMs: now })
+  const rssPoll2 = await h.rt.events.probes.pollWatch(wRss.id, { nowMs: now + 60_000 })
+  assert.equal(rssPoll2.ok, true)
+  const rssEv = h.rt.events.ledger.listEvents({ limit: 50 }).find(e => e.watchId === wRss.id && e.title === 'Secret Feed Item')
+  assert.ok(rssEv, 'RSS item event must be recorded')
+  assert.equal(rssEv.meta?.url, 'https://feeds.example.com/item?[redacted]', 'RSS meta.url must redact userinfo, query credentials, and hash')
+
+  // --- P2-4: unknown agent/status does NOT pin activeAgentSessions or block turn/end causal cleanup ---
+  const wCausal = (await h.call('events-watch-save', {
+    watch: {
+      name: 'R20 unknown status causal cleanup watch',
+      kind: 'session',
+      target: { kind: 'bot', botId: 'b2' },
+      config: { botId: 'b1', events: ['turn_done'], fastPath: { coalesceMs: 0 } },
+    },
+  })).value.watch
+  // Seed causal chain on b1 via runPreStep with an incoming wake message carrying causalChain
+  await h.runPreStep('b1', [{
+    role: 'user',
+    content: [{ type: 'text', text: '[Internal Event] seeded chain on b1' }],
+    source: {
+      kind: 'bot',
+      role: 'event',
+      watchId: wCausal.id,
+      causalChain: { hopCount: 2, watchIds: [wCausal.id], botIds: ['b1', 'b2'], roomIds: [] },
+    },
+  }])
+  assert.ok(
+    h.rt.events.getActiveCausalChain({ sessionId: 'b1', botId: 'b1' }),
+    'causalChain must be active on b1 after runPreStep',
+  )
+  // Emit unknown non-active status ('waiting_approval'), then turn/end -> MUST NOT pin activeAgentSessions!
+  for (const listener of h.ctx.listeners.get('agent/status') ?? []) {
+    listener({ agent: { id: 'b1' }, status: 'waiting_approval' })
+  }
+  for (const listener of h.ctx.listeners.get('session/event') ?? []) {
+    listener({ id: 'b1' }, { type: 'turn/end' })
+  }
+  await Promise.resolve()
+  await Promise.resolve()
+  assert.equal(
+    h.rt.events.getActiveCausalChain({ sessionId: 'b1', botId: 'b1' }),
+    null,
+    'turn/end must clear causalChain after unknown agent/status instead of pinning activeAgentSessions',
+  )
+  // Now emit a fresh unrelated turn_done signal on b1: causal chain MUST be cleared (hopCount 0 -> delivered, NOT blocked_causal_loop)!
+  const followupsBeforeClean = h.followups.length
+  await h.rt.eventsOnSessionSignal({ type: 'turn_done', botId: 'b1', sessionId: 'b1', reply: 'Fresh clean turn' })
+  assert.ok(
+    h.followups.length > followupsBeforeClean,
+    'unknown agent/status must NOT pin activeAgentSessions or leak stale causalChain across turn/end',
+  )
+  assert.equal(h.rt.events.router.getWatch(wCausal.id).status, 'active', 'clean turn_done must not trip causal_loop')
+})

@@ -24,6 +24,7 @@ const RECOVERY_RETRY_BASE_MS = 2_000
 const RECOVERY_RETRY_MAX_MS = 60_000
 const STALE_RECOVERY_UNWIND_MS = 5_000
 const PAUSE_ALERTS_MAX = 40
+const ACTIVE_AGENT_STATUSES = new Set(['running', 'thinking', 'working'])
 const invalid = message => Object.assign(new Error(message), { code: 'bot/invalid' })
 const forbidden = message => Object.assign(new Error(message), { code: 'bot/refused' })
 
@@ -1503,8 +1504,8 @@ export function install(rt) {
     const sid = agent?.id ?? agent?.session?.id
     const isTerminalStatus = status === 'idle' || status === 'error' || status === 'aborted' || status === 'stopped'
     if (sid) {
-      if (isTerminalStatus) activeAgentSessions.delete(sid)
-      else if (typeof status === 'string' && status !== '') activeAgentSessions.add(sid)
+      if (ACTIVE_AGENT_STATUSES.has(status)) activeAgentSessions.add(sid)
+      else activeAgentSessions.delete(sid)
     }
     if (sid && isTerminalStatus) {
       router.clearHandedOffContextFlightsForSession?.(sid)

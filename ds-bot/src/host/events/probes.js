@@ -1146,7 +1146,7 @@ export function createProbeRunner(rt, router, { leaseFence, onEvent, onPausedTra
           etag: etags.pulls,
           nowMs,
         })
-        if (res.etag) etags.pulls = res.etag
+        if (res.etag && (res.notModified === true || Array.isArray(res.data))) etags.pulls = res.etag
         const nextTracked = {}
         const openPagePrs = []
         if (!res.notModified && Array.isArray(res.data)) {
@@ -1233,7 +1233,7 @@ export function createProbeRunner(rt, router, { leaseFence, onEvent, onPausedTra
                   `${apiBase}/repos/${cfg.repo}/pulls?state=closed&sort=updated&direction=desc&per_page=100`,
                   { headers, etag: etags.pullsClosed, nowMs },
                 )
-                if (closedRes.etag) etags.pullsClosed = closedRes.etag
+                if (closedRes.etag && (closedRes.notModified === true || Array.isArray(closedRes.data))) etags.pullsClosed = closedRes.etag
                 if (!closedRes.notModified && Array.isArray(closedRes.data)) {
                   const closedByNum = new Map()
                   for (const item of closedRes.data) {
@@ -1453,7 +1453,7 @@ export function createProbeRunner(rt, router, { leaseFence, onEvent, onPausedTra
           etag: etags[revKey],
           nowMs,
         })
-        if (revRes.etag) etags[revKey] = revRes.etag
+        if (revRes.etag && (revRes.notModified === true || Array.isArray(revRes.data))) etags[revKey] = revRes.etag
         if (revRes.notModified || !Array.isArray(revRes.data)) continue
         for (const rev of revRes.data) {
           const revId = String(rev?.id ?? '')
@@ -1548,7 +1548,7 @@ export function createProbeRunner(rt, router, { leaseFence, onEvent, onPausedTra
         etag: etags.issues,
         nowMs,
       })
-      if (issRes.etag) etags.issues = issRes.etag
+      if (issRes.etag && (issRes.notModified === true || Array.isArray(issRes.data))) etags.issues = issRes.etag
       if (!issRes.notModified && Array.isArray(issRes.data)) {
         for (const issue of [...issRes.data].reverse()) {
           const id = issueId(issue)
@@ -1579,7 +1579,7 @@ export function createProbeRunner(rt, router, { leaseFence, onEvent, onPausedTra
         etag: etags.events,
         nowMs,
       })
-      if (evRes.etag) etags.events = evRes.etag
+      if (evRes.etag && (evRes.notModified === true || Array.isArray(evRes.data))) etags.events = evRes.etag
       if (!evRes.notModified && Array.isArray(evRes.data)) {
         for (const item of [...evRes.data].reverse()) {
           const id = String(item?.id ?? '')
@@ -1844,7 +1844,7 @@ export function createProbeRunner(rt, router, { leaseFence, onEvent, onPausedTra
             ...(item.published ? [`Published: ${item.published}`] : []),
             ...(item.summary ? ['', item.summary] : []),
           ].join('\n'),
-          meta: { url: item.link || safeUrl, feedUrl: safeUrl, itemId: item.id },
+          meta: { url: item.link ? redactUrlForBot(item.link) : safeUrl, feedUrl: safeUrl, itemId: item.id },
         })
       }
       rtState.seenRssIds = [...seenRss].slice(-SEEN_CAP)

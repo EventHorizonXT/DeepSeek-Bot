@@ -253,6 +253,15 @@ export function matchesSubscription(sub, event) {
 // also once it is the user's because they gave it a secret, but not once it wakes somebody else.
 const dutyOf = (duty, target) => (typeof duty === 'string' && duty !== '' && target?.kind === 'bot' && target.botId === duty ? { duty } : {})
 
+function finiteNumberOr(raw, fallback) {
+  if (typeof raw === 'number') return Number.isFinite(raw) ? raw : fallback
+  if (typeof raw === 'string' && raw.trim() !== '') {
+    const n = Number(raw)
+    return Number.isFinite(n) ? n : fallback
+  }
+  return fallback
+}
+
 function normalizeWatchRecord(raw) {
   if (!raw || typeof raw !== 'object') return null
   const kind = WATCH_KIND_SET.has(raw.kind) ? raw.kind : 'push'
@@ -276,6 +285,8 @@ function normalizeWatchRecord(raw) {
     && raw.circuitBreakFromVersion >= 1
     ? raw.circuitBreakFromVersion
     : null
+  const parsedInterval = finiteNumberOr(raw.intervalSec, null)
+  const intervalSec = parsedInterval !== null && parsedInterval >= 1 ? Math.round(parsedInterval) : null
   return {
     id: String(raw.id || newWatchId()),
     name: String(raw.name ?? '').trim().slice(0, 100) || `${kind} watch`,
@@ -285,7 +296,7 @@ function normalizeWatchRecord(raw) {
     mode,
     target: raw.target ?? null,
     config: raw.config && typeof raw.config === 'object' ? raw.config : {},
-    intervalSec: Number.isFinite(Number(raw.intervalSec)) ? Number(raw.intervalSec) : null,
+    intervalSec,
     createdBy: String(raw.createdBy ?? 'user'),
     ...dutyOf(raw.duty, raw.target),
     ...(only.length > 0 ? { only } : {}),
@@ -294,13 +305,13 @@ function normalizeWatchRecord(raw) {
     ...(status === 'claimed' && claimedDeliveryKey ? { claimedDeliveryKey } : {}),
     pauseReason,
     ...(circuitBreakFromVersion !== null ? { circuitBreakFromVersion } : {}),
-    lastCheckedAt: Number.isFinite(Number(raw.lastCheckedAt)) ? Number(raw.lastCheckedAt) : null,
-    lastEventAt: Number.isFinite(Number(raw.lastEventAt)) ? Number(raw.lastEventAt) : null,
+    lastCheckedAt: finiteNumberOr(raw.lastCheckedAt, null),
+    lastEventAt: finiteNumberOr(raw.lastEventAt, null),
     lastError: typeof raw.lastError === 'string' && raw.lastError !== '' ? raw.lastError : null,
     hitCount: Number.isInteger(raw.hitCount) && raw.hitCount >= 0 ? raw.hitCount : 0,
     version: Number.isInteger(raw.version) && raw.version >= 1 ? raw.version : 1,
-    createdAt: Number.isFinite(Number(raw.createdAt)) ? Number(raw.createdAt) : Date.now(),
-    updatedAt: Number.isFinite(Number(raw.updatedAt)) ? Number(raw.updatedAt) : Date.now(),
+    createdAt: finiteNumberOr(raw.createdAt, Date.now()),
+    updatedAt: finiteNumberOr(raw.updatedAt, Date.now()),
   }
 }
 
@@ -1502,8 +1513,8 @@ export function createEventRouter(rt, eventLedger, {
       status = 'active'
       pauseReason = null
       if (existing && !existing.enabled) lastError = null
-    } else if (input.enabled === false) {
-      if (!existing || existing.enabled || existing.status === 'disabled') {
+    } else if (input.enabled === false || status === 'claimed') {
+      if (!existing || existing.enabled || existing.status === 'disabled' || existing.status === 'claimed') {
         status = 'disabled'
         pauseReason = null
       }
@@ -2168,6 +2179,7 @@ export function createEventRouter(rt, eventLedger, {
         hasDeliveryAttemptOrReceipt(item)
         || inFlightDeliveries.has(item.deliveryKey)
         || flushingCoalescedKeys.has(item.deliveryKey)
+        || item.onlyFiltered === true
       ) {
         effectiveKeepKeys.add(item.deliveryKey)
       }
