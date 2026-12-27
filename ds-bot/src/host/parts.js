@@ -1439,7 +1439,15 @@ export function install(rt) {
             pendingUsers = []
           }
           answers = []
-          if (line !== undefined) yield line
+          if (line !== undefined) {
+            if (turnSteps.length > 0) {
+              turnSteps[turnSteps.length - 1].users.push({ external: false, keepAnswers: false, line, botLine: entry.who !== 'user' })
+            } else if (pendingTail.length > 0 && entry.who !== 'user') {
+              pendingTail.push(line)
+            } else {
+              yield line
+            }
+          }
           return false
         }
       }

@@ -321,7 +321,9 @@ export function installReview(rt, memory) {
           // Skipped non-external message (`role: 'goal'`, `handoff: true`, `[Group chat...`)
           // inside an explicit turn or its pre-turn inbox: preserve any newer coalesced
           // `pendingUsers` + their answers in `turnSteps` before dropping only answers
-          // directly belonging to this skipped message.
+          // directly belonging to this skipped message, and attach any non-empty skipped
+          // line to the buffered turn/tail so descending `seq` order and forward taint
+          // propagation stay intact.
           if (pendingUsers.length > 0) {
             turnSteps.push({
               answers,
@@ -333,7 +335,16 @@ export function installReview(rt, memory) {
             pendingUsers = []
           }
           answers = []
-          if (entry.text !== '') yield { text: entry.who === 'user' ? `User: ${entry.text}` : entry.text, time: event.time, seq: event.seq, who: entry.who, trust }
+          if (entry.text !== '') {
+            const skippedLine = { text: entry.who === 'user' ? `User: ${entry.text}` : entry.text, time: event.time, seq: event.seq, who: entry.who, trust }
+            if (turnSteps.length > 0) {
+              turnSteps[turnSteps.length - 1].users.push({ trust, keepAnswers: false, line: skippedLine, botLine: entry.who !== 'user' })
+            } else if (pendingTail.length > 0 && entry.who !== 'user') {
+              pendingTail.push(skippedLine)
+            } else {
+              yield skippedLine
+            }
+          }
           return
         }
       }
@@ -612,14 +623,14 @@ export function installReview(rt, memory) {
       if (reachable) through = entry.seq
       const line = reachable ? (rt.projectRoomLine?.(rt.roomOf(room.id) ?? room, entry) ?? entry) : undefined
       if (isEventEntry(entry) || entry.trust === 'external' || entry.trust === 'external_untrusted') {
-        if (entry.trust === 'internal' && entry.botId === undefined) {
+        if (entry.trust === 'internal' && entry.botId === undefined && entry.via === undefined && entry.imOrigin === undefined) {
           externalTurn = false
           if (line !== undefined) log.push(line)
         } else {
           externalTurn = true
         }
       } else if (isDirectOwnerEntry(entry)) {
-        externalTurn = entry.via !== undefined
+        externalTurn = entry.via !== undefined || entry.imOrigin !== undefined
         if (!externalTurn && line !== undefined) log.push(line)
       } else if (!externalTurn && line !== undefined) {
         log.push(line)

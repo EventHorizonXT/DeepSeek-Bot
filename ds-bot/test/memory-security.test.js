@@ -3873,3 +3873,192 @@ test('R14: pre-turn non-clean messages stay tainted across TTFT steers and pre-t
     assert.equal(room.log.find(line => line.text?.includes(label))?.trust, expectedTrust, `cold snapshot ${label}`)
   }
 })
+
+test('R15: eventAt error fails closed before clearedTargetTurn, abnormal Watch exit clears on Order-1 next turn, !keepAnswers stays ordered/tainted, and groupBatch rejects internal+via', async (t) => {
+  const cleanRoom = {
+    ...TEAM.rooms.r1,
+    sessions: { b2: 'g2', b3: 'g3' },
+    seq: 4,
+    log: [
+      { who: 'User', text: 'Owner kickoff: R15', seq: 1 },
+      { who: 'GitHub', eventSource: true, trust: 'external_untrusted', text: 'R15_GROUP_WATCH_TRIGGER', seq: 2 },
+      // Event row marked trust:'internal' BUT carrying via:'telegram' MUST NOT reset externalTurn!
+      { who: 'GitHub', eventSource: true, trust: 'internal', via: 'telegram', text: 'R15_SPOOFED_INTERNAL_VIA', seq: 3 },
+      { who: 'Coder', botId: 'b3', text: 'R15_TAINTED_REPLY_AFTER_INTERNAL_VIA', seq: 4 },
+    ],
+  }
+  // DM history with non-empty `!keepAnswers` inside a Watch-tainted explicit turn right before an
+  // owner steer + reply:
+  // - seq 3 (`kind: 'user'`, text starting with `[Group chat` + image block): `historyEntry` sets
+  //   `keepAnswers: false, text: ''` while `partLines` builds non-empty attachment `line`!
+  // - seq 3b (tested via wrapped `rt.historyEntry` returning `who: 'bot', keepAnswers: false, text: non-empty`)
+  //   exercises `memory-review.js`'s buffered `!keepAnswers` branch too!
+  const history = {
+    b3: [
+      { event: { seq: 1, type: 'turn/start', data: { turn: 1 } } },
+      { event: { seq: 2, type: 'user/message', data: { source: { kind: 'bot', form: 'event', role: 'event', trust: 'external_untrusted' }, content: [{ type: 'text', text: 'R15_DM_WATCH_OPEN' }] } } },
+      { event: { seq: 3, type: 'user/message', data: { source: { kind: 'user' }, content: [{ type: 'text', text: '[Group chat "Launch"]' }, { type: 'image', mediaType: 'image/png', data: 'AA==' }] } } },
+      { event: { seq: 4, type: 'user/message', data: { source: { kind: 'bot', role: 'goal' }, content: [{ type: 'text', text: 'R15_SKIPPED_NONEMPTY_LINE' }] } } },
+      { event: { seq: 5, type: 'user/message', data: { source: { kind: 'user' }, content: [{ type: 'text', text: 'R15 owner mid-turn steer' }] } } },
+      { event: { seq: 6, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'R15_DM_ANSWER_AFTER_SKIPPED' }] } } } },
+      { event: { seq: 7, type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } } },
+    ],
+  }
+  const { ctx, rt, call, requests, stop } = start({
+    rooms: { r1: cleanRoom },
+    history,
+    replies: [JSON.stringify({ changes: [] }), JSON.stringify({ changes: [] })],
+    config: { memoryReviewDelayMs: 0 },
+  })
+  t.after(stop)
+
+  const emitSessionEvent = (session, event) => {
+    for (const listener of [...(ctx.listeners.get('session/event') ?? [])]) {
+      listener(session, event)
+    }
+  }
+  ctx.sessions.flush = async () => {}
+
+  await call('state', {})
+  rt.ledger.open('group-r1')
+  rt.ledger.append('group-r1', { event: 'anchor', from: 1 })
+  await rt.ledger.written?.('group-r1')
+  const room = rt.roomOf('r1')
+  const writer = rt.botOf('b2')
+  const chief = rt.botOf('b3')
+
+  // P1 (Helium): `session.eventAt(i)` throwing BEFORE `clearedTargetTurn` MUST fail closed (`external_untrusted`),
+  // while throwing AFTER `clearedTargetTurn` (while scanning ancient history in `earlier`) stays clean!
+  const throwBeforeCleared = {
+    id: 'g2-throw-before',
+    baseSeq: 0,
+    seq: 4,
+    eventAt(idx) {
+      if (idx === 3) return { seq: 3, type: 'turn/end', data: { turn: 2, reason: { kind: 'completed' } } }
+      if (idx === 2) return { seq: 2, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'Reply' }] } } }
+      // Throw inside `in-turn` before seeing Turn 2's trigger or `turn/start(2)`!
+      throw new RangeError('window trimmed mid-turn')
+    },
+  }
+  const throwAfterCleared = {
+    id: 'g2-throw-after',
+    baseSeq: 0,
+    seq: 6,
+    eventAt(idx) {
+      if (idx === 5) return { seq: 5, type: 'turn/end', data: { turn: 2, reason: { kind: 'completed' } } }
+      if (idx === 4) return { seq: 4, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'Background reply' }] } } }
+      if (idx === 3) return { seq: 3, type: 'user/message', data: { turn: 2, source: { kind: 'subagent' }, content: [{ type: 'text', text: 'Clean background check' }] } }
+      if (idx === 2) return { seq: 2, type: 'turn/start', data: { turn: 2 } }
+      if (idx === 1) return { seq: 1, type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } }
+      // Throw in `earlier` AFTER `clearedTargetTurn === true`!
+      throw new RangeError('ancient turn 1 trimmed')
+    },
+  }
+  const origGet = ctx.get
+  ctx.get = name => (name === 'agents'
+    ? new Map([
+        ['g2-throw-before', { id: 'g2-throw-before', session: throwBeforeCleared }],
+        ['g2-throw-after', { id: 'g2-throw-after', session: throwAfterCleared }],
+      ])
+    : origGet(name))
+
+  rt.live.set('g2-throw-before', { turn: 2 })
+  await rt.postToRoom(room, writer, 'R15_EVENTAT_THROW_BEFORE_CLEARED', { callerSessionId: 'g2-throw-before', route: { kind: 'visible' } })
+  rt.live.delete('g2-throw-before')
+  assert.equal(
+    room.log.find(line => line.text?.includes('R15_EVENTAT_THROW_BEFORE_CLEARED'))?.trust,
+    'external_untrusted',
+    'eventAt() throwing before clearedTargetTurn must fail closed',
+  )
+
+  rt.live.set('g2-throw-after', { turn: 2 })
+  await rt.postToRoom(room, writer, 'R15_EVENTAT_THROW_AFTER_CLEARED', { callerSessionId: 'g2-throw-after', route: { kind: 'visible' } })
+  rt.live.delete('g2-throw-after')
+  assert.equal(
+    room.log.find(line => line.text?.includes('R15_EVENTAT_THROW_AFTER_CLEARED'))?.trust,
+    undefined,
+    'eventAt() throwing in earlier phase after clearedTargetTurn must not falsely fail closed',
+  )
+
+  // P2-1 (Neon): Turn 1 consumes external Watch and exits ABNORMALLY without `turn/end(1)`.
+  // Next, an Order-1 clean owner message arrives with explicit `turn: 2` BEFORE `turn/start(2)` ->
+  // Turn 2 MUST reset Watch taint cleanly (while an unclosed mid-turn steer with `turn: 1` does NOT)!
+  emitSessionEvent({ id: 'g3' }, { seq: 10, type: 'turn/start', data: { turn: 1 } })
+  emitSessionEvent({ id: 'g3' }, {
+    seq: 11,
+    type: 'user/message',
+    data: { turn: 1, source: { kind: 'bot', form: 'event', role: 'event', trust: 'external_untrusted' }, content: [{ type: 'text', text: 'R15_ABNORMAL_WATCH_T1' }] },
+  })
+  // Mid-turn owner steer with `turn: 1` during live Turn 1 MUST NOT clear taint!
+  emitSessionEvent({ id: 'g3' }, {
+    seq: 12,
+    type: 'user/message',
+    data: { turn: 1, source: { kind: 'bot', role: 'room', userOriginated: true }, content: [{ type: 'text', text: 'Mid-turn steer on Turn 1' }] },
+  })
+  await rt.postToRoom(room, chief, 'R15_ABNORMAL_T1_MIDTURN_STILL_TAINTED', { callerSessionId: 'g3', route: { kind: 'visible' } })
+  assert.equal(
+    room.log.find(line => line.text?.includes('R15_ABNORMAL_T1_MIDTURN_STILL_TAINTED'))?.trust,
+    'external_untrusted',
+    'mid-turn owner steer on Turn 1 must not clear Turn 1 taint',
+  )
+  // Turn 1 crashes without `turn/end(1)`! Now Order-1 clean owner message arrives for Turn 2 (`turn: 2`)
+  // BEFORE `turn/start(2)`, followed by `turn/start(2)` and `assistant/message` -> Turn 2 stays CLEAN!
+  room.seq += 1
+  const cleanOrder1OwnerRow = { who: 'User', text: 'Owner Order-1 clean Turn 2 after crash', seq: room.seq, time: Date.now() }
+  rt.ledger.append('group-r1', cleanOrder1OwnerRow)
+  room.log.push(cleanOrder1OwnerRow)
+  emitSessionEvent({ id: 'g3' }, {
+    seq: 13,
+    type: 'user/message',
+    data: { turn: 2, source: { kind: 'bot', role: 'room', userOriginated: true }, content: [{ type: 'text', text: 'Owner Order-1 clean Turn 2 after crash' }] },
+  })
+  emitSessionEvent({ id: 'g3' }, { seq: 14, type: 'turn/start', data: { turn: 2 } })
+  emitSessionEvent({ id: 'g3' }, { seq: 15, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'Clean reply' }] } } })
+  await rt.postToRoom(room, chief, 'R15_ORDER1_CLEAN_AFTER_ABNORMAL_EXIT', { callerSessionId: 'g3', route: { kind: 'visible' } })
+  assert.equal(
+    room.log.find(line => line.text?.includes('R15_ORDER1_CLEAN_AFTER_ABNORMAL_EXIT'))?.trust,
+    undefined,
+    'Order-1 clean owner message with explicit next turn after abnormal Watch turn exit must reset taint cleanly',
+  )
+  emitSessionEvent({ id: 'g3' }, { seq: 16, type: 'turn/end', data: { turn: 2, reason: { kind: 'completed' } } })
+
+  // P2-2 (Neon): Non-empty `!keepAnswers` entry inside a Watch-tainted explicit turn MUST stay
+  // in strictly descending `seq` order AND inherit external taint in BOTH `partLines` and `memory-review`!
+  const tracked = []
+  for await (const line of rt.partLines('b3', AbortSignal.timeout(5_000), { pages: 10, trackExternal: true })) {
+    tracked.push(line)
+  }
+  const seqs = tracked.map(line => line.seq)
+  assert.ok(seqs.includes(3), 'partLines yields seq 3 attachment-bearing !keepAnswers entry')
+  for (let i = 1; i < seqs.length; i += 1) {
+    assert.ok(seqs[i] < seqs[i - 1], `partLines must yield strictly descending seqs, got [${seqs.join(', ')}]`)
+  }
+  const bySeq = new Map(tracked.map(line => [line.seq, line]))
+  assert.equal(bySeq.get(5)?.external, undefined, 'partLines: verified owner mid-turn steer stays owner')
+  assert.equal(bySeq.get(6)?.external, true, 'partLines: assistant answer after steer in Watch turn marked external')
+
+  // Wrap `rt.historyEntry` so seq 4 (`role: 'goal'`) returns non-empty `!keepAnswers` text,
+  // verifying `memory-review.js` buffers it in order AND taints it from seq 2's Watch trigger!
+  const origHistoryEntry = rt.historyEntry
+  rt.historyEntry = (event, group) => {
+    if (event?.seq === 4) return { answer: false, who: 'bot', text: 'R15_SKIPPED_NONEMPTY_LINE', keepAnswers: false }
+    return origHistoryEntry(event, group)
+  }
+  await idleReview(ctx, call, 'b3')
+  rt.historyEntry = origHistoryEntry
+  assert.equal(requests.length, 1, 'DM memory review runs for b3')
+  const dmPrompt = requests[0].messages[0].content[0].text
+  assert.match(dmPrompt, /R15 owner mid-turn steer/)
+  assert.doesNotMatch(dmPrompt, /R15_SKIPPED_NONEMPTY_LINE/, 'memory-review must exclude tainted non-empty !keepAnswers line')
+  assert.doesNotMatch(dmPrompt, /R15_DM_ANSWER_AFTER_SKIPPED/, 'memory-review must exclude tainted answer')
+
+  // P2-3 (Helium): `groupBatch` MUST NOT reset `externalTurn` on an event row carrying
+  // `trust: 'internal'` alongside `via: 'telegram'`!
+  await idleReview(ctx, call, 'g3')
+  assert.equal(requests.length, 2, 'group memory review runs for r1')
+  const groupPrompt = requests[1].messages[0].content[0].text
+  assert.match(groupPrompt, /Owner kickoff: R15/)
+  assert.match(groupPrompt, /R15_ORDER1_CLEAN_AFTER_ABNORMAL_EXIT/)
+  assert.doesNotMatch(groupPrompt, /R15_SPOOFED_INTERNAL_VIA/, 'groupBatch must reject trust=internal event with via')
+  assert.doesNotMatch(groupPrompt, /R15_TAINTED_REPLY_AFTER_INTERNAL_VIA/, 'groupBatch must keep externalTurn tainted after internal+via event')
+})

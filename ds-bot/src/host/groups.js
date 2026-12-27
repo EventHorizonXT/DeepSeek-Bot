@@ -1115,7 +1115,9 @@ export function install(rt) {
         try {
           ev = session.eventAt(i)
         } catch {
-          // Cold-trimmed window advanced past `i`: stop scanning safely without throwing.
+          // Cold-trimmed window advanced past `i`: fail closed if we have not cleared the
+          // target turn and its pre-turn inbox yet, matching the scan-cap invariant above.
+          if (!clearedTargetTurn) truncated = true
           break
         }
       } else {
@@ -10332,9 +10334,8 @@ export function install(rt) {
           })
         } else if (isCleanTurnTrigger(event.data?.source, event.data?.content)) {
           const pending = sessionUntrustedContext.get(sid)
-          const msgTurn = Number.isInteger(event.data?.turn)
-            ? event.data.turn
-            : sessionOpenTurn.get(sid)
+          const explicitMsgTurn = Number.isInteger(event.data?.turn) ? event.data.turn : undefined
+          const msgTurn = explicitMsgTurn ?? sessionOpenTurn.get(sid)
           if (pending !== undefined) {
             if (pending.consumed !== true || pending.preTurnNonClean === true) {
               // Unconsumed idle Watch injection or non-clean pre-turn message sits ahead of this
@@ -10348,12 +10349,17 @@ export function install(rt) {
                 pending.preTurnNonClean = false
                 pending.preTurnClean = false
               }
-            } else if (pending.consumingTurn === undefined
+            } else if ((pending.consumingTurn === undefined
+                || (explicitMsgTurn !== undefined && explicitMsgTurn !== pending.consumingTurn))
               && !(Number.isInteger(msgTurn) && taintedSessionTurns.get(sid)?.has(msgTurn) === true)) {
-              // Order 1 (`turn/end` -> pre-turn clean trigger -> `turn/start`): stage clean reset
-              // until `turn/start` closes the pre-turn window so a coalesced non-clean message
-              // arriving right after in the same pre-turn window can still veto the reset.
+              // Order 1 (`turn/end` or abnormal prior-turn exit -> pre-turn clean trigger -> `turn/start`):
+              // stage clean reset until `turn/start` closes the pre-turn window so a coalesced
+              // non-clean message arriving right after in the same pre-turn window can still veto it.
               pending.preTurnClean = true
+              if (explicitMsgTurn !== undefined && explicitMsgTurn !== pending.consumingTurn) {
+                pending.consumingTurn = undefined
+                pending.tentative = false
+              }
             } else if (pending.tentative === true
               && Number.isInteger(msgTurn)
               && pending.consumingTurn === msgTurn) {
@@ -10379,12 +10385,21 @@ export function install(rt) {
           // Any non-clean `user/message` (background/subagent/schedule/retry/replay/IM/PAUSE_NOTE):
           // - inside a tentative turn: commits it as hard-tainted so a later mid-turn steer
           //   cannot clear its taint;
-          // - in the idle pre-turn window (`consumingTurn === undefined`): marks `preTurnNonClean`
-          //   and clears `preTurnClean` so neither a coalesced pre-turn clean message nor a TTFT
-          //   mid-turn steer before the first assistant/tool event can clear Turn T's taint.
+          // - in the idle pre-turn window (`consumingTurn === undefined`, or explicit next-turn
+          //   `turn !== consumingTurn` after abnormal exit): marks `preTurnNonClean` and clears
+          //   `preTurnClean` so neither a coalesced pre-turn clean message nor a TTFT mid-turn
+          //   steer before the first assistant/tool event can clear Turn T's taint.
           commitTentativeWatchTurn(sid)
           const pending = sessionUntrustedContext.get(sid)
-          if (pending !== undefined && pending.consumingTurn === undefined) {
+          const explicitNonCleanTurn = Number.isInteger(event.data?.turn) ? event.data.turn : undefined
+          if (pending !== undefined && (
+            pending.consumingTurn === undefined
+            || (explicitNonCleanTurn !== undefined && explicitNonCleanTurn !== pending.consumingTurn)
+          )) {
+            if (explicitNonCleanTurn !== undefined && explicitNonCleanTurn !== pending.consumingTurn) {
+              pending.consumingTurn = undefined
+              pending.tentative = false
+            }
             pending.preTurnNonClean = true
             pending.preTurnClean = false
           }
