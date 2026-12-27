@@ -144,6 +144,24 @@ async function runBatch(files, extraArgs = []) {
   return outcome
 }
 
+export function buildBrowserBatchArgs(passThroughArgs, browserOnly = false) {
+  if (browserOnly && hasTestConcurrencyArg(passThroughArgs)) {
+    return passThroughArgs
+  }
+  const stripped = []
+  for (let i = 0; i < passThroughArgs.length; i += 1) {
+    const arg = passThroughArgs[i]
+    const eqIdx = arg.indexOf('=')
+    const flagName = normalizeFlag(eqIdx === -1 ? arg : arg.slice(0, eqIdx))
+    if (flagName === '--test-concurrency') {
+      if (eqIdx === -1 && i + 1 < passThroughArgs.length) i += 1
+      continue
+    }
+    stripped.push(arg)
+  }
+  return ['--test-concurrency=1', ...stripped]
+}
+
 if (isCliEntrypoint(process.argv[1], import.meta.url)) {
   let parsed
   try {
@@ -160,9 +178,7 @@ if (isCliEntrypoint(process.argv[1], import.meta.url)) {
     if (unitOutcome.status !== 0) process.exit(unitOutcome.status)
   }
   if (!unitOnly) {
-    const browserExtraArgs = hasTestConcurrencyArg(passThroughArgs)
-      ? passThroughArgs
-      : ['--test-concurrency=1', ...passThroughArgs]
+    const browserExtraArgs = buildBrowserBatchArgs(passThroughArgs, browserOnly)
     const browserOutcome = await runBatch(browserFiles, browserExtraArgs)
     if (browserOutcome.status !== 0) process.exit(browserOutcome.status)
   }

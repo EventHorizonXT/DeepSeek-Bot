@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright-core'
-import { classifyTestFiles, parseRunTestsArgs } from '../scripts/run-tests.mjs'
+import { buildBrowserBatchArgs, classifyTestFiles, parseRunTestsArgs } from '../scripts/run-tests.mjs'
 import { launchTestBrowser } from './helpers/test-browser.mjs'
 
 const none = () => false
@@ -118,6 +118,25 @@ test('parseRunTestsArgs allows Node coverage/experimental test flags and single-
       unitOnly: false,
       passThroughArgs: ['--test-reporter=spec', '--test-reporter-destination=stdout'],
     },
+  )
+})
+
+test('buildBrowserBatchArgs keeps browser suites serialized in two-batch runs unless --browser-only is explicit', () => {
+  assert.deepEqual(
+    buildBrowserBatchArgs(['--test-concurrency=2', '--test-name-pattern=scroll'], false),
+    ['--test-concurrency=1', '--test-name-pattern=scroll'],
+  )
+  assert.deepEqual(
+    buildBrowserBatchArgs(['--test_concurrency', '4', '--test-reporter=spec'], false),
+    ['--test-concurrency=1', '--test-reporter=spec'],
+  )
+  assert.deepEqual(
+    buildBrowserBatchArgs(['--test-concurrency=2', '--test-name-pattern=scroll'], true),
+    ['--test-concurrency=2', '--test-name-pattern=scroll'],
+  )
+  assert.deepEqual(
+    buildBrowserBatchArgs(['--test-name-pattern=scroll'], true),
+    ['--test-concurrency=1', '--test-name-pattern=scroll'],
   )
 })
 
