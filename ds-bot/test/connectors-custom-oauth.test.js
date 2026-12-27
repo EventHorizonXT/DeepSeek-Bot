@@ -253,6 +253,40 @@ for (const [what, during, left] of [
   assert.equal(row?.pending, undefined)
 })
 
+test('Try again on a removed server leaves the one added under its name alone', async (t) => {
+  const real = globalThis.fetch
+  let away = true
+  const asked = Promise.withResolvers()
+  const gate = Promise.withResolvers()
+  globalThis.fetch = async (url, init) => {
+    url = String(url?.url ?? url)
+    if (url.startsWith('http://127.0.0.1:')) return real(url, init)
+    if (away) throw new Error('unreachable')
+    if (url.includes('old.test')) { asked.resolve(); await gate.promise; return new Response('', { status: 404 }) }
+    return url.includes('oauth-authorization-server') ? json(AS) : new Response('', { status: 401 })
+  }
+  t.after(() => { globalThis.fetch = real })
+  const home = teamHome()
+  const ctx = fakeContext()
+  const rt = createRuntime(ctx, { home, github: false })
+  t.after(async () => { await ctx.dispose(); rmSync(home, { recursive: true, force: true }) })
+  await rt.load()
+  const { created: id } = await rt.connectorEndpoint('connector-add', { name: 'Same', url: 'https://old.test/mcp', oauth: 'auto' })
+  away = false
+  const retry = rt.connectorEndpoint('connector-retry', { id })
+  await asked.promise
+  await rt.connectorEndpoint('connector-disconnect', { id })
+  const again = await rt.connectorEndpoint('connector-add', { name: 'Same', url: 'https://new.test/mcp', oauth: true })
+  assert.equal(again.created, id)
+  await rt.connectorEndpoint('connector-connect', { id })
+  gate.resolve()
+  await retry
+  const row = (await rt.connectorsView()).connectors.find(entry => entry.id === id)
+  assert.equal(row.state, 'connecting')
+  assert.equal(row.pending.kind, 'browser')
+  await rt.connectorEndpoint('connector-cancel', { id })
+})
+
 test('an open window hears about a connector change at once', async (t) => {
   const home = teamHome()
   const ctx = fakeContext()

@@ -17,7 +17,7 @@ import { ApprovalCard, ComputerAppApprovalCard } from './member-status.js'
 import { PendingQuestion } from './questions.js'
 import { PendingView } from './widget-cell.js'
 import { SecretCard } from './secret-card.js'
-import { ConnectorCard, MailSendCard } from './connectors.js'
+import { ConnectorRequest, MailSendCard } from './connectors.js'
 import { PendingHandoff } from './handoff-card.js'
 import { PendingComputerHandoff } from './computer.js'
 import { ProposalCard } from './learning-card.js'
@@ -202,7 +202,7 @@ function ItemBody({ item, bot, payload, locked, summary, roster, actions, hooks,
     case 'secret':
       return payload && bot ? h(SecretCard, { sessionId: payload.sessionId ?? currentPart(bot), bot, request: payload, roster, actions, inline: true }) : openFallback()
     case 'connector':
-      return payload && bot ? h(ConnectorCard, { sessionId: payload.sessionId ?? currentPart(bot), bot, request: payload, roster, actions, inline: true }) : openFallback()
+      return payload && bot ? h(ConnectorRequest, { sessionId: payload.sessionId ?? currentPart(bot), bot, request: payload, roster, actions, inline: true }) : openFallback()
     case 'mail':
       return payload && bot ? h(MailSendCard, { sessionId: payload.sessionId ?? currentPart(bot), bot, request: payload, roster, actions, inline: true }) : openFallback()
     case 'handoff':

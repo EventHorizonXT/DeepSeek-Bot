@@ -155,3 +155,15 @@ test('the mailbox waits while Google finishes, and says when it did not', async 
   assert.equal(ui.step(), 'mail')
   assert.equal(ui.$('.bt-cx-error').textContent, 'Could not connect')
 })
+
+test('a mailbox sign-in reopened while it waits comes back to its form when it fails', async (t) => {
+  const ui = mount(t)
+  const draw = mail => ui.draw(h(ui.ConnectorsPage, { roster: { connectors: { connectors: [], mail: { accounts: [], google: true, ...mail } } }, actions: {} }))
+  await draw({ pending: [{ kind: 'browser', url: 'https://accounts.test/login' }] })
+  await ui.click('Continue')
+  assert.equal(ui.step(), 'browser')
+  await draw({ error: 'Could not connect' })
+  assert.equal(ui.step(), 'mail')
+  await ui.click('Close')
+  assert.equal(ui.$('.bt-app-status').textContent, 'Could not connect', 'the closed tile says it too')
+})

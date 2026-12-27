@@ -972,7 +972,8 @@ export function useConnect({ apps, mail = null, actions, readOnly = false, onUse
   const start = (app) => {
     if (readOnly) return
     seq.current += 1
-    const form = app.pending ? null : formOf(app)
+    // Kept while a sign-in waits: if that fails, this is what the user comes back to.
+    const form = formOf(app)
     // Nothing to ask and nowhere to go: the row itself shows it.
     const quiet = rows && !app.pending && form === null && !['oauth', 'cli'].includes(app.auth?.kind) && app.state === 'off'
     // A saved key may be fine and the server was away: try it before asking for another.
@@ -1027,7 +1028,7 @@ function connectStep(app, flow) {
 }
 
 function ConnectSteps({ flow, app, leaving, mail, actions, run, onStart, onForm, onClose, onCancel, onUseLocal }) {
-  const [xMode, setXMode] = useState(app.mode === 'api' || app.mode === 'oauth' ? 'api' : 'cli')
+  const [xMode, setXMode] = useState(app.mode === 'api' || app.mode === 'oauth' || app.pending?.kind === 'browser' ? 'api' : 'cli')
   const [pasting, setPasting] = useState(false)
   const body = useRef(null)
   const step = connectStep(app, flow)
@@ -1175,7 +1176,7 @@ function SettledConnector({ bot, request }) {
 }
 
 // Outlives the card's change from pending to settled, so the dialog can say it is done.
-function ConnectorRequest({ sessionId, bot, request, roster, actions, inline = false, hidden = false, onOpen = null }) {
+export function ConnectorRequest({ sessionId, bot, request, roster, actions, inline = false, hidden = false, onOpen = null }) {
   const mail = roster?.connectors?.mail ?? null
   const apps = [mailboxOf(mail), ...(roster?.connectors?.connectors ?? []).filter(entry => entry.id !== 'mail')]
   const { start, dialog, open } = useConnect({ apps, mail, actions, readOnly: Boolean(roster?.readOnly) })

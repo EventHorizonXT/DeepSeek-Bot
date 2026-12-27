@@ -52,7 +52,7 @@ function tileStatus(app) {
   }
   if ((app.state === 'off' || app.state === 'needs-sign-in') && app.auth?.allowlist && !app.auth.client?.id) return t('Remote MCP unavailable')
   if (app.state === 'needs-client') return t('This service needs an app client ID')
-  if (app.state === 'error') return hostText(app.error || 'Could not connect')
+  if (app.state === 'error' || (app.state === 'off' && app.error)) return hostText(app.error || 'Could not connect')
   if (app.state === 'ready' && app.account) return app.account
   return app.about ? t(app.about) : null
 }

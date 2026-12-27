@@ -80358,7 +80358,7 @@ function useConnect({ apps, mail = null, actions, readOnly = false, onUseLocal =
   const start = (app2) => {
     if (readOnly) return;
     seq.current += 1;
-    const form = app2.pending ? null : formOf(app2);
+    const form = formOf(app2);
     const quiet2 = rows2 && !app2.pending && form === null && !["oauth", "cli"].includes(app2.auth?.kind) && app2.state === "off";
     const saved = form === "token" && app2.state === "error" && (app2.auth.kind === "key" || app2.readOnly !== void 0);
     setLive({ id: app2.id, key: seq.current, form, quiet: quiet2, retrying: saved, busy: false, error: null });
@@ -80410,7 +80410,7 @@ function connectStep(app, flow) {
   return "stopped";
 }
 function ConnectSteps({ flow, app, leaving, mail, actions, run: run2, onStart, onForm, onClose, onCancel, onUseLocal }) {
-  const [xMode, setXMode] = (0, import_react64.useState)(app.mode === "api" || app.mode === "oauth" ? "api" : "cli");
+  const [xMode, setXMode] = (0, import_react64.useState)(app.mode === "api" || app.mode === "oauth" || app.pending?.kind === "browser" ? "api" : "cli");
   const [pasting, setPasting] = (0, import_react64.useState)(false);
   const body = (0, import_react64.useRef)(null);
   const step = connectStep(app, flow);
@@ -94925,7 +94925,7 @@ function tileStatus(app) {
   }
   if ((app.state === "off" || app.state === "needs-sign-in") && app.auth?.allowlist && !app.auth.client?.id) return t("Remote MCP unavailable");
   if (app.state === "needs-client") return t("This service needs an app client ID");
-  if (app.state === "error") return hostText(app.error || "Could not connect");
+  if (app.state === "error" || app.state === "off" && app.error) return hostText(app.error || "Could not connect");
   if (app.state === "ready" && app.account) return app.account;
   return app.about ? t(app.about) : null;
 }
@@ -126914,7 +126914,7 @@ function ItemBody({ item, bot, payload, locked, summary, roster, actions, hooks,
     case "secret":
       return payload && bot ? (0, import_react141.createElement)(SecretCard, { sessionId: payload.sessionId ?? currentPart(bot), bot, request: payload, roster, actions, inline: true }) : openFallback();
     case "connector":
-      return payload && bot ? (0, import_react141.createElement)(ConnectorCard, { sessionId: payload.sessionId ?? currentPart(bot), bot, request: payload, roster, actions, inline: true }) : openFallback();
+      return payload && bot ? (0, import_react141.createElement)(ConnectorRequest, { sessionId: payload.sessionId ?? currentPart(bot), bot, request: payload, roster, actions, inline: true }) : openFallback();
     case "mail":
       return payload && bot ? (0, import_react141.createElement)(MailSendCard, { sessionId: payload.sessionId ?? currentPart(bot), bot, request: payload, roster, actions, inline: true }) : openFallback();
     case "handoff":

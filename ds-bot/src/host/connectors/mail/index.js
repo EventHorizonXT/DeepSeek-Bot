@@ -1042,6 +1042,7 @@ export function install(rt, host) {
         return beginGoogle(address)
       }
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) throw new Error('Enter an email address')
+      if (googleResult.get('state') === 'failed') googleResult.delete('state')
       if (adding.has(address)) return adding.get(address)
       const pending = (async () => {
         const passwordRef = typeof body.secretRef === 'string' ? body.secretRef.trim() : typeof body.passwordRef === 'string' ? body.passwordRef.trim() : ''
@@ -1091,6 +1092,7 @@ export function install(rt, host) {
       try { return await pending } finally { adding.delete(address) }
     },
     async 'mail-account-remove'(body) {
+      if (googleResult.get('state') === 'failed') googleResult.delete('state')
       const account = accountOf(body.id ?? body.address)
       if (account === undefined) throw new Error('No such account')
       // Serialized with any in-flight refresh or re-login for the same address: the eager

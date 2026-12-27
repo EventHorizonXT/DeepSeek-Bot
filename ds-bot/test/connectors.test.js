@@ -207,6 +207,30 @@ test('connecting one server leaves the ones already running alone', async (t) =>
   assert.deepEqual(mounts.map(mount => [mount.config.serverName, mount.disposed === true]), [['one', false], ['two', true], ['two', false]])
 })
 
+test('a sign-in whose token is refused at once asks to sign in again', async (t) => {
+  const realFetch = globalThis.fetch
+  t.after(() => { globalThis.fetch = realFetch })
+  globalThis.fetch = async (url) => {
+    url = String(url?.url ?? url)
+    if (url.endsWith('/device')) return answer(200, { device_code: 'DC', user_code: 'ABCD-1234', verification_uri: 'https://gh.test/login', interval: 0.02, expires_in: 600 })
+    if (url.endsWith('/token')) return answer(200, { access_token: fresh() })
+    return answer(200, { login: 'octo' })
+  }
+  let refused = 0
+  const { ctx, home, rt } = setup({
+    // What a 401 with a dead refresh token leaves behind.
+    fail: () => { refused += 1; rt.connectorsInternals.statuses.set('github', { state: 'needs-sign-in', error: 'Sign in again', owner: 'refresh' }); return true },
+    github: { clientId: 'client', api: 'https://gh.test', endpoints: { deviceCode: 'https://gh.test/device', accessToken: 'https://gh.test/token' } },
+  })
+  t.after(async () => { await ctx.dispose(); rmSync(home, { recursive: true, force: true, maxRetries: 5 }) })
+  await call(ctx, 'state', {})
+  await call(ctx, 'connector-connect', { id: 'github' })
+  for (let i = 0; i < 400 && refused === 0; i++) await new Promise(resolve => setTimeout(resolve, 5))
+  await new Promise(resolve => setTimeout(resolve, 80))
+  assert.equal(refused, 1)
+  assert.equal((await rt.connectorsView()).connectors.find(row => row.id === 'github').state, 'needs-sign-in')
+})
+
 test('a new key replaces one that was refused and connects at once', async (t) => {
   let down = true
   const { ctx, home, mounts } = setup({ fail: () => down })

@@ -2560,6 +2560,9 @@ test('Google loopback catches a rejected sign-in callback instead of an unhandle
   }
   assert.equal(mail.error, 'Could not connect')
   assert.equal(mail.pending, undefined)
+  // Turning to an app password leaves that failure behind.
+  await assert.rejects(rt.connectorEndpoint('mail-account-add', { address: addressAt('gmail.com') }), /app password/)
+  assert.equal((await rt.connectorsView()).mail.error, undefined)
 })
 
 test('Google sign-in retries get a fresh URL and a success clears the pending row', async (t) => {

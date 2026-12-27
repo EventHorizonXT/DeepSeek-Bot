@@ -411,6 +411,8 @@ export function install(rt) {
   const credentialKey = id => JSON.stringify(credentialOf(id) ?? null)
   // The state between a finished sign-in and its loaded tools.
   const loading = (id) => {
+    const status = statuses.get(id)
+    if (status?.owner === 'refresh') return status
     const mount = mounts.get(id)
     const loaded = mount?.fiber !== undefined && mount.connecting !== true && mount.credential === credentialKey(id)
     return loaded ? undefined : { state: 'connecting', owner: 'mount' }
@@ -690,12 +692,13 @@ export function install(rt) {
   // began with this credential stays; one from before it starts over. `before` is the mount
   // from before the save: the same credential sent again retries what had failed.
   const startWithCredential = (id, before) => enqueue(async () => {
-    if (stopped) return
+    if (stopped || id === 'mail' || id === 'x') return
     await resolveConnectorSecrets(id)
     const mount = mounts.get(id)
     const running = mount?.fiber !== undefined && mount.connecting !== true
     if (mount?.credential !== credentialKey(id) || (mount === before && !running)) return void await restartMount(id)
-    if (statuses.get(id) !== undefined) statuses.delete(id)
+    // A refused refresh or a newer sign-in keeps its own state.
+    if (statuses.get(id)?.owner === 'mount') statuses.delete(id)
   })
 
   function remount(id, shouldRetry) {
@@ -1727,6 +1730,7 @@ export function install(rt) {
   }
 
   const disconnectEntry = async (entry) => {
+    retries.delete(entry.id)
     if (entry.id === 'x') {
       await xApi.disconnect()
       return connectorsView()
