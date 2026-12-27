@@ -11,6 +11,7 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { WebSocketServer } from 'ws'
 import { loadWs, terminateSocket } from './im/platforms/socket.js'
+import { serviceOf } from './services.js'
 import { own } from './store.js'
 import {
   ASR_ENGINES,
@@ -714,15 +715,39 @@ export function createLiveRealtimeWsRelay(rt, { loadWsImpl = loadWs, signal: hos
   }
 
   let unregister = null
-  const register = () => {
-    if (unregister || disposed) return Boolean(unregister)
-    const webServer = ctx.get?.('webServer') ?? ctx.webServer
-    if (typeof webServer?.registerUpgrade !== 'function') return false
-    unregister = webServer.registerUpgrade({
+  let injectBound = false
+  const mountOnWebServer = (webServer) => {
+    if (disposed || typeof webServer?.registerUpgrade !== 'function') return null
+    const off = webServer.registerUpgrade({
       path: LIVE_REALTIME_WS_ROUTE,
       handler: handleUpgrade,
     })
-    return true
+    unregister = off
+    return () => {
+      if (unregister === off) unregister = null
+      try { off?.() } catch {}
+    }
+  }
+  const register = () => {
+    if (disposed) return false
+    if (unregister) return true
+    if (typeof ctx.inject === 'function') {
+      if (!injectBound) {
+        injectBound = true
+        ctx.inject(['webServer'], (sub) => {
+          const webServer = serviceOf(sub, 'webServer')
+          if (typeof webServer?.registerUpgrade !== 'function') return
+          if (typeof sub.effect === 'function') {
+            sub.effect(() => mountOnWebServer(webServer), 'ds-bot live-realtime-ws')
+          } else {
+            mountOnWebServer(webServer)
+          }
+        })
+      }
+      return Boolean(unregister)
+    }
+    const webServer = serviceOf(ctx, 'webServer')
+    return Boolean(mountOnWebServer(webServer))
   }
 
   const dispose = () => {
@@ -739,7 +764,7 @@ export function createLiveRealtimeWsRelay(rt, { loadWsImpl = loadWs, signal: hos
 
   return {
     register,
-    available: () => !disposed && (unregister !== null || typeof (ctx.get?.('webServer') ?? ctx.webServer)?.registerUpgrade === 'function'),
+    available: () => !disposed && (unregister !== null || typeof serviceOf(ctx, 'webServer')?.registerUpgrade === 'function'),
     mintTicket,
     handleUpgrade,
     dispose,

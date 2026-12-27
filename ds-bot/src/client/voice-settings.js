@@ -623,12 +623,21 @@ export function VoiceSettingsPage({ roster, actions, run, Section, Row, Segmente
 
   const onTogglePreview = () => {
     setLoadError('')
+    let previewText = t('Hello, this is how I will read replies aloud.')
+    if (prefs.ttsEngine === 'system' && prefs.ttsVoice) {
+      const picked = systemVoices.find(v => v.voiceURI === prefs.ttsVoice || v.name === prefs.ttsVoice)
+      const langPrefix = String(picked?.lang ?? '').toLowerCase().split(/[-_]/)[0]
+      if (langPrefix === 'zh') previewText = '你好，我会用这个声音为你朗读回复。'
+      else if (langPrefix === 'ja') previewText = 'こんにちは、この音声で返信を読み上げます。'
+      else if (langPrefix === 'ko') previewText = '안녕하세요, 이 목소리로 답변을 읽어 드리겠습니다.'
+    }
     speechController.toggleMessage({
       key: PREVIEW_KEY,
-      text: t('Hello, this is how I will read replies aloud.'),
+      text: previewText,
       prefs: { ...roster?.prefs, voice: prefs },
       synthesizeSpeech: actions?.synthesizeSpeech,
       synthesizeVoice: actions?.synthesizeVoice,
+      forceVoice: true,
       onError: message => { if (alive.current) setLoadError(hostText(message)) },
     })
   }

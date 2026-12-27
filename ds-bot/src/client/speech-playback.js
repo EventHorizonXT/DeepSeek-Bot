@@ -325,9 +325,11 @@ export function onSystemVoicesChanged(listener) {
   return () => { if (synth.onvoiceschanged !== prev) synth.onvoiceschanged = prev ?? null }
 }
 
+const langPrefixOf = tag => String(tag ?? '').trim().toLowerCase().split(/[-_]/)[0]
+
 // Speak one chunk through browser speechSynthesis with clean abort support,
 // Chromium 15s stall-prevention keepalive, and bounded safety watchdog.
-export const playSystemChunk = (text, { signal, rate = 1, voiceURI = '', keepaliveMs = 10_000, watchdogMs = 0 } = {}) => new Promise((resolve) => {
+export const playSystemChunk = (text, { signal, rate = 1, voiceURI = '', forceVoice = false, keepaliveMs = 10_000, watchdogMs = 0 } = {}) => new Promise((resolve) => {
   if (signal?.aborted) { resolve('aborted'); return }
   const synth = typeof window !== 'undefined' ? window.speechSynthesis : undefined
   if (!synth || typeof SpeechSynthesisUtterance !== 'function') { resolve('failed'); return }
@@ -342,9 +344,9 @@ export const playSystemChunk = (text, { signal, rate = 1, voiceURI = '', keepali
     const match = Array.isArray(voices)
       ? voices.find(v => v?.voiceURI === voiceURI || v?.name === voiceURI)
       : null
-    if (match) {
+    if (match && (forceVoice || !match.lang || langPrefixOf(match.lang) === langPrefixOf(lang))) {
       utterance.voice = match
-      if (match.lang) utterance.lang = match.lang
+      if (forceVoice && match.lang) utterance.lang = match.lang
     }
   }
   let settled = false
@@ -500,6 +502,7 @@ export function createStreamingSpeechQueue({
   voice = null,
   systemRate = 1,
   systemVoiceURI = '',
+  forceVoice = false,
   prefetch = 1,
   limit = 800,
   onState = null,
@@ -590,7 +593,7 @@ export function createStreamingSpeechQueue({
           activeControllers.add(abort)
           playing = true
           onState?.('speaking', item.text)
-          const played = await playSystemChunk(item.text, { signal: abort.signal, rate: systemRate, voiceURI: systemVoiceURI })
+          const played = await playSystemChunk(item.text, { signal: abort.signal, rate: systemRate, voiceURI: systemVoiceURI, forceVoice })
           playing = false
           activeControllers.delete(abort)
           if (own !== generation || played === 'aborted') { outcome = 'aborted'; break }
@@ -726,7 +729,7 @@ function createSpeechController() {
     releaseLive(owner) {
       if (liveOwner === owner) liveOwner = null
     },
-    toggleMessage({ key, text, prefs, synthesizeSpeech, synthesizeVoice, onError }) {
+    toggleMessage({ key, text, prefs, synthesizeSpeech, synthesizeVoice, forceVoice = false, onError }) {
       if (!key) return
       if (state.getSnapshot().activeKey === key) {
         stopMessage(key)
@@ -761,6 +764,7 @@ function createSpeechController() {
         voice: cloudVoice,
         systemRate: tts.engine === 'openai' ? 1 : tts.rate,
         systemVoiceURI: tts.engine === 'system' ? tts.voice : '',
+        forceVoice,
         prefetch: 1,
         onState: (nextStatus) => {
           if (seq !== own) return
