@@ -2557,7 +2557,11 @@ test('Google loopback catches a rejected sign-in callback instead of an unhandle
   assert.equal((await pendingNow()).length, 1, 'only an answer to this attempt ends it')
   await fetch(`${callback}?error=access_denied&state=${new URL(view.pending[0].url).searchParams.get('state')}`)
   assert.equal(await pendingNow(), undefined)
+  const other = addressAt('googlemail.com')
+  await rt.connectorEndpoint('mail-account-add', { address: other, google: true })
   await again()
+  await rt.connectorEndpoint('connector-cancel', { id: 'mail' })
+  assert.deepEqual((await pendingNow()).map(row => row.address), [other], 'the other sign-in goes on')
   await rt.connectorEndpoint('connector-cancel', { id: 'mail' })
   assert.equal(await pendingNow(), undefined)
   // Google said yes, but the token request fails: the mailbox says so instead of going blank.

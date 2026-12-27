@@ -1906,8 +1906,10 @@ export function install(rt, host) {
   return {
     hasAccounts,
     mailView,
+    // Several addresses may be signing in; the user is looking at the latest.
     cancelSignIn() {
-      for (const key of [...googlePendings.keys()]) dropGooglePending(key)
+      const key = [...googlePendings.keys()].at(-1)
+      if (key !== undefined) dropGooglePending(key)
     },
     searchUnread,
     connect,

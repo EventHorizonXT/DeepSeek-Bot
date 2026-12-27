@@ -79308,7 +79308,7 @@ function SignInPanel({ connector, actions, run: run2, onUseToken }) {
   if (kind === "device") return (0, import_react64.createElement)(DevicePanel, { connector, actions, run: run2, onUseToken });
   return null;
 }
-function ClientPanel({ connector, actions, run: run2, onCancel = null }) {
+function ClientPanel({ connector, actions, run: run2, onCancel = null, busy = false }) {
   const [clientId, setClientId] = (0, import_react64.useState)("");
   const [clientSecret, setClientSecret] = (0, import_react64.useState)("");
   const setup = connector.auth?.clientSetup;
@@ -79358,7 +79358,7 @@ function ClientPanel({ connector, actions, run: run2, onCancel = null }) {
       { className: "bt-connector-form-row" },
       setup?.appUrl ? (0, import_react64.createElement)("button", { type: "button", className: "bt-connector-link", onClick: () => openPage(setup.appUrl) }, t("Open app settings")) : (0, import_react64.createElement)("span", { className: "bt-connector-wait" }),
       (0, import_react64.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: onCancel ?? (() => void run2(actions.connectorCancel(connector.id))) }, t("Cancel")),
-      (0, import_react64.createElement)("button", { type: "button", className: "bt-send bt-soft-sm", disabled: clientId.trim() === "", onClick: submit }, t("Continue"))
+      (0, import_react64.createElement)("button", { type: "button", className: "bt-send bt-soft-sm", disabled: busy || clientId.trim() === "", onClick: submit }, t("Continue"))
     )
   );
 }
@@ -79806,7 +79806,7 @@ function ConnectorRow({ connector, actions, readOnly = false, onUseLocal = null,
   });
   else if (isDualSetup) actionsNode = on2 ? button(t("Disconnect"), () => void run2(actions.connectorDisconnect(connector.id))) : null;
   else if (connector.state === "needs-sign-in") actionsNode = [button(t("Sign in again"), signIn, detail), button(t("Disconnect"), () => void run2(actions.connectorDisconnect(connector.id)))];
-  else if (connector.state === "error") actionsNode = [button(t("Try again"), connector.auth?.kind === "cli" ? signIn : () => void run2(actions.connectorRetry(connector.id)), detail), button(connector.custom ? t("Remove") : t("Disconnect"), () => void run2(actions.connectorDisconnect(connector.id)))];
+  else if (connector.state === "error") actionsNode = [button(t("Try again"), connector.auth?.kind === "cli" ? signIn : () => void run2(actions.connectorRetry(connector.id), (view) => openFoundSignIn(view, connector.id)), detail), button(connector.custom ? t("Remove") : t("Disconnect"), () => void run2(actions.connectorDisconnect(connector.id)))];
   else if (on2) actionsNode = button(connector.custom ? t("Remove") : t("Disconnect"), () => void run2(actions.connectorDisconnect(connector.id)));
   else {
     actionsNode = [
@@ -79866,7 +79866,7 @@ function ConnectorRow({ connector, actions, readOnly = false, onUseLocal = null,
           setError(null);
         } }) : null,
         showAllowlist ? (0, import_react64.createElement)(AllowlistPanel, { connector, onUseLocal, readOnly }) : null,
-        showClient ? (0, import_react64.createElement)(ClientPanel, { connector, actions, run: run2 }) : null,
+        showClient ? (0, import_react64.createElement)(ClientPanel, { connector, actions, run: run2, busy }) : null,
         showToken ? (0, import_react64.createElement)(TokenPanel, { connector, actions, run: run2, onDone: () => {
           setForm(null);
           setError(null);
@@ -79912,7 +79912,7 @@ function ConnectorRow({ connector, actions, readOnly = false, onUseLocal = null,
       setError(null);
     } }) : null,
     showAllowlist ? (0, import_react64.createElement)(AllowlistPanel, { connector, onUseLocal, readOnly }) : null,
-    showClient ? (0, import_react64.createElement)(ClientPanel, { connector, actions, run: run2 }) : null,
+    showClient ? (0, import_react64.createElement)(ClientPanel, { connector, actions, run: run2, busy }) : null,
     showToken ? (0, import_react64.createElement)(TokenPanel, { connector, actions, run: run2, onDone: () => {
       setForm(null);
       setError(null);
@@ -80303,6 +80303,10 @@ function mailboxOf(mail) {
     ...accounts.length === 0 && pending.length > 0 ? { pending: { kind: "browser", url: pending.at(-1).url } } : {}
   };
 }
+var openFoundSignIn = (view, id) => {
+  const page = view?.connectors?.find((entry) => entry.id === id)?.pending;
+  if (page?.kind === "browser") openPage(page.url);
+};
 var connectAppsOf = (roster) => [mailboxOf(roster?.connectors?.mail), ...(roster?.connectors?.connectors ?? []).filter((entry) => entry.id !== "mail")];
 var isAllowlisted = (app) => Boolean(app.auth?.allowlist && !app.auth.client?.id);
 function formOf(app) {
@@ -80350,9 +80354,7 @@ function useConnect({ apps, mail = null, actions, readOnly = false, onUseLocal =
     if (auth.kind === "oauth" && (app2.state !== "error" || app2.readOnly === void 0)) return signIn(app2);
     const key = live2.current?.key;
     if (app2.state === "error") return void run2(actions.connectorRetry(app2.id), (view) => {
-      if (live2.current?.key !== key) return;
-      const page = view?.connectors?.find((entry) => entry.id === app2.id)?.pending;
-      if (page?.kind === "browser") openPage(page.url);
+      if (live2.current?.key === key) openFoundSignIn(view, app2.id);
     });
     return void run2(actions.connectorConnect(app2.id, {}));
   };
@@ -80462,7 +80464,7 @@ function ConnectSteps({ flow, app, leaving, mail, actions, run: run2, onStart, o
     ];
   } else if (step === "busy" && app.cli?.setup) {
     content = (0, import_react64.createElement)("div", { className: "bt-cx-links" }, quiet2(t("Cancel"), onCancel));
-  } else if (step === "client") content = (0, import_react64.createElement)(ClientPanel, { connector: app, actions, run: run2, onCancel });
+  } else if (step === "client") content = (0, import_react64.createElement)(ClientPanel, { connector: app, actions, run: run2, onCancel, busy: flow.busy });
   else if (step === "token") content = (0, import_react64.createElement)(TokenPanel, { connector: app, actions, run: run2, busy: flow.busy });
   else if (step === "allowlist") content = (0, import_react64.createElement)(AllowlistPanel, { connector: app, onUseLocal });
   else if (step === "mail") content = (0, import_react64.createElement)(MailForm, { mail, actions, cancelable: false, onClose: () => {

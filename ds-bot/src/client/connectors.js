@@ -137,7 +137,7 @@ export function SignInPanel({ connector, actions, run, onUseToken }) {
   return null
 }
 
-function ClientPanel({ connector, actions, run, onCancel = null }) {
+function ClientPanel({ connector, actions, run, onCancel = null, busy = false }) {
   const [clientId, setClientId] = useState('')
   const [clientSecret, setClientSecret] = useState('')
   const setup = connector.auth?.clientSetup
@@ -172,7 +172,7 @@ function ClientPanel({ connector, actions, run, onCancel = null }) {
         ? h('button', { type: 'button', className: 'bt-connector-link', onClick: () => openPage(setup.appUrl) }, t('Open app settings'))
         : h('span', { className: 'bt-connector-wait' }),
       h('button', { type: 'button', className: 'bt-soft bt-soft-sm', onClick: onCancel ?? (() => void run(actions.connectorCancel(connector.id))) }, t('Cancel')),
-      h('button', { type: 'button', className: 'bt-send bt-soft-sm', disabled: clientId.trim() === '', onClick: submit }, t('Continue'))))
+      h('button', { type: 'button', className: 'bt-send bt-soft-sm', disabled: busy || clientId.trim() === '', onClick: submit }, t('Continue'))))
 }
 
 function AllowlistPanel({ connector, onUseLocal, readOnly = false }) {
@@ -554,7 +554,7 @@ export function ConnectorRow({ connector, actions, readOnly = false, onUseLocal 
   else if (installingCli) actionsNode = button(t('Cancel'), () => { cancelSignInEpoch(connector.id); void run(actions.connectorCancel(connector.id)) })
   else if (isDualSetup) actionsNode = on ? button(t('Disconnect'), () => void run(actions.connectorDisconnect(connector.id))) : null
   else if (connector.state === 'needs-sign-in') actionsNode = [button(t('Sign in again'), signIn, detail), button(t('Disconnect'), () => void run(actions.connectorDisconnect(connector.id)))]
-  else if (connector.state === 'error') actionsNode = [button(t('Try again'), connector.auth?.kind === 'cli' ? signIn : () => void run(actions.connectorRetry(connector.id)), detail), button(connector.custom ? t('Remove') : t('Disconnect'), () => void run(actions.connectorDisconnect(connector.id)))]
+  else if (connector.state === 'error') actionsNode = [button(t('Try again'), connector.auth?.kind === 'cli' ? signIn : () => void run(actions.connectorRetry(connector.id), view => openFoundSignIn(view, connector.id)), detail), button(connector.custom ? t('Remove') : t('Disconnect'), () => void run(actions.connectorDisconnect(connector.id)))]
   else if (on) actionsNode = button(connector.custom ? t('Remove') : t('Disconnect'), () => void run(actions.connectorDisconnect(connector.id)))
   else {
     actionsNode = [
@@ -592,7 +592,7 @@ export function ConnectorRow({ connector, actions, readOnly = false, onUseLocal 
         !showSignIn ? null : h(SignInPanel, { connector, actions, run, onUseToken: () => { if (!readOnly) setForm('token') } }),
         showCliPanel ? h(CliPanel, { connector, actions, run, onCliConnect: signIn, readOnly, busy, xMode, onModeChange: (next) => { setXMode(next); setError(null) } }) : null,
         showAllowlist ? h(AllowlistPanel, { connector, onUseLocal, readOnly }) : null,
-        showClient ? h(ClientPanel, { connector, actions, run }) : null,
+        showClient ? h(ClientPanel, { connector, actions, run, busy }) : null,
         showToken ? h(TokenPanel, { connector, actions, run, onDone: () => { setForm(null); setError(null) } }) : null) : null,
       error ? h('div', { className: 'bt-conn-error', role: 'alert' }, hostText(error)) : null,
       showReadOnly ? h('div', { className: 'bt-set-card' },
@@ -611,7 +611,7 @@ export function ConnectorRow({ connector, actions, readOnly = false, onUseLocal 
     h(SignInPanel, { connector, actions, run, onUseToken: () => { if (!readOnly) setForm('token') } }),
     connector.auth?.kind === 'cli' ? h(CliPanel, { connector, actions, run, onCliConnect: signIn, readOnly, busy, xMode, onModeChange: (next) => { setXMode(next); setError(null) } }) : null,
     showAllowlist ? h(AllowlistPanel, { connector, onUseLocal, readOnly }) : null,
-    showClient ? h(ClientPanel, { connector, actions, run }) : null,
+    showClient ? h(ClientPanel, { connector, actions, run, busy }) : null,
     showToken ? h(TokenPanel, { connector, actions, run, onDone: () => { setForm(null); setError(null) } }) : null,
     error ? h('div', { className: 'bt-connector-error', role: 'alert' }, hostText(error)) : null)
 }
@@ -913,6 +913,12 @@ export function mailboxOf(mail) {
   }
 }
 
+// Trying again can find that the server wants a sign-in after all.
+const openFoundSignIn = (view, id) => {
+  const page = view?.connectors?.find(entry => entry.id === id)?.pending
+  if (page?.kind === 'browser') openPage(page.url)
+}
+
 export const connectAppsOf = roster => [mailboxOf(roster?.connectors?.mail), ...(roster?.connectors?.connectors ?? []).filter(entry => entry.id !== 'mail')]
 
 const isAllowlisted = app => Boolean(app.auth?.allowlist && !app.auth.client?.id)
@@ -962,13 +968,8 @@ export function useConnect({ apps, mail = null, actions, readOnly = false, onUse
     if (auth.kind === 'cli') return signIn(app, { mode: 'cli' })
     // A row with no credential has nothing to retry with: it signs in again.
     if (auth.kind === 'oauth' && (app.state !== 'error' || app.readOnly === undefined)) return signIn(app)
-    // Trying again can find that the server wants a sign-in after all.
     const key = live.current?.key
-    if (app.state === 'error') return void run(actions.connectorRetry(app.id), (view) => {
-      if (live.current?.key !== key) return
-      const page = view?.connectors?.find(entry => entry.id === app.id)?.pending
-      if (page?.kind === 'browser') openPage(page.url)
-    })
+    if (app.state === 'error') return void run(actions.connectorRetry(app.id), (view) => { if (live.current?.key === key) openFoundSignIn(view, app.id) })
     return void run(actions.connectorConnect(app.id, {}))
   }
   const start = (app) => {
@@ -1076,7 +1077,7 @@ function ConnectSteps({ flow, app, leaving, mail, actions, run, onStart, onForm,
     ]
   } else if (step === 'busy' && app.cli?.setup) {
     content = h('div', { className: 'bt-cx-links' }, quiet(t('Cancel'), onCancel))
-  } else if (step === 'client') content = h(ClientPanel, { connector: app, actions, run, onCancel })
+  } else if (step === 'client') content = h(ClientPanel, { connector: app, actions, run, onCancel, busy: flow.busy })
   else if (step === 'token') content = h(TokenPanel, { connector: app, actions, run, busy: flow.busy })
   else if (step === 'allowlist') content = h(AllowlistPanel, { connector: app, onUseLocal })
   else if (step === 'mail') content = h(MailForm, { mail, actions, cancelable: false, onClose: () => {} })
