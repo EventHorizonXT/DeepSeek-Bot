@@ -1245,12 +1245,12 @@ export function createProbeRunner(rt, router, { leaseFence, onEvent, onPausedTra
                     const closedItem = closedByNum.get(numKey)
                     if (!closedItem) continue
                     const isMerged = closedItem.merged === true || Boolean(closedItem.merged_at)
-                    const fallbackAuthor = String(closedItem.user?.login ?? '').toLowerCase()
-                    // GitHub's list-pulls endpoint omits `merged_by`; when a merged PR's author
-                    // is in `ignoreActors` (e.g. self-authored PR merged by a collaborator under
-                    // default `ignoreSelf`), defer to the single-PR `/pulls/{num}` detail fetch
-                    // to resolve the real `merged_by` actor instead of silently suppressing it.
-                    if (isMerged && !closedItem.merged_by?.login && fallbackAuthor && ignoreActors.has(fallbackAuthor)) {
+                    // GitHub's list-pulls endpoint omits `merged_by`; when any actor-filtering
+                    // rules are active (`ignoreSelf` with resolved `selfActor` or custom
+                    // `ignoreActors`), defer every merged overflow PR lacking `merged_by` to
+                    // the single-PR `/pulls/{num}` detail fetch so both `source.actor` and
+                    // `ignoreActors` filtering evaluate the real merger instead of PR author.
+                    if (isMerged && !closedItem.merged_by?.login && ignoreActors.size > 0) {
                       needsMergedByDetail.add(numKey)
                       continue
                     }

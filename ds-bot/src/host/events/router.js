@@ -1585,7 +1585,9 @@ export function createEventRouter(rt, eventLedger, {
       keepAfterCircuitBreak = preservePendingBeforeCircuitBreakTransition(existing, {
         nowMs: now,
         token,
-        staysCircuitPaused: record.status === 'paused' && CIRCUIT_BREAK_DLQ_REASONS.has(record.pauseReason),
+        staysCircuitPaused: record.status === 'paused'
+          && CIRCUIT_BREAK_DLQ_REASONS.has(record.pauseReason)
+          && targetKey(existing.target) === targetKey(record.target),
       })
     }
 
@@ -2724,8 +2726,12 @@ export function createEventRouter(rt, eventLedger, {
     nextWatches[idx] = nextWatch
     // Promote ONLY the claimed deliveryKey to `immediate` before persisting `watches.json`
     // so crash recovery can always resume `deliveryKey` while a failed `saveWatches` NEVER
-    // deletes competing pending/deferred/coalesced entries for this watch.
-    promotePendingToImmediate(deliveryKey, { nowMs, token })
+    // deletes competing pending/deferred/coalesced entries for this watch. Fail closed if
+    // a non-immediate pending entry cannot be persisted as `immediate`.
+    const claimPendingEntry = pendingDeliveries.find(p => p.deliveryKey === deliveryKey)
+    if (claimPendingEntry && claimPendingEntry.kind !== 'immediate') {
+      if (!promotePendingToImmediate(deliveryKey, { nowMs, token })) return undefined
+    }
     if (!saveWatches(token, nextWatches)) return undefined
     watches = nextWatches
     claimedOneShot.set(nextWatch.id, deliveryKey)
@@ -8145,7 +8151,7 @@ export function createEventRouter(rt, eventLedger, {
                     }
                   }
                 }
-                for (const { prevItem, cbDlq } of foldedWithCbDlq) {
+                for (const { prevItem } of foldedWithCbDlq) {
                   if (!prevItem?.eventId || !prevItem?.deliveryKey) continue
                   if (!eventLedger.hasTerminalDecision?.(prevItem.deliveryKey, {
                     eventId: prevItem.eventId,
@@ -8154,16 +8160,19 @@ export function createEventRouter(rt, eventLedger, {
                     nowMs,
                     includeFolded: false,
                   })) {
+                    const liveCbDlq = deadLetters.find(
+                      d => d.deliveryKey === prevItem.deliveryKey && CIRCUIT_BREAK_DLQ_REASONS.has(d.pauseReason),
+                    )
                     await eventLedger.recordDecision({
                       eventId: prevItem.eventId,
                       deliveryKey: prevItem.deliveryKey,
                       watchId: item.watchId,
                       subId: item.watchId,
-                      outcome: cbDlq ? pauseOutcomeFor(cbDlq.pauseReason) : 'skipped_stale_watch',
-                      reason: cbDlq
-                        ? (cbDlq.reason || `Watch paused (${cbDlq.pauseReason})`)
+                      outcome: liveCbDlq ? pauseOutcomeFor(liveCbDlq.pauseReason) : 'skipped_stale_watch',
+                      reason: liveCbDlq
+                        ? (liveCbDlq.reason || `Watch paused (${liveCbDlq.pauseReason})`)
                         : 'Watch deleted before pending delivery recovery',
-                      ...(cbDlq?.target ?? leaderTarget ? { target: cbDlq?.target ?? leaderTarget } : {}),
+                      ...(liveCbDlq?.target ?? leaderTarget ? { target: liveCbDlq?.target ?? leaderTarget } : {}),
                     }, { privateBotId: prevItem.privateBotId ?? undefined, nowMs })
                   }
                 }

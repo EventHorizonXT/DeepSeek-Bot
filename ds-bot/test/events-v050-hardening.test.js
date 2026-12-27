@@ -10085,9 +10085,12 @@ test('PR4697-R24-1: circuit-break honors settled leaders reloaded in coalesceMap
         return
       }
       if (state === 'closed') {
-        // Real GitHub list-pulls response omits `merged_by`, leaving only `user.login: 'owner-bot'`
+        // Real GitHub list-pulls response omits `merged_by`:
+        // - PR 1: self-authored ('owner-bot'), merged by 'colleague' -> MUST emit (not suppressed)
+        // - PR 2: collaborator-authored ('colleague'), merged by 'owner-bot' -> MUST be suppressed by ignoreActors!
         res.end(JSON.stringify([
           { number: 1, title: 'Self PR merged by colleague', state: 'closed', merged_at: '2026-12-27T10:00:00Z', draft: false, html_url: 'https://github.com/acme/app/pull/1', user: { login: 'owner-bot' }, head: { sha: 's1' } },
+          { number: 2, title: 'Colleague PR merged by self', state: 'closed', merged_at: '2026-12-27T10:01:00Z', draft: false, html_url: 'https://github.com/acme/app/pull/2', user: { login: 'colleague' }, head: { sha: 's2' } },
         ]))
         return
       }
@@ -10107,6 +10110,21 @@ test('PR4697-R24-1: circuit-break honors settled leaders reloaded in coalesceMap
           html_url: 'https://github.com/acme/app/pull/1',
           user: { login: 'owner-bot' },
           head: { sha: 's1' },
+        }))
+        return
+      }
+      if (prMatch[1] === '2') {
+        res.end(JSON.stringify({
+          number: 2,
+          title: 'Colleague PR merged by self',
+          state: 'closed',
+          merged: true,
+          merged_at: '2026-12-27T10:01:00Z',
+          merged_by: { login: 'owner-bot' },
+          draft: false,
+          html_url: 'https://github.com/acme/app/pull/2',
+          user: { login: 'colleague' },
+          head: { sha: 's2' },
         }))
         return
       }
@@ -10143,12 +10161,14 @@ test('PR4697-R24-1: circuit-break honors settled leaders reloaded in coalesceMap
   })).value.watch
   // Poll 1: baseline PRs 1..4
   await h.rt.events.pollWatch(wGh.id, { nowMs: now + 1000 })
-  // Poll 2: PR 1 overflows & was merged by 'colleague' (list-pulls lacks merged_by)
+  // Poll 2: PR 1 (self-authored, merged by colleague) AND PR 2 (colleague-authored, merged by self) overflow
   pollPhase = 2
   const poll2 = await h.rt.events.pollWatch(wGh.id, { nowMs: now + 2000 })
   assert.ok(singlePrFetches.includes(1), 'self-authored merged PR lacking merged_by in closed batch must be deferred to single-PR /pulls/1 fetch')
+  assert.ok(singlePrFetches.includes(2), 'collaborator-authored merged PR lacking merged_by in closed batch must also be deferred to single-PR /pulls/2 fetch')
   assert.ok(poll2.emitted >= 1, `collaborator merge of self-authored overflow PR must NOT be dropped by ignoreSelf (got ${JSON.stringify(poll2)})`)
   const mergedEvents = h.rt.events.ledger.listEvents({ watchId: wGh.id, limit: 20 }).filter(e => e.eventType === 'github.pr.state_changed' && String(e.dedupeKey ?? '').includes(':merged:'))
-  assert.equal(mergedEvents.length, 1, 'must emit github.pr.state_changed merged event for collaborator-merged self-authored overflow PR')
+  assert.equal(mergedEvents.length, 1, 'must emit ONLY PR 1 merge (by colleague) and suppress PR 2 merge (by ignored owner-bot)')
   assert.equal(mergedEvents[0].source?.actor, 'colleague')
+  assert.ok(String(mergedEvents[0].threadKey ?? '').endsWith('#1'), 'emitted merge must be PR #1, not self-merged PR #2')
 })
