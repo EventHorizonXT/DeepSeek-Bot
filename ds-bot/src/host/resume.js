@@ -1253,6 +1253,7 @@ export function install(rt) {
         })
       }
       await rt.reconcileTasksAfterRestart?.(liveTaskSessions)
+      await rt.recoverWorkers?.()
       recovery.legacyTasksRecovered = true
       if (disposed || coordDb.isClosed() || rt.readOnly?.() !== undefined) return
       await rt.settleRoomBatches?.()
