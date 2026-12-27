@@ -9,6 +9,7 @@ import { boundedDispatchStage, dispatchStageTimeout, positiveTimeoutMs, safeDisp
 import { isTransientTurnFailure, TERMINAL_WORK_STATUSES } from './coordination-db.js'
 import { isContextOnlySource } from './context-messages.js'
 import { isSqliteBusyError, isWriteLeaseLossError, warnPersistenceError } from './errors.js'
+import { sameImOrigin } from './im/origin.js'
 import { headOf, textOf } from './text.js'
 import { ensureSessionInboxFlushed, markSessionInboxDirty, serviceOf, unwrapService } from './services.js'
 import { isMissingSessionError, threadOfPart } from './threads.js'
@@ -9093,6 +9094,13 @@ export function install(rt) {
         const resolvedRoomId = msgPayload.roomId ?? msgPayload.workMeta?.roomId ?? work.roomId
         const workApiMeta = work.apiMeta && typeof work.apiMeta === 'object' ? work.apiMeta : undefined
         const workMeta = work.meta && typeof work.meta === 'object' ? work.meta : undefined
+        const payloadOrigin = msgPayload.imOrigin !== undefined ? msgPayload.imOrigin : msgPayload.workMeta?.imOrigin
+        const payloadExplicitNull = (Object.hasOwn(msgPayload, 'imOrigin') && msgPayload.imOrigin === null)
+          || (msgPayload.workMeta && typeof msgPayload.workMeta === 'object' && Object.hasOwn(msgPayload.workMeta, 'imOrigin') && msgPayload.workMeta.imOrigin === null)
+        const payloadOriginMixed = msgPayload.imOrigin?.mixed === true
+          || msgPayload.workMeta?.imOrigin?.mixed === true
+          || msgPayload.imOriginMixed === true
+          || msgPayload.workMeta?.imOriginMixed === true
         const workOriginMixed = workApiMeta?.imOriginMixed === true
           || workApiMeta?.imOrigin?.mixed === true
           || workMeta?.imOriginMixed === true
@@ -9103,20 +9111,29 @@ export function install(rt) {
         const workOriginExplicitNull = hasApiMetaOrigin
           ? workApiMeta.imOrigin === null
           : (hasMetaOrigin && workMeta.imOrigin === null)
-        const workOriginAuthoritative = workOriginMixed
+        const rawWorkAuthoritative = workOriginMixed
           ? { mixed: true }
           : (hasApiMetaOrigin
             ? (workApiMeta.imOrigin === null ? undefined : workApiMeta.imOrigin)
             : (hasMetaOrigin
               ? (workMeta.imOrigin === null ? undefined : workMeta.imOrigin)
               : work.imOrigin))
-        const resolvedImOrigin = workOriginMixed
+        const workOriginAuthoritative = rawWorkAuthoritative && typeof rawWorkAuthoritative === 'object'
+          ? rawWorkAuthoritative
+          : undefined
+        const cleanPayloadOrigin = payloadOrigin && typeof payloadOrigin === 'object' && payloadOrigin.mixed !== true
+          ? payloadOrigin
+          : undefined
+        const payloadConflictsWork = cleanPayloadOrigin !== undefined
+          && workOriginAuthoritative !== undefined
+          && workOriginAuthoritative.mixed !== true
+          && !sameImOrigin(cleanPayloadOrigin, workOriginAuthoritative)
+        const reportOmitsOrigin = resolvedRole === 'report' && cleanPayloadOrigin === undefined
+        const resolvedImOrigin = (workOriginMixed || payloadOriginMixed || payloadConflictsWork)
           ? { mixed: true }
-          : (workOriginExplicitNull
+          : (workOriginExplicitNull || payloadExplicitNull || reportOmitsOrigin
             ? undefined
-            : (work.kind !== 'foreground' && (hasApiMetaOrigin || hasMetaOrigin)
-              ? workOriginAuthoritative
-              : (msgPayload.imOrigin ?? msgPayload.workMeta?.imOrigin ?? workOriginAuthoritative)))
+            : (cleanPayloadOrigin ?? workOriginAuthoritative))
         const resolvedWorkRef = msgPayload.workRef ?? msgPayload.source?.workRef ?? work.workRef
         const resolvedReplyTo = msgPayload.replyTo ?? msgPayload.source?.replyTo
         const resolvedSenderName = msgPayload.senderName ?? msgPayload.source?.senderName ?? rt.botOf?.(lastMsg?.senderBotId)?.name

@@ -326,10 +326,7 @@ export function install(rt) {
     }
     const owner = rt.groupOwners.get(sessionId)
     if (owner !== undefined) {
-      const room = rt.roomOf(owner.roomId)
-      return room === undefined
-        ? undefined
-        : (rt.captureImOrigin?.(rt.sessionOfRoom(room)) ?? rt.captureCleanRoomReportOrigin?.(sessionId))
+      return rt.captureImOrigin?.(sessionId, owner.roomId) ?? rt.captureCleanRoomReportOrigin?.(sessionId)
     }
     return rt.captureImOrigin?.(sessionId)
   }

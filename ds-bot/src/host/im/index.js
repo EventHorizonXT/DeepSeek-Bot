@@ -1538,7 +1538,14 @@ export function install(rt) {
     const db = readableCoordDb()
     if (!db) return undefined
     try {
-      for (const cid of [coordCallId, replyTo]) {
+      const callIds = [
+        coordCallId,
+        replyTo,
+        typeof replyTo === 'string' && replyTo !== '' && !replyTo.startsWith('call:report:')
+          ? `call:report:${replyTo}`
+          : undefined,
+      ]
+      for (const cid of callIds) {
         if (!cid) continue
         const call = db.getCall(cid)
         if (call) {
@@ -1547,7 +1554,12 @@ export function install(rt) {
         }
       }
       if (replyTo) {
-        const work = db.getWork(replyTo) ?? db.getWorkByRef(replyTo)
+        const reportWorkId = typeof replyTo === 'string' && replyTo !== '' && !replyTo.startsWith('room-report:')
+          ? `room-report:${replyTo}`
+          : undefined
+        const work = db.getWork(replyTo)
+          ?? (reportWorkId !== undefined ? db.getWork(reportWorkId) : undefined)
+          ?? db.getWorkByRef(replyTo)
         if (work) {
           const found = extractWorkImOrigin(work)
           if (found !== undefined) return found
@@ -2455,7 +2467,8 @@ export function install(rt) {
         if (entryRoom !== undefined) {
           if (nonImTurn.has(entryRoomSid) || roomWebRounds.has(entryRoom.id)) return undefined
           const relay = origins.get(entryRoomSid)
-          if (relay !== undefined && !sameImChat(relay, live)) return undefined
+          const liveEntry = origins.get(sid)
+          if (relay !== undefined && (liveEntry === undefined || !sameImChat(relay, liveEntry))) return undefined
         }
         return live
       }
@@ -6943,6 +6956,7 @@ export function install(rt) {
           claimOrigin(roomSid, saved.connId, saved.chatKey, saved.senderId, saved.binding, { accountEpoch: saved.accountEpoch ?? 0, skipRoomActiveCheck: true })
           const restored = origins.get(roomSid)
           if (memberOwner !== undefined && memberOwner.roomId === room.id && restored !== undefined) {
+            memberRoundOrigins.set(sessionId, { roomId: room.id, origin: { ...restored } })
             recordHandoffProvenance(sessionId, { kind: 'room-im', roomId: room.id, origin: { ...restored } })
           }
         } else if (live === undefined || !sameImChat(live, saved)) {
@@ -6951,6 +6965,7 @@ export function install(rt) {
           // the room; drop/taint so neither side leaks into the other's report or replies.
           dropOrigin(roomSid)
         } else if (memberOwner !== undefined && memberOwner.roomId === room.id) {
+          memberRoundOrigins.set(sessionId, { roomId: room.id, origin: { ...live } })
           recordHandoffProvenance(sessionId, { kind: 'room-im', roomId: room.id, origin: { ...live } })
         }
       } else {
@@ -7234,8 +7249,9 @@ export function install(rt) {
         // What a Bot does on its own goes to the chat the user last worked with it from.
         const isSelfStart = source?.kind === SOURCE_KIND && (source.role === 'own-time' || source.role === 'come-back' || source.duty === true)
           && imOrigin !== null && typeof imOrigin === 'object'
+        const dispatchCallId = source?.coordCallId ?? source?.callId
         const isDispatchReturn = source?.kind === SOURCE_KIND && (source.role === 'reply' || source.role === 'report')
-          && (typeof source.replyTo === 'string' || typeof source.coordCallId === 'string' || (imOrigin !== null && typeof imOrigin === 'object'))
+          && (typeof source.replyTo === 'string' || typeof dispatchCallId === 'string' || (imOrigin !== null && typeof imOrigin === 'object'))
         const isOpeningPost = source?.kind === SOURCE_KIND && source.role === 'post' && source.openingPost === true
         const continuesRoomWork = typeof imOrigin === 'string' || isTaskReport
           || (source?.kind === SOURCE_KIND && source.role === 'post' && !isOpeningPost)
@@ -7291,14 +7307,14 @@ export function install(rt) {
           // dispatch returns joining an IM turn drop origin, and IM dispatch returns
           // joining a non-IM turn never hijack it.
           const replySaved = rt.imReplyOrigin?.(source.replyTo)
-          const coordSaved = replySaved?.mixed === true ? { mixed: true } : coordImOriginOfCall(source.replyTo, source.coordCallId)
+          const coordSaved = replySaved?.mixed === true ? { mixed: true } : coordImOriginOfCall(source.replyTo, dispatchCallId)
           const saved = coordSaved !== undefined
             ? coordSaved
             : (replySaved ?? normalizeCoordImOrigin(imOrigin))
           const owner = rt.groupOwners.get(session.id)
           const memberProvenance = owner !== undefined
             ? consumeMemberDelegation(session.id, [
-                source.coordCallId,
+                dispatchCallId,
                 source.replyTo,
                 typeof source.replyTo === 'string' && source.replyTo !== '' ? `room-report:${source.replyTo}` : undefined,
                 typeof source.replyTo === 'string' && source.replyTo !== '' ? `call:report:${source.replyTo}` : undefined,

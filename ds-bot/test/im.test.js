@@ -5994,7 +5994,9 @@ test('IM-bound group post_to_group fallback to Bot own chat after member removal
   // User u1 speaks in IM group g1 -> r1 owns IM origin bound to room:r1.
   await gm(s, 'u1', '让 Lab 群跑一下检查')
   s.imTurn('r1')
-  // Writer ('b') inside r1 calls post_to_group to Lab ('r2').
+  // Writer ('b') inside r1 starts its clean IM group member turn and calls post_to_group to Lab ('r2').
+  s.emitEvent('gb', 'turn/start', { turn: 1 })
+  s.emitEvent('gb', 'user/message', { source: { kind: 'bot', form: 'relay', role: 'room', roomId: 'r1' }, content: [{ type: 'text', text: '让 Lab 群跑一下检查' }] })
   await tool('post_to_group', { group: 'Lab', message: '@Tester 跑检查' }, 'gb')
   const postMsg = s.agentOf('r2').lastFollowup
   const reportId = postMsg.source.reportId
@@ -10396,5 +10398,84 @@ test('P1-05 R11: extractCallImOrigin honors persisted childWork apiMeta taint, r
   assert.equal(s.rt.captureImOrigin(roomSid), undefined, 'different senderId on same chatKey must be treated as mixed by coord room work checks')
   s.emitEvent(roomSid, 'turn/end', { turn: 217, reason: { kind: 'completed' } })
   s.rt.coordDb.stopWork('r15-sender-u2-work')
+  clearMockRoomQueue()
+
+  // (d) R19 P1 (Neon): group approvalOrigin must compare raw origins.get(sid) against relay
+  //     (not the resolved originOf(sid) shape) so same-chat group approvals after a member IM card
+  //     answer are delivered to IM instead of silently dropped!
+  s.rt.clearImOrigin(roomSid)
+  clearMockRoomQueue()
+  await gm(s, 'u1', 'trigger member card and approval in g1')
+  const g1R19CardReq = s.prompts.at(-1).requestId
+  s.emitEvent(roomSid, 'turn/start', { turn: 218 })
+  s.emitEvent(roomSid, 'user/message', { source: { kind: 'user', rpcId: g1R19CardReq }, content: [{ type: 'text', text: 'trigger member card and approval in g1' }] })
+  s.emitEvent('ga', 'turn/start', { turn: 218 })
+  s.emitEvent('ga', 'user/message', { source: { kind: 'bot', form: 'relay', role: 'room', roomId: 'r1' }, content: [{ type: 'text', text: 'member work' }] })
+  const g1R19Origin = s.rt.captureImOrigin(roomSid)
+  assert.equal(g1R19Origin?.chatKey, 'g1')
+  // Answer a member question card from g1 so `origins.set('ga', ...)` is populated alongside `origins.get(roomSid)`.
+  s.rt.state.questions.ga = {
+    id: 'q-r19-member-card',
+    question: 'Proceed?',
+    options: [{ label: 'Yes' }],
+    imOrigin: g1R19Origin,
+  }
+  await s.fake.handlers.onAction({
+    chat: { key: 'g1', kind: 'group', title: 'Ops IM' },
+    sender: { id: 'u1', name: 'Alice' },
+    data: 'q:q-r19-member-card:0',
+    messageId: 901,
+  })
+  const cardAnswerRpc = s.prompts.at(-1)?.requestId
+  if (typeof cardAnswerRpc === 'string' && cardAnswerRpc.startsWith('im:')) {
+    s.emitEvent('ga', 'user/message', { source: { kind: 'user', rpcId: cardAnswerRpc }, content: [{ type: 'text', text: 'Yes' }] })
+  }
+  delete s.rt.state.questions.ga
+  s.fake.sent.length = 0
+  const askR19Approval = s.ctx.listeners.get('approval/request')[0]
+  const r19ApprovalPromise = askR19Approval(
+    { agent: { session: { id: 'ga' } }, toolName: 'bash', reason: 'List files' },
+    () => 'from-dsh',
+  )
+  await waitFor(() => s.fake.sent.some(m => m.chat?.key === 'g1' && Array.isArray(m.buttons) && m.buttons.length > 0))
+  const r19AllowBtn = s.fake.sent.find(m => m.chat?.key === 'g1' && Array.isArray(m.buttons))?.buttons?.find(b => String(b.data ?? '').includes(':allow'))
+  assert.ok(r19AllowBtn, 'R19: same-chat group approval after member IM card claim must be delivered to g1')
+  await s.fake.handlers.onAction({
+    chat: { key: 'g1', kind: 'group', title: 'Ops IM' },
+    sender: { id: 'u1', name: 'Alice' },
+    data: r19AllowBtn.data,
+    messageId: 902,
+  })
+  assert.equal(await r19ApprovalPromise, 'allowed-once')
+  s.emitEvent('ga', 'turn/end', { turn: 218, reason: { kind: 'completed' } })
+  s.emitEvent(roomSid, 'turn/end', { turn: 218, reason: { kind: 'completed' } })
+
+  // (e) R19 P1 (Helium): cold-cache tainted `room-report:<uuid>` in SQLite must fail closed
+  //     via `coordImOriginOfCall` even when `source.replyTo` is bare `<uuid>` and `source.imOrigin`
+  //     carries stale Chat A!
+  s.rt.clearImOrigin(roomSid)
+  clearMockRoomQueue()
+  s.rt.openRoomReportCall(room, {
+    id: 'rep-r19-cold-taint',
+    botId: 'a',
+    name: 'Chief',
+    status: 'tracking',
+    fromSeq: room.seq + 1,
+    imOrigin: g1R19Origin,
+  })
+  s.rt.taintRoomImOrigin('r1', undefined)
+  assert.equal(s.rt.coordDb.getWork('room-report:rep-r19-cold-taint')?.apiMeta?.imOriginMixed, true)
+  s.rt.clearImOrigin(roomSid)
+  clearMockRoomQueue()
+  // Simulate cold in-memory cache (`transientImOrigins` does not have `rep-r19-cold-taint`), while
+  // `source.imOrigin` still carries stale `g1R19Origin` and `source.replyTo` is bare UUID.
+  s.emitEvent('ga', 'turn/start', { turn: 219 })
+  s.emitEvent('ga', 'user/message', {
+    source: { kind: 'bot', form: 'relay', role: 'report', replyTo: 'rep-r19-cold-taint', imOrigin: g1R19Origin },
+    content: [{ type: 'text', text: 'Tainted room report after cache eviction' }],
+  })
+  assert.equal(s.rt.captureImOrigin(roomSid), undefined, 'R19: cold-cache tainted room-report:<uuid> must block stale source.imOrigin restoration')
+  s.emitEvent('ga', 'turn/end', { turn: 219, reason: { kind: 'completed' } })
+  s.rt.dropRoomReport('rep-r19-cold-taint')
   clearMockRoomQueue()
 })
