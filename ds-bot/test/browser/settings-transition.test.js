@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { runInNewContext } from 'node:vm'
 import { build } from 'esbuild'
 import { chromium } from 'playwright-core'
+import { resolveBrowserLaunch } from '../../src/host/browser/executable.js'
 
 const pluginDir = fileURLToPath(new URL('../..', import.meta.url))
 const bundle = async (contents, format) => (await build({
@@ -23,13 +24,18 @@ const browserExecutablePath = process.env.BROWSER_EXECUTABLE_PATH?.trim() || ''
 const linuxRootLaunchArgs = process.platform === 'linux' && process.getuid?.() === 0 ? { args: ['--no-sandbox'] } : {}
 
 async function launchBrowser() {
-  const options = { headless: true, ...linuxRootLaunchArgs, ...(browserExecutablePath ? { executablePath: browserExecutablePath } : {}) }
-  try {
-    return await chromium.launch(options)
-  } catch (error) {
-    if (browserExecutablePath) throw error
-    return chromium.launch({ channel: 'chrome', headless: true, ...linuxRootLaunchArgs }).catch(() => { throw error })
+  const found = resolveBrowserLaunch({
+    executablePath: browserExecutablePath || undefined,
+    playwrightExecutablePath: chromium.executablePath(),
+    env: process.env,
+  })
+  if (found.ok) {
+    return chromium.launch({ headless: true, executablePath: found.executablePath, ...linuxRootLaunchArgs })
   }
+  if (browserExecutablePath) {
+    throw new Error(`BROWSER_EXECUTABLE_PATH does not exist: ${browserExecutablePath}`)
+  }
+  return null
 }
 
 const dialog = `<div class="bt-settings-layer"><div class="bt-settings">
@@ -49,16 +55,16 @@ const isCi = (() => {
   return trimmed !== '' && !/^(?:0|false)$/iu.test(trimmed)
 })()
 
+const requireBrowser = isCi || process.env.DSB_REQUIRE_BROWSER === '1'
+
 test('a Settings page change keeps the old page up until the new one lands (#2618)', async (t) => {
-  let browser
-  try {
-    browser = await launchBrowser()
-  } catch (error) {
-    if (!isCi && !browserExecutablePath && /not found|doesn't exist|not installed/i.test(error.message)) {
-      t.skip('Chromium or Chrome is required for the settings transition check')
-      return
+  const browser = await launchBrowser()
+  if (!browser) {
+    if (requireBrowser) {
+      throw new Error('Chromium or Chrome is required for the settings transition check')
     }
-    throw error
+    t.skip('Chromium or Chrome is required for the settings transition check')
+    return
   }
   try {
     // The classic surface installs the sheet through botOwnCss; the rules must survive it.
@@ -69,7 +75,7 @@ test('a Settings page change keeps the old page up until the new one lands (#261
         await page.addScriptTag({ content: moduleScript })
         const supported = await page.evaluate(() => typeof document.startViewTransition === 'function')
         if (!supported) {
-          assert.ok(!isCi, 'the CI Chromium must support view transitions')
+          assert.ok(!requireBrowser, 'the CI Chromium must support view transitions')
           t.skip('this Chromium has no view transitions')
           return
         }

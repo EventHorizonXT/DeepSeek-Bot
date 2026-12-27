@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { readdirSync, readFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright-core'
+import { classifyTestFiles, parseRunTestsArgs } from '../scripts/run-tests.mjs'
 import { launchTestBrowser } from './helpers/test-browser.mjs'
 
 const none = () => false
@@ -66,6 +69,14 @@ test('run-tests.mjs rejects positional file selectors and shared file reporter d
   assert.equal(sharedDestSpace.status, 2)
   assert.match(sharedDestSpace.stderr, /--test-reporter-destination/u)
 
+  const sharedRerun = run(['--test-rerun-failures=state.json'])
+  assert.equal(sharedRerun.status, 2)
+  assert.match(sharedRerun.stderr, /--test-rerun-failures/u)
+
+  const sharedRerunSpace = run(['--test-rerun-failures', 'state.json'])
+  assert.equal(sharedRerunSpace.status, 2)
+  assert.match(sharedRerunSpace.stderr, /--test-rerun-failures/u)
+
   const missingVal = run(['--unit-only', '--test-name-pattern'])
   assert.equal(missingVal.status, 2)
   assert.match(missingVal.stderr, /requires a value/u)
@@ -73,4 +84,67 @@ test('run-tests.mjs rejects positional file selectors and shared file reporter d
   const bothModes = run(['--unit-only', '--browser-only'])
   assert.equal(bothModes.status, 2)
   assert.match(bothModes.stderr, /Cannot pass both/u)
+})
+
+test('parseRunTestsArgs allows Node coverage/experimental test flags and single-batch rerun/reporter state', () => {
+  assert.deepEqual(
+    parseRunTestsArgs(['--experimental-test-coverage', '--test-coverage-lines=80']),
+    {
+      browserOnly: false,
+      unitOnly: false,
+      passThroughArgs: ['--experimental-test-coverage', '--test-coverage-lines=80'],
+    },
+  )
+  assert.deepEqual(
+    parseRunTestsArgs(['--experimental-test-tag-filter', 'smoke', '--experimental-test-module-mocks']),
+    {
+      browserOnly: false,
+      unitOnly: false,
+      passThroughArgs: ['--experimental-test-tag-filter', 'smoke', '--experimental-test-module-mocks'],
+    },
+  )
+  assert.deepEqual(
+    parseRunTestsArgs(['--unit-only', '--test-rerun-failures=state.json', '--test-reporter-destination', 'unit.xml']),
+    {
+      browserOnly: false,
+      unitOnly: true,
+      passThroughArgs: ['--test-rerun-failures=state.json', '--test-reporter-destination', 'unit.xml'],
+    },
+  )
+  assert.deepEqual(
+    parseRunTestsArgs(['--test-reporter=spec', '--test-reporter-destination=stdout']),
+    {
+      browserOnly: false,
+      unitOnly: false,
+      passThroughArgs: ['--test-reporter=spec', '--test-reporter-destination=stdout'],
+    },
+  )
+})
+
+test('classifyTestFiles separates desktop browser suites (including transitive helper imports) from unit suites', () => {
+  const { unitFiles, browserFiles } = classifyTestFiles()
+  assert.deepEqual(browserFiles, [
+    'test/session-scroll-restore.test.mjs',
+    'test/session-virtual-scroll-blank.test.mjs',
+    'test/transcript-tall-scroll-e2e.test.mjs',
+    'test/user-copy-layout.test.mjs',
+  ])
+  assert.ok(unitFiles.includes('test/test-browser.test.mjs'))
+  assert.ok(!browserFiles.includes('test/test-browser.test.mjs'))
+
+  const tempRoot = mkdtempSync(join(tmpdir(), 'dsb-classify-tests-'))
+  try {
+    mkdirSync(join(tempRoot, 'helpers'), { recursive: true })
+    writeFileSync(join(tempRoot, 'helpers', 'test-browser.mjs'), 'export const launchTestBrowser = () => null\n')
+    writeFileSync(join(tempRoot, 'helpers', 'wrapper.mjs'), "export { launchTestBrowser } from './test-browser.mjs'\n")
+    writeFileSync(join(tempRoot, 'indirect-browser.test.mjs'), "import { launchTestBrowser } from './helpers/wrapper.mjs'\n")
+    writeFileSync(join(tempRoot, 'plain-unit.test.mjs'), "import assert from 'node:assert/strict'\n")
+    writeFileSync(join(tempRoot, 'test-browser.test.mjs'), "import { launchTestBrowser } from './helpers/test-browser.mjs'\n")
+    assert.deepEqual(classifyTestFiles(tempRoot), {
+      unitFiles: ['test/plain-unit.test.mjs', 'test/test-browser.test.mjs'],
+      browserFiles: ['test/indirect-browser.test.mjs'],
+    })
+  } finally {
+    rmSync(tempRoot, { recursive: true, force: true })
+  }
 })
