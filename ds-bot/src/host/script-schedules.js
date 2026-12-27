@@ -929,19 +929,34 @@ export function createScriptSchedules(rt) {
         ]
         const program = wrapHardenedProgram(script, runtime.programFormat)
         const basePolicy = ctx.get?.('sandboxPolicy')?.resolve?.({ session: agent?.session })
-        const sandboxPolicy = basePolicy && typeof basePolicy === 'object'
-          ? { ...basePolicy, mode: 'read-only', workspaceRoot: cwd }
-          : undefined
-        const spec = {
+        const makeSpec = (policy) => ({
           program,
           bindings,
           cwd,
           timeoutMs,
-          ...(sandboxPolicy === undefined ? {} : { sandboxPolicy }),
+          ...(policy === undefined ? {} : { sandboxPolicy: policy }),
           signal: controller.signal,
+        })
+        const runWithPolicy = async (policy) => {
+          const spec = makeSpec(policy)
+          const resolved = typeof runtime.resolve === 'function' ? await runtime.resolve(spec) : spec
+          return await scriptCheckScope.run(true, () => runtime.run(resolved))
         }
-        const resolved = typeof runtime.resolve === 'function' ? await runtime.resolve(spec) : spec
-        const result = await scriptCheckScope.run(true, () => runtime.run(resolved))
+        const readOnlyPolicy = basePolicy && typeof basePolicy === 'object'
+          ? { ...basePolicy, mode: 'read-only', workspaceRoot: cwd }
+          : undefined
+        let result = await runWithPolicy(readOnlyPolicy)
+        // On unprivileged Linux/Docker containers lacking bwrap userns or Landlock, DSH 0.4's
+        // NodePtcRuntime fails closed with `sandbox-unavailable` for `read-only`. Only when
+        // the session/host itself already operates in `danger-full-access` (e.g. Docker's
+        // `DSH_PERMISSION_MODE=danger-full-access`) fall back once while keeping all check
+        // fences (`wrapHardenedProgram`, `DISALLOWED_SCRIPT_TOOLS`, `privacy.js`, `scriptCheckScope`).
+        const initialFailure = result?.error ?? result?.failure
+        if (!controller.signal.aborted
+          && initialFailure?.kind === 'sandbox-unavailable'
+          && basePolicy && typeof basePolicy === 'object' && basePolicy.mode === 'danger-full-access') {
+          result = await runWithPolicy({ ...basePolicy, mode: 'danger-full-access', workspaceRoot: cwd })
+        }
         const durationMs = Date.now() - startedAt
         const rawLogs = Array.isArray(result?.output)
           ? result.output.map(entry => (typeof entry === 'string' ? entry : (typeof entry?.text === 'string' ? entry.text : String(entry))))
