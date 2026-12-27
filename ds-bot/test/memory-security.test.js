@@ -4592,3 +4592,89 @@ test('PR4707-R18: groupBatch internal Watch never clears IM externalTurn, skippe
   assert.doesNotMatch(m1Prompts, /R18_DEEP_UNCLOSED_A2/, 'memory-review must fail closed on truncated Watch turn with >=2 steers (A2)')
   assert.doesNotMatch(m1Prompts, /R18_DEEP_UNCLOSED_A3/, 'memory-review must fail closed on truncated Watch turn with >=2 steers (A3)')
 })
+
+test('PR4707-R19: internal Watch never flushes cross-turn pendingTail, partLines checks via/imOrigin, and non-goal skipped opener with TTFT owner steer inherits Watch taint', async t => {
+  const history = {
+    // 1) Turn 1 external Watch -> Turn 2 internal Watch (non-silent) -> Turn 3 bot relay + summary:
+    //    internal Watch must NOT flush pendingTail (Turn 3 relay/summary) as clean across turn/end(1).
+    m1: [
+      { event: { seq: 1, type: 'turn/start', data: { turn: 1 } } },
+      { event: { seq: 2, type: 'user/message', data: { source: { kind: 'bot', form: 'event', role: 'event', trust: 'external_untrusted' }, content: [{ type: 'text', text: 'R19_EXT_WATCH_T1' }] } } },
+      { event: { seq: 3, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'R19_T1_DELEGATED' }] } } } },
+      { event: { seq: 4, type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } } },
+      { event: { seq: 5, type: 'turn/start', data: { turn: 2 } } },
+      { event: { seq: 6, type: 'user/message', data: { source: { kind: 'bot', form: 'event', role: 'event', trust: 'internal' }, content: [{ type: 'text', text: 'R19_INTERNAL_WATCH_T2' }] } } },
+      { event: { seq: 7, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'R19_INTERNAL_REPLY_T2' }] } } } },
+      { event: { seq: 8, type: 'turn/end', data: { turn: 2, reason: { kind: 'completed' } } } },
+      { event: { seq: 9, type: 'turn/start', data: { turn: 3 } } },
+      { event: { seq: 10, type: 'user/message', data: { source: { kind: 'bot', role: 'reply', senderName: 'Helper' }, content: [{ type: 'text', text: 'R19_CROSS_TURN_RELAY_T3' }] } } },
+      { event: { seq: 11, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'R19_CROSS_TURN_SUMMARY_T3' }] } } } },
+      { event: { seq: 12, type: 'turn/end', data: { turn: 3, reason: { kind: 'completed' } } } },
+      { event: { seq: 13, type: 'turn/start', data: { turn: 4 } } },
+      { event: { seq: 14, type: 'user/message', data: { source: { kind: 'user' }, content: [{ type: 'text', text: 'R19_OWNER_FINAL_PROMPT' }] } } },
+      { event: { seq: 15, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'R19_OWNER_FINAL_REPLY' }] } } } },
+      { event: { seq: 16, type: 'turn/end', data: { turn: 4, reason: { kind: 'completed' } } } },
+    ],
+    // 2) IM card reply (`kind: REPLY_KIND` = `'user-question-reply'`, `via: 'telegram'`, no `rpcId`) + bot reply in partLines(trackExternal).
+    b2: [
+      { event: { seq: 1, type: 'turn/start', data: { turn: 1 } } },
+      { event: { seq: 2, type: 'user/message', data: { source: { kind: 'user-question-reply', via: 'telegram' }, content: [{ type: 'text', text: 'R19_IM_CARD_REPLY' }] } } },
+      { event: { seq: 3, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'R19_IM_CARD_BOT_ANSWER' }] } } } },
+      { event: { seq: 4, type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } } },
+    ],
+    // 3) External Watch Turn 0 -> Turn 1 skipped non-goal bot opener (`handoff: true`) + TTFT Owner steer -> A2.
+    b3: [
+      { event: { seq: 1, type: 'turn/start', data: { turn: 1 } } },
+      { event: { seq: 2, type: 'user/message', data: { source: { kind: 'bot', form: 'event', role: 'event', trust: 'external_untrusted' }, content: [{ type: 'text', text: 'R19_TTFT_WATCH_T0' }] } } },
+      { event: { seq: 3, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'R19_TTFT_WATCH_A0' }] } } } },
+      { event: { seq: 4, type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } } },
+      { event: { seq: 5, type: 'turn/start', data: { turn: 2 } } },
+      { event: { seq: 6, type: 'user/message', data: { source: { kind: 'bot', handoff: true }, content: [{ type: 'text', text: 'Handoff opener' }] } } },
+      { event: { seq: 7, type: 'user/message', data: { source: { kind: 'user' }, content: [{ type: 'text', text: 'R19_TTFT_OWNER_STEER' }] } } },
+      { event: { seq: 8, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'R19_TTFT_BOT_REPLY_MUST_TAINT' }] } } } },
+      { event: { seq: 9, type: 'turn/end', data: { turn: 2, reason: { kind: 'completed' } } } },
+    ],
+  }
+  const { ctx, rt, call, requests, stop } = start({
+    history,
+    replies: [JSON.stringify({ changes: [] }), JSON.stringify({ changes: [] })],
+    config: { memoryReviewDelayMs: 0 },
+  })
+  t.after(stop)
+  await call('state', {})
+
+  // 1) Internal Watch does not flush pendingTail as clean
+  const m1Tracked = []
+  for await (const line of rt.partLines('m1', AbortSignal.timeout(5_000), { pages: 10, trackExternal: true })) m1Tracked.push(line)
+  const m1BySeq = new Map(m1Tracked.map(l => [l.seq, l]))
+  assert.equal(m1BySeq.get(10)?.external, true, 'partLines: cross-turn relay behind internal Watch inherits external taint')
+  assert.equal(m1BySeq.get(11)?.external, true, 'partLines: cross-turn summary behind internal Watch inherits external taint')
+  assert.equal(m1BySeq.get(15)?.external, undefined, 'partLines: subsequent verified owner turn stays clean')
+
+  await idleReview(ctx, call, 'm1')
+  assert.equal(requests.length, 1)
+  const m1Prompt = requests[0].messages[0].content[0].text
+  assert.match(m1Prompt, /R19_OWNER_FINAL_REPLY/)
+  assert.doesNotMatch(m1Prompt, /R19_CROSS_TURN_RELAY_T3/)
+  assert.doesNotMatch(m1Prompt, /R19_CROSS_TURN_SUMMARY_T3/)
+
+  // 2) IM card reply via/imOrigin parity in partLines
+  const b2Tracked = []
+  for await (const line of rt.partLines('b2', AbortSignal.timeout(5_000), { pages: 10, trackExternal: true })) b2Tracked.push(line)
+  const b2BySeq = new Map(b2Tracked.map(l => [l.seq, l]))
+  assert.equal(b2BySeq.get(2)?.external, true, 'partLines: IM card reply with source.via must be marked external')
+  assert.equal(b2BySeq.get(3)?.external, true, 'partLines: Bot answer to IM card reply must be marked external')
+
+  // 3) Non-goal skipped bot opener (`handoff: true`) + TTFT Owner steer inherits Watch taint
+  const b3Tracked = []
+  for await (const line of rt.partLines('b3', AbortSignal.timeout(5_000), { pages: 10, trackExternal: true })) b3Tracked.push(line)
+  const b3BySeq = new Map(b3Tracked.map(l => [l.seq, l]))
+  assert.equal(b3BySeq.get(7)?.external, undefined, 'partLines: verified TTFT owner steer stays owner')
+  assert.equal(b3BySeq.get(8)?.external, true, 'partLines: reply after handoff opener + TTFT steer inherits Turn 0 Watch taint')
+
+  await idleReview(ctx, call, 'b3')
+  assert.equal(requests.length, 2)
+  const b3Prompt = requests[1].messages[0].content[0].text
+  assert.match(b3Prompt, /R19_TTFT_OWNER_STEER/)
+  assert.doesNotMatch(b3Prompt, /R19_TTFT_BOT_REPLY_MUST_TAINT/)
+})

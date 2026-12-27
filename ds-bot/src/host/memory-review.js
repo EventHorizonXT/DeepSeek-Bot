@@ -174,6 +174,7 @@ export function installReview(rt, memory) {
     || (source?.silent === true && (source?.contextId !== undefined || source?.contextClaimId !== undefined) && (source?.trust !== 'internal' || source?.via !== undefined || source?.imOrigin !== undefined))
   const isInternalEventSource = source => source?.role === 'event'
     && source?.trust === 'internal'
+    && source?.silent !== true
     && source?.via === undefined
     && source?.imOrigin === undefined
 
@@ -208,12 +209,20 @@ export function installReview(rt, memory) {
     let unseenEntries = []
     const markExternal = items => items.map(item => ({ ...item, trust: 'external' }))
     // True when the oldest buffered prompt opening the current turn is a verified user prompt
-    // or `internalEvent` (not a cross-turn non-external bot relay that must inherit taint from
-    // the initiating turn behind `turn/end`).
-    const hasVerifiedTurnOpener = () => (
-      pendingUsers.length > 0
-      || (turnSteps.length > 0 && turnSteps[turnSteps.length - 1].relayOpener !== true)
-    )
+    // (or a standalone non-silent `internalEvent` with no unresolved cross-turn `pendingTail`
+    // behind it) — never a cross-turn bot relay or an `internalEvent` sitting in front of a
+    // `pendingTail` that must inherit taint from the initiating turn behind `turn/end`.
+    const hasVerifiedTurnOpener = () => {
+      if (pendingUsers.length > 0) {
+        return pendingTail.length === 0 || pendingUsers.some(item => !item.botLine)
+      }
+      if (turnSteps.length > 0) {
+        const oldest = turnSteps[turnSteps.length - 1]
+        if (oldest.relayOpener === true) return false
+        return pendingTail.length === 0 || oldest.users.some(item => !item.botLine)
+      }
+      return false
+    }
     // Flush a turn cluster: consecutive user prompts together with both their direct
     // assistant replies, any intra-turn multi-step steer/reply pairs, AND any follow-up
     // `who: 'bot'` relay/task-report turns and summaries that ran before the next user turn.
@@ -270,8 +279,19 @@ export function installReview(rt, memory) {
             })
             answers = []
             pendingUsers = []
-          } else {
+          } else if (hasVerifiedTurnOpener()) {
             yield* flushCluster()
+            if (explicitTurns) turnPhase = 'in-turn'
+          } else {
+            turnSteps.push({
+              answers,
+              users: pendingUsers,
+              keepAnswers: pendingUsers[0].keepAnswers,
+              external: pendingUsers.some(item => item.trust === 'external'),
+              relayOpener: true,
+            })
+            answers = []
+            pendingUsers = []
             if (explicitTurns) turnPhase = 'in-turn'
           }
         } else if (turnSteps.length > 0 && (!explicitTurns || turnPhase !== 'in-turn')) {
@@ -346,7 +366,8 @@ export function installReview(rt, memory) {
             ? { text: entry.who === 'user' ? `User: ${entry.text}` : entry.text, time: event.time, seq: event.seq, who: entry.who, trust }
             : undefined
           if (entry.who !== 'user') {
-            if (hadEarlierStep) {
+            const needsRelayOpener = hadEarlierStep || (turnSteps.length > 0 && event.data?.source?.role !== 'goal')
+            if (needsRelayOpener) {
               turnSteps.push({
                 answers: [],
                 users: skippedLine !== undefined ? [{ trust, keepAnswers: false, line: skippedLine, botLine: true }] : [],

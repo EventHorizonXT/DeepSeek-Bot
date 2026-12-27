@@ -1296,10 +1296,17 @@ export function install(rt) {
     let pastSince = 0
     let lookbackExceeded = false
     const hasBuffered = () => unseenEntries.length > 0 || pendingUsers.length > 0 || turnSteps.length > 0 || pendingTail.length > 0 || answers.length > 0
-    const hasVerifiedTurnOpener = () => (
-      pendingUsers.length > 0
-      || (turnSteps.length > 0 && turnSteps[turnSteps.length - 1].relayOpener !== true)
-    )
+    const hasVerifiedTurnOpener = () => {
+      if (pendingUsers.length > 0) {
+        return pendingTail.length === 0 || pendingUsers.some(item => !item.botLine)
+      }
+      if (turnSteps.length > 0) {
+        const oldest = turnSteps[turnSteps.length - 1]
+        if (oldest.relayOpener === true) return false
+        return pendingTail.length === 0 || oldest.users.some(item => !item.botLine)
+      }
+      return false
+    }
     const markExternal = items => items.map(item => (item.external === true ? item : { ...item, external: true }))
     // Flush a turn cluster: consecutive user prompts together with their direct
     // assistant replies, any intra-turn multi-step steer/reply pairs, and any follow-up
@@ -1357,10 +1364,21 @@ export function install(rt) {
             })
             answers = []
             pendingUsers = []
-          } else {
+          } else if (hasVerifiedTurnOpener()) {
             yield* flushCluster()
             if (explicitTurns) turnPhase = 'in-turn'
             if (atOrBeforeSince) return true
+          } else {
+            turnSteps.push({
+              answers,
+              users: pendingUsers,
+              keepAnswers: pendingUsers[0].keepAnswers,
+              external: pendingUsers.some(item => item.external),
+              relayOpener: true,
+            })
+            answers = []
+            pendingUsers = []
+            if (explicitTurns) turnPhase = 'in-turn'
           }
         } else if (turnSteps.length > 0 && (!explicitTurns || turnPhase !== 'in-turn')) {
           if (hasVerifiedTurnOpener()) {
@@ -1382,12 +1400,14 @@ export function install(rt) {
         || source?.trust === 'external_untrusted'
         || (source?.role === 'event' && (source?.trust !== 'internal' || source?.via !== undefined || source?.imOrigin !== undefined))
         || (source?.silent === true && (source?.contextId !== undefined || source?.contextClaimId !== undefined) && (source?.trust !== 'internal' || source?.via !== undefined || source?.imOrigin !== undefined))
-      const externalUser = entry.who === 'user' && (rpcId.startsWith('im:') || rpcId.startsWith('api:') || externalTrust)
-      const externalRelay = entry.who === 'bot' && (source?.imOrigin !== undefined || externalTrust)
+      const hasExternalOrigin = source?.via !== undefined || source?.imOrigin !== undefined || entry.via !== undefined
+      const externalUser = entry.who === 'user' && (rpcId.startsWith('im:') || rpcId.startsWith('api:') || hasExternalOrigin || externalTrust)
+      const externalRelay = entry.who === 'bot' && (hasExternalOrigin || externalTrust)
       const internalEvent = entry.who === 'bot'
         && entry.keepAnswers
         && source?.role === 'event'
         && source?.trust === 'internal'
+        && source?.silent !== true
         && source?.via === undefined
         && source?.imOrigin === undefined
       const external = externalUser || externalRelay
@@ -1446,7 +1466,8 @@ export function install(rt) {
           }
           answers = []
           if (entry.who !== 'user') {
-            if (hadEarlierStep) {
+            const needsRelayOpener = hadEarlierStep || (turnSteps.length > 0 && event.data?.source?.role !== 'goal')
+            if (needsRelayOpener) {
               turnSteps.push({
                 answers: [],
                 users: line !== undefined ? [{ external: false, keepAnswers: false, line, botLine: true }] : [],
