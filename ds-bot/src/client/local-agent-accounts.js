@@ -440,14 +440,15 @@ export function RowMenu({ label, items, disabled = false }) {
 // A CLI with no guided sign-in keeps the copy-command button.
 export function AccountRow({ account, readOnly = false, nested = false, quota = null, onAdd, onEdit, onRemove, onLogout, onChanged, onLoginOpenChange }) {
   const [open, setOpen] = useState(false)
-  // Focus goes back to the row's last button when the panel closes.
+  // Focus goes back to the row when the panel closes: to its menu, as Sign in goes away once
+  // the account is signed in.
   const actions = useRef(null)
   const wasOpen = useRef(false)
   const onLoginOpenRef = useRef(onLoginOpenChange)
   onLoginOpenRef.current = onLoginOpenChange
   const effectiveOpen = open && !readOnly
   useEffect(() => {
-    if (wasOpen.current && !effectiveOpen && !readOnly) actions.current?.querySelector?.('button')?.focus()
+    if (wasOpen.current && !effectiveOpen && !readOnly) (actions.current?.querySelector?.('button.bt-la-more') ?? actions.current?.querySelector?.('button'))?.focus()
     if (wasOpen.current !== effectiveOpen) onLoginOpenRef.current?.(effectiveOpen)
     wasOpen.current = effectiveOpen
   }, [effectiveOpen, readOnly])

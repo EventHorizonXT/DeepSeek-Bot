@@ -91272,7 +91272,8 @@ function QuotaHoverRow({
   const scheduleOpen = (event) => {
     if (!canOpen || isRowInteractive(event)) return;
     if (pinnedRef.current || otherPinned(closeNow)) return;
-    if (anchorRef.current?.querySelector?.("[aria-haspopup=menu][aria-expanded=true]")) return;
+    const list = anchorRef.current?.closest?.(".bt-set-card") ?? anchorRef.current;
+    if (list?.querySelector?.("[aria-haspopup=menu][aria-expanded=true]")) return;
     hover.scheduleOpen(false);
   };
   const scheduleClose = () => {
@@ -98445,7 +98446,7 @@ function AccountRow({ account, readOnly = false, nested = false, quota = null, o
   onLoginOpenRef.current = onLoginOpenChange;
   const effectiveOpen = open && !readOnly;
   (0, import_react94.useEffect)(() => {
-    if (wasOpen.current && !effectiveOpen && !readOnly) actions.current?.querySelector?.("button")?.focus();
+    if (wasOpen.current && !effectiveOpen && !readOnly) (actions.current?.querySelector?.("button.bt-la-more") ?? actions.current?.querySelector?.("button"))?.focus();
     if (wasOpen.current !== effectiveOpen) onLoginOpenRef.current?.(effectiveOpen);
     wasOpen.current = effectiveOpen;
   }, [effectiveOpen, readOnly]);

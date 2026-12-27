@@ -704,8 +704,9 @@ export function QuotaHoverRow({
   const scheduleOpen = (event) => {
     if (!canOpen || isRowInteractive(event)) return
     if (pinnedRef.current || otherPinned(closeNow)) return
-    // The row's own menu is open in the same place.
-    if (anchorRef.current?.querySelector?.('[aria-haspopup=menu][aria-expanded=true]')) return
+    // A row's menu is open in the same place.
+    const list = anchorRef.current?.closest?.('.bt-set-card') ?? anchorRef.current
+    if (list?.querySelector?.('[aria-haspopup=menu][aria-expanded=true]')) return
     hover.scheduleOpen(false)
   }
 
