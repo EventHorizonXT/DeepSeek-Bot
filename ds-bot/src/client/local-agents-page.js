@@ -5,7 +5,7 @@
 import { createElement as h, useEffect, useMemo, useRef, useState } from 'react'
 import { AgentLogo } from './agent-cards.js'
 import { AccountRow, RowMenu, accountGroups, signedInOf, uniquePaths, usesOf } from './local-agent-accounts.js'
-import { PlusIcon, ResetIcon } from './icons.js'
+import { ResetIcon } from './icons.js'
 import { call } from './api.js'
 import { t } from './i18n.js'
 import { QuotaGlance, QuotaHoverRow, invalidateClientQuotas, useAutoQuotas } from './quota-strip.js'
