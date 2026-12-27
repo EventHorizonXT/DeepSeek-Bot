@@ -10193,4 +10193,33 @@ test('P1-05 R11: extractCallImOrigin honors persisted childWork apiMeta taint, r
   assert.equal(classifiedWithSeq.ignored, false)
   assert.equal(classifiedWithSeq.origin?.chatKey, 'g1', 'classifyRoomUserSource must forward eventSeq so own inbox entry does not block stale roomWebRounds')
   clearMockRoomQueue()
+
+  // 5) R12 P1 (Neon): group member background job & one-shot subagent launched during a clean IM
+  //    group round preserve roomSid IM origin on same-turn and cross-turn settlement, while an
+  //    unowned Web-launched member job still fails closed and drops roomSid IM origin!
+  s.rt.clearImOrigin(roomSid)
+  clearMockRoomQueue()
+  await gm(s, 'u1', 'g1 member job round')
+  const memJobReq = s.prompts.at(-1).requestId
+  s.emitEvent(roomSid, 'turn/start', { turn: 207 })
+  s.emitEvent(roomSid, 'user/message', { source: { kind: 'user', rpcId: memJobReq }, content: [{ type: 'text', text: 'g1 member job round' }] })
+  assert.equal(s.rt.captureImOrigin(roomSid)?.chatKey, 'g1')
+  s.emitEvent('ga', 'turn/start', { turn: 207 })
+  s.emitEvent('ga', 'user/message', { source: { kind: 'bot', role: 'room', roomId: 'r1' }, content: [{ type: 'text', text: 'Run background build' }] })
+  s.emitEvent('ga', 'job/registered', { jobId: 'bash-r12-im', owner: 'ga' })
+  s.emitEvent('ga', 'subagent/catalog', { version: 3, childId: 'sub-r12-im', mode: 'one-shot', childCreatedAt: 1, label: 'Check' })
+  // Same-turn job notice on ga must keep g1 alive:
+  s.emitEvent('ga', 'user/message', { source: { kind: 'tool-jobs', progress: false }, content: [{ type: 'text', text: 'background job bash-r12-im completed' }] })
+  assert.equal(s.rt.captureImOrigin(roomSid)?.chatKey, 'g1', 'same-turn member job notice during IM group round must keep room IM origin')
+  s.emitEvent('ga', 'turn/end', { turn: 207, reason: { kind: 'completed' } })
+  // Cross-turn one-shot subagent settlement on ga must also keep g1 alive:
+  s.emitEvent('ga', 'turn/start', { turn: 208 })
+  s.emitEvent('ga', 'user/message', { source: { kind: 'subagent-settled', senderSessionId: 'sub-r12-im' }, content: [{ type: 'text', text: 'subagent done' }] })
+  assert.equal(s.rt.captureImOrigin(roomSid)?.chatKey, 'g1', 'cross-turn member one-shot subagent settlement during IM group round must keep room IM origin')
+  // Unowned Web-launched job settling during this IM group round MUST still drop roomSid origin:
+  s.emitEvent('ga', 'user/message', { source: { kind: 'tool-jobs', progress: false }, content: [{ type: 'text', text: 'background job bash-r12-web-unowned completed' }] })
+  assert.equal(s.rt.captureImOrigin(roomSid), undefined, 'unowned member background job settling during IM group round must drop room IM origin')
+  s.emitEvent('ga', 'turn/end', { turn: 208, reason: { kind: 'completed' } })
+  s.emitEvent(roomSid, 'turn/end', { turn: 207, reason: { kind: 'completed' } })
+  clearMockRoomQueue()
 })

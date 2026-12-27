@@ -6605,12 +6605,78 @@ export function install(rt) {
     if (source?.kind === 'subagent-settled') return { kind: 'child', id: source.senderSessionId, progress: false }
     return { kind: undefined, id: undefined, progress: false }
   }
+  const captureMemberLaunchProvenance = (sessionId) => {
+    const member = rt.groupOwners.get(sessionId)
+    if (member === undefined) return undefined
+    if (mixed.has(sessionId) || nonImInput.has(sessionId) || apiOrigins.has(sessionId)) return undefined
+    const room = rt.roomOf(member.roomId)
+    const roomSid = room === undefined ? undefined : rt.sessionOfRoom(room)
+    if (room === undefined || roomSid === undefined) return undefined
+    if (mixed.has(roomSid) || apiOrigins.has(roomSid)) return undefined
+    const im = captureImOrigin(sessionId, room.id)
+    if (im !== undefined) return { kind: 'room-im', roomId: room.id, origin: { ...im } }
+    const coordRoom = coordImOriginOfRoom(room.id, member.botId)
+    if (coordRoom?.mixed !== true) {
+      const reportOrigin = coordRoom ?? rt.roomReportImOrigin?.(room.id, member.botId)
+      if (reportOrigin !== undefined && reportOrigin.mixed !== true && originFromSaved(reportOrigin) !== undefined) {
+        return { kind: 'room-report', roomId: room.id, origin: { ...normalizeImOrigin(reportOrigin), accountEpoch: reportOrigin.accountEpoch ?? 0 } }
+      }
+    }
+    const proactive = proactiveTurns.get(roomSid)
+    if (proactive !== undefined && !proactiveTainted.has(roomSid) && !origins.has(roomSid)) {
+      return { kind: 'room-proactive', roomId: room.id, seq: proactive.seq }
+    }
+    return undefined
+  }
+  const memberProvenanceMatchesRoom = (sessionId, provenance, { restore = false, updateMemberRound = false } = {}) => {
+    if (!provenance || typeof provenance !== 'object') return false
+    const member = rt.groupOwners.get(sessionId)
+    if (member === undefined || member.roomId !== provenance.roomId) return false
+    if (mixed.has(sessionId) || nonImInput.has(sessionId) || apiOrigins.has(sessionId)) return false
+    const room = rt.roomOf(member.roomId)
+    const roomSid = room === undefined ? undefined : rt.sessionOfRoom(room)
+    if (room === undefined || roomSid === undefined) return false
+    if (mixed.has(roomSid) || apiOrigins.has(roomSid)) return false
+    if (provenance.kind === 'room-im') {
+      if (nonImTurn.has(roomSid) || roomWebRounds.has(room.id)) return false
+      const live = origins.get(roomSid)
+      if (live !== undefined) {
+        if (!sameImOrigin(provenance.origin, live) || originOf(roomSid) === undefined) return false
+        if (updateMemberRound) memberRoundOrigins.set(sessionId, { roomId: room.id, origin: { ...live } })
+        return true
+      }
+      if (!restore) return false
+      restoreSavedOrigin(sessionId, provenance.origin, { roomId: room.id, requireBinding: true, dropWhenUnsaved: true })
+      const restored = origins.get(roomSid)
+      if (restored === undefined || !sameImOrigin(restored, provenance.origin) || originOf(roomSid) === undefined) return false
+      if (updateMemberRound) memberRoundOrigins.set(sessionId, { roomId: room.id, origin: { ...restored } })
+      return true
+    }
+    if (provenance.kind === 'room-report') {
+      if (origins.has(roomSid)) return false
+      const coordRoom = coordImOriginOfRoom(room.id, member.botId)
+      if (coordRoom?.mixed === true) return false
+      const reportOrigin = coordRoom ?? rt.roomReportImOrigin?.(room.id, member.botId)
+      return reportOrigin !== undefined
+        && reportOrigin.mixed !== true
+        && originFromSaved(reportOrigin) !== undefined
+        && sameImOrigin(provenance.origin, reportOrigin)
+    }
+    if (provenance.kind === 'room-proactive') {
+      if (origins.has(roomSid) || proactiveTainted.has(roomSid)) return false
+      const proactive = proactiveTurns.get(roomSid)
+      return proactive !== undefined && proactive.seq === provenance.seq
+    }
+    return false
+  }
   const ownsNotice = (sessionId, message) => {
-    if (rt.groupOwners.has(sessionId)) return false
     const { kind, id } = noticeIdentity(message)
     const launch = kind === 'job' ? turnWork.get(sessionId)?.jobs.get(id)
       : kind === 'child' ? turnWork.get(sessionId)?.children.get(id)?.origin
         : undefined
+    if (rt.groupOwners.has(sessionId)) {
+      return memberProvenanceMatchesRoom(sessionId, launch, { restore: false, updateMemberRound: true })
+    }
     return sameImOrigin(launch, origins.get(sessionId)) && originOf(sessionId) !== undefined
   }
   // Every terminal settlement notice is one-shot: the first one that names a
@@ -6708,7 +6774,10 @@ export function install(rt) {
     const key = `${kind}:${id}`
     const record = launchOrigins.get(key)
     if (!progress) launchOrigins.delete(key)
-    if (record === undefined || record.sessionId !== sessionId || rt.groupOwners.has(sessionId)) return false
+    if (record === undefined || record.sessionId !== sessionId) return false
+    if (rt.groupOwners.has(sessionId)) {
+      return memberProvenanceMatchesRoom(sessionId, record.origin, { restore: true, updateMemberRound: true })
+    }
     const roomId = rt.roomOf(sessionId)?.id
     restoreSavedOrigin(sessionId, record.origin, { roomId, requireBinding: true, dropWhenUnsaved: true })
     const live = origins.get(sessionId)
@@ -6840,7 +6909,7 @@ export function install(rt) {
       }
     }
     if (event.type === 'job/registered' && event.data?.owner === session.id && typeof event.data.jobId === 'string') {
-      const origin = captureImOrigin(session.id)
+      const origin = rt.groupOwners.has(session.id) ? captureMemberLaunchProvenance(session.id) : captureImOrigin(session.id)
       if (origin !== undefined) turnWork.get(session.id)?.jobs.set(event.data.jobId, origin)
     }
     // A job whose owner or the whole service is being torn down never reports a
@@ -6856,7 +6925,7 @@ export function install(rt) {
     // (v3 names), so any complete one-shot or continuable entry records the launch.
     if (event.type === 'subagent/catalog' && Number.isInteger(event.data?.version) && event.data.version >= 0
       && ['one-shot', 'continuable'].includes(event.data.mode) && typeof event.data.childId === 'string') {
-      const origin = captureImOrigin(session.id)
+      const origin = rt.groupOwners.has(session.id) ? captureMemberLaunchProvenance(session.id) : captureImOrigin(session.id)
       if (origin !== undefined) turnWork.get(session.id)?.children.set(event.data.childId, { origin, mode: event.data.mode })
     }
     if (event.type === 'user/message') {
@@ -7208,6 +7277,17 @@ export function install(rt) {
           // wire, a carried record could not tell the first launch's settlement from
           // a later, possibly non-IM, epoch's, so it would leak across contexts.
           if (child.mode === 'one-shot' && sameImChat(child.origin, finalOrigin)) noteLaunchOrigin(`child:${childId}`, session.id, child.origin)
+        }
+      } else if (done !== undefined && rt.groupOwners.has(session.id) && !mixed.has(session.id) && !nonImInput.has(session.id)) {
+        for (const [jobId, provenance] of done.jobs) {
+          if (memberProvenanceMatchesRoom(session.id, provenance, { restore: false })) {
+            noteLaunchOrigin(`job:${jobId}`, session.id, provenance)
+          }
+        }
+        for (const [childId, child] of done.children) {
+          if (child.mode === 'one-shot' && memberProvenanceMatchesRoom(session.id, child.origin, { restore: false })) {
+            noteLaunchOrigin(`child:${childId}`, session.id, child.origin)
+          }
         }
       }
       turnWork.delete(session.id)

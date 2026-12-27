@@ -11805,6 +11805,9 @@ export function install(rt) {
           sayUnsaved(room, error)
           throw error
         }
+        if (openingBotPost) {
+          rt.taintRoomImOrigin?.(room.id, postOrigin, { excludeReportId: postExtra.reportId })
+        }
         drawLine(room, record)
         if ((roomStopGen.get(room.id) ?? 0) !== stopGen || rt.roomOf(room.id) !== room) {
           roomRelayTaken(room.id, exchangeId)
