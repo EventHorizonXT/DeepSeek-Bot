@@ -17,6 +17,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, open, stat, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { replaceFile } from './files.js'
+import { isActiveTask } from './threads.js'
 
 const SAFE_SESSION_ID = /^[a-z0-9_-]{1,120}$/
 const WIN_RESERVED = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/i
@@ -68,6 +69,11 @@ export function install(rt) {
   const readErrors = new Set()
   /** @type {Map<string, Promise<Record<string, any> | undefined>>} */
   const inFlightReads = new Map()
+  /** @type {Map<string, number>} Count of all active loadResolvedViews jobs per session (including superseded ones). */
+  const activeReadCount = new Map()
+  /** @type {Map<string, number>} Latest read token per session so superseded reads never mutate cache/state. */
+  const latestReadToken = new Map()
+  let nextReadToken = 0
   /** @type {Map<string, Promise<unknown>>} */
   const pendingOps = new Map()
   /** @type {Map<string, number>} */
@@ -81,7 +87,7 @@ export function install(rt) {
       if (current !== undefined) ids.add(current)
       if (Array.isArray(bot?.tasks)) {
         for (const task of bot.tasks) {
-          if (task?.status === 'done' || task?.status === 'failed' || task?.status === 'cancelled') continue
+          if (!isActiveTask(task)) continue
           const sid = sessionIdOf(task?.sessionId)
           if (sid !== undefined) ids.add(sid)
         }
@@ -123,7 +129,7 @@ export function install(rt) {
   }
 
   const cleanupSeq = (sid) => {
-    if (!pendingOps.has(sid) && !inFlightReads.has(sid)) opSeq.delete(sid)
+    if (!pendingOps.has(sid) && (activeReadCount.get(sid) ?? 0) === 0) opSeq.delete(sid)
   }
 
   const queueOp = (sid, run) => {
@@ -249,11 +255,15 @@ export function install(rt) {
     }
     const existing = inFlightReads.get(sid)
     if (!forceReload && existing !== undefined) return existing
+    const readToken = ++nextReadToken
+    latestReadToken.set(sid, readToken)
+    activeReadCount.set(sid, (activeReadCount.get(sid) ?? 0) + 1)
+    const isCurrentRead = () => !stopped && latestReadToken.get(sid) === readToken
     const job = (async () => {
       while (pendingOps.has(sid)) {
         await pendingOps.get(sid)
       }
-      if (stopped) return resolvedViewsOf(sid)
+      if (!isCurrentRead()) return resolvedViewsOf(sid)
       if (failedDeletes.has(sid)) return inlineOf(sid)
       const readOnlyNow = rt.readOnly?.() !== undefined
       if (!forceReload && !readOnlyNow && cache.has(sid) && !readErrors.has(sid)) {
@@ -263,17 +273,19 @@ export function install(rt) {
       const seqAtStart = opSeq.get(sid) ?? 0
       if (!forceReload && readOnlyNow && cache.has(sid) && !readErrors.has(sid)) {
         const currentStamp = await statDisk(sid)
+        if (!isCurrentRead()) return resolvedViewsOf(sid)
         if (currentStamp !== null && currentStamp === diskStamps.get(sid)) {
           touchCache(sid, cache.get(sid))
           return resolvedViewsOf(sid)
         }
       }
       const { status, data: disk, stamp } = await readFromDisk(sid)
+      const stillCurrent = isCurrentRead() && (opSeq.get(sid) ?? 0) === seqAtStart
       if (status === 'error') {
-        if (!stopped && (opSeq.get(sid) ?? 0) === seqAtStart) readErrors.add(sid)
+        if (stillCurrent) readErrors.add(sid)
         return resolvedViewsOf(sid)
       }
-      if (!stopped && !failedDeletes.has(sid) && (opSeq.get(sid) ?? 0) === seqAtStart) {
+      if (stillCurrent && !failedDeletes.has(sid)) {
         const recoveringFromError = readErrors.delete(sid)
         const hadPrev = cache.has(sid)
         const prev = cache.get(sid)
@@ -302,10 +314,15 @@ export function install(rt) {
       }
       return resolvedViewsOf(sid)
     })().finally(() => {
-      if (inFlightReads.get(sid) === job) {
-        inFlightReads.delete(sid)
-        cleanupSeq(sid)
+      if (inFlightReads.get(sid) === job) inFlightReads.delete(sid)
+      const nextCount = (activeReadCount.get(sid) ?? 1) - 1
+      if (nextCount <= 0) {
+        activeReadCount.delete(sid)
+        latestReadToken.delete(sid)
+      } else {
+        activeReadCount.set(sid, nextCount)
       }
+      cleanupSeq(sid)
     })
     inFlightReads.set(sid, job)
     return job
@@ -388,7 +405,14 @@ export function install(rt) {
         if ((opSeq.get(sid) ?? 0) === seq && result.stamp !== null) diskStamps.set(sid, result.stamp)
         return result.saved
       } catch (error) {
-        if (error?.code !== 'ELOCKLOST' && error?.code !== 'bot/read-only') {
+        const isLeaseError = error?.code === 'ELOCKLOST' || error?.code === 'bot/read-only'
+        if (isLeaseError && (opSeq.get(sid) ?? 0) === seq) {
+          // Write was aborted due to lost lease or read-only mode; drop uncommitted
+          // cache and stale diskStamps so subsequent reads reload authoritative disk state.
+          cache.delete(sid)
+          diskStamps.delete(sid)
+        }
+        if (!isLeaseError) {
           warn?.('ds-bot: resolved views for %s not saved: %s', sid, error?.code ?? error)
         }
         return false

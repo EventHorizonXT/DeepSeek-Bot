@@ -13,6 +13,9 @@ const MAX_RETIRED_EPOCHS = 8
 const MAX_BATCH_KEYS = 64
 const MAX_BATCH_PREFIXES = 32
 const FAILED_RETRY_COOLDOWN_MS = 5_000
+// Mirrors `ACTIVE_TASK_STATUSES` in `src/host/threads.js` so settled tasks
+// (`completed`, `stopped`, `done`, `failed`, `cancelled`) align with host `activeSessionIds`.
+const ACTIVE_TASK_STATUSES = new Set(['running', 'waiting_work', 'waiting_approval'])
 
 /** @type {Map<string, any>} */
 const sessions = new Map()
@@ -380,8 +383,7 @@ function isArchivedSession(roster, sessionId) {
   const bot = roster.byId?.[sessionId]
   if (bot !== undefined && bot.sessionId !== undefined && bot.sessionId !== sessionId) {
     const activeTask = Array.isArray(bot.tasks) && bot.tasks.some(task =>
-      task?.sessionId === sessionId
-      && task.status !== 'done' && task.status !== 'failed' && task.status !== 'cancelled'
+      task?.sessionId === sessionId && ACTIVE_TASK_STATUSES.has(task.status)
     )
     return !activeTask
   }

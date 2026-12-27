@@ -787,6 +787,25 @@ test('read-only secondary host revalidates resolved-views disk stamps and concur
   const afterAbortedDelete = await errRt.loadResolvedViews('s1')
   assert.equal(afterAbortedDelete?.['@1:old']?.view?.value, 11, 'ELOCKLOST in deleteResolvedViews never tombstones living session')
   assert.equal(afterAbortedDelete?.['@2:new']?.view?.value, 22)
+
+  // Part E: setResolvedViews aborted by ELOCKLOST drops uncommitted cache + stale diskStamps so
+  // a subsequent read-only load reloads authoritative disk state instead of serving uncommitted writes;
+  // overlapping loadResolvedViews + forceReload never rolls back to stale disk data.
+  writeFileSync(join(errHome, 'state.lock'), JSON.stringify({ pid: process.ppid, host: hostname(), token: 'other-owner-2', since: Date.now() }))
+  const abortedWrite = await errRt.setResolvedViews('s1', { '@1:old': { callId: 'o1', base: 0, step: 1, revision: 9, title: '', view: metric(999), interactive: false } })
+  assert.equal(abortedWrite, false, 'setResolvedViews rejects write on ELOCKLOST')
+  await errRt.refresh()
+  const reloadedAfterLeaseLoss = await errRt.loadResolvedViews('s1')
+  assert.equal(reloadedAfterLeaseLoss?.['@1:old']?.view?.value, 11, 'lost-lease setResolvedViews drops uncommitted cache and reloads disk v0')
+
+  // Overlapping read + forceReload after a newer write: superseded read must never roll back newer snapshot.
+  rmSync(join(errHome, 'state.lock'), { force: true })
+  await errRt.refresh()
+  const staleRead = errRt.loadResolvedViews('s1')
+  const freshWrite = errRt.setResolvedViews('s1', { '@1:old': { callId: 'o1', base: 0, step: 1, revision: 10, title: '', view: metric(123), interactive: false } })
+  const forcedReload = errRt.loadResolvedViews('s1', { forceReload: true })
+  await Promise.all([staleRead, freshWrite, forcedReload])
+  assert.equal(errRt.resolvedViewsOf('s1')?.['@1:old']?.view?.value, 123, 'superseded loadResolvedViews never rolls back newer snapshot')
 })
 
 test('WidgetCell coalesces on-demand resolved-views fetches, refreshes in place without blanking, rejects stale out-of-order replies, and falls back on error', async () => {
@@ -1251,6 +1270,24 @@ test('WidgetCell coalesces on-demand resolved-views fetches, refreshes in place 
   const taskInFlightCall = [{ turn: 1, step: 1, callTime: 40_001, revision: 1, callId: 'tk1', done: false, args: { view_id: 'tk', view: metric('liveTask') } }]
   tree = draw({ roster: activeTaskRoster, calls: taskInFlightCall })
   assert.deepEqual(metricValues(tree), ['liveTask'], 'active background task session is treated as active, not archived')
+
+  // Completed/stopped background tasks (as emitted by coordTaskStatus) ARE treated as archived.
+  for (const terminalStatus of ['completed', 'stopped']) {
+    unmount()
+    resetResolvedViewsCache()
+    requests.length = 0
+    resolvers.length = 0
+    const settledTaskRoster = {
+      ready: true,
+      bots: [],
+      byId: { s1: { id: 'b1', sessionId: 'fg-s2', tasks: [{ id: 't1', sessionId: 's1', status: terminalStatus }] } },
+      roomsById: {},
+      views: {},
+      resolvedViewsRev: {},
+    }
+    tree = draw({ roster: settledTaskRoster, calls: [{ turn: 1, step: 1, callTime: 40_002, revision: 1, callId: 'tk2', done: true, args: { view_id: 'tk', view: metric('raw') } }] })
+    assert.deepEqual(metricValues(tree), [], `settled task (${terminalStatus}) is treated as archived so waitingForInitial suppresses flash`)
+  }
 
   // 12. Unmount during failure cooldown -> remount within cooldown re-arms retryTimer cleanly.
   unmount()

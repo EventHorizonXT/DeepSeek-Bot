@@ -57757,6 +57757,7 @@ var MAX_RETIRED_EPOCHS = 8;
 var MAX_BATCH_KEYS = 64;
 var MAX_BATCH_PREFIXES = 32;
 var FAILED_RETRY_COOLDOWN_MS = 5e3;
+var ACTIVE_TASK_STATUSES = /* @__PURE__ */ new Set(["running", "waiting_work", "waiting_approval"]);
 var sessions2 = /* @__PURE__ */ new Map();
 function parseRev(raw) {
   if (typeof raw === "string") {
@@ -58095,7 +58096,7 @@ function isArchivedSession(roster, sessionId) {
   const bot = roster.byId?.[sessionId];
   if (bot !== void 0 && bot.sessionId !== void 0 && bot.sessionId !== sessionId) {
     const activeTask = Array.isArray(bot.tasks) && bot.tasks.some(
-      (task) => task?.sessionId === sessionId && task.status !== "done" && task.status !== "failed" && task.status !== "cancelled"
+      (task) => task?.sessionId === sessionId && ACTIVE_TASK_STATUSES.has(task.status)
     );
     return !activeTask;
   }
