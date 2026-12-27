@@ -357,13 +357,18 @@ export function install(rt) {
     // dispatch on that signal while its Agent is still processing the inbox.
     const agent = ctx.get('agents')?.get(session.id)
     if (agent?.status === 'running') await agent.whenIdle?.()
-    const active = () => workerOf(session.id)?.status === 'running' && current(w) && agent?.status !== 'running'
+    const active = () => {
+      const live = workerOf(session.id)
+      return live?.runId === w.runId && live.status === 'running' && current(live) && agent?.status !== 'running' ? live : undefined
+    }
     if (!active()) return
     const queued = message => message.source?.idempotencyKey === w.runId
     if (agent?.inbox?.nextStep?.some(queued) || agent?.inbox?.nextTurn?.some(queued)) return
     const evidence = await rt.readSessionEvidence?.(session.id).catch(() => undefined)
-    if (!active()) return
-    if (!evidence?.events || !await checkTurn(w, evidence.events, session)) finish(w, unknown)
+    // A report or question can arrive while waiting for idle or reading the turn.
+    const latest = active()
+    if (!latest) return
+    if (!evidence?.events || !await checkTurn(latest, evidence.events, session)) finish(latest, unknown)
   }
 
   ctx.on('session/event', function trackWorkerTurn(session, event) {
@@ -461,7 +466,7 @@ export function install(rt) {
         await agent.whenIdle?.()
         if (!current(w) || journal().get(w.id).status !== 'starting') return
         rt.hideBotUnusedTools(agent)
-        rt.refreshToolScopeForSession(sid)
+        await rt.refreshToolScopeForSession(sid)
         await rt.applyPermission(bot, sid, w.roomId ? rt.roomOf(w.roomId) : undefined)
         const effort = w.effort ? await rt.resolveEffort(model, w.effort, { cwd: dir }) : undefined
         await rt.selectSessionModel(sid, {
@@ -730,7 +735,7 @@ export function install(rt) {
       botId: bot.id, roomId, ...route, answerOnly: args.answer_only === true,
       parentSessionId: exec.agent.id, parentTurn, delivery,
       imOrigin: rt.captureImOrigin?.(exec.agent.id, roomId),
-      title: redact({ botId: bot.id, roomId }, (args.title?.trim() || args.goal.trim().split('\n')[0]).slice(0, 120)),
+      title: redact({ botId: bot.id, roomId }, args.title?.trim() || args.goal.trim()).split('\n')[0].slice(0, 120),
       workDir: rt.workDirOf({ botId: bot.id, roomId }) ?? rt.teamFolder(), input, attachments,
     }
   }

@@ -743,6 +743,35 @@ test('an older turn ending does not close a still queued Worker or lose later co
   assert.equal(db.workers.get(run.id).status, 'completed')
 })
 
+test('reconciling an older turn uses a decision submitted while the Worker was busy', async t => {
+  const ctx = new Context()
+  const db = openCoordinationDb({ path: ':memory:' })
+  t.after(async () => { await ctx.fiber.dispose(); db.close() })
+  const run = begin(db, 'followup', 'ws')
+  const waiting = Promise.withResolvers()
+  const idle = Promise.withResolvers()
+  const agent = { id: 'ws', status: 'running', whenIdle() { waiting.resolve(); return idle.promise } }
+  const get = ctx.get.bind(ctx)
+  ctx.get = name => name === 'agents' ? { get: () => agent } : get(name)
+  const end = { type: 'turn/end', data: { reason: { kind: 'completed' } } }
+  const rt = runtime(ctx, db, {
+    onAdopted: index => { index() },
+    readSessionEvidence: async () => ({ status: 'ok', events: [
+      { type: 'user/message', data: { source: { idempotencyKey: run.runId } } }, end,
+    ] }),
+  })
+  ctx.emit('session/event', { id: 'ws', snapshotEvents: () => [] }, end)
+  await waiting.promise
+  await rt.teamTools.find(tool => tool.name === 'worker_ask_router').execute({ question: 'Which branch?' }, { agent })
+  agent.status = 'idle'
+  idle.resolve()
+  await settle(() => db.workers.get(run.id).status !== 'running')
+  const { report } = db.workers.get(run.id)
+  assert.equal(report.status, 'blocked')
+  assert.equal(report.summary, 'Which branch?')
+  assert.equal(report.askRouter, true)
+})
+
 test('a teardown or missing exit record is not a verified job outcome, even when a previous run succeeded', () => {
   const events = [
     { type: 'job/settled', data: { jobId: 'old', status: 'completed' } },
@@ -1116,26 +1145,32 @@ test('mixed DSH and CLI dispatch keeps slots through turn end and never launches
   try {
     const rt = runtime(ctx, db, {
       state: { prefs: { workerConfig: { profiles: [{ id: 'research', model: bot.model }, { id: 'coding', model: bot.workerModel }] } } },
+      redactSecrets: value => value.replaceAll('private-marker', '[redacted]'),
       resolveModel: async ref => ref,
       createSession: async (_title, { bot: owner }) => {
         const id = `session-${models.size}`
         models.set(id, owner.model)
         return id
       },
-      withSessionLease: (_id, fn) => fn(), hideBotUnusedTools() {}, refreshToolScopeForSession() {},
+      withSessionLease: (_id, fn) => fn(), hideBotUnusedTools() {}, refreshToolScopeForSession: () => scope.promise,
       applyPermission: async () => {}, selectSessionModel: async () => {},
       resolveAgent: async sid => ({ followup: message => calls.push({ sid, message }) }),
     })
     const invoke = (name, args, callId) => rt.teamTools.find(t => t.name === name).execute(args, {
       agent: { id: 'dm', session: { snapshotEvents: () => [] } }, callId,
     })
+    const scope = Promise.withResolvers()
     const tasks = Array.from({ length: WORKER_LIMITS.perBot + 2 }, (_, i) => ({
       title: `Task ${i}`, goal: `goal-${i}`, profile: i % 2 ? 'coding' : 'research',
     }))
     await assert.rejects(invoke('worker_batch', { tasks: Array(WORKER_LIMITS.batch + 1).fill(tasks[0]) }, 'oversize'), /batch/i)
     assert.deepEqual(db.workers.list(), [])
     const accepted = JSON.parse(await invoke('worker_batch', { tasks }, 'batch'))
-    const single = JSON.parse(await invoke('worker_start', tasks[0], 'single'))
+    const single = JSON.parse(await invoke('worker_start', { ...tasks[0], title: 'x'.repeat(112) + 'private-marker' }, 'single'))
+    assert.doesNotMatch(db.workers.get(single.id).title, /private/)
+    await delay(0)
+    assert.equal(calls.length, 0, 'no dispatch until tool scopes are ready')
+    scope.resolve()
     await delay(0)
     assert.equal(calls.length, WORKER_LIMITS.perBot)
     assert.deepEqual(new Set(models.values()), new Set([bot.model, bot.workerModel]))
