@@ -1651,3 +1651,137 @@ test('P1-05 R8: proactive trigger with pre-set proactiveTainted still taints act
     label: 'clean proactive event with own eventSeq in roomInbox delivers to g1',
   })
 })
+
+test('P1-05 R14: clean proactive and cold IM room-report rounds preserve member jobs, subagents, and delegations while failing closed on stale/Web returns and persisted member cards', async (t) => {
+  const s = await start(t)
+  await s.call('im-proactive-set', { connId: s.conn.id, chatKey: 'g1', schedules: true, events: true })
+  const room = s.rt.roomOf('r1')
+  const roomSid = s.rt.sessionOfRoom(room)
+
+  // 1) Clean proactive group round: member launches job, one-shot subagent, and delegated ask_bot call.
+  //    All three settle cleanly WITHOUT destroying proactive IM delivery; an unowned Web reply still taints!
+  s.rt.clearImOrigin(roomSid)
+  s.fake.sent.length = 0
+  s.emitEvent(roomSid, 'turn/start', { turn: 40 })
+  s.emitEvent(roomSid, 'user/message', {
+    source: { kind: 'schedule', id: 'sch-r14-member-work' },
+    content: [{ type: 'text', text: '[SCHEDULE REMINDER]\nRun proactive check with member tools' }],
+  })
+  s.emitEvent(roomSid, 'turn/end', { turn: 40, reason: { kind: 'completed' } })
+
+  s.emitEvent('g_a', 'turn/start', { turn: 40 })
+  s.emitEvent('g_a', 'user/message', {
+    source: { kind: SOURCE_KIND, role: 'room', roomId: 'r1' },
+    content: [{ type: 'text', text: 'Check repo via job, subagent, and ask_bot' }],
+  })
+  s.emitEvent('g_a', 'job/registered', { jobId: 'job-r14-proactive', owner: 'g_a' })
+  s.emitEvent('g_a', 'subagent/catalog', { version: 3, childId: 'sub-r14-proactive', mode: 'one-shot', childCreatedAt: 1, label: 'Check' })
+  s.rt.noteMemberDelegation('g_a', ['work-r14-proactive-ask', 'c_work-r14-proactive-ask'])
+  // Same-turn job notice:
+  s.emitEvent('g_a', 'user/message', {
+    source: { kind: 'tool-jobs', progress: false },
+    content: [{ type: 'text', text: 'background job job-r14-proactive completed' }],
+  })
+  s.emitEvent('g_a', 'turn/end', { turn: 40, reason: { kind: 'completed' } })
+
+  // Cross-turn one-shot subagent settlement + matching delegated reply:
+  s.emitEvent('g_a', 'turn/start', { turn: 41 })
+  s.emitEvent('g_a', 'user/message', {
+    source: { kind: 'subagent-settled', senderSessionId: 'sub-r14-proactive' },
+    content: [{ type: 'text', text: 'subagent completed cleanly' }],
+  })
+  s.emitEvent('g_a', 'user/message', {
+    source: { kind: SOURCE_KIND, role: 'reply', replyTo: 'work-r14-proactive-ask', coordCallId: 'c_work-r14-proactive-ask' },
+    content: [{ type: 'text', text: 'delegated reply from teammate' }],
+  })
+  s.emitEvent('g_a', 'turn/end', { turn: 41, reason: { kind: 'completed' } })
+  s.rt.logRoom(room, { who: 'Chief', botId: 'a', text: 'R14 proactive summary after member job, subagent, and ask_bot.' })
+  await waitFor(() => s.fake.sent.find(m => m.chat.key === 'g1' && m.text.includes('R14 proactive summary')), {
+    label: 'clean proactive round survives member job, subagent, and delegated reply',
+  })
+
+  // Unowned stale Web reply during the proactive round MUST taint and drop subsequent proactive delivery:
+  s.fake.sent.length = 0
+  s.emitEvent('g_a', 'turn/start', { turn: 42 })
+  s.emitEvent('g_a', 'user/message', {
+    source: { kind: SOURCE_KIND, role: 'reply', replyTo: 'stale-web-work-r14' },
+    content: [{ type: 'text', text: 'stale Web reply' }],
+  })
+  s.emitEvent('g_a', 'turn/end', { turn: 42, reason: { kind: 'completed' } })
+  s.rt.logRoom(room, { who: 'Chief', botId: 'a', text: 'Must be suppressed after stale Web reply.' })
+  await delay(40)
+  assert.equal(s.fake.sent.length, 0, 'unowned stale Web reply must taint proactive group delivery')
+
+  // 2) Clean cold IM post_to_group(report_back: true) round: member job, subagent, and matching
+  //    delegated reply preserve room-report:<id> (imOriginMixed !== true), while mixed/stale reply taints it!
+  s.rt.clearImOrigin(roomSid)
+  const dmOrigin = { connId: s.conn.id, chatKey: 'dm-u1', senderId: 'u1', binding: 'bot:a' }
+  s.rt.openRoomReportCall(room, {
+    id: 'rep-r14-clean',
+    botId: 'a',
+    name: 'Chief',
+    status: 'tracking',
+    fromSeq: room.seq + 1,
+    imOrigin: dmOrigin,
+  })
+  s.emitEvent(roomSid, 'turn/start', { turn: 43 })
+  s.emitEvent(roomSid, 'user/message', {
+    source: { kind: SOURCE_KIND, form: 'relay', role: 'post', openingPost: true, reportId: 'rep-r14-clean', roomId: 'r1' },
+    content: [{ type: 'text', text: '[Group post from Chief]\nInvestigate issue' }],
+  })
+  s.emitEvent(roomSid, 'turn/end', { turn: 43, reason: { kind: 'completed' } })
+
+  s.emitEvent('g_a', 'turn/start', { turn: 43 })
+  s.emitEvent('g_a', 'user/message', {
+    source: { kind: SOURCE_KIND, role: 'room', roomId: 'r1' },
+    content: [{ type: 'text', text: 'Run job and delegate for IM room-report' }],
+  })
+  assert.equal(s.rt.captureCleanRoomReportOrigin('g_a')?.binding, 'bot:a', 'member in clean IM room-report captures report origin')
+  s.emitEvent('g_a', 'job/registered', { jobId: 'job-r14-report', owner: 'g_a' })
+  s.emitEvent('g_a', 'user/message', {
+    source: { kind: 'tool-jobs', progress: false },
+    content: [{ type: 'text', text: 'background job job-r14-report completed' }],
+  })
+  s.emitEvent('g_a', 'user/message', {
+    source: { kind: SOURCE_KIND, role: 'reply', replyTo: 'ask-r14-report', imOrigin: dmOrigin },
+    content: [{ type: 'text', text: 'clean delegated reply with matching dmOrigin' }],
+  })
+  s.emitEvent('g_a', 'turn/end', { turn: 43, reason: { kind: 'completed' } })
+  assert.notEqual(s.rt.coordDb.getWork('room-report:rep-r14-clean')?.apiMeta?.imOriginMixed, true, 'clean member job and matching delegated reply must NOT taint IM room-report')
+
+  // Stale Web reply (no origin / no provenance) MUST taint room-report:rep-r14-clean to imOriginMixed: true!
+  s.emitEvent('g_a', 'turn/start', { turn: 44 })
+  s.emitEvent('g_a', 'user/message', {
+    source: { kind: SOURCE_KIND, role: 'reply', replyTo: 'stale-web-reply-on-report' },
+    content: [{ type: 'text', text: 'stale Web reply during IM report' }],
+  })
+  s.emitEvent('g_a', 'turn/end', { turn: 44, reason: { kind: 'completed' } })
+  assert.equal(s.rt.coordDb.getWork('room-report:rep-r14-clean')?.apiMeta?.imOriginMixed, true, 'stale Web reply must taint active IM room-report')
+  s.rt.dropRoomReport('rep-r14-clean')
+
+  // 3) P2: When roomWebRounds is empty (e.g. post-restart), a persisted Web question card on a group
+  //    member must block a fresh IM message from claiming roomSid!
+  s.rt.clearImOrigin(roomSid)
+  s.rt.clearRoomWebRound('r1')
+  s.rt.state.questions.g_a = {
+    id: 'q-r14-web-post-restart',
+    question: 'Approve Web action?',
+    options: [{ label: 'Yes' }, { label: 'No' }],
+  }
+  await s.fake.handlers.onMessage({
+    chat: { key: 'g1', kind: 'group', title: 'Ops IM' },
+    sender: { id: 'u1', name: 'Alice' },
+    text: '@Chief ping while Web member card exists',
+    mentioned: true,
+  })
+  const g1RpcId = s.prompts.at(-1)?.requestId
+  assert.match(String(g1RpcId ?? ''), /^im:/)
+  s.emitEvent(roomSid, 'turn/start', { turn: 45 })
+  s.emitEvent(roomSid, 'user/message', {
+    source: { kind: 'user', rpcId: g1RpcId },
+    content: [{ type: 'text', text: '@Chief ping while Web member card exists' }],
+  })
+  assert.equal(s.rt.captureImOrigin(roomSid), undefined, 'persisted Web member question card must block IM claimOrigin even when roomWebRounds is empty')
+  delete s.rt.state.questions.g_a
+  s.emitEvent(roomSid, 'turn/end', { turn: 45, reason: { kind: 'completed' } })
+})

@@ -289,6 +289,8 @@ export interface HostRuntime {
   /** @owner src/host/capabilities.js */
   capabilityStatusesView: any
   /** @owner src/host/im/index.js */
+  captureCleanRoomReportOrigin: any
+  /** @owner src/host/im/index.js */
   captureImOrigin: any
   /** @owner src/host/turns.js */
   carryRunawayGuard: any
@@ -1238,6 +1240,8 @@ export interface HostRuntime {
   noteHeldPartDeliveryRecovery: any
   /** @owner src/host/turns.js */
   noteLocalAgentEvent: any
+  /** @owner src/host/im/index.js */
+  noteMemberDelegation: any
   /** @owner src/host/resume.js */
   notePendingDelivery: any
   /** @owner src/host/models.js */

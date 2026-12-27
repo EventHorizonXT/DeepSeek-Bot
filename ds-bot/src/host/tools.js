@@ -315,7 +315,9 @@ export function install(rt) {
     const owner = rt.groupOwners.get(sessionId)
     if (owner !== undefined) {
       const room = rt.roomOf(owner.roomId)
-      return room === undefined ? undefined : rt.captureImOrigin?.(rt.sessionOfRoom(room))
+      return room === undefined
+        ? undefined
+        : (rt.captureImOrigin?.(rt.sessionOfRoom(room)) ?? rt.captureCleanRoomReportOrigin?.(sessionId))
     }
     return rt.captureImOrigin?.(sessionId)
   }
@@ -877,6 +879,9 @@ export function install(rt) {
       }
 
       const boundSessionId = targetChat
+      if (fromSessionId !== undefined && created?.workId !== undefined) {
+        rt.noteMemberDelegation?.(fromSessionId, [created.workId, created.call?.callId, created.callId, `c_${created.workId}`])
+      }
 
       try {
         await rt.recordPairExchange?.({
@@ -2080,6 +2085,9 @@ export function install(rt) {
       const missingFiles = folder === undefined ? [] : missingFileRefs(text, folder)
       const claims = missingFiles.length > 0 ? { missingFiles } : undefined
 
+      if (reportBack && reportId !== undefined) {
+        rt.noteMemberDelegation?.(exec.agent?.id, [reportId, `room-report:${reportId}`, `call:report:${reportId}`])
+      }
       let posted
       try {
         posted = await rt.postToRoom(room, sender, long.text, {

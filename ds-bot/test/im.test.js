@@ -9436,17 +9436,9 @@ test('P1-05 R9: post-restart claimOrigin, unset-live restore taint, pendingReset
   s.emitEvent('ga', 'turn/end', { turn: 90, reason: { kind: 'completed' } })
   s.rt.dropRoomReport('rep-r9-dm-return')
 
-  // Same for `restoreCardRoomOrigin` (g1 question answer on `ga` while `rep-r9-dm-card` is active and live origin is unset):
+  // Same for `restoreCardRoomOrigin` (g1 question answer on `ga` queued before `rep-r9-dm-card` opened,
+  // arriving on `ga` while `rep-r9-dm-card` is active and live origin is unset):
   s.rt.clearImOrigin(roomSid)
-  s.emitEvent('gb', 'turn/start', { turn: 91 })
-  s.rt.openRoomReportCall(room, {
-    id: 'rep-r9-dm-card',
-    botId: 'a',
-    name: 'Chief',
-    status: 'tracking',
-    fromSeq: room.seq + 1,
-    imOrigin: dmOrigin,
-  })
   s.fake.sent.length = 0
   s.rt.state.questions.ga = { id: 'q-r9-card', question: 'Pick R9?', options: [{ label: 'Yes' }], imOrigin: g1Origin }
   await s.rt.save()
@@ -9460,6 +9452,15 @@ test('P1-05 R9: post-restart claimOrigin, unset-live restore taint, pendingReset
   })
   const cardAns = s.agentOf('ga').lastFollowup
   assert.match(String(cardAns?.source?.rpcId ?? ''), /^im:/)
+  s.emitEvent('gb', 'turn/start', { turn: 91 })
+  s.rt.openRoomReportCall(room, {
+    id: 'rep-r9-dm-card',
+    botId: 'a',
+    name: 'Chief',
+    status: 'tracking',
+    fromSeq: room.seq + 1,
+    imOrigin: dmOrigin,
+  })
   s.emitEvent('ga', 'turn/start', { turn: 91 })
   s.emitEvent('ga', 'user/message', { source: cardAns.source, content: cardAns.content })
   assert.equal(s.rt.coordDb.getWork('room-report:rep-r9-dm-card')?.apiMeta?.imOriginMixed, true, 'restoreCardRoomOrigin collision with unset live origin must taint active DM room_report')
@@ -9888,6 +9889,10 @@ test('P1-05 R10: transient mixed shadows DB origin in handoffs/turns, roomReport
     [
       'live origins.get(roomSid) = g2',
       async () => {
+        // Clear the prior g1 member card while g2 claims roomSid (an open g1 card now blocks g2 claim
+        // via hasActiveWebWork), then the test loop restores `state.questions.ga = cardRecord` to
+        // verify `canAnswerCard`/`cardOrigin` reject answering or dispatching the g1 card while g2 owns roomSid.
+        delete s.rt.state.questions.ga
         await gm(s, 'u1', 'g2 owns room now', { chat: { key: 'g2', kind: 'group', title: 'Ops IM 2' } })
         s.imTurn('r1')
         assert.equal(s.rt.captureImOrigin(roomSid)?.chatKey, 'g2')
