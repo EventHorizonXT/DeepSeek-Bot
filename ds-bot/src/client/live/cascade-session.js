@@ -418,6 +418,15 @@ export function createCascadeLiveSession({
         if (activeAttemptId !== null && activeAttemptId !== incomingId) {
           retireAttempt(activeAttemptId, plainSpeakableText(lastStreamRaw), activeAttemptMeta)
           stopPlayback()
+        } else if (lastEndedAttempt !== null && lastEndedAttempt.id !== incomingId) {
+          // A previously ended attempt has not delivered its settled assistant/message yet:
+          // silently retire it (without calling stopPlayback) so its late settled message is
+          // deduplicated rather than replayed from sentence 0 after state resets below.
+          retireAttempt(
+            lastEndedAttempt.id,
+            streamedCoverText || plainSpeakableText(lastStreamRaw),
+            lastEndedAttempt.meta,
+          )
         }
         replySilenced = false
         silencedAttemptId = null
@@ -493,11 +502,26 @@ export function createCascadeLiveSession({
         if (data.text) lastStreamRaw = String(data.text)
         return
       }
+      const distinctFromLastEnded = data.attemptId !== undefined
+        && data.attemptId !== silencedAttemptId
+        && activeAttemptId === null
+        && lastEndedAttempt !== null
+        && data.attemptId !== lastEndedAttempt.id
       // A distinct new attemptId unblocks a previously silenced / steered turn.
-      if (data.attemptId !== undefined && data.attemptId !== silencedAttemptId && (awaitingNewAttempt || (activeAttemptId !== null && data.attemptId !== activeAttemptId))) {
+      if (
+        data.attemptId !== undefined
+        && data.attemptId !== silencedAttemptId
+        && (awaitingNewAttempt || (activeAttemptId !== null && data.attemptId !== activeAttemptId) || distinctFromLastEnded)
+      ) {
         if (activeAttemptId !== null && activeAttemptId !== data.attemptId) {
           retireAttempt(activeAttemptId, plainSpeakableText(lastStreamRaw), activeAttemptMeta)
           stopPlayback()
+        } else if (lastEndedAttempt !== null && lastEndedAttempt.id !== data.attemptId) {
+          retireAttempt(
+            lastEndedAttempt.id,
+            streamedCoverText || plainSpeakableText(lastStreamRaw),
+            lastEndedAttempt.meta,
+          )
         }
         replySilenced = false
         silencedAttemptId = null

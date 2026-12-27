@@ -1038,4 +1038,28 @@ test('HTTP feed correlates attemptId onto settled bot messages across steer user
   assert.equal(postSteerActive.data.item.attemptId, undefined, 'active writing entry after user/message must not claim subsequent bot message')
   emitStream(ctx, { agent, frame: { type: 'end', attemptId: 'att-active-pre-user', outcome: { kind: 'abandoned' } } })
   assert.equal((await next()).data.phase, 'end')
+
+  // 7. Non-user internal/context/schedule `user/message` events (`source.kind !== 'user'`)
+  //    interleaving mid-stream MUST NOT set `afterUserMessage = true` or strip `attemptId`
+  //    attribution from the active assistant stream.
+  emitStream(ctx, { agent, frame: { type: 'start', attemptId: 'att-with-internal-msg', turn: 27, step: 1 } })
+  assert.equal((await next()).data.phase, 'start')
+  emitSessionEvent(ctx, { id: 'm1c' }, {
+    type: 'user/message',
+    seq: 270,
+    time: 270,
+    data: { source: { kind: 'schedule' }, content: [{ type: 'text', text: '[SCHEDULE] heartbeat' }] },
+  })
+  // Schedule user/message may emit an event row; drain until our assistant/message arrives.
+  emitSessionEvent(ctx, { id: 'm1c' }, {
+    type: 'assistant/message',
+    seq: 271,
+    time: 271,
+    data: { turn: 27, step: 1, message: { content: [{ type: 'text', text: 'Active stream answer after internal event' }] } },
+  })
+  let activeBotFrame = await next()
+  while (activeBotFrame.data?.item?.kind !== 'bot') activeBotFrame = await next()
+  assert.equal(activeBotFrame.data.item.attemptId, 'att-with-internal-msg', 'internal non-user user/message must not strip active attemptId')
+  emitStream(ctx, { agent, frame: { type: 'end', attemptId: 'att-with-internal-msg', outcome: { kind: 'committed', eventType: 'assistant/message', seq: 271 } } })
+  assert.equal((await next()).data.phase, 'end')
 })

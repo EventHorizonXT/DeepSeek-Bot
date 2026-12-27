@@ -368,7 +368,7 @@ export function createRealtimeLiveSession({
               type: 'conversation.item.create',
               item: { type: 'function_call_output', call_id: msg.call_id, output: JSON.stringify(result) },
             })
-            const sentCreate = sentOutput && safeDcSend(dc, { type: 'response.create' })
+            const sentCreate = sentOutput && !muted && !suspendedByReadAloud && safeDcSend(dc, { type: 'response.create' })
             if (!sentCreate && phase === 'thinking') {
               emitPhase(muted ? 'muted' : 'listening')
             }

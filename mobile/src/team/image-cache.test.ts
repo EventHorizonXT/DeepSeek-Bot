@@ -1,6 +1,19 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { clearAllImageCaches, fetchChatImage, fetchMarkdownImage, markdownImageCache, photoFromCachedImage, previewImageCache, retainImageEntry } from './image-cache.ts'
+import {
+  clearAllImageCaches,
+  fetchChatImage,
+  fetchChatImageEntry,
+  fetchMarkdownImage,
+  getImageCacheGeneration,
+  isImageCacheInvalidatedError,
+  markdownImageCache,
+  originalImageCache,
+  photoFromCachedImage,
+  previewImageCache,
+  retainImageEntry,
+  subscribeImageCacheGeneration,
+} from './image-cache.ts'
 
 test('fetchChatImage deduplicates concurrent requests, bounds concurrency to 3, and caches binary responses', async () => {
   clearAllImageCaches()
@@ -360,17 +373,118 @@ test('clearAllImageCaches invalidates in-flight markdown and chat image fetches 
     assert.equal(mdCalls, 2)
     assert.equal(freshMd?.rev, 'rev-fresh')
 
-    // Now resolve the stale pre-clear RPCs: neither may overwrite caches or leak entries.
+    // Now resolve the stale pre-clear RPCs: markdown returns null, chat rejects with CACHE_INVALIDATED
+    // (never resolving undefined or a stale data: URI), and neither may overwrite caches.
     releaseMd()
     releaseChat()
     const staleMd = await mdPending
-    await chatPending
+    await assert.rejects(chatPending, isImageCacheInvalidatedError, 'stale pre-clear fetchChatImage must reject with CACHE_INVALIDATED')
     assert.equal(staleMd, null, 'stale pre-clear markdown fetch must return null')
     assert.equal(markdownImageCache.get('s-gen::./shot.png')?.rev, 'rev-fresh', 'stale markdown fetch must not overwrite fresh cache entry')
     assert.equal(previewImageCache.get('s-gen:att-gen'), undefined, 'stale chat fetch must not repopulate cleared cache')
     assert.deepEqual(revoked, [])
   } finally {
     URL.revokeObjectURL = origRevoke
+    clearAllImageCaches()
+  }
+})
+
+test('fetchChatImageEntry holds handoff ref across concurrent Web LRU eviction and notifies generation subscribers', async () => {
+  clearAllImageCaches()
+  const gens: number[] = []
+  const unsub = subscribeImageCacheGeneration(g => gens.push(g))
+  const startGen = getImageCacheGeneration()
+
+  const prevDoc = (globalThis as Record<string, unknown>).document
+  const origCreate = URL.createObjectURL
+  const origRevoke = URL.revokeObjectURL
+  let blobSeq = 0
+  const created: string[] = []
+  const revoked: string[] = []
+  ;(globalThis as Record<string, unknown>).document = {}
+  URL.createObjectURL = () => {
+    blobSeq += 1
+    const u = `blob:handoff-${blobSeq}`
+    created.push(u)
+    return u
+  }
+  URL.revokeObjectURL = (url: string) => { revoked.push(url) }
+
+  try {
+    // 1. Trigger LRU eviction of victim-0 immediately after cache.set and strictly BEFORE
+    //    the caller's `.then()` microtask runs; the handoff hold must keep victim-0's Blob URL
+    //    alive until `.then()` retains it, then revoke cleanly once the caller releases!
+    let seenUriInThen: string | undefined
+    let retainedRelease: (() => void) | undefined
+    let evictedBeforeThen = false
+    const origSet = originalImageCache.set.bind(originalImageCache)
+    let flooding = false
+    ;(originalImageCache as { set: typeof originalImageCache.set }).set = (k, v) => {
+      origSet(k, v)
+      if (!flooding && k === 's-lru:victim-0') {
+        flooding = true
+        for (let i = 1; i <= 8; i += 1) {
+          origSet(`s-lru:flood-${i}`, {
+            uri: `blob:flood-${i}`,
+            mime: 'image/png',
+            bytes: 16,
+            objectUrl: true,
+            isPreview: false,
+            at: Date.now(),
+          })
+        }
+        evictedBeforeThen = v.evicted === true && seenUriInThen === undefined
+        flooding = false
+      }
+    }
+
+    try {
+      const firstPromise = fetchChatImageEntry(
+        async () => ({ mime: 'image/png', data: Buffer.from([1, 2, 3, 4]).toString('base64') }),
+        undefined,
+        's-lru',
+        'victim-0',
+        false,
+      )
+      await firstPromise.then((entry) => {
+        seenUriInThen = entry.uri
+        retainedRelease = retainImageEntry(entry)
+      })
+    } finally {
+      ;(originalImageCache as { set: typeof originalImageCache.set }).set = origSet
+    }
+    assert.equal(evictedBeforeThen, true, 'victim-0 must be evicted strictly before caller .then() runs')
+    assert.equal(seenUriInThen, 'blob:handoff-1', 'caller .then() must receive a live non-revoked Blob URL even after immediate LRU eviction')
+    assert.equal(revoked.includes('blob:handoff-1'), false, 'retained entry must not be revoked while caller holds it')
+
+    // Drain microtasks to verify handoff release does not revoke while caller still retains.
+    await new Promise(resolve => setTimeout(resolve, 5))
+    assert.equal(revoked.includes('blob:handoff-1'), false)
+
+    // Releasing the caller's retain revokes the already-evicted Blob URL cleanly.
+    retainedRelease!()
+    assert.equal(revoked.includes('blob:handoff-1'), true, 'evicted Blob URL must revoke once caller releases')
+
+    // 2. An unretained evicted entry must automatically revoke after the handoff microtask drains (no leak).
+    const unretained = await fetchChatImageEntry(
+      async () => ({ mime: 'image/png', data: Buffer.from([7, 8]).toString('base64') }),
+      undefined,
+      's-lru',
+      'unretained-0',
+      false,
+    )
+    const unretainedUri = unretained.uri!
+    assert.ok(unretainedUri.startsWith('blob:handoff-'))
+    clearAllImageCaches()
+    assert.deepEqual(gens, [startGen + 1], 'clearAllImageCaches must notify generation subscribers')
+    await new Promise(resolve => setTimeout(resolve, 5))
+    assert.equal(revoked.includes(unretainedUri), true, 'unretained evicted entry must revoke once handoff drains')
+  } finally {
+    unsub()
+    URL.createObjectURL = origCreate
+    URL.revokeObjectURL = origRevoke
+    if (prevDoc === undefined) delete (globalThis as Record<string, unknown>).document
+    else (globalThis as Record<string, unknown>).document = prevDoc
     clearAllImageCaches()
   }
 })

@@ -349,9 +349,16 @@ export function collectWorkspaceContext({ ui, roster, sessionId, browserPages, p
         const filePath = displayPath || rawPath
         const tabBotId = typeof activeFile.botId === 'string' && activeFile.botId.trim() !== '' ? activeFile.botId.trim() : null
         const tabSessionId = typeof activeFile.sessionId === 'string' && activeFile.sessionId.trim() !== '' ? activeFile.sessionId.trim() : null
+        // ui.fileTabs is keyed per subject (`ui.fileTabs[ownerId]`): when an entry carries
+        // explicit `botId`/`sessionId`, every present field must match the Live target;
+        // legacy restored entries lacking both fields fall back to explicit verification of
+        // the enclosing `ui.fileTabs[ownerId]` bucket (fail-closed if panel owner is unattributed).
+        const hasExplicitTabOwner = Boolean(tabBotId || tabSessionId)
         const tabOwnerAllowed = !sessionId || (
-          (!tabBotId || matchesLiveTarget(roster, sessionId, tabBotId))
-          && (!tabSessionId || matchesLiveTarget(roster, sessionId, tabSessionId))
+          hasExplicitTabOwner
+            ? ((!tabBotId || matchesLiveTarget(roster, sessionId, tabBotId))
+              && (!tabSessionId || matchesLiveTarget(roster, sessionId, tabSessionId)))
+            : (ownerMatches && ownerId !== null && (panelOwnerId !== null || ui?.details === true))
         )
         const tabRoot = (typeof activeFile.root === 'string' && activeFile.root.trim() !== '' ? activeFile.root.trim() : null)
           ?? (typeof activeFile.resolvedRoot === 'string' && activeFile.resolvedRoot.trim() !== '' ? activeFile.resolvedRoot.trim() : null)

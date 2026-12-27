@@ -3044,6 +3044,37 @@ test('P1-07: collectWorkspaceContext enforces Bot and Private Bot isolation acro
     panelVisible: true,
   })
   assert.equal(relNoRootFailClosed, null, 'relative path with unresolvable null root must fail closed when a Private Bot exists')
+
+  // 7. fileTabs owner enforcement: mismatched explicit botId/sessionId inside own bucket is rejected,
+  //    and legacy entries lacking botId/sessionId fail closed when ui.details has no explicit panel owner.
+  const foreignTabInOwnBucket = collectWorkspaceContext({
+    sessionId: 'bot-a:part2',
+    roster,
+    ui: {
+      details: 'bot-a',
+      view: 'files',
+      fileTab: 'k-foreign',
+      fileTabs: {
+        'bot-a': [{ key: 'k-foreign', app: 'files', path: '/shared/doc.md', sessionId: 'bot-priv' }],
+      },
+    },
+    panelVisible: true,
+  })
+  assert.equal(foreignTabInOwnBucket, null, 'fileTabs entry carrying foreign sessionId must be rejected')
+
+  const unattributedDetailsTab = collectWorkspaceContext({
+    sessionId: 'bot-a:part2',
+    roster,
+    ui: {
+      view: 'files',
+      fileTab: 'k-legacy',
+      fileTabs: {
+        'bot-a': [{ key: 'k-legacy', app: 'files', path: '/work/public/a.js' }],
+      },
+    },
+    panelVisible: true,
+  })
+  assert.equal(unattributedDetailsTab, null, 'fileTabs entry lacking owner fields must fail closed when ui.details is unattributed')
 })
 
 test('P1-23: shared stripLiveVoiceHeader strips Live voice headers across host displayItems, previewText, roomItems, and omits shifted mentionRefs', async (t) => {
@@ -6186,6 +6217,190 @@ test('Cascade syncRunning(false) clears replySilenced when a retired silenced at
   } finally {
     globalThis.window = prevWin
     if (prevNavDesc) Object.defineProperty(globalThis, 'navigator', prevNavDesc)
+    globalThis.requestAnimationFrame = prevRaf
+    globalThis.cancelAnimationFrame = prevCaf
+    if (prevDsBotApp !== undefined) globalThis.dsBotApp = prevDsBotApp
+  }
+})
+
+test('Cascade silently retires lastEndedAttempt when next attempt starts (phase:start or delta-only) before prior settled message arrives', async () => {
+  setupAudioEnv()
+  const prevWin = globalThis.window
+  const prevNavDesc = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  const prevRaf = globalThis.requestAnimationFrame
+  const prevCaf = globalThis.cancelAnimationFrame
+  const prevDsBotApp = globalThis.dsBotApp
+  delete globalThis.dsBotApp
+
+  const recognizers = []
+  class FakeRecognition { constructor() { recognizers.push(this) } start() {} stop() {} abort() {} }
+  globalThis.window = { SpeechRecognition: FakeRecognition }
+  Object.defineProperty(globalThis, 'navigator', { value: { language: 'en-US' }, configurable: true })
+  globalThis.requestAnimationFrame = () => 1
+  globalThis.cancelAnimationFrame = () => {}
+
+  try {
+    const streamListeners = new Set()
+    const spoken = []
+    const session = createCascadeLiveSession({
+      sessionId: 'b-ooo',
+      actions: {
+        send: async () => {},
+        synthesizeSpeech: async ({ text }) => { spoken.push(text); return clip() },
+        watchStream: (_sid, fn) => { streamListeners.add(fn); return () => streamListeners.delete(fn) },
+      },
+      getPrefs: () => ({ deepseekServices: { tts: 'deepseek', voice: 'stella' } }),
+      getRunning: () => true,
+    })
+    const emit = (ev, data) => { for (const fn of streamListeners) fn(ev, data) }
+    await session.start()
+
+    // 1. phase:'start' for Attempt B arrives after Attempt A phase:'end' and BEFORE Attempt A settles:
+    //    Attempt A's tail audio must NOT be cut off, and Attempt A's late settled message must NOT replay!
+    emit('stream', { sessionId: 'b-ooo', attemptId: 'ooo-a1', phase: 'start', turn: 1, step: 0 })
+    emit('stream', { sessionId: 'b-ooo', attemptId: 'ooo-a1', text: 'First step complete.' })
+    emit('stream', { sessionId: 'b-ooo', attemptId: 'ooo-a1', phase: 'end', turn: 1, step: 0 })
+    await tick()
+    assert.deepEqual(spoken, ['First step complete.'])
+    const firstClip = FakeAudio.all.at(-1)
+    assert.equal(firstClip.paused, false, 'Attempt A tail clip is playing')
+
+    emit('stream', { sessionId: 'b-ooo', attemptId: 'ooo-b1', phase: 'start', turn: 1, step: 1 })
+    assert.equal(firstClip.paused, false, 'next attempt phase:start after clean end must NOT stopPlayback on Attempt A tail')
+    // Attempt A's settled message arrives late (even without attemptId, via retired cover/turn, AND with attemptId).
+    emit('message', { sessionId: 'b-ooo', item: { kind: 'bot', seq: 10, turn: 1, step: 0, attemptId: 'ooo-a1', text: 'First step complete.' } })
+    await tick()
+    assert.deepEqual(spoken, ['First step complete.'], 'late settled message for Attempt A must NOT be spoken a second time')
+
+    emit('stream', { sessionId: 'b-ooo', attemptId: 'ooo-b1', text: 'Second step complete.' })
+    emit('stream', { sessionId: 'b-ooo', attemptId: 'ooo-b1', phase: 'end', turn: 1, step: 1 })
+    firstClip.end()
+    await tick()
+    assert.deepEqual(spoken, ['First step complete.', 'Second step complete.'])
+    FakeAudio.all.at(-1).end()
+    await tick()
+
+    // 2. Delta-only Attempt C arrives after Attempt B phase:'end' and BEFORE Attempt B settles:
+    //    Attempt B is silently retired, Attempt C binds activeAttemptId, and B's late settled message is deduplicated.
+    emit('stream', { sessionId: 'b-ooo', attemptId: 'ooo-c1', turn: 1, step: 2, text: 'Third step complete. Still working' })
+    await tick()
+    emit('message', { sessionId: 'b-ooo', item: { kind: 'bot', seq: 11, turn: 1, step: 1, text: 'Second step complete.' } })
+    await tick()
+    assert.deepEqual(spoken, ['First step complete.', 'Second step complete.', 'Third step complete.'])
+    // User interrupts during delta-only Attempt C -> must retire Attempt C (not B) so C's settled message is silenced.
+    session.interrupt()
+    emit('message', { sessionId: 'b-ooo', item: { kind: 'bot', seq: 12, turn: 1, step: 2, attemptId: 'ooo-c1', text: 'Third step complete. Still working.' } })
+    await tick()
+    assert.deepEqual(spoken, ['First step complete.', 'Second step complete.', 'Third step complete.'])
+
+    session.stop()
+  } finally {
+    globalThis.window = prevWin
+    if (prevNavDesc) Object.defineProperty(globalThis, 'navigator', prevNavDesc)
+    globalThis.requestAnimationFrame = prevRaf
+    globalThis.cancelAnimationFrame = prevCaf
+    if (prevDsBotApp !== undefined) globalThis.dsBotApp = prevDsBotApp
+  }
+})
+
+test('OpenAI Realtime bridge tool completion sends function_call_output but skips response.create while muted or suspended', async () => {
+  const prevWin = globalThis.window
+  const prevDoc = globalThis.document
+  const prevNavDesc = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  const prevAudioCtx = globalThis.AudioContext
+  const prevRtc = globalThis.RTCPeerConnection
+  const prevRaf = globalThis.requestAnimationFrame
+  const prevCaf = globalThis.cancelAnimationFrame
+  const prevDsBotApp = globalThis.dsBotApp
+  delete globalThis.dsBotApp
+
+  const sentEvents = []
+  let dcRef = null
+  const track = { enabled: true, stop() {} }
+
+  class FakePeerConnection {
+    constructor() {
+      this.connectionState = 'connected'
+      this.iceConnectionState = 'connected'
+    }
+    addTrack() {}
+    createDataChannel() {
+      dcRef = {
+        readyState: 'open',
+        send(raw) { sentEvents.push(JSON.parse(raw)) },
+        close() { this.readyState = 'closed' },
+      }
+      return dcRef
+    }
+    async createOffer() { return { type: 'offer', sdp: 'v=0\r\noffer' } }
+    async setLocalDescription() {}
+    async setRemoteDescription() {}
+    close() {}
+  }
+
+  globalThis.AudioContext = class FakeAudioCtxOai {
+    constructor() { this.sampleRate = 16000; this.currentTime = 0; this.destination = {} }
+    createMediaStreamSource() { return { connect() {}, disconnect() {} } }
+    createGain() { return { gain: { value: 1 }, connect() {}, disconnect() {} } }
+    createScriptProcessor() { return { connect() {}, disconnect() {}, onaudioprocess: null } }
+    close() { return Promise.resolve() }
+  }
+  globalThis.RTCPeerConnection = FakePeerConnection
+  globalThis.document = { createElement: () => ({ autoplay: true, playsInline: true, muted: false, srcObject: null, play: () => Promise.resolve() }) }
+  globalThis.window = { AudioContext: globalThis.AudioContext }
+  Object.defineProperty(globalThis, 'navigator', {
+    value: { mediaDevices: { getUserMedia: async () => ({ getTracks: () => [track], getAudioTracks: () => [track] }) } },
+    configurable: true,
+  })
+  globalThis.requestAnimationFrame = () => 1
+  globalThis.cancelAnimationFrame = () => {}
+
+  try {
+    let resolveTool
+    const phases = []
+    const session = createRealtimeLiveSession({
+      provider: 'openai',
+      sessionId: 'b-oai-mute',
+      actions: {
+        createRealtimeSession: async () => ({ provider: 'openai', answerSdp: 'v=0\r\nanswer', model: 'gpt-4o-realtime-preview' }),
+        send: async () => new Promise(resolve => { resolveTool = resolve }),
+      },
+      onState: p => phases.push(p),
+    })
+
+    await session.start()
+    dcRef.onopen?.()
+    await tick()
+
+    // Model invokes dispatch_work bridge tool; user mutes before it resolves.
+    dcRef.onmessage?.({
+      data: JSON.stringify({
+        type: 'response.function_call_arguments.done',
+        call_id: 'call-muted-1',
+        name: 'dispatch_work',
+        arguments: JSON.stringify({ instruction: 'Run build' }),
+      }),
+    })
+    await tick()
+    sentEvents.length = 0
+    session.mute()
+    const afterMuteCount = sentEvents.length
+
+    resolveTool()
+    await tick()
+    await tick()
+    const postResolve = sentEvents.slice(afterMuteCount)
+    assert.equal(postResolve.some(e => e.type === 'conversation.item.create' && e.item?.type === 'function_call_output' && e.item?.call_id === 'call-muted-1'), true, 'function_call_output must still be sent for protocol validity')
+    assert.equal(postResolve.some(e => e.type === 'response.create'), false, 'response.create must NOT be sent while muted')
+    assert.equal(phases.at(-1), 'muted')
+
+    session.stop()
+  } finally {
+    globalThis.window = prevWin
+    globalThis.document = prevDoc
+    if (prevNavDesc) Object.defineProperty(globalThis, 'navigator', prevNavDesc)
+    globalThis.AudioContext = prevAudioCtx
+    globalThis.RTCPeerConnection = prevRtc
     globalThis.requestAnimationFrame = prevRaf
     globalThis.cancelAnimationFrame = prevCaf
     if (prevDsBotApp !== undefined) globalThis.dsBotApp = prevDsBotApp

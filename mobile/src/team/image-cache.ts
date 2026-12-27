@@ -196,8 +196,31 @@ export const originalImageCache = new BoundedImageLru(ORIGINAL_BUDGET_BYTES, ORI
 export const markdownImageCache = new BoundedImageLru(MD_BUDGET_BYTES, MD_MAX_ENTRIES)
 
 let cacheGen = 0
+const cacheGenListeners = new Set<(gen: number) => void>()
 const inFlightImages = new Map<string, Promise<CachedImage>>()
 const inFlightMarkdown = new Map<string, Promise<CachedImage | null>>()
+
+export class ImageCacheInvalidatedError extends Error {
+  readonly code = 'CACHE_INVALIDATED'
+  constructor(message = 'Image cache cleared while request was in flight') {
+    super(message)
+    this.name = 'ImageCacheInvalidatedError'
+  }
+}
+
+export function isImageCacheInvalidatedError(error: unknown): boolean {
+  return error instanceof ImageCacheInvalidatedError
+    || (typeof error === 'object' && error !== null && (error as { code?: unknown }).code === 'CACHE_INVALIDATED')
+}
+
+export function getImageCacheGeneration(): number {
+  return cacheGen
+}
+
+export function subscribeImageCacheGeneration(listener: (gen: number) => void): () => void {
+  cacheGenListeners.add(listener)
+  return () => { cacheGenListeners.delete(listener) }
+}
 
 function decodeBase64Slice(base64: string): Uint8Array {
   if (typeof Buffer !== 'undefined') {
@@ -299,6 +322,7 @@ export function fetchChatImageEntry(
   if (existing !== undefined) return existing
 
   const ownGen = cacheGen
+  let releaseHandoff: (() => void) | undefined
   const promise = runBounded(async () => {
     const basePayload: Record<string, unknown> = {
       sessionId,
@@ -317,14 +341,14 @@ export function fetchChatImageEntry(
       meta = ((await call('image', basePayload)) as ChunkedImageMeta) ?? {}
     }
     if (ownGen !== cacheGen) {
-      return { bytes: 0, objectUrl: false, isPreview: preview, at: Date.now() }
+      throw new ImageCacheInvalidatedError()
     }
     const mime = meta.mime ?? 'image/png'
     let fullBytes: Uint8Array | undefined
     if (meta.done === false && typeof meta.nextOffset === 'number') {
       fullBytes = await readRemainingImageChunks('image', 'data', basePayload, meta, rawBinary, call, callBinary)
       if (ownGen !== cacheGen) {
-        return { bytes: 0, objectUrl: false, isPreview: preview, at: Date.now() }
+        throw new ImageCacheInvalidatedError()
       }
     }
     let encoded: { uri: string; objectUrl: boolean; bytes: number; blob?: Blob } | undefined
@@ -347,13 +371,27 @@ export function fetchChatImageEntry(
     }
     if (ownGen !== cacheGen) {
       revokeNow(entry)
-      return entry
+      entry.uri = undefined
+      throw new ImageCacheInvalidatedError()
     }
+    // Hold a brief handoff reference across promise settlement so concurrent LRU eviction
+    // cannot revoke a newly created Blob URL before callers' `.then()` runs `retainImageEntry`.
+    if (entry.objectUrl) releaseHandoff = retainImageEntry(entry)
     cache.set(cacheKey, entry)
     return entry
   }).finally(() => {
     if (inFlightImages.get(flightKey) === promise) inFlightImages.delete(flightKey)
   })
+  // Attach handoff release directly to the returned `promise` (not inside `.finally()`, which
+  // introduces extra Promise resolution microtask hops) so every direct `.then()` / `await`
+  // attached by callers runs strictly before the handoff hold releases.
+  const clearHandoff = () => {
+    if (releaseHandoff === undefined) return
+    const release = releaseHandoff
+    releaseHandoff = undefined
+    release()
+  }
+  void promise.then(() => { queueMicrotask(clearHandoff) }, clearHandoff)
 
   inFlightImages.set(flightKey, promise)
   return promise
@@ -367,7 +405,8 @@ export async function fetchChatImage(
   preview: boolean,
 ): Promise<string> {
   const entry = await fetchChatImageEntry(call, callBinary, sessionId, attachmentId, preview)
-  return entry.uri!
+  if (entry.uri === undefined) throw new ImageCacheInvalidatedError()
+  return entry.uri
 }
 
 export function fetchMarkdownImage(
@@ -511,4 +550,7 @@ export function clearAllImageCaches(): void {
   previewImageCache.clear()
   originalImageCache.clear()
   markdownImageCache.clear()
+  for (const listener of Array.from(cacheGenListeners)) {
+    try { listener(cacheGen) } catch { /* ignore */ }
+  }
 }

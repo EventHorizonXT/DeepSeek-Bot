@@ -387,7 +387,7 @@ export function install(rt) {
   })
 
   ctx.on('session/event', (session, event) => {
-    if (event?.type === 'user/message' && session?.id) {
+    if (event?.type === 'user/message' && event.data?.source?.kind === 'user' && session?.id) {
       for (const entry of writing.values()) {
         if (entry.sessionId === session.id) entry.afterUserMessage = true
       }
