@@ -471,8 +471,7 @@ function MarkdownImage({ href, alt, linkHref, p, ink, sessionId, botId }: {
           setFailed(true)
           return
         }
-        if (markdownImageCache.get(cacheKey) === undefined) {
-          holdEntry(loadedHoldRef, null)
+        if (markdownImageCache.get(cacheKey) === undefined && loadedHoldRef.current === null) {
           setLoaded(null)
           setFailed(true)
         }
