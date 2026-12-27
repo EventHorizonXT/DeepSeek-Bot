@@ -437,6 +437,9 @@ function scheduleFetch(sessionId, fetcher, { keys = [], prefixes = [], doneToken
   }
 }
 
+// `indexRoster()` in `src/client/sources.js` indexes every Bot's `parts`, `tasks[].sessionId`,
+// `tasks[].parts`, `sessionId`, and `id` into `roster.byId`, and every room's `ownParts`,
+// `sessionId`, and `id` into `roster.roomsById`.
 function isArchivedSession(roster, sessionId) {
   if (!roster || typeof roster !== 'object' || !sessionId) return false
   const bot = roster.byId?.[sessionId]

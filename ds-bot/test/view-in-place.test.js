@@ -1222,6 +1222,67 @@ test('read-only secondary host revalidates resolved-views disk stamps and concur
   assert.equal(afterClob['@1:report']?.callId, 'c1', 'original drawing callId c1 is preserved after transient read error recovery')
   assert.deepEqual(afterClob['@1:report']?.apart, [{ callId: 'c2', base: 1, step: 2, callTime: 1002, revision: 2 }], 'kept-apart c2 record is preserved')
   assert.equal(afterClob['@1:report']?.view?.value, 77, 'retry updates @1:report cleanly once disk is readable')
+
+  // Part S: legacy migration bumps opSeq so a concurrent pre-migration loadResolvedViews
+  //         observing ENOENT never poisons the writable cache with null.
+  const migHome = mkdtempSync(join(tmpdir(), 'dsb-resolved-views-mig-race-'))
+  t.after(() => rmSync(migHome, { recursive: true, force: true }))
+  writeFileSync(join(migHome, 'state.json'), JSON.stringify({
+    version: 1,
+    mainBotIds: ['b1'],
+    revision: 1,
+    bots: { b1: { id: 'b1', name: 'Chief', sessionId: 's-mig', createdAt: 1 } },
+    rooms: {},
+    exchanges: [],
+    exchangeTurns: {},
+    questions: {},
+    resolvedViews: {
+      's-mig': { '@1:keep': { callId: 'k1', base: 0, step: 1, revision: 1, title: '', view: metric(515), interactive: false } },
+    },
+  }))
+  const migCtx = fakeContext()
+  migCtx.workspaceRegistry = { get: () => undefined, list: () => [], archiveSession: async () => {} }
+  const migRt = createRuntime(migCtx, { home: migHome, github: false })
+  t.after(async () => { await migCtx.dispose() })
+  // Start a concurrent cold loadResolvedViews while rt.load() runs onAdopted + legacy migration.
+  const [migLoadRes] = await Promise.all([migRt.loadResolvedViews('s-mig'), migRt.load()])
+  assert.equal(migRt.resolvedViewsOf('s-mig')?.['@1:keep']?.view?.value, 515, 'migrated snapshot stays cached after concurrent loadResolvedViews')
+  assert.equal((await migRt.loadResolvedViews('s-mig'))?.['@1:keep']?.view?.value, 515, 'subsequent writable fast-path read returns migrated snapshot, not null')
+  assert.ok(migLoadRes === undefined || migLoadRes['@1:keep']?.view?.value === 515)
+
+  // Part T: lock takeover refreshSessions() bumps refreshGen to fence pre-takeover in-flight
+  //         archived-session reads so stale pre-takeover data never poisons writable cache.
+  const takeHome = mkdtempSync(join(tmpdir(), 'dsb-resolved-views-takeover-'))
+  t.after(() => rmSync(takeHome, { recursive: true, force: true }))
+  writeFileSync(join(takeHome, 'state.json'), JSON.stringify({
+    version: 1,
+    mainBotIds: ['b1'],
+    revision: 1,
+    bots: { b1: { id: 'b1', name: 'Chief', sessionId: 's-cur', segments: [{ sessionId: 's-arch', startedAt: 1 }], createdAt: 1 } },
+    rooms: {},
+    exchanges: [],
+    exchangeTurns: {},
+    questions: {},
+  }))
+  const takeLock = join(takeHome, 'state.lock')
+  writeFileSync(takeLock, JSON.stringify({ pid: process.ppid, host: hostname(), token: 'writer-old', since: Date.now() }))
+  const takeCtx = fakeContext()
+  takeCtx.workspaceRegistry = { get: () => undefined, list: () => [], archiveSession: async () => {} }
+  const takeRt = createRuntime(takeCtx, { home: takeHome, github: false })
+  t.after(async () => { await takeCtx.dispose() })
+  await takeRt.load()
+  assert.notEqual(takeRt.readOnly(), undefined)
+  // Start archived-session read while read-only (disk file missing), then primary writes file & exits, and secondary takes over lock.
+  const preTakeoverRead = takeRt.loadResolvedViews('s-arch')
+  mkdirSync(join(takeHome, 'resolved-views'), { recursive: true })
+  writeFileSync(join(takeHome, 'resolved-views', resolvedViewsFile('s-arch')), JSON.stringify({
+    '@1:hist': { callId: 'h1', base: 0, step: 1, revision: 1, title: '', view: metric(808), interactive: false },
+  }))
+  rmSync(takeLock, { force: true })
+  const takeoverRefresh = takeRt.refresh()
+  await Promise.all([preTakeoverRead, takeoverRefresh])
+  assert.equal(takeRt.readOnly(), undefined, 'host took over state.lock')
+  assert.equal((await takeRt.loadResolvedViews('s-arch'))?.['@1:hist']?.view?.value, 808, 'pre-takeover in-flight read never poisons newly writable cache with null')
 })
 
 test('WidgetCell coalesces on-demand resolved-views fetches, refreshes in place without blanking, rejects stale out-of-order replies, and falls back on error', async () => {

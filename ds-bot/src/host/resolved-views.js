@@ -79,13 +79,15 @@ export function install(rt) {
   const readErrors = new Set()
   /** @type {Set<string>} Sessions whose cache was invalidated by rollback and must re-warm on next refresh. */
   const needsReload = new Set()
-  /** @type {Map<string, { job: Promise<Record<string, any> | undefined>, seq: number, token: number }>} */
+  /** @type {Map<string, { job: Promise<Record<string, any> | undefined>, seq: number, token: number, refreshGen: number }>} */
   const inFlightReads = new Map()
   /** @type {Map<string, number>} Count of all active loadResolvedViews jobs per session (including superseded ones). */
   const activeReadCount = new Map()
   /** @type {Map<string, number>} Latest read token per session so superseded reads never mutate cache/state. */
   const latestReadToken = new Map()
   let nextReadToken = 0
+  /** Monotonic generation bumped whenever full refreshSessions() clears inactive cache (takeover/adopt), fencing pre-takeover in-flight reads. */
+  let refreshGen = 0
   /** @type {Map<string, Promise<unknown>>} */
   const pendingOps = new Map()
   /** @type {Map<string, number>} */
@@ -295,8 +297,9 @@ export function install(rt) {
       return resolvedViewsOf(sid)
     }
     const curSeq = opSeq.get(sid) ?? 0
+    const capturedRefreshGen = refreshGen
     const existing = inFlightReads.get(sid)
-    if (!forceReload && existing !== undefined && existing.seq === curSeq) {
+    if (!forceReload && existing !== undefined && existing.seq === curSeq && existing.refreshGen === capturedRefreshGen) {
       const value = await existing.job
       if (throwOnError && readErrors.has(sid)) {
         throw Object.assign(new Error('Resolved views could not be read from disk'), { code: 'bot/io' })
@@ -306,7 +309,7 @@ export function install(rt) {
     const readToken = ++nextReadToken
     latestReadToken.set(sid, readToken)
     activeReadCount.set(sid, (activeReadCount.get(sid) ?? 0) + 1)
-    const isCurrentRead = () => !stopped && latestReadToken.get(sid) === readToken
+    const isCurrentRead = () => !stopped && capturedRefreshGen === refreshGen && latestReadToken.get(sid) === readToken
     let job
     const followSuperseded = async () => {
       while (pendingOps.has(sid)) await pendingOps.get(sid)
@@ -472,7 +475,7 @@ export function install(rt) {
       }
       cleanupSeq(sid)
     })
-    inFlightReads.set(sid, { job, seq: curSeq, token: readToken })
+    inFlightReads.set(sid, { job, seq: curSeq, token: readToken, refreshGen: capturedRefreshGen })
     if (!throwOnError) return job
     return job.then((value) => {
       if (readErrors.has(sid)) {
@@ -776,9 +779,12 @@ export function install(rt) {
         let merged = existingRes.data === null ? legacy : { ...legacy, ...existingRes.data }
         if (dirtyMem !== null) merged = { ...merged, ...dirtyMem }
         const legacyRef = state.resolvedViews[sid]
+        const prevCached = cache.get(sid)
+        const migSeq = seqAtStart + 1
+        opSeq.set(sid, migSeq)
         try {
           const result = await persistFile(sid, merged, lease, { durableDir: true })
-          if (!result.saved || (opSeq.get(sid) ?? 0) !== seqAtStart) return
+          if (!result.saved || (opSeq.get(sid) ?? 0) !== migSeq) return
           failedDeletes.delete(sid)
           readErrors.delete(sid)
           dirtySnapshots.delete(sid)
@@ -787,8 +793,12 @@ export function install(rt) {
           if (result.stamp !== null) diskStamps.set(sid, result.stamp)
           present.add(sid)
           committedPresent.add(sid)
-          ensureRev(sid)
+          bumpRev(sid)
           clearLegacyIfMatched(sid, legacyRef)
+          const prevNorm = isPlainObject(prevCached) ? prevCached : null
+          if (prevCached !== undefined && JSON.stringify(prevNorm) !== JSON.stringify(merged)) {
+            notifyLiveViews()
+          }
           changed = true
         } catch (error) {
           if (error?.code === 'ELOCKLOST' || error?.code === 'bot/read-only') {
@@ -927,6 +937,9 @@ export function install(rt) {
     const seqSnapshot = new Map(opSeq)
     const active = activeSessionIds()
     if (onlyIds === null) {
+      // Fence any pre-takeover/pre-adopt in-flight reads so they route through followSuperseded()
+      // instead of repopulating the newly writable cache with stale pre-takeover disk data.
+      refreshGen += 1
       // Drop inactive cached sessions immediately; active sessions keep their existing
       // cached snapshots across reload so a transient I/O error never wipes valid data.
       for (const sid of Array.from(cache.keys())) {

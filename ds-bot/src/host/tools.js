@@ -2315,6 +2315,7 @@ export function install(rt) {
         const existingSaved = needsStore ? (typeof rt.resolvedViewsOf === 'function' ? rt.resolvedViewsOf(id) : rt.own(state.resolvedViews, id)) : undefined
         const redrawn = inPlace && isDrawn(rt.own(existingSaved, placedViewKey(turn, viewId)))
         let recordedInline = false
+        let persistedStore = false
         if (needsStore) {
           const saved = existingSaved
           let next = saved
@@ -2328,6 +2329,7 @@ export function install(rt) {
             if (typeof rt.setResolvedViews === 'function') {
               const persisted = await rt.setResolvedViews(id, trimmed, { rollbackOnError: true })
               if (!persisted) return { early: 'The view could not be saved; please retry.' }
+              persistedStore = true
             } else {
               state.resolvedViews ??= {}
               state.resolvedViews[id] = trimmed
@@ -2338,7 +2340,15 @@ export function install(rt) {
         const issueDraft = args.report_issue === undefined
           ? undefined
           : rt.claimIssueDraft?.(id, args.report_issue, checked, { checkExpiry: false })
-        if (args.report_issue !== undefined && issueDraft === undefined) return { early: 'This draft changed or expired. Call prepare_ds_bot_issue again and use its exact arguments.' }
+        if (args.report_issue !== undefined && issueDraft === undefined) {
+          if (persistedStore && typeof rt.setResolvedViews === 'function') {
+            await rt.setResolvedViews(id, existingSaved ?? null)
+          } else if (recordedInline) {
+            if (existingSaved === undefined) delete state.resolvedViews?.[id]
+            else state.resolvedViews[id] = existingSaved
+          }
+          return { early: 'This draft changed or expired. Call prepare_ds_bot_issue again and use its exact arguments.' }
+        }
         if (viewId !== undefined) {
           rememberViewSnapshot(id, viewId, {
             id: viewId,
