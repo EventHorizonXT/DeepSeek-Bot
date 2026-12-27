@@ -73175,9 +73175,9 @@ function SecretCard({ sessionId, bot, request: request2, roster, actions, inline
   const save = () => {
     if (!ready || busy) return;
     if (usingExternal) {
-      void run2(() => actions.secretSet(isReplace ? { requestId: request2.id, reference: reference.trim() } : { requestId: request2.id, reference: reference.trim(), scope }));
+      void run2(() => actions.secretSet(isReplace ? { requestId: request2.id, reference: reference.trim(), expectedKind: "replace" } : { requestId: request2.id, reference: reference.trim(), scope }));
     } else if (isVault) {
-      void run2(() => actions.secretSet(isReplace ? { requestId: request2.id, value } : { requestId: request2.id, value, scope }));
+      void run2(() => actions.secretSet(isReplace ? { requestId: request2.id, value, expectedKind: "replace" } : { requestId: request2.id, value, scope }));
     } else {
       void run2(() => actions.secretSet({ requestId: request2.id, value }));
     }

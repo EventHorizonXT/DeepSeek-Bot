@@ -98,11 +98,11 @@ export function SecretCard({ sessionId, bot, request, roster, actions, inline = 
     if (!ready || busy) return
     if (usingExternal) {
       void run(() => actions.secretSet(isReplace
-        ? { requestId: request.id, reference: reference.trim() }
+        ? { requestId: request.id, reference: reference.trim(), expectedKind: 'replace' }
         : { requestId: request.id, reference: reference.trim(), scope }))
     } else if (isVault) {
       void run(() => actions.secretSet(isReplace
-        ? { requestId: request.id, value }
+        ? { requestId: request.id, value, expectedKind: 'replace' }
         : { requestId: request.id, value, scope }))
     } else {
       void run(() => actions.secretSet({ requestId: request.id, value }))

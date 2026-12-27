@@ -1445,24 +1445,25 @@ export function install(rt) {
 
   // After any change to `name`, every pending card for it either resolves (its Bot can
   // use the key now) or shows the form that still applies.
-  function reconcile(name, notes, except, { valueChanged = true } = {}) {
+  function reconcile(name, notes, except, { valueChanged = true, allowSettle = true } = {}) {
     const secret = secrets.get(name)
     const db = existingReadableCoordDb()
     for (const [botId, list] of Object.entries(state.secretRequests ?? {})) {
       for (const request of list) {
         if (request.name !== name || request === except) continue
-        if (closeOrphanedGroupRequest(botId, request, db) || request.status !== 'pending') continue
+        if ((allowSettle && closeOrphanedGroupRequest(botId, request, db)) || request.status !== 'pending') continue
         if ((request.delivery ?? 'vault') !== 'vault') continue
         if (request.roomId !== undefined && groupVaultSession(botId, request) === undefined) continue
         if (request.kind === 'replace') {
-          if (except?.roomId === undefined && valueChanged && canUse(secret, botId)) {
+          if (allowSettle && except?.roomId === undefined && valueChanged && canUse(secret, botId)) {
             settle(botId, request, 'saved')
             if (request.roomId !== undefined) request.answerPending = true
             notes.push([botId, savedNote(name, `The user updated ${name}, and you may use the new value now.`, botId), request, 'saved'])
           } else if (!canUse(secret, botId)) {
+            request.originKind ??= 'replace'
             request.kind = secret ? 'allow' : 'fill'
           }
-        } else if (except?.roomId === undefined && canUse(secret, botId)) {
+        } else if (allowSettle && except?.roomId === undefined && canUse(secret, botId)) {
           settle(botId, request, 'saved')
           if (request.roomId !== undefined) request.answerPending = true
           notes.push([botId, savedNote(name, `The user saved ${name}, and you may use it now.`, botId), request, 'saved'])
@@ -1470,6 +1471,19 @@ export function install(rt) {
           request.kind = secret ? 'allow' : 'fill'
         }
       }
+    }
+  }
+  function reconcilePendingSecrets() {
+    const names = new Set()
+    for (const list of Object.values(state.secretRequests ?? {})) {
+      for (const request of Array.isArray(list) ? list : []) {
+        if (request?.status === 'pending' && (request.delivery ?? 'vault') === 'vault' && request.name) {
+          names.add(request.name)
+        }
+      }
+    }
+    for (const name of names) {
+      reconcile(name, [], undefined, { valueChanged: false, allowSettle: false })
     }
   }
 
@@ -1796,6 +1810,7 @@ export function install(rt) {
       store.passphrase = passphrase
       blocked = undefined
       fillSecrets(payload)
+      reconcilePendingSecrets()
       changed()
       if (rt.readOnly() === undefined) {
         for (const botId of new Set(groupTombstones.flatMap(entry => entry.bots))) {
@@ -1882,6 +1897,7 @@ export function install(rt) {
         throw error
       }
       store.passphrase = null
+      reconcilePendingSecrets()
       changed()
       await rt.save()
       return secretStoreStatus()
@@ -1921,9 +1937,20 @@ export function install(rt) {
           return { name: request.name, delivery: 'file', expiresAt, status: 'saved' }
         }
         const existing = secrets.get(request.name)
-        const groupPrivate = request.kind === 'replace'
-          ? existing?.groupPrivate === true
-          : request.roomId !== undefined || existing?.groupPrivate === true
+        if (request.kind === 'replace' && (existing === undefined || !canUse(existing, botId))) {
+          request.originKind ??= 'replace'
+          request.kind = existing ? 'allow' : 'fill'
+          await rt.save()
+          throw new Error(existing
+            ? `Access to ${request.name} changed while this card was open. Review the updated card before continuing.`
+            : `${request.name} was deleted while this card was open. Review the updated card before saving it.`)
+        }
+        if (typeof body.expectedKind === 'string' && body.expectedKind !== request.kind) {
+          throw new Error(`${request.name} changed while this card was open. Review the updated card before continuing.`)
+        }
+        const groupPrivate = existing !== undefined
+          ? existing.groupPrivate === true || (request.kind !== 'replace' && request.roomId !== undefined)
+          : request.roomId !== undefined
         const purpose = existing?.purpose || (groupPrivate || request.roomId !== undefined ? '' : request.purpose)
         const privacy = groupPrivate ? groupPrivacy(existing, botId) : {}
         const requestedBy = request.kind === 'replace'
@@ -1931,8 +1958,13 @@ export function install(rt) {
           : request.roomId !== undefined && existing?.groupPrivate !== true
             ? botId : existing?.requestedBy ?? botId
         let scope
-        if (existing === undefined) scope = request.kind === 'replace' ? (body.scope === 'all' ? 'all' : [botId]) : (body.scope === 'bot' ? [botId] : 'all')
-        else if (request.kind === 'fill') scope = body.scope === 'bot' ? [botId] : 'all'
+        if (existing === undefined) {
+          scope = request.kind === 'replace'
+            ? [botId]
+            : request.originKind === 'replace'
+              ? (body.scope === 'all' ? 'all' : [botId])
+              : (body.scope === 'bot' ? [botId] : 'all')
+        } else if (request.kind === 'fill') scope = body.scope === 'bot' ? [botId] : 'all'
         else scope = existing.scope === 'all' ? 'all' : [...new Set([...existing.scope, botId])]
         if (hasRefInput) {
           const { providerId, reference } = cleanReference(body.reference)
@@ -2569,6 +2601,7 @@ export function install(rt) {
         name,
         purpose: String(args.purpose ?? '').trim().slice(0, 300),
         kind,
+        ...(kind === 'replace' ? { originKind: 'replace' } : {}),
         ...(delivery !== 'vault' ? { delivery } : {}),
         status: 'pending',
         askedAt: now,

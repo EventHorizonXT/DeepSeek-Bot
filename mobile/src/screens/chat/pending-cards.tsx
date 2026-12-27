@@ -112,7 +112,7 @@ export function SecretBody({ secret, botName, call, p }: { secret: SecretRequest
   const save = () => {
     const next = value
     setValue('')
-    void send('secret-set', { value: next })
+    void send('secret-set', replace ? { value: next, expectedKind: 'replace' } : { value: next })
   }
   const cancel = () => {
     setValue('')

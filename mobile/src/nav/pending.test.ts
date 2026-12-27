@@ -16,7 +16,7 @@ import {
   questionsForChat,
   roomHasPending,
 } from './pending.ts'
-import { setLang } from '../ui/i18n.ts'
+import { setLang, t } from '../ui/i18n.ts'
 
 const baseTeam: TeamState = {
   revision: 1,
@@ -332,5 +332,22 @@ test('replace secret requests show update summary in both inbox and legacy fallb
     },
   })
   assert.equal(fromLegacy[0]?.summary, 'Asks to update the secret API_KEY')
+
+  setLang('zh')
+  const zhInbox = pendingItemsOf(inboxTeam([
+    { id: 'secret:s-rot', kind: 'secret', group: 'decide', ref: 's-rot', at: 10, botId: 'b1', text: 'API_KEY', need: 'replace' },
+  ]))
+  assert.equal(zhInbox[0]?.summary, '请求更新密钥 API_KEY')
+  const zhLegacy = pendingItemsOf({
+    ...baseTeam,
+    secretRequests: {
+      b1: [{ id: 's-rot', name: 'API_KEY', kind: 'replace', status: 'pending' }],
+    },
+  })
+  assert.equal(zhLegacy[0]?.summary, '请求更新密钥 API_KEY')
+  assert.equal(t('Update existing secret'), '更新已有密钥')
+  assert.equal(t('New value of {name}', { name: 'API_KEY' }), 'API_KEY 的新值')
+  assert.equal(t('Update'), '更新')
+  assert.equal(t('Updating…'), '正在更新…')
   setLang('system')
 })

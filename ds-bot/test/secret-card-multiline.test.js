@@ -336,7 +336,7 @@ test('SecretCard renders kind: replace clearly without echoing old value or show
   assert.equal(submitBtn().props.disabled, false)
   submitBtn().props.onClick()
   await tick()
-  assert.deepEqual(plain(saved), [{ requestId: 'req-rot', value: 'fresh-rotated-token' }])
+  assert.deepEqual(plain(saved), [{ requestId: 'req-rot', value: 'fresh-rotated-token', expectedKind: 'replace' }])
 
   // Cancel invokes secretCancel cleanly.
   const cancelBtn = findAll(tree, n => n.type === 'button' && textContent(n) === 'Cancel')[0]
@@ -392,7 +392,7 @@ test('SecretCard kind: replace defaults to 1Password reference prefill for exter
   assert.equal(submitBtn.props.disabled, false)
   submitBtn.props.onClick()
   await tick()
-  assert.deepEqual(plain(saved), [{ requestId: 'req-op-rot', reference: 'op://Prod/API/v2' }])
+  assert.deepEqual(plain(saved), [{ requestId: 'req-op-rot', reference: 'op://Prod/API/v2', expectedKind: 'replace' }])
 })
 
 test('DeepViewFields column rows do not collapse multiline secret field height via flex-basis:0', () => {

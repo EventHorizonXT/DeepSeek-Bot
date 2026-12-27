@@ -1892,6 +1892,101 @@ test('in-place rotation of an external 1Password secret with the same op:// refe
   assert.equal(after.secretRequests.b2[0].status, 'saved', 'sibling replace card must settle on in-place external ref rotation')
 })
 
+test('secret-set rejects stale kind: replace after out-of-band revoke or delete and preserves groupPrivate and narrow scope', async (t) => {
+  const bench = start()
+  t.after(bench.stop)
+  await bench.view()
+  const v1 = fresh()
+  const v2 = fresh()
+  const groupV1 = fresh()
+  const groupV2 = fresh()
+  const origReadOnly = rt.readOnly
+  const secretsFile = join(bench.home, 'secrets.json')
+  const writeDiskSecrets = (entries) => {
+    const tmp = `${secretsFile}.${process.pid}.test.tmp`
+    writeFileSync(tmp, JSON.stringify({ version: 1, secrets: entries }, null, 2), { mode: 0o600 })
+    renameSync(tmp, secretsFile)
+  }
+  const forceReloadNext = async (entries) => {
+    rt.readOnly = () => 'Another DS Bot window owns the team right now.'
+    await bench.call('secret-store', {})
+    writeDiskSecrets(entries)
+    rt.readOnly = origReadOnly
+  }
+
+  // (a) Out-of-band revoke: stale replace must reject, downgrade to allow, never overwrite, never re-grant.
+  assert.equal((await bench.call('secret-set', { name: 'TEAM_KEY', value: v1, scope: ['m1', 'b2'], purpose: 'Shared' })).ok, true)
+  await bench.tool('request_secret', { name: 'TEAM_KEY', purpose: 'Rotate team key', rotate: true }, 'b2')
+  const revokeReq = (await bench.view()).secretRequests.b2.find(r => r.name === 'TEAM_KEY' && r.status === 'pending')
+  assert.equal(revokeReq.kind, 'replace')
+
+  await forceReloadNext([{ name: 'TEAM_KEY', value: v1, purpose: 'Shared', scope: ['m1'], requestedBy: 'm1', createdAt: 1, updatedAt: 2 }])
+  const rejectedRevoke = await bench.call('secret-set', { requestId: revokeReq.id, value: v2 })
+  assert.equal(rejectedRevoke.ok, false)
+  assert.match(rejectedRevoke.error.message, /Review the updated card/i)
+  const afterRevoke = await bench.view()
+  assert.equal(afterRevoke.secretRequests.b2.find(r => r.id === revokeReq.id).kind, 'allow')
+  assert.equal(afterRevoke.secretRequests.b2.find(r => r.id === revokeReq.id).status, 'pending')
+  assert.deepEqual(afterRevoke.secrets.find(s => s.name === 'TEAM_KEY').scope, ['m1'])
+  assert.equal(rt.secretValue('TEAM_KEY'), v1)
+  assert.equal(rt.canUseSecret('TEAM_KEY', 'b2'), false)
+
+  // (b) Out-of-band delete of a group-origin replace request: reject, downgrade to fill, do not recreate;
+  // subsequent fill without scope preserves groupPrivate: true and [botId] scope (never 'all').
+  assert.equal((await bench.call('secret-set', { name: 'GROUP_ROT_KEY', value: groupV1, scope: ['b2'], purpose: '' })).ok, true)
+  await bench.tool('request_secret', { name: 'GROUP_ROT_KEY', purpose: 'Group rotate', rotate: true }, 'g-b2')
+  const groupReq = (await bench.view()).secretRequests.b2.find(r => r.name === 'GROUP_ROT_KEY' && r.status === 'pending')
+  assert.equal(groupReq.kind, 'replace')
+  assert.equal(groupReq.roomId, 'r1')
+
+  await forceReloadNext([{ name: 'TEAM_KEY', value: v1, purpose: 'Shared', scope: ['m1'], requestedBy: 'm1', createdAt: 1, updatedAt: 2 }])
+  const rejectedDelete = await bench.call('secret-set', { requestId: groupReq.id, value: groupV2, scope: 'all' })
+  assert.equal(rejectedDelete.ok, false)
+  assert.match(rejectedDelete.error.message, /Review the updated card/i)
+  const afterDelete = await bench.view()
+  const downgradedGroupReq = afterDelete.secretRequests.b2.find(r => r.id === groupReq.id)
+  assert.equal(downgradedGroupReq.kind, 'fill')
+  assert.equal(downgradedGroupReq.originKind, 'replace')
+  assert.equal(afterDelete.secrets.some(s => s.name === 'GROUP_ROT_KEY'), false)
+
+  // Legacy submit without expectedKind/scope after downgrade must keep groupPrivate: true and scope ['b2'].
+  const recreated = await bench.call('secret-set', { requestId: groupReq.id, value: groupV2 })
+  assert.equal(recreated.ok, true, JSON.stringify(recreated.error))
+  assert.deepEqual(recreated.value.scope, ['b2'])
+  assert.equal(JSON.parse(readFileSync(secretsFile, 'utf8')).secrets.find(s => s.name === 'GROUP_ROT_KEY').groupPrivate, true)
+  assert.equal((await bench.tool('list_secrets', {}, 'm1')).text.includes('GROUP_ROT_KEY'), false)
+
+  // (c) Concurrent delete -> reconcile('fill') -> stale replace submit:
+  // with expectedKind: 'replace' it rejects; without expectedKind/scope it preserves [botId] (not 'all').
+  const raceV1 = fresh()
+  const raceV2 = fresh()
+  assert.equal((await bench.call('secret-set', { name: 'RACE_KEY', value: raceV1, scope: ['b2'] })).ok, true)
+  await bench.tool('request_secret', { name: 'RACE_KEY', purpose: 'Rotate race', rotate: true }, 'b2')
+  const raceReq = (await bench.view()).secretRequests.b2.find(r => r.name === 'RACE_KEY' && r.status === 'pending')
+  assert.equal((await bench.call('secret-delete', { name: 'RACE_KEY' })).ok, true)
+  const staleExpected = await bench.call('secret-set', { requestId: raceReq.id, value: raceV2, expectedKind: 'replace' })
+  assert.equal(staleExpected.ok, false)
+  assert.match(staleExpected.error.message, /Review the updated card/i)
+  const legacyNarrow = await bench.call('secret-set', { requestId: raceReq.id, value: raceV2 })
+  assert.equal(legacyNarrow.ok, true, JSON.stringify(legacyNarrow.error))
+  assert.deepEqual(legacyNarrow.value.scope, ['b2'])
+
+  // (d) Concurrent delete -> recreate for m1 -> reconcile('allow') -> stale expectedKind: 'replace' rejects.
+  const otherV1 = fresh()
+  const otherV2 = fresh()
+  assert.equal((await bench.call('secret-set', { name: 'RACE_ALLOW', value: otherV1, scope: ['b2'] })).ok, true)
+  await bench.tool('request_secret', { name: 'RACE_ALLOW', purpose: 'Rotate race allow', rotate: true }, 'b2')
+  const allowRaceReq = (await bench.view()).secretRequests.b2.find(r => r.name === 'RACE_ALLOW' && r.status === 'pending')
+  assert.equal((await bench.call('secret-delete', { name: 'RACE_ALLOW' })).ok, true)
+  assert.equal((await bench.call('secret-set', { name: 'RACE_ALLOW', value: otherV1, scope: ['m1'] })).ok, true)
+  assert.equal((await bench.view()).secretRequests.b2.find(r => r.id === allowRaceReq.id).kind, 'allow')
+  const staleAllowSubmit = await bench.call('secret-set', { requestId: allowRaceReq.id, value: otherV2, expectedKind: 'replace' })
+  assert.equal(staleAllowSubmit.ok, false)
+  assert.match(staleAllowSubmit.error.message, /Review the updated card/i)
+  assert.equal(rt.secretValue('RACE_ALLOW'), otherV1)
+  assert.equal(rt.canUseSecret('RACE_ALLOW', 'b2'), false)
+})
+
 test('group list_secrets issues opaque refs usable in vault_shell while keeping names, purposes, and values masked', async (t) => {
   const bench = start()
   t.after(bench.stop)
