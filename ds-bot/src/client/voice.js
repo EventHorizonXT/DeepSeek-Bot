@@ -429,11 +429,15 @@ export function LiveVoicePod({
   }, [note])
 
   // Mount & drive the active LiveSession (cascade by default, or openai/gemini Realtime).
+  const cascadeAsrKey = engine === 'cascade' ? (voicePrefs.asrEngine ?? 'auto') : ''
+  const liveTransportKey = engine !== 'cascade' ? (voicePrefs.liveTransport ?? 'auto') : ''
   useEffect(() => {
     if (!engineResolved) {
       setPhase('connecting')
       return undefined
     }
+    setSetupCatalog(null)
+    setNote('')
     let live = true
     pttActiveRef.current = false
     setPttActive(false)
@@ -499,7 +503,7 @@ export function LiveVoicePod({
       if (sessionRef.current === session) sessionRef.current = null
       writeLevel(0)
     }
-  }, [sessionId, engine, engineResolved, inputMode, actions])
+  }, [sessionId, engine, engineResolved, inputMode, actions, cascadeAsrKey, liveTransportKey])
 
   const pttReadyRef = useRef(false)
   pttReadyRef.current = !(

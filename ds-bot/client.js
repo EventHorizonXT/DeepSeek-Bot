@@ -126147,11 +126147,15 @@ function LiveVoicePod({
     const timer3 = setTimeout(() => setNote(""), 4200);
     return () => clearTimeout(timer3);
   }, [note]);
+  const cascadeAsrKey = engine === "cascade" ? voicePrefs.asrEngine ?? "auto" : "";
+  const liveTransportKey = engine !== "cascade" ? voicePrefs.liveTransport ?? "auto" : "";
   (0, import_react134.useEffect)(() => {
     if (!engineResolved) {
       setPhase("connecting");
       return void 0;
     }
+    setSetupCatalog(null);
+    setNote("");
     let live2 = true;
     pttActiveRef.current = false;
     setPttActive(false);
@@ -126213,7 +126217,7 @@ function LiveVoicePod({
       if (sessionRef.current === session) sessionRef.current = null;
       writeLevel(0);
     };
-  }, [sessionId, engine, engineResolved, inputMode, actions]);
+  }, [sessionId, engine, engineResolved, inputMode, actions, cascadeAsrKey, liveTransportKey]);
   const pttReadyRef = (0, import_react134.useRef)(false);
   pttReadyRef.current = !(phase === "unsupported" || phase === "setup" || phase === "preparing" || phase === "connecting" || phase === "muted");
   const activatePtt = () => {

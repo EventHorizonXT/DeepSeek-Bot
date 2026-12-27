@@ -5443,3 +5443,206 @@ test('R7 regressions: Realtime notifyWorkEvent queues during in-flight bridge to
     globalThis.fetch = prevFetch
   }
 })
+
+test('LiveVoicePod restarts Cascade cleanly when asrEngine changes while open', async () => {
+  const { runInNewContext } = await import('node:vm')
+  const { fileURLToPath } = await import('node:url')
+  const { build } = await import('esbuild')
+  const { outputFiles } = await build({
+    stdin: {
+      contents: "export { LiveVoicePod } from './src/client/voice.js'",
+      resolveDir: fileURLToPath(new URL('..', import.meta.url)),
+    },
+    bundle: true,
+    format: 'cjs',
+    platform: 'browser',
+    write: false,
+    logLevel: 'silent',
+    external: ['react', 'react-dom', '@deepseek-ai/dsh-client-ui-primitives'],
+  })
+
+  const makeHarness = (catalogFor) => {
+    const hookSlots = []
+    const pendingEffects = []
+    let hookCursor = 0
+    const fakeReact = {
+      Fragment: Symbol('Fragment'),
+      createElement: (type, props, ...children) => ({ type, props: { ...props, children } }),
+      createContext: initial => ({ value: initial, Provider: ({ children }) => children }),
+      useContext: ctx => ctx.value,
+      useCallback: fn => fn,
+      useId: () => 'id',
+      useSyncExternalStore: (_sub, get) => get(),
+      useState(initial) {
+        const i = hookCursor++
+        if (hookSlots[i] === undefined) hookSlots[i] = { v: typeof initial === 'function' ? initial() : initial }
+        const slot = hookSlots[i]
+        return [slot.v, v => { slot.v = typeof v === 'function' ? v(slot.v) : v }]
+      },
+      useRef(initial) {
+        const i = hookCursor++
+        if (hookSlots[i] === undefined) hookSlots[i] = { current: initial }
+        return hookSlots[i]
+      },
+      useMemo: make => make(),
+      useEffect(fn, deps) {
+        const i = hookCursor++
+        const prev = hookSlots[i]
+        const changed = !prev?.fn || !deps || !prev.deps || deps.length !== prev.deps.length || deps.some((d, idx) => d !== prev.deps[idx])
+        hookSlots[i] = { deps, fn, cleanup: prev?.cleanup, pending: changed }
+        if (changed) pendingEffects.push(i)
+      },
+      useLayoutEffect(fn, deps) {
+        return fakeReact.useEffect(fn, deps)
+      },
+      cloneElement: (el, props, ...children) => ({ ...el, props: { ...el.props, ...props, children } }),
+      isValidElement: el => el !== null && typeof el === 'object',
+    }
+
+    const streams = []
+    const audioContexts = []
+    class FakeLiveAudioContext {
+      constructor() {
+        this.sampleRate = 16000
+        this.destination = {}
+        this.closed = false
+        audioContexts.push(this)
+      }
+      createMediaStreamSource() { return { connect() {}, disconnect() {} } }
+      createGain() { return { gain: { value: 0 }, connect() {}, disconnect() {} } }
+      createScriptProcessor() { return { connect() {}, disconnect() {}, onaudioprocess: null } }
+      close() { this.closed = true; return Promise.resolve() }
+    }
+
+    const vmMod = { exports: {} }
+    runInNewContext(outputFiles[0].text, {
+      module: vmMod,
+      exports: vmMod.exports,
+      Promise,
+      AbortController,
+      AbortSignal,
+      setTimeout,
+      clearTimeout,
+      queueMicrotask,
+      performance,
+      navigator: {
+        mediaDevices: {
+          getUserMedia: async () => {
+            const track = { enabled: true, stopped: false, stop() { this.stopped = true } }
+            const stream = { track, getTracks: () => [track], getAudioTracks: () => [track] }
+            streams.push(stream)
+            return stream
+          },
+        },
+      },
+      window: {
+        location: { protocol: 'http:', host: '127.0.0.1:4123', origin: 'http://127.0.0.1:4123' },
+        addEventListener() {},
+        removeEventListener() {},
+      },
+      AudioContext: FakeLiveAudioContext,
+      requestAnimationFrame: () => 1,
+      cancelAnimationFrame() {},
+      require: name => (name === 'react'
+        ? fakeReact
+        : name === 'react-dom'
+          ? { createPortal: node => node, flushSync: fn => fn() }
+          : { MarkdownText: () => null, writeClipboard: async () => {} }),
+    })
+
+    const flushEffects = () => {
+      while (pendingEffects.length > 0) {
+        const i = pendingEffects.shift()
+        const slot = hookSlots[i]
+        if (!slot?.pending) continue
+        slot.pending = false
+        slot.cleanup?.()
+        const cleanup = slot.fn()
+        slot.cleanup = typeof cleanup === 'function' ? cleanup : null
+      }
+    }
+
+    const catalogCalls = []
+    const speechRemote = {
+      catalog: async () => {
+        catalogCalls.push(1)
+        return { ok: true, value: catalogFor() }
+      },
+    }
+    const actions = {
+      transcribeVoice: async () => 'ok',
+      voiceStatus: async () => ({ asr: { openai: { configured: true } } }),
+      speech: () => speechRemote,
+    }
+    const render = (voice) => {
+      hookCursor = 0
+      const tree = vmMod.exports.LiveVoicePod({
+        sessionId: 'b1',
+        open: true,
+        roster: { prefs: { voice } },
+        actions,
+      })
+      flushEffects()
+      return tree
+    }
+    const unmount = () => {
+      for (const slot of hookSlots) {
+        if (typeof slot?.cleanup === 'function') slot.cleanup()
+        if (slot && typeof slot === 'object') slot.cleanup = null
+      }
+    }
+    return { render, unmount, streams, audioContexts, catalogCalls }
+  }
+
+  const readyCatalog = () => ({
+    selection: { mode: 'explicit', providerId: 'sensevoice-local', language: 'zh' },
+    providers: [
+      { id: 'sensevoice-local', preparation: { phase: 'ready' } },
+      { id: 'deepseek-asr' },
+    ],
+  })
+
+  // OpenAI -> Local -> Auto: every ASR key change must dispose the old mic/audio graph
+  // and start a fresh Cascade session instead of keeping the latched recognizer mode.
+  const rotating = makeHarness(readyCatalog)
+  rotating.render({ asrEngine: 'openai' })
+  await tick()
+  assert.equal(rotating.streams.length, 1, 'initial OpenAI Cascade session must open the microphone')
+  assert.equal(rotating.catalogCalls.length, 0, 'OpenAI ASR must not probe the plugin speech catalog')
+
+  rotating.render({ asrEngine: 'local' })
+  await tick()
+  assert.equal(rotating.streams.length, 2, 'switching OpenAI -> Local must restart Cascade')
+  assert.equal(rotating.catalogCalls.length, 1, 'restarted Local Cascade session must resolve the speech catalog')
+  assert.equal(rotating.streams[0].track.stopped, true, 'old OpenAI microphone track must be stopped')
+  assert.equal(rotating.audioContexts[0].closed, true, 'old OpenAI audio context must be closed')
+  assert.equal(rotating.streams[1].track.stopped, false, 'new Local microphone track must stay live')
+
+  rotating.render({ asrEngine: 'auto' })
+  await tick()
+  assert.equal(rotating.streams.length, 3, 'switching Local -> Auto must restart Cascade again')
+  assert.equal(rotating.catalogCalls.length, 2, 'restarted Auto Cascade session must re-resolve the speech catalog')
+  assert.deepEqual(rotating.streams.map(s => s.track.stopped), [true, true, false], 'only the newest microphone track may remain open')
+  rotating.unmount()
+  assert.deepEqual(rotating.streams.map(s => s.track.stopped), [true, true, true], 'unmount must not leak the newest microphone track')
+
+  // Setup -> OpenAI: a wedged local-model setup state must be replaced by a fresh OpenAI
+  // session when the user switches engines from the pod's Voice settings shortcut.
+  const unpreparedCatalog = () => ({
+    selection: { mode: 'explicit', providerId: 'sensevoice-local', language: 'zh' },
+    providers: [{ id: 'sensevoice-local', preparation: { phase: 'unprepared' } }],
+  })
+  const recovering = makeHarness(unpreparedCatalog)
+  recovering.render({ asrEngine: 'local' })
+  await tick()
+  assert.equal(recovering.catalogCalls.length, 1)
+  assert.equal(recovering.streams.length, 0, 'unprepared Local ASR must stop at setup before opening the microphone')
+
+  recovering.render({ asrEngine: 'openai' })
+  await tick()
+  assert.equal(recovering.catalogCalls.length, 1, 'switching setup -> OpenAI must not restart the stale speech catalog path')
+  assert.equal(recovering.streams.length, 1, 'switching setup -> OpenAI must start a fresh OpenAI Cascade session')
+  assert.equal(recovering.streams[0].track.stopped, false)
+  recovering.unmount()
+  assert.equal(recovering.streams[0].track.stopped, true, 'unmount must dispose the recovered OpenAI microphone track')
+})
