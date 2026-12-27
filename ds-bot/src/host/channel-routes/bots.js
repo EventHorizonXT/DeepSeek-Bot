@@ -10,6 +10,7 @@ export function botRoutes(rt, ch) {
           role: body.role,
           color: body.color,
           instructions: body.instructions,
+          duty: body.duty,
           brief: body.brief,
           avatar: body.avatar,
           model: body.model,
