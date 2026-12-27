@@ -72055,9 +72055,9 @@ function PendingView({ sessionId, view, actions, inline, bare: bare3 = false }) 
 }
 var viewCells = /* @__PURE__ */ new Map();
 function useCardWait({ sessionId, turn, viewId, baseRevision, done, actions }) {
-  const ranHere = (0, import_react47.useRef)(false);
+  const ranHere = (0, import_react49.useRef)(false);
   const key = viewId === void 0 || turn === void 0 ? void 0 : JSON.stringify([sessionId, turn, viewId]);
-  (0, import_react47.useEffect)(() => {
+  (0, import_react49.useEffect)(() => {
     if (key === void 0) return void 0;
     const cells = viewCells.get(key) ?? /* @__PURE__ */ new Set();
     viewCells.set(key, cells.add(ranHere));
@@ -72070,8 +72070,8 @@ function useCardWait({ sessionId, turn, viewId, baseRevision, done, actions }) {
   const isUpdate = baseRevision !== void 0 || first !== ranHere;
   if (!done) ranHere.current = true;
   const isAsking = done && ranHere.current && viewId !== void 0;
-  const [isKnown, setKnown] = (0, import_react47.useState)(false);
-  (0, import_react47.useEffect)(() => {
+  const [isKnown, setKnown] = (0, import_react49.useState)(false);
+  (0, import_react49.useEffect)(() => {
     if (!isAsking) return void 0;
     let isGone = false;
     void Promise.resolve(actions?.refreshCards?.()).catch(() => {
