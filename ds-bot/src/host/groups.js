@@ -1072,9 +1072,13 @@ export function install(rt) {
       pending.tentative = false
     }
   }
-  const sessionSnapshotHasUntrustedEvent = (sessionId, turn) => {
+  const hasReadableEvents = candidate => candidate !== null
+    && typeof candidate === 'object'
+    && (typeof candidate.snapshotEvents === 'function'
+      || (Number.isInteger(candidate.seq) && typeof candidate.eventAt === 'function'))
+  const sessionSnapshotHasUntrustedEvent = (sessionId, turn, sessionOverride) => {
     if (typeof sessionId !== 'string' || sessionId === '') return false
-    const session = liveSessionOf(sessionId)
+    const session = hasReadableEvents(sessionOverride) ? sessionOverride : liveSessionOf(sessionId)
     if (!session || typeof session !== 'object') return false
     const useSeqCursor = Number.isInteger(session.seq) && session.seq > 0
       && typeof session.eventAt === 'function'
@@ -10379,10 +10383,12 @@ export function install(rt) {
               }
             } else if (pending.tentative === true
               && Number.isInteger(msgTurn)
-              && pending.consumingTurn === msgTurn) {
+              && pending.consumingTurn === msgTurn
+              && !sessionSnapshotHasUntrustedEvent(sid, msgTurn, session)) {
               // Order 2 (`turn/start(T)` -> clean trigger `user/message(turn: T)` before any
-              // assistant output/tool call/room post/non-clean input): this turn was opened by
-              // a verified clean trigger to `sid`, so clear tentative taint and mark Turn T clean.
+              // assistant output/tool call/room post/non-clean input): also verify the session
+              // snapshot so an un-flagged pre-turn non-clean message after an abnormal exit
+              // without `turn/end` cannot be bypassed by a clean steer.
               taintedSessionTurns.get(sid)?.delete(msgTurn)
               recordWatchResetFloor(sid, pending)
               sessionUntrustedContext.delete(sid)
@@ -10391,7 +10397,7 @@ export function install(rt) {
           } else if (Number.isInteger(msgTurn)
             && taintedSessionTurns.get(sid)?.has(msgTurn) !== true
             && sessionCleanObservedTurns.get(sid)?.has(msgTurn) !== true
-            && !sessionSnapshotHasUntrustedEvent(sid, msgTurn)) {
+            && !sessionSnapshotHasUntrustedEvent(sid, msgTurn, session)) {
             // Post-restart Order 2 (`turn/start(T)` ran before clean `user/message(turn: T)`):
             // now that the opening clean trigger is in the snapshot and no unconsumed pre-turn
             // Watch or earlier non-clean step precedes it, cache Turn T as clean so long >4096

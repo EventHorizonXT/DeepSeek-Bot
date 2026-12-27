@@ -1433,6 +1433,7 @@ export function install(rt) {
           return false
         }
         if (!entry.keepAnswers) {
+          const hadEarlierStep = turnSteps.length > 0
           if (pendingUsers.length > 0) {
             turnSteps.push({
               answers,
@@ -1444,16 +1445,30 @@ export function install(rt) {
             pendingUsers = []
           }
           answers = []
-          if (line !== undefined) {
-            if (turnSteps.length > 0) {
-              turnSteps[turnSteps.length - 1].users.push({ external: false, keepAnswers: false, line, botLine: entry.who !== 'user' })
-            } else if (entry.who !== 'user') {
-              pendingTail.push(line)
-              if (pendingTail.length >= maxLookback) {
-                yield* markExternal(pendingTail)
-                pendingTail = []
-                if (atOrBeforeSince) return true
+          if (entry.who !== 'user') {
+            if (hadEarlierStep) {
+              turnSteps.push({
+                answers: [],
+                users: line !== undefined ? [{ external: false, keepAnswers: false, line, botLine: true }] : [],
+                keepAnswers: false,
+                external: false,
+                relayOpener: true,
+              })
+            } else if (line !== undefined) {
+              if (turnSteps.length > 0) {
+                turnSteps[turnSteps.length - 1].users.push({ external: false, keepAnswers: false, line, botLine: true })
+              } else {
+                pendingTail.push(line)
+                if (pendingTail.length >= maxLookback) {
+                  yield* markExternal(pendingTail)
+                  pendingTail = []
+                  if (atOrBeforeSince) return true
+                }
               }
+            }
+          } else if (line !== undefined) {
+            if (turnSteps.length > 0) {
+              turnSteps[turnSteps.length - 1].users.push({ external: false, keepAnswers: false, line, botLine: false })
             } else {
               yield line
               if (atOrBeforeSince && !hasBuffered()) return true
@@ -1568,7 +1583,17 @@ export function install(rt) {
     }
     const failClosed = lookbackExceeded || (scan.capped === true && scan.complete !== true)
     if (!explicitTurns && unseenEntries.length > 0) {
-      explicitTurns = failClosed
+      let seenAnswer = false
+      let legacyUserTurns = 0
+      for (const item of unseenEntries) {
+        if (item.entry.answer) {
+          seenAnswer = true
+        } else if (item.entry.who === 'user' && item.entry.keepAnswers && seenAnswer) {
+          legacyUserTurns += 1
+          seenAnswer = false
+        }
+      }
+      explicitTurns = failClosed && legacyUserTurns < 2
       turnPhase = 'in-turn'
       const buffered = unseenEntries
       unseenEntries = []

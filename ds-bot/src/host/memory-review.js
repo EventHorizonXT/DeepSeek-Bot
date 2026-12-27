@@ -324,9 +324,12 @@ export function installReview(rt, memory) {
           // Skipped non-external message (`role: 'goal'`, `handoff: true`, `[Group chat...`)
           // inside an explicit turn or its pre-turn inbox: preserve any newer coalesced
           // `pendingUsers` + their answers in `turnSteps` before dropping only answers
-          // directly belonging to this skipped message, and attach any non-empty skipped
-          // line to the buffered turn/tail so descending `seq` order and forward taint
-          // propagation stay intact.
+          // directly belonging to this skipped message. When an earlier step already ran
+          // (`hadEarlierStep`, e.g. intermediate assistant reply before a mid-turn Owner
+          // steer), mark the skipped bot opener with `relayOpener: true` (even if `text === ''`)
+          // so `hasVerifiedTurnOpener()` stays false across `turn/end` until the initiating
+          // turn behind it resolves trust.
+          const hadEarlierStep = turnSteps.length > 0
           if (pendingUsers.length > 0) {
             turnSteps.push({
               answers,
@@ -338,12 +341,28 @@ export function installReview(rt, memory) {
             pendingUsers = []
           }
           answers = []
-          if (entry.text !== '') {
-            const skippedLine = { text: entry.who === 'user' ? `User: ${entry.text}` : entry.text, time: event.time, seq: event.seq, who: entry.who, trust }
+          const skippedLine = entry.text !== ''
+            ? { text: entry.who === 'user' ? `User: ${entry.text}` : entry.text, time: event.time, seq: event.seq, who: entry.who, trust }
+            : undefined
+          if (entry.who !== 'user') {
+            if (hadEarlierStep) {
+              turnSteps.push({
+                answers: [],
+                users: skippedLine !== undefined ? [{ trust, keepAnswers: false, line: skippedLine, botLine: true }] : [],
+                keepAnswers: false,
+                external: false,
+                relayOpener: true,
+              })
+            } else if (skippedLine !== undefined) {
+              if (turnSteps.length > 0) {
+                turnSteps[turnSteps.length - 1].users.push({ trust, keepAnswers: false, line: skippedLine, botLine: true })
+              } else {
+                pendingTail.push(skippedLine)
+              }
+            }
+          } else if (skippedLine !== undefined) {
             if (turnSteps.length > 0) {
-              turnSteps[turnSteps.length - 1].users.push({ trust, keepAnswers: false, line: skippedLine, botLine: entry.who !== 'user' })
-            } else if (entry.who !== 'user') {
-              pendingTail.push(skippedLine)
+              turnSteps[turnSteps.length - 1].users.push({ trust, keepAnswers: false, line: skippedLine, botLine: false })
             } else {
               yield skippedLine
             }
@@ -449,10 +468,21 @@ export function installReview(rt, memory) {
     const truncated = scan.capped === true && scan.complete !== true
     if (!explicitTurns && unseenEntries.length > 0) {
       // Zero `turn/start` or `turn/end` markers appeared in the entire scan: if we reached the
-      // true beginning (`!truncated`), replay in legacy turnless mode so separate legacy turns
-      // stay independent; if truncated before proving there is no enclosing `turn/start`, fail
-      // closed by replaying as one unclosed turn.
-      explicitTurns = truncated
+      // true beginning (`!truncated`) OR observed multiple complete legacy user->assistant turns
+      // with zero turn markers, replay in legacy turnless mode so completed clean legacy turns
+      // stay independent while only the truncated oldest boundary fails closed; otherwise fail
+      // closed as one unclosed explicit turn.
+      let seenAnswer = false
+      let legacyUserTurns = 0
+      for (const item of unseenEntries) {
+        if (item.entry.answer) {
+          seenAnswer = true
+        } else if (item.entry.who === 'user' && item.entry.keepAnswers && seenAnswer) {
+          legacyUserTurns += 1
+          seenAnswer = false
+        }
+      }
+      explicitTurns = truncated && legacyUserTurns < 2
       turnPhase = 'in-turn'
       const buffered = unseenEntries
       unseenEntries = []
@@ -627,8 +657,9 @@ export function installReview(rt, memory) {
       const line = reachable ? (rt.projectRoomLine?.(rt.roomOf(room.id) ?? room, entry) ?? entry) : undefined
       if (isEventEntry(entry) || entry.trust === 'external' || entry.trust === 'external_untrusted') {
         if (entry.trust === 'internal' && entry.botId === undefined && entry.via === undefined && entry.imOrigin === undefined) {
-          externalTurn = false
-          if (line !== undefined) log.push(line)
+          // Automated Watch events — even `trust: 'internal'` — never clear an existing
+          // `externalTurn` (only a verified direct owner post resets `externalTurn`).
+          if (!externalTurn && line !== undefined) log.push(line)
         } else {
           externalTurn = true
         }

@@ -2193,16 +2193,21 @@ test('DM transcriptLines & groupBatch preserve taint across keepAnswers:false bo
     { seq: 27, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'DM_INTERNAL_RECOVERY_REPLY' }] } } },
     { seq: 28, type: 'turn/end', data: { turn: 6, reason: { kind: 'completed' } } },
   ]
-  // 2) Group review: independent internal Watch after an external Watch resets externalTurn in groupBatch.
+  // 2) Group review: an automated internal Watch does NOT reset an active `externalTurn`;
+  //    only a verified direct owner post resets `externalTurn`, after which an internal Watch
+  //    and its reply enter groupBatch cleanly.
   const roomWithInternal = {
     ...TEAM.rooms.r1,
-    seq: 5,
+    seq: 8,
     log: [
       { who: 'User', text: 'Owner group baseline', seq: 1 },
       { who: 'Webhook', eventSource: true, trust: 'external_untrusted', text: 'GROUP_EXT_WATCH_PAYLOAD', seq: 2 },
       { who: 'Chief', botId: 'b3', text: 'GROUP_EXT_WATCH_TAINTED_REPLY', seq: 3 },
-      { who: 'Watchdog', eventSource: true, trust: 'internal', text: 'GROUP_INTERNAL_WATCH_RECOVERY', seq: 4 },
-      { who: 'Chief', botId: 'b3', text: 'GROUP_INTERNAL_WATCH_CLEAN_REPLY', seq: 5 },
+      { who: 'Watchdog', eventSource: true, trust: 'internal', text: 'GROUP_INTERNAL_WATCH_UNDER_EXT', seq: 4 },
+      { who: 'Chief', botId: 'b3', text: 'GROUP_EXT_FOLLOWUP_REPLY', seq: 5 },
+      { who: 'User', text: 'Owner group reset', seq: 6 },
+      { who: 'Watchdog', eventSource: true, trust: 'internal', text: 'GROUP_INTERNAL_WATCH_AFTER_OWNER', seq: 7 },
+      { who: 'Chief', botId: 'b3', text: 'GROUP_INTERNAL_WATCH_CLEAN_REPLY', seq: 8 },
     ],
   }
   const { ctx, call, requests, stop } = start({
@@ -2230,10 +2235,12 @@ test('DM transcriptLines & groupBatch preserve taint across keepAnswers:false bo
   await idleReview(ctx, call, 'g3')
   assert.equal(requests.length, 2, 'group review runs for r1')
   const groupPrompt = requests[1].messages[0].content[0].text
-  assert.match(groupPrompt, /GROUP_INTERNAL_WATCH_RECOVERY/, 'independent internal Watch resets externalTurn in groupBatch')
-  assert.match(groupPrompt, /GROUP_INTERNAL_WATCH_CLEAN_REPLY/, 'reply to independent internal Watch enters groupBatch')
+  assert.match(groupPrompt, /GROUP_INTERNAL_WATCH_AFTER_OWNER/, 'internal Watch after verified owner reset enters groupBatch')
+  assert.match(groupPrompt, /GROUP_INTERNAL_WATCH_CLEAN_REPLY/, 'reply to internal Watch after verified owner reset enters groupBatch')
   assert.doesNotMatch(groupPrompt, /GROUP_EXT_WATCH_PAYLOAD/)
   assert.doesNotMatch(groupPrompt, /GROUP_EXT_WATCH_TAINTED_REPLY/)
+  assert.doesNotMatch(groupPrompt, /GROUP_INTERNAL_WATCH_UNDER_EXT/, 'internal Watch must NOT reset active externalTurn')
+  assert.doesNotMatch(groupPrompt, /GROUP_EXT_FOLLOWUP_REPLY/, 'Bot reply after internal Watch under active externalTurn stays excluded')
 })
 
 test('groups provenance: clean DM postToRoom, clean lateRoomReply race, replay flags, windowed baseSeq, 3-state owner reset, long live turn, and unclosed turns', async (t) => {
@@ -3660,11 +3667,11 @@ test('R12: snapshot mid-turn steer in seeking/earlier stays tainted, clean compl
   assert.equal(bySeq.get(21)?.external, undefined, 'partLines: Turn 5 mid-turn relay inside owner turn stays clean')
   assert.equal(bySeq.get(22)?.external, undefined, 'partLines: Turn 5 clean owner reply stays clean')
 
-  // Bounded `since: 4` (right at `turn/end(1)` between Turn 1 Watch and Turn 2 relay + steer,
-  // with `maxSeq: 10` stopping after Turn 2): scanner MUST NOT stop at `turn/end(1)` and MUST
+  // Bounded `sinceSeq: 4` (right at `turn/end(1)` between Turn 1 Watch and Turn 2 relay + steer,
+  // with `throughSeq: 10` stopping after Turn 2): scanner MUST NOT stop at `turn/end(1)` and MUST
   // read Turn 1's Watch to taint Turn 2's relay & replies!
   const sinceTracked = []
-  for await (const line of rt.partLines('b3', AbortSignal.timeout(5_000), { pages: 10, maxSeq: 10, since: 4, trackExternal: true })) {
+  for await (const line of rt.partLines('b3', AbortSignal.timeout(5_000), { pages: 10, throughSeq: 10, sinceSeq: 4, trackExternal: true })) {
     sinceTracked.push(line)
   }
   const sinceBySeq = new Map(sinceTracked.map(line => [line.seq, line]))
@@ -4416,4 +4423,154 @@ test('PR4707-R17: live scheduled group reminders preserve schedule:true across f
   assert.equal(bySeq.get(12)?.external, true, 'partLines: reply to trust=internal+imOrigin event must be marked external')
   assert.equal(bySeq.get(15)?.external, undefined, 'partLines: clean owner turn stays clean')
   assert.equal(bySeq.get(16)?.external, undefined, 'partLines: clean owner reply stays clean')
+})
+
+test('PR4707-R18: groupBatch internal Watch never clears IM externalTurn, skipped bot opener with mid-turn steer stays tainted, abnormal-exit Order-2 checks snapshot, and legacy turnless sinceSeq does not falsely fail-closed', async (t) => {
+  const cleanRoom = {
+    ...TEAM.rooms.r1,
+    sessions: { b2: 'g2', b3: 'g3' },
+    seq: 14,
+    log: [
+      { who: 'User', text: 'R18 owner baseline', seq: 1 },
+      { who: 'User', via: 'im:telegram:1', text: 'R18_IM_ATTACKER_MSG', seq: 10 },
+      { who: 'Watchdog', eventSource: true, trust: 'internal', text: 'R18_INTERNAL_WATCH_BETWEEN_IM_AND_REPLY', seq: 11 },
+      { who: 'Coder', botId: 'b3', text: 'R18_IM_BOT_REPLY_MUST_STAY_EXCLUDED', seq: 12 },
+      { who: 'User', text: 'R18 verified owner reset', seq: 13 },
+      { who: 'Watchdog', eventSource: true, trust: 'internal', text: 'R18_INTERNAL_WATCH_AFTER_OWNER_OK', seq: 14 },
+    ],
+  }
+  // Build 250 legacy turnless clean pairs (seq 1..500) + clean turn seq 501..502 on `b2`,
+  // and a truncated unclosed single-steered turn (>205 tools, zero turn markers in window) on `m1`.
+  const legacyTurnlessEvents = []
+  for (let i = 0; i < 250; i += 1) {
+    const uSeq = i * 2 + 1
+    const aSeq = i * 2 + 2
+    legacyTurnlessEvents.push({ event: { seq: uSeq, type: 'user/message', data: { source: { kind: 'user' }, content: [{ type: 'text', text: `Legacy prompt ${i}` }] } } })
+    legacyTurnlessEvents.push({ event: { seq: aSeq, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: `Legacy reply ${i}` }] } } } })
+  }
+  legacyTurnlessEvents.push(
+    { event: { seq: 501, type: 'user/message', data: { source: { kind: 'user' }, content: [{ type: 'text', text: 'R18_LEGACY_NEW_OWNER_PROMPT' }] } } },
+    { event: { seq: 502, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'R18_LEGACY_NEW_CLEAN_REPLY' }] } } } },
+  )
+  const truncatedUnclosedEvents = [
+    { event: { seq: 1, type: 'turn/start', data: { turn: 1 } } },
+    { event: { seq: 2, type: 'user/message', data: { source: { kind: 'bot', form: 'event', role: 'event', trust: 'external_untrusted' }, content: [{ type: 'text', text: 'R18_DEEP_UNCLOSED_WATCH' }] } } },
+  ]
+  for (let s = 3; s <= 212; s += 1) {
+    truncatedUnclosedEvents.push({ event: { seq: s, type: 'tool/call', data: { name: 'read_file' } } })
+  }
+  truncatedUnclosedEvents.push(
+    { event: { seq: 213, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'R18_DEEP_UNCLOSED_A1' }] } } } },
+    { event: { seq: 214, type: 'user/message', data: { source: { kind: 'user' }, content: [{ type: 'text', text: 'R18_DEEP_UNCLOSED_STEER' }] } } },
+    { event: { seq: 215, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'R18_DEEP_UNCLOSED_A2' }] } } } },
+  )
+  const history = {
+    // `b3`: Turn 1 external Watch -> turn/end(1) -> Turn 2 opens with skipped `!keepAnswers` bot
+    // opener (`role: 'goal'`, `text: ''`) -> intermediate `A1` -> mid-turn Owner steer -> `A2` -> turn/end(2).
+    b3: [
+      { event: { seq: 1, type: 'turn/start', data: { turn: 1 } } },
+      { event: { seq: 2, type: 'user/message', data: { source: { kind: 'bot', form: 'event', role: 'event', trust: 'external_untrusted' }, content: [{ type: 'text', text: 'R18_SKIPPED_OPENER_WATCH_T1' }] } } },
+      { event: { seq: 3, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'R18_SKIPPED_OPENER_T1_REPLY' }] } } } },
+      { event: { seq: 4, type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } } },
+      { event: { seq: 5, type: 'turn/start', data: { turn: 2 } } },
+      { event: { seq: 6, type: 'user/message', data: { source: { kind: 'bot', role: 'goal' }, content: [{ type: 'text', text: 'Goal opener skipped to empty text' }] } } },
+      { event: { seq: 7, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'R18_SKIPPED_OPENER_STEP1' }] } } } },
+      { event: { seq: 8, type: 'user/message', data: { source: { kind: 'user' }, content: [{ type: 'text', text: 'R18 owner mid-turn steer after skipped opener' }] } } },
+      { event: { seq: 9, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'R18_SKIPPED_OPENER_STEP2_REPLY' }] } } } },
+      { event: { seq: 10, type: 'turn/end', data: { turn: 2, reason: { kind: 'completed' } } } },
+    ],
+    b2: legacyTurnlessEvents,
+    m1: truncatedUnclosedEvents,
+  }
+  const { ctx, rt, call, requests, stop } = start({
+    rooms: { r1: cleanRoom },
+    history,
+    replies: [JSON.stringify({ changes: [] }), JSON.stringify({ changes: [] })],
+    config: { memoryReviewDelayMs: 0 },
+  })
+  t.after(stop)
+
+  const emitSessionEvent = (session, event) => {
+    for (const listener of [...(ctx.listeners.get('session/event') ?? [])]) {
+      listener(session, event)
+    }
+  }
+  ctx.sessions.flush = async () => {}
+
+  await call('state', {})
+  rt.ledger.open('group-r1')
+  rt.ledger.append('group-r1', { event: 'anchor', from: 1 })
+  await rt.ledger.written?.('group-r1')
+  const room = rt.roomOf('r1')
+  const chief = rt.botOf('b3')
+
+  // 1) P1 (`groupBatch`): internal Watch between external IM user (seq 10) and Bot reply (seq 12)
+  //    MUST NOT clear `externalTurn`, while an internal Watch AFTER verified owner reset (seq 13->14) stays included!
+  await idleReview(ctx, call, 'g3')
+  assert.equal(requests.length, 1, 'group memory review runs for r1')
+  const groupPrompt = requests[0].messages[0].content[0].text
+  assert.match(groupPrompt, /R18 owner baseline/)
+  assert.match(groupPrompt, /R18 verified owner reset/)
+  assert.match(groupPrompt, /R18_INTERNAL_WATCH_AFTER_OWNER_OK/)
+  assert.doesNotMatch(groupPrompt, /R18_IM_ATTACKER_MSG/)
+  assert.doesNotMatch(groupPrompt, /R18_INTERNAL_WATCH_BETWEEN_IM_AND_REPLY/, 'internal Watch under active IM externalTurn must not be admitted')
+  assert.doesNotMatch(groupPrompt, /R18_IM_BOT_REPLY_MUST_STAY_EXCLUDED/, 'Bot reply to IM user after internal Watch must stay excluded from group memory review')
+
+  // 2) P2 #1 (`memory-review.js` & `parts.js`): skipped `!keepAnswers` bot opener (`text: ''`) +
+  //    intermediate `A1` + mid-turn Owner steer + `A2` after external Watch Turn 1 MUST NOT flush clean!
+  await idleReview(ctx, call, 'b3')
+  assert.equal(requests.length, 2, 'DM memory review runs for b3')
+  const dmPrompt = requests[1].messages[0].content[0].text
+  assert.match(dmPrompt, /R18 owner mid-turn steer after skipped opener/)
+  assert.doesNotMatch(dmPrompt, /R18_SKIPPED_OPENER_STEP2_REPLY/, 'memory-review must taint Step-2 reply of skipped-opener turn after external Turn 1')
+
+  const b3Tracked = []
+  for await (const line of rt.partLines('b3', AbortSignal.timeout(5_000), { pages: 10, trackExternal: true })) {
+    b3Tracked.push(line)
+  }
+  const b3BySeq = new Map(b3Tracked.map(line => [line.seq, line]))
+  assert.equal(b3BySeq.get(8)?.external, undefined, 'partLines: verified owner mid-turn steer stays owner')
+  assert.equal(b3BySeq.get(9)?.external, true, 'partLines: Step-2 reply of skipped-opener turn inherits external taint from Turn 1')
+
+  // 3) P2 #2 (Helium `groups.js:10380`): abnormal exit of Turn 1 without `turn/end(1)` ->
+  //    turnless non-clean `subagent` message -> `turn/start(2)` sets `tentative: true` ->
+  //    Order-2 clean steer `user/message(turn: 2)` MUST check snapshot and stay tainted!
+  const abnormalEvents = []
+  const liveG3 = { id: 'g3', snapshotEvents: () => abnormalEvents }
+  const pushAndEmit = (ev) => {
+    abnormalEvents.push(ev)
+    emitSessionEvent(liveG3, ev)
+  }
+  pushAndEmit({ seq: 1, type: 'turn/start', data: { turn: 1 } })
+  pushAndEmit({ seq: 2, type: 'user/message', data: { turn: 1, source: { kind: 'bot', form: 'event', role: 'event', trust: 'external_untrusted' }, content: [{ type: 'text', text: 'R18_ABNORMAL_WATCH' }] } })
+  pushAndEmit({ seq: 3, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'T1 partial output' }] } } })
+  // No `turn/end(1)`! Turnless non-clean `subagent` message arrives in gap before Turn 2:
+  pushAndEmit({ seq: 4, type: 'user/message', data: { source: { kind: 'subagent' }, content: [{ type: 'text', text: 'Turnless background continuation' }] } })
+  pushAndEmit({ seq: 5, type: 'turn/start', data: { turn: 2 } })
+  pushAndEmit({ seq: 6, type: 'user/message', data: { turn: 2, source: { kind: 'bot', role: 'room', userOriginated: true }, content: [{ type: 'text', text: 'Order-2 TTFT clean steer' }] } })
+  await rt.postToRoom(room, chief, 'R18_ABNORMAL_ORDER2_SNAPSHOT_GUARD_POST', { callerSessionId: 'g3', route: { kind: 'visible' } })
+  assert.equal(
+    room.log.find(line => line.text?.includes('R18_ABNORMAL_ORDER2_SNAPSHOT_GUARD_POST'))?.trust,
+    'external_untrusted',
+    'Order-2 clean steer after abnormal exit + turnless pre-turn non-clean message must verify snapshot and stay tainted',
+  )
+
+  // 4) P2 #3 (Neon `parts.js:1298`): legacy turnless session with >200 historical events at/before
+  //    `sinceSeq: 500` MUST keep clean reply `seq 502` untainted, while a genuinely truncated
+  //    unclosed Watch turn with >200 tool calls MUST STILL fail closed!
+  const legacyTracked = []
+  for await (const line of rt.partLines('b2', AbortSignal.timeout(5_000), { pages: 50, trackExternal: true, sinceSeq: 500, lookbackEvents: 200 })) {
+    legacyTracked.push(line)
+  }
+  const legacyBySeq = new Map(legacyTracked.map(line => [line.seq, line]))
+  assert.equal(legacyBySeq.get(501)?.external, undefined, 'legacy turnless sinceSeq: owner prompt stays clean')
+  assert.equal(legacyBySeq.get(502)?.external, undefined, 'legacy turnless sinceSeq: clean assistant reply must NOT falsely fail-closed')
+
+  const truncatedTracked = []
+  for await (const line of rt.partLines('m1', AbortSignal.timeout(5_000), { pages: 50, trackExternal: true, sinceSeq: 213, lookbackEvents: 200 })) {
+    truncatedTracked.push(line)
+  }
+  const truncatedBySeq = new Map(truncatedTracked.map(line => [line.seq, line]))
+  assert.equal(truncatedBySeq.get(214)?.external, undefined, 'truncated unclosed Watch turn: owner steer stays owner')
+  assert.equal(truncatedBySeq.get(215)?.external, true, 'truncated unclosed Watch turn (>200 tools): Step-2 reply must STILL fail closed')
 })
