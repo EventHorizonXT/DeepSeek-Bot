@@ -179,6 +179,7 @@ export function installReview(rt, memory) {
 
   const trustOf = (who, source) => {
     if (isUntrustedEventSource(source)) return 'external'
+    if (source?.imOrigin !== undefined || source?.via !== undefined) return 'external'
     if (who !== 'user') return 'bot'
     const rpcId = typeof source?.rpcId === 'string' ? source.rpcId : ''
     return rpcId.startsWith('im:') || rpcId.startsWith('api:') ? 'external' : 'owner'

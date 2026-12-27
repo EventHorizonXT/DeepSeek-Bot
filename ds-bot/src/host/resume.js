@@ -723,12 +723,14 @@ export function install(rt) {
       const tracked = coordDb.getForegroundWork(bot.id)?.meta?.directTurn
       if (!tracked || rt.chatOf?.(bot.id) !== tracked.sessionId || rt.live?.get(tracked.sessionId)?.turn !== undefined) continue
       const { sessionId, turn } = tracked
+      const controller = new AbortController()
+      activeStartupControllers.add(controller)
       try {
         let userInput = false
         let resumeInput = false
         let endedTurn
         let foundStart = false
-        const signal = AbortSignal.timeout(HISTORY_TIMEOUT_MS)
+        const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(HISTORY_TIMEOUT_MS)])
         for await (const event of rt.eventsBackwards(sessionId, signal, HISTORY_SCAN_PAGES)) {
           if (event.type === 'session/end-seed' && event.data?.inherited === true) break
           if (event.type === 'turn/end') {
@@ -750,11 +752,14 @@ export function install(rt) {
           }
         }
       } catch (error) {
+        if (disposed || controller.signal.aborted) break
         if (rt.isCorruptSessionError?.(error)) {
           await rt.noteCorruptSession?.(sessionId, error)
         } else {
           rt.warn?.('ds-bot: checking interrupted foreground turn for %s failed: %s', sessionId, error?.message ?? error)
         }
+      } finally {
+        activeStartupControllers.delete(controller)
       }
     }
     return recoveries

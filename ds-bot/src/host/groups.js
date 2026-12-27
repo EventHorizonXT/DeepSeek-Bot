@@ -13839,7 +13839,12 @@ export function install(rt) {
           firstPost: () => ({ text: failText, extra: failExtra }),
         })
       } else {
-        await postToRoom(room, member, failText, { ...failExtra, quiet: true, route: roomVisible() })
+        await postToRoom(room, member, failText, {
+          ...failExtra,
+          quiet: true,
+          route: roomVisible(),
+          callerSessionId: sessionId,
+        })
           .catch(error => rt.warn('ds-bot: late failure post from %s in %s failed: %s', member.name, room.name, error))
       }
       await rt.save()
