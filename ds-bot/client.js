@@ -80018,12 +80018,14 @@ function useCodeCopies(userCode) {
     if (!userCode) return void 0;
     void autoCopyCode(userCode);
     if (typeof window === "undefined" || typeof window.addEventListener !== "function") return void 0;
-    const onFocus = () => {
+    const retry = () => {
       if ((codeCopies.get(userCode) ?? 0) === 0) void autoCopyCode(userCode);
     };
-    window.addEventListener("focus", onFocus);
+    window.addEventListener("focus", retry);
+    window.addEventListener("pointerup", retry, true);
     return () => {
-      window.removeEventListener("focus", onFocus);
+      window.removeEventListener("focus", retry);
+      window.removeEventListener("pointerup", retry, true);
     };
   }, [userCode]);
   return copies;

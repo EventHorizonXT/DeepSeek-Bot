@@ -105,18 +105,23 @@ function detailStatusText(connector) {
   return statusText(connector)
 }
 
-// A device code goes on the clipboard by itself, again once the window has the focus if it was refused.
+// A device code goes on the clipboard by itself. A browser refuses that without the focus,
+// or too long after the click that asked for the code: the next focus or click tries again.
 function useCodeCopies(userCode) {
   const copies = useSyncExternalStore(watchCopies, () => copiedNow(userCode))
   useEffect(() => {
     if (!userCode) return undefined
     void autoCopyCode(userCode)
     if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return undefined
-    const onFocus = () => {
+    const retry = () => {
       if ((codeCopies.get(userCode) ?? 0) === 0) void autoCopyCode(userCode)
     }
-    window.addEventListener('focus', onFocus)
-    return () => { window.removeEventListener('focus', onFocus) }
+    window.addEventListener('focus', retry)
+    window.addEventListener('pointerup', retry, true)
+    return () => {
+      window.removeEventListener('focus', retry)
+      window.removeEventListener('pointerup', retry, true)
+    }
   }, [userCode])
   return copies
 }

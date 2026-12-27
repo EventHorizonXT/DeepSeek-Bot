@@ -198,3 +198,27 @@ test('connecting from the inbox keeps the dialog after the card has gone', async
   await wait(300) // and is gone here.
   assert.equal(ui.step(), null)
 })
+
+test('a device code the browser refused to copy is copied with the next click', async (t) => {
+  const ui = mount(t)
+  let allowed = false
+  const written = []
+  const before = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { clipboard: { writeText: (text) => {
+    if (!allowed) return Promise.reject(new Error('refused'))
+    written.push(text)
+    return Promise.resolve()
+  } } } })
+  t.after(() => Object.defineProperty(globalThis, 'navigator', before))
+  const github = { id: 'github', name: 'GitHub', category: 'dev', about: '', auth: { kind: 'oauth', client: { id: 'c' }, token: true }, offFor: [], tools: 0, state: 'connecting', pending: { kind: 'device', userCode: 'LATE-0001', verificationUri: 'https://github.test/device' } }
+  await ui.draw(h(ui.ConnectorsPage, { roster: { connectors: { connectors: [github], mail: { accounts: [] } } }, actions: {} }))
+  await ui.click('Continue')
+  assert.equal(ui.step(), 'device')
+  assert.doesNotMatch(ui.$('.bt-cx').textContent, /Copied to clipboard/)
+  allowed = true
+  const press = () => act(async () => { window.document.body.dispatchEvent(new window.Event('pointerup', { bubbles: true })) })
+  await press()
+  await press()
+  assert.deepEqual(written, ['LATE-0001'], 'once it is there, later clicks leave the clipboard alone')
+  assert.match(ui.$('.bt-cx').textContent, /Copied to clipboard/)
+})
