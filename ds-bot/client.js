@@ -57752,6 +57752,7 @@ var DEEP_VIEW_CSS2 = [
 var import_react31 = require("react");
 var MAX_SESSIONS = 24;
 var MAX_ENTRIES_PER_SESSION = 256;
+var MAX_PREFIXES_PER_SESSION = 256;
 var MAX_TOKENS_PER_SESSION = 256;
 var MAX_RETIRED_EPOCHS = 8;
 var MAX_BATCH_KEYS = 64;
@@ -57853,6 +57854,19 @@ function evictColdEntries(bucket, protectKey = void 0) {
     if (bucket.entries.size <= MAX_ENTRIES_PER_SESSION) break;
     if (candidate === protectKey || isPinnedEntry(bucket, candidate)) continue;
     bucket.entries.delete(candidate);
+    if (!candidate.startsWith("@") && bucket.prefixes.size > 0) {
+      for (const prefix of bucket.prefixes.keys()) {
+        if (candidate.startsWith(prefix)) bucket.prefixes.delete(prefix);
+      }
+    }
+  }
+}
+function evictColdPrefixes(bucket, protectPrefix = void 0) {
+  if (bucket.prefixes.size <= MAX_PREFIXES_PER_SESSION) return;
+  for (const candidate of bucket.prefixes.keys()) {
+    if (bucket.prefixes.size <= MAX_PREFIXES_PER_SESSION) break;
+    if (candidate === protectPrefix || (bucket.pinnedPrefixes.get(candidate) ?? 0) > 0) continue;
+    bucket.prefixes.delete(candidate);
   }
 }
 function epochTimestamp(ep) {
@@ -57911,7 +57925,9 @@ function setEntry2(bucket, key, value, rev) {
 function setPrefix(bucket, prefix, rev) {
   const existing = bucket.prefixes.get(prefix);
   if (existing !== void 0 && rev < existing.rev) return;
+  bucket.prefixes.delete(prefix);
   bucket.prefixes.set(prefix, { rev });
+  evictColdPrefixes(bucket, prefix);
 }
 function evictColdDoneTokens(bucket, protectToken = void 0) {
   if (bucket.doneTokens.size <= MAX_TOKENS_PER_SESSION) return;
@@ -58265,6 +58281,7 @@ function useResolvedViews({ sessionId, query, roster, actions, done, refreshKey 
         else target.pinnedDoneTokens.set(doneToken, next);
       }
       evictColdEntries(target);
+      evictColdPrefixes(target);
       evictColdDoneTokens(target);
     };
   }, [enabled, sessionId, keysSig, prefixesSig, doneToken]);

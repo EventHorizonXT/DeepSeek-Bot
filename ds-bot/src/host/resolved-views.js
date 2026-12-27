@@ -770,6 +770,7 @@ export function install(rt) {
     if (keys.length === 0 && prefixes.length === 0) return { epoch, rev: revSeqOf(sid), entries: {} }
     let saved
     let rev
+    let settled = false
     for (let attempt = 0; attempt < 4; attempt += 1) {
       await loadResolvedViews(sid)
       while (pendingOps.has(sid)) {
@@ -786,7 +787,11 @@ export function install(rt) {
       }
       saved = resolvedViewsOf(sid)
       rev = revSeqOf(sid)
+      settled = true
       break
+    }
+    if (!settled) {
+      throw Object.assign(new Error('Resolved views busy under concurrent updates'), { code: 'bot/io' })
     }
     if (!isPlainObject(saved)) return { epoch, rev, entries: {} }
     const entries = {}

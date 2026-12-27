@@ -8,6 +8,7 @@ import { useEffect, useState } from 'react'
 
 const MAX_SESSIONS = 24
 const MAX_ENTRIES_PER_SESSION = 256
+const MAX_PREFIXES_PER_SESSION = 256
 const MAX_TOKENS_PER_SESSION = 256
 const MAX_RETIRED_EPOCHS = 8
 const MAX_BATCH_KEYS = 64
@@ -104,6 +105,20 @@ function evictColdEntries(bucket, protectKey = undefined) {
     if (bucket.entries.size <= MAX_ENTRIES_PER_SESSION) break
     if (candidate === protectKey || isPinnedEntry(bucket, candidate)) continue
     bucket.entries.delete(candidate)
+    if (!candidate.startsWith('@') && bucket.prefixes.size > 0) {
+      for (const prefix of bucket.prefixes.keys()) {
+        if (candidate.startsWith(prefix)) bucket.prefixes.delete(prefix)
+      }
+    }
+  }
+}
+
+function evictColdPrefixes(bucket, protectPrefix = undefined) {
+  if (bucket.prefixes.size <= MAX_PREFIXES_PER_SESSION) return
+  for (const candidate of bucket.prefixes.keys()) {
+    if (bucket.prefixes.size <= MAX_PREFIXES_PER_SESSION) break
+    if (candidate === protectPrefix || (bucket.pinnedPrefixes.get(candidate) ?? 0) > 0) continue
+    bucket.prefixes.delete(candidate)
   }
 }
 
@@ -178,7 +193,9 @@ function setEntry(bucket, key, value, rev) {
 function setPrefix(bucket, prefix, rev) {
   const existing = bucket.prefixes.get(prefix)
   if (existing !== undefined && rev < existing.rev) return
+  bucket.prefixes.delete(prefix)
   bucket.prefixes.set(prefix, { rev })
+  evictColdPrefixes(bucket, prefix)
 }
 
 function evictColdDoneTokens(bucket, protectToken = undefined) {
@@ -592,6 +609,7 @@ export function useResolvedViews({ sessionId, query, roster, actions, done, refr
         else target.pinnedDoneTokens.set(doneToken, next)
       }
       evictColdEntries(target)
+      evictColdPrefixes(target)
       evictColdDoneTokens(target)
     }
   }, [enabled, sessionId, keysSig, prefixesSig, doneToken])

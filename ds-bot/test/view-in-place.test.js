@@ -1484,5 +1484,62 @@ test('WidgetCell coalesces on-demand resolved-views fetches, refreshes in place 
   // Mount original callTime=80_001 alongside callTime=80_002: `pf1@1.1` was trimmed at rev 2 and must not have been resurrected by late rev 1!
   tree = draw({ roster: pfRosterV2, calls: [prefixCalls[0], prefixCallsDone2[0]] })
   assert.deepEqual(metricValues(tree), ['rawPf', 'savedRev2'], 'late rev 1 prefix response does not resurrect server-trimmed pf1@1.1')
+
+  // 15. LRU eviction of a cold prefix-matched entry invalidates `bucket.prefixes` so scrolling back
+  //     to an archived step-less base_revision card refetches its snapshot instead of rendering empty.
+  unmount()
+  resetResolvedViewsCache()
+  requests.length = 0
+  resolvers.length = 0
+  const archPrefixRoster = { ready: true, bots: [], byId: { s1: { id: 'b1', sessionId: 's2' } }, roomsById: {}, views: {}, resolvedViewsRev: {} }
+  const coldPrefixCall = [{ turn: 2, step: undefined, callTime: 90_001, revision: 1, callId: 'call_0', done: true, args: { base_revision: 1, view: { invalid: true } } }]
+  draw({ roster: archPrefixRoster, calls: coldPrefixCall })
+  await Promise.resolve()
+  assert.equal(requests.length, 1)
+  assert.deepEqual(requests[0].prefixes, ['call_0@2.'])
+  resolvers.shift().resolve({
+    epoch: 'evictE1',
+    rev: 5,
+    entries: { 'call_0@2.3': { callId: 'call_0', viewId: '', base: 1, step: 3, callTime: 90_001, revision: 1, title: '', view: metric('coldPatchOk'), interactive: false } },
+  })
+  await new Promise(resolve => setImmediate(resolve))
+  tree = draw({ roster: archPrefixRoster, calls: coldPrefixCall })
+  assert.deepEqual(metricValues(tree), ['coldPatchOk'])
+  // Unmount card X so `call_0@2.3` becomes unpinned, then populate >256 entries via <=140 calls
+  // (so doneTokens stay <= 256 while entries exceed 256 and evict `call_0@2.3`).
+  unmount()
+  const fillerCalls = Array.from({ length: 140 }, (_, idx) => ({
+    turn: 10 + idx,
+    step: 1,
+    callTime: 91_000 + idx,
+    revision: 1,
+    callId: `fc_${idx}`,
+    done: true,
+    args: { view_id: `fv_${idx}`, base_revision: 1, view: metric(`f${idx}`) },
+  }))
+  draw({ roster: archPrefixRoster, calls: fillerCalls })
+  await Promise.resolve()
+  while (resolvers.length > 0) {
+    const idx = requests.length - resolvers.length
+    const entries = Object.fromEntries(requests[idx].keys.map(key => [key, { callId: 'fc_0', base: 1, step: 1, callTime: 91_000, revision: 1, title: '', view: metric('fill'), interactive: false }]))
+    resolvers.shift().resolve({ epoch: 'evictE1', rev: 5, entries })
+  }
+  await new Promise(resolve => setImmediate(resolve))
+  const reqCountAfterFill = requests.length
+  // Unmount fillers and scroll back to card X: its evicted prefix entry must invalidate `call_0@2.` and trigger a refetch!
+  unmount()
+  tree = draw({ roster: archPrefixRoster, calls: coldPrefixCall })
+  assert.deepEqual(metricValues(tree), [], 'evicted prefix card enters loading state instead of falling back to broken raw patch')
+  await Promise.resolve()
+  assert.equal(requests.length, reqCountAfterFill + 1, 'scrolling back to evicted prefix card refetches prefix call_0@2.')
+  assert.deepEqual(requests.at(-1).prefixes, ['call_0@2.'])
+  resolvers.shift().resolve({
+    epoch: 'evictE1',
+    rev: 5,
+    entries: { 'call_0@2.3': { callId: 'call_0', viewId: '', base: 1, step: 3, callTime: 90_001, revision: 1, title: '', view: metric('coldPatchRefetched'), interactive: false } },
+  })
+  await new Promise(resolve => setImmediate(resolve))
+  tree = draw({ roster: archPrefixRoster, calls: coldPrefixCall })
+  assert.deepEqual(metricValues(tree), ['coldPatchRefetched'], 'refetched prefix snapshot renders cleanly after LRU eviction')
   unmount()
 })
