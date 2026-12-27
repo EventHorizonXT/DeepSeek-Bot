@@ -310,14 +310,20 @@ test('browser-give-back refuses a stale call, an unknown outcome, and an unknown
   await rt.load()
 
   rt.browserChannel.setHold('b2', { ...BOT_HOLD, callId: 'call-2' })
-  const heldAt = rt.browserChannel.holdOf('b2').at
   const stale = await call('browser-give-back', { botId: 'b2', callId: 'call-1', outcome: 'done' })
   assert.equal(stale.ok, false)
   assert.equal(stale.error.code, 'bot/stale')
+  // Another handoff with the same call id came in the meantime.
+  rt.browserChannel.setHold('b2', { ...BOT_HOLD, callId: 'call-2', id: 'hold-2' })
+  const other = await call('browser-give-back', { botId: 'b2', callId: 'call-2', holdId: 'hold-1', outcome: 'done' })
+  assert.equal(other.error.code, 'bot/stale')
+  assert.equal(rt.browserChannel.holdOf('b2').id, 'hold-2')
+  rt.browserChannel.setHold('b2', { ...BOT_HOLD, callId: 'call-2' })
   const invalid = await call('browser-give-back', { botId: 'b2', callId: 'call-2', outcome: 'maybe' })
   assert.equal(invalid.ok, false)
   assert.equal(invalid.error.code, 'bot/invalid')
   assert.equal((await call('browser-give-back', { botId: 'nobody' })).error.code, 'bot/not-found')
+  const heldAt = rt.browserChannel.holdOf('b2').at
   assert.deepEqual(rt.browserChannel.holdOf('b2'), { ...BOT_HOLD, callId: 'call-2', at: heldAt })
   assert.equal(sent.length, 0)
 })

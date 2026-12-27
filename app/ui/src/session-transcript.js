@@ -1290,8 +1290,9 @@ function buildCommittedRows(events, roster, sessionId, classic = false) {
       const effectiveTurn = parentHandle?.turn ?? turn
       const effectiveStep = parentHandle?.step ?? step
       // Scripts number their calls from one, so two scripts with one call id share these ids too.
+      // Within one script an id comes once. A script before the loaded window has no parent here.
       const known = callsById.get(subCallId)
-      const earlier = known !== undefined && (known.phase === 'result' || known.parent !== parentHandle)
+      const earlier = known !== undefined && (known.parent !== parentHandle || (parentHandle === undefined && known.phase === 'result'))
       if (earlier) releaseCallId(known)
       const existing = earlier ? undefined : known
       if (hidden(effectiveTurn, item) && !isClosedCard(name, subCallId, { callTime: item.time })) continue

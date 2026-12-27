@@ -731,7 +731,7 @@ export function PendingComputerHandoff({ sessionId, bot, hold, actions, inline }
       },
     },
   )
-  const answer = outcome => { void run(() => actions.computerHoldAnswer(bot.id, { callId: hold.callId ?? hold.id, outcome }), true) }
+  const answer = outcome => { void run(() => actions.computerHoldAnswer(bot.id, { callId: hold.callId ?? hold.id, holdId: hold.id, outcome }), true) }
   const takeOver = () => {
     void run(async () => {
       await actions.computerTakeover(bot.id)

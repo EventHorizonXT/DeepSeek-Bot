@@ -60,6 +60,8 @@ export function browserRoutes(rt, ch) {
         const hold = rt.browserChannel.holdOf(botId)
         if (hold === null) throw ch.fail('This browser is not held', 'bot/forbidden')
         if (body.callId !== undefined && body.callId !== hold.callId) throw ch.fail('This handoff is no longer open', 'bot/stale')
+        // A later handoff can have the same call id.
+        if (body.holdId !== undefined && hold.id !== undefined && body.holdId !== hold.id) throw ch.fail('This handoff is no longer open', 'bot/stale')
         // Claim the hold before queueing so a second answer is refused.
         rt.browserChannel.setHold(botId, null)
         if (hold.callId === undefined) return true

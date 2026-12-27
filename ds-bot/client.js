@@ -41829,7 +41829,7 @@ function teamActions({ call: call2, after, partFor, roster, ui, live: live2, car
     computerHandback: (botId) => after(call2("computer-handback", { botId })),
     computerAllowForeground: (botId) => call2("computer-allow-foreground", { botId }),
     computerAppAnswer: (id, answer) => after(call2("computer-app-answer", { id, answer })),
-    computerHoldAnswer: (botId, { callId, outcome } = {}) => after(call2("computer-hold-answer", { botId, ...callId !== void 0 ? { callId } : {}, outcome })),
+    computerHoldAnswer: (botId, { callId, holdId, outcome } = {}) => after(call2("computer-hold-answer", { botId, ...callId !== void 0 ? { callId } : {}, ...holdId !== void 0 ? { holdId } : {}, outcome })),
     computerShot: (attachmentId) => call2("computer-shot", { attachmentId }),
     computerTargetIcon: (kind, target) => call2("computer-target-icon", { kind, target }),
     computerUserActive: (idleSeconds) => call2("computer-user-active", { idleSeconds }),
@@ -42539,7 +42539,7 @@ function createBrowserController({
         await bridge3.views.hold(botId, true);
         return result;
       } : void 0,
-      // `answer` is a handoff card's { callId, outcome }; the panel's Give back sends none.
+      // `answer` is a handoff card's { callId, holdId, outcome }; the panel's Give back sends none.
       browserGiveBack: bridge3.views ? async (botId, answer = {}) => {
         const result = await call2("browser-give-back", { botId, ...answer });
         await bridge3.views.hold(botId, false);
@@ -54346,7 +54346,7 @@ function isWaitingCall(record, { callId, modelCallId = callId, callSeq, callTime
 }
 var callTimeOf = (call2) => (call2.kind === "tool-result" || call2.phase === "result" ? call2.callTime : call2.phase === "start" ? call2.time : void 0) ?? void 0;
 var callMarks = (call2) => ({ callId: call2.callId, modelCallId: call2.modelCallId, callSeq: call2.callSeq, callTime: callTimeOf(call2) });
-var isRequestOf = (request2, sessionId, marks2) => request2 !== void 0 && request2 !== null && (request2.sessionId ?? sessionId) === sessionId && isWaitingCall(request2, marks2);
+var isRequestOf = (request2, sessionId, marks2) => typeof request2?.callId === "string" && (request2.sessionId ?? sessionId) === sessionId && isWaitingCall(request2, marks2);
 var requestOfCall = (requests, sessionId, marks2) => (requests ?? []).findLast((request2) => isRequestOf(request2, sessionId, marks2));
 var holdIdOf = (hold) => hold?.id ?? hold?.callId;
 
@@ -55086,7 +55086,7 @@ function PendingHandoff({ sessionId, bot, hold, hooks, actions, inline }) {
     }
   );
   const answer = (outcome) => {
-    void run2(() => actions.browserGiveBack(bot.id, { callId: hold.callId, outcome }), true);
+    void run2(() => actions.browserGiveBack(bot.id, { callId: hold.callId, holdId: hold.id, outcome }), true);
   };
   const takeOver = () => {
     void run2(async () => {
@@ -56333,7 +56333,7 @@ function PendingComputerHandoff({ sessionId, bot, hold, actions, inline }) {
     }
   );
   const answer = (outcome) => {
-    void run2(() => actions.computerHoldAnswer(bot.id, { callId: hold.callId ?? hold.id, outcome }), true);
+    void run2(() => actions.computerHoldAnswer(bot.id, { callId: hold.callId ?? hold.id, holdId: hold.id, outcome }), true);
   };
   const takeOver = () => {
     void run2(async () => {

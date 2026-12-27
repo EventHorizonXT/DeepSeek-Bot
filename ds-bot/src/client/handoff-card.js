@@ -59,7 +59,7 @@ export function PendingHandoff({ sessionId, bot, hold, hooks, actions, inline })
       },
     },
   )
-  const answer = outcome => { void run(() => actions.browserGiveBack(bot.id, { callId: hold.callId, outcome }), true) }
+  const answer = outcome => { void run(() => actions.browserGiveBack(bot.id, { callId: hold.callId, holdId: hold.id, outcome }), true) }
   const takeOver = () => {
     void run(async () => {
       await actions.browserTakeover(bot.id)

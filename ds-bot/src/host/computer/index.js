@@ -4014,6 +4014,9 @@ export function install(rt) {
           if (!rt.botOf(botId)) throw new Error('Unknown Bot')
           return takeOver(botId)
         }
+        // The answer of a card that is still up in another window must not close a later handoff.
+        const hold = holds.get(botId)
+        if (body.holdId !== undefined && hold !== undefined && body.holdId !== hold.id) throw Object.assign(new Error('This handoff is no longer open'), { code: 'bot/stale' })
         return answerHold(botId, outcome)
       }
       default:

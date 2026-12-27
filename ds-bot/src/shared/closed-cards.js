@@ -58,7 +58,7 @@ export const callMarks = call => ({ callId: call.callId, modelCallId: call.model
 
 // Whether this call of this Session raised the form. Call ids repeat across a Bot's chat parts.
 export const isRequestOf = (request, sessionId, marks) => (
-  request !== undefined && request !== null && (request.sessionId ?? sessionId) === sessionId && isWaitingCall(request, marks)
+  typeof request?.callId === 'string' && (request.sessionId ?? sessionId) === sessionId && isWaitingCall(request, marks)
 )
 
 // The newest one counts when only the call id tells, as that id is on the newest call.

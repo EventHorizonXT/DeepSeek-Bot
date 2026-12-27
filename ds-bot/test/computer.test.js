@@ -2282,8 +2282,11 @@ test('computer_handoff: the hold answers done, skip and takeover', async (t) => 
   assert.equal(taken?.id, hold[1].id)
   assert.equal(taken?.at, hold[1].at)
   assert.deepEqual(placeOf(taken), placeOf(hold[1]))
+  // the answer of an earlier handoff's card does not close this one
+  await assert.rejects(() => rt.computerEndpoint('hold-answer', { botId: 'w1', holdId: 'earlier', outcome: 'done' }), { code: 'bot/stale' })
+  assert.equal(rt.computerLive().holds?.w1?.id, hold[1].id)
   // done: the Bot gets the handback message and clears the hold
-  await rt.computerEndpoint('hold-answer', { botId: 'w1', outcome: 'done' })
+  await rt.computerEndpoint('hold-answer', { botId: 'w1', holdId: hold[1].id, outcome: 'done' })
   assert.equal(rt.computerLive().holds?.w1, undefined)
   const reply = JSON.parse(followups.at(-1).content[0].text)
   assert.equal(reply.kind, 'answer_to_pending_handoff')
