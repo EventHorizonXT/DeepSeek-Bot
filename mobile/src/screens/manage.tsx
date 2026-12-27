@@ -59,9 +59,10 @@ function useWrite(navigation: any) {
   const inflight = useRef(false)
   const here = useRef(true)
   useEffect(() => { here.current = true; return () => { here.current = false } }, [])
-  // Answers whether it landed. A page that is gone has nowhere to say why it did not.
+  // Answers whether it landed. A page that is gone has nowhere to say why it did not, and
+  // nothing left to close: what `done` would leave is by then another page.
   const run = async (name: string, body: Record<string, unknown>, done?: (value: unknown) => void): Promise<boolean> => {
-    try { const value = await call(name, body); setError(null); done?.(value); return true }
+    try { const value = await call(name, body); setError(null); if (here.current) done?.(value); return true }
     catch (failure) {
       const code = (failure as { code?: string })?.code
       if (code === 'unlock/canceled') return false
@@ -162,7 +163,7 @@ export function BotDetails({ route, navigation }: any) {
         {canCallEndpoint('new-part', Platform.OS) ? (
           <Section>
             <Row action label={t('Start a new part')} disabled={busy}
-              onPress={() => void once('new-part', { botId: bot.id, ...(bot.sessionId ? { sessionId: bot.sessionId } : {}), manual: true, clean: true }, () => { refresh?.(); navigation.goBack() })} />
+              onPress={() => void once('new-part', { botId: bot.id, ...(bot.sessionId ? { sessionId: bot.sessionId } : {}), manual: true, clean: true }, () => navigation.goBack()).then(landed => { if (landed) refresh?.() })} />
           </Section>
         ) : null}
       </PageScroll>
@@ -376,7 +377,7 @@ export function BotEdit({ route, navigation }: any) {
           {bot.avatar?.image ? <Row danger label={t('Remove photo')} onPress={() => save({ avatar: { shape: bot.avatar?.shape } })} /> : null}
         </Section>
         <Section>
-          <SwitchRow label={t('Finds its own work')} on={bot.duty?.on === true} disabled={readOnly} onChange={on => save({ duty: { on } })} />
+          <SwitchRow label={t('Finds its own work')} on={bot.duty?.on === true} disabled={readOnly} onChange={on => { dutyOn.current = on; void save({ duty: { on } }) }} />
           {bot.duty?.on === true ? <Field label={t('What it takes care of')} value={bot.duty.text} multiline placeholder={t('What should it take care of? Leave this empty and it asks you.')} disabled={readOnly} onSave={text => save({ duty: { text, on: dutyOn.current } })} /> : null}
         </Section>
         <Section>

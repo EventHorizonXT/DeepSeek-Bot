@@ -100,7 +100,7 @@ export function settledAnswerText(item: Pick<ChatItem, 'views' | 'answers'>): st
       }))
     }
     // Already the words picked or typed; another control may use the same word as an option's value.
-    if (selected !== undefined) return whole(selected)
+    if (selected !== undefined && selected.length > 0) return whole(selected)
     return detail !== '' ? detail : picks(answer)
   }).filter(text => text !== '').join('\n\n')
 }

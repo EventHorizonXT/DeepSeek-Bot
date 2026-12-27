@@ -73,11 +73,16 @@ export function Drawer({ width, edgeEnabled = true, backOpens = true, content, c
       const start = e.allTouches[0]
       if (e.numberOfTouches !== 1 || !start || start.absoluteX < 20 || start.absoluteX > screenWidth / 2) manager.fail()
     })
+    .onStart(() => { dragged.value = true })
     .onUpdate(e => { x.value = Math.min(0, Math.max(-width, e.translationX - 24 - width)) })
     .onEnd((e, success) => { if (!success) return; if (e.translationX >= 60 || e.velocityX > 350) runOnJS(open)(); else runOnJS(close)() })
-    // A second finger or a system gesture can cut the swipe short of an end.
-    .onFinalize((_e, finished) => { if (!finished && x.value > -width) runOnJS(close)() }),
-  [shown, edgeEnabled, screenWidth, width, open, close, x])
+    // A second finger or a system gesture can cut the swipe short of an end; a mere tap also
+    // ends here, on the button that opens the list among others.
+    .onFinalize((_e, finished) => {
+      if (!finished && dragged.value) runOnJS(close)()
+      dragged.value = false
+    }),
+  [shown, edgeEnabled, screenWidth, width, open, close, x, dragged])
 
   const drawerPan = useMemo(() => Gesture.Pan()
     .enabled(shown)
@@ -86,7 +91,7 @@ export function Drawer({ width, edgeEnabled = true, backOpens = true, content, c
     .onStart(() => { dragged.value = true })
     .onUpdate(e => { x.value = Math.min(0, Math.max(-width, e.translationX)) })
     .onEnd((e, success) => { if (success) runOnJS(snapTo)(e.velocityX < -350 || x.value < -width / 2 ? -width : 0) })
-    // Cut short like the swipe above; a mere tap also ends here, and moves nothing.
+    // Cut short like the swipe above.
     .onFinalize((_e, finished) => {
       if (!finished && dragged.value) runOnJS(snapTo)(x.value < -width / 2 ? -width : 0)
       dragged.value = false

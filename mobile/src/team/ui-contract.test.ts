@@ -84,6 +84,10 @@ test('the message menu copies a submitted answer whole', () => {
     views: [{ id: 'pick', title: 'Pick a lane', view: options }],
     answers: [{ id: 'pick', action: 'lanes', values: { selected: ['Approve', note] } }],
   }), `Approve\n${note}`)
+  assert.equal(settledAnswerText({
+    views: [{ id: 'pick', title: 'Pick a lane', view: options }],
+    answers: [{ id: 'pick', action: 'lanes', custom: 'Neither', values: { selected: [] } }],
+  }), 'Neither')
   assert.equal(settledAnswerText({ answers: [{ id: 'q', selected: ['A', 'B'], custom: 'C' }, { id: 'r', selected: ['D'] }] }), 'A, B, C\nD')
 })
 
