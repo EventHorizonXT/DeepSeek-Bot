@@ -397,16 +397,20 @@ export function createRoomReports(rt, deps) {
     let tainted = false
     const existing = existingDb()
     if (existing !== null && !existing.isClosed?.()) {
-      const toTaint = []
-      for (const report of listActiveReports(roomId)) {
-        if (report.id === excludeReportId) continue
-        if (report.imOrigin === undefined) continue
-        if (!sameImOrigin(report.imOrigin, incomingOrigin)) toTaint.push(report.id)
-      }
-      if (toTaint.length > 0) {
-        if (writableDb() !== null) {
-          for (const id of toTaint) patchReport(id, { imOrigin: null, imOriginMixed: true })
+      try {
+        const toTaint = []
+        for (const report of listActiveReports(roomId)) {
+          if (report.id === excludeReportId) continue
+          if (report.imOrigin === undefined) continue
+          if (!sameImOrigin(report.imOrigin, incomingOrigin)) toTaint.push(report.id)
         }
+        if (toTaint.length > 0) {
+          if (writableDb() !== null) {
+            for (const id of toTaint) patchReport(id, { imOrigin: null, imOriginMixed: true })
+          }
+          tainted = true
+        }
+      } catch {
         tainted = true
       }
     }

@@ -55,6 +55,7 @@ import {
   roomVisible,
   waitsOnMember,
 } from './room-message.js'
+import { sameImOrigin } from './im/origin.js'
 import { createRoomReports } from './room-reports.js'
 import { isScheduleChangeNotice } from './schedules.js'
 import { redactDeep } from './secrets.js'
@@ -4868,6 +4869,8 @@ export function install(rt) {
   rt.onRoomDelete?.(roomId => {
     clearRoomScanCaches(roomId)
     roomRoundSeq.delete(roomId)
+    pendingIdleOriginClear.delete(roomId)
+    lastRoomTurnInput.delete(roomId)
     forgetRoomSessionOwners(roomId)
     try {
       existingWritableDb()?.deleteExternalGroupInvites?.(roomId)
@@ -5068,6 +5071,8 @@ export function install(rt) {
         return { cycle: false, duplicate: true, duplicates, parentWork: undefined, children: [], kickTargets }
       }
       const chainWork = ensureRoomChainWork(handle, room, callerBotId)
+      const roomImOrigin = rt.captureImOrigin?.(rt.sessionOfRoom(room)) ?? roomReports.roomReportImOrigin(room.id)
+      const parentCreated = parentWork === undefined
       if (parentWork === undefined) {
         const callerId = `rw_caller_${randomUUID()}`
         parentWork = handle.createWork({
@@ -5080,6 +5085,7 @@ export function install(rt) {
           rootWorkId: chainWork.workId,
           roomId: room.id,
           originKind: 'group',
+          ...(roomImOrigin !== undefined ? { imOrigin: roomImOrigin } : {}),
           visibility: isPrivateBot(callerBot) ? 'private' : 'room',
           privacyScoped: isPrivateBot(callerBot),
           sessionId: room.sessions?.[callerBotId],
@@ -5087,11 +5093,19 @@ export function install(rt) {
             kind: CALLER_WORK_KIND,
             roomId: room.id,
             callerBotId,
+            ...(roomImOrigin !== undefined ? { imOrigin: roomImOrigin } : {}),
             ...(callerExchangeId ? { callerExchangeId } : {}),
             ...(follows ? { follows } : {}),
           },
         }).work
       }
+      const parentImOrigin = parentCreated ? roomImOrigin : rt.workImOrigin?.(parentWork.workId)
+      const childImOrigin = roomImOrigin !== undefined
+        && parentImOrigin !== undefined
+        && parentImOrigin.mixed !== true
+        && sameImOrigin(parentImOrigin, roomImOrigin)
+        ? roomImOrigin
+        : undefined
       const rootWorkId = parentWork.rootWorkId ?? chainWork.workId
       const children = []
       for (const { peer } of admitted) {
@@ -5107,6 +5121,7 @@ export function install(rt) {
           parentWorkId: parentWork.workId,
           roomId: room.id,
           originKind: 'group',
+          ...(childImOrigin !== undefined ? { imOrigin: childImOrigin } : {}),
           visibility: isPrivateBot(peer) ? 'private' : 'room',
           privacyScoped: isPrivateBot(peer),
           sessionId: room.sessions?.[peer.id],
@@ -5116,6 +5131,7 @@ export function install(rt) {
             callerBotId,
             calleeBotId: peer.id,
             parentWorkId: parentWork.workId,
+            ...(childImOrigin !== undefined ? { imOrigin: childImOrigin } : {}),
             ...(goalKey !== undefined ? { goalKey } : {}),
             ...(claimKeys.length > 0 ? { claimKeys } : {}),
             ...(follows ? { follows } : {}),
@@ -5134,6 +5150,7 @@ export function install(rt) {
           meta: {
             kind: CALL_WORK_KIND,
             roomId: room.id,
+            ...(childImOrigin !== undefined ? { imOrigin: childImOrigin } : {}),
             ...(follows ? { follows } : {}),
           },
         })
@@ -8748,30 +8765,29 @@ export function install(rt) {
   rt.roomRounds = roomId => [...(roundRuns.get(roomId) ?? [])]
   const runningRound = roomId => [...rt.roomProgress.values()].find(round => round.roomId === roomId)
   const pendingIdleOriginClear = new Map()
-  const hasBlockingRoomInbox = (room, excludeInboxEventSeq) => {
+  const lastRoomTurnInput = new Map()
+  const hasBlockingRoomInbox = (room, exclude) => {
+    const excludeInboxEventSeq = typeof exclude === 'object' && exclude !== null ? exclude.excludeInboxEventSeq : exclude
+    const excludeInboxRpcId = typeof exclude === 'object' && exclude !== null && typeof exclude.excludeInboxRpcId === 'string' && exclude.excludeInboxRpcId.trim() !== ''
+      ? exclude.excludeInboxRpcId.trim()
+      : undefined
     const roomSid = rt.sessionOfRoom(room)
     return (rt.roomInbox.get(room.id) ?? []).some(post => !(
-      Number.isInteger(excludeInboxEventSeq)
-      && !isBotPendingPost(post)
-      && post?.eventSeq === excludeInboxEventSeq
-      && (post?.eventSession === undefined || post.eventSession === roomSid)
+      !isBotPendingPost(post)
+      && (
+        (Number.isInteger(excludeInboxEventSeq)
+          && post?.eventSeq === excludeInboxEventSeq
+          && (post?.eventSession === undefined || post.eventSession === roomSid))
+        || (excludeInboxRpcId !== undefined && typeof post?.rpcId === 'string' && post.rpcId.trim() === excludeInboxRpcId)
+      )
     ))
   }
-  const isRoomTrulyIdle = (room, { ignoreRoomTurn = false, ignoreRoomInbox = false, ignoreIncomingTurn = false, excludeInboxEventSeq } = {}) => {
+  const isRoomTrulyIdle = (room, { ignoreRoomTurn = false, ignoreIncomingTurn = false, excludeInboxEventSeq, excludeInboxRpcId } = {}) => {
     if (room === undefined || disposed || rt.roomOf(room.id) !== room) return false
     if (rt.roomActive?.(room.id) === true || runningRound(room.id) !== undefined || finalizing.has(room.id)) return false
     if ((pendingRoomPosts.get(room.id) ?? 0) > 0) return false
-    if (ignoreIncomingTurn) {
-      if (hasBlockingRoomInbox(room, excludeInboxEventSeq) || (laterPosts.get(room.id)?.length ?? 0) > 0) return false
-      if (hasPendingRoomLedgerWork(room) || inFlightRecoveredDispatches.has(room.id)) return false
-    } else {
-      const inbox = rt.roomInbox.get(room.id) ?? []
-      const hasBlockingInbox = ignoreRoomInbox
-        ? (inbox.some(isBotPendingPost) || inbox.length > 1)
-        : inbox.length > 0
-      if (hasBlockingInbox || (laterPosts.get(room.id)?.length ?? 0) > 0) return false
-      if (hasPendingRoomLedgerWork(room) || inFlightRecoveredDispatches.has(room.id)) return false
-    }
+    if (hasBlockingRoomInbox(room, { excludeInboxEventSeq, excludeInboxRpcId }) || (laterPosts.get(room.id)?.length ?? 0) > 0) return false
+    if (hasPendingRoomLedgerWork(room) || inFlightRecoveredDispatches.has(room.id)) return false
     for (const byRoom of inflightDequeuedPosts.values()) {
       if ((byRoom.get(room.id)?.length ?? 0) > 0) return false
     }
@@ -8779,7 +8795,7 @@ export function install(rt) {
       if (waiter.roomId === room.id) return false
     }
     if (hasActiveRoomCalls(room.id)) return false
-    if (roomReports.isRoomWorking(room, { ignoreRoomInbox: ignoreRoomInbox || ignoreIncomingTurn }) || roomReports.listActiveReports(room.id).length > 0) {
+    if (roomReports.isRoomWorking(room, { ignoreRoomInbox: true }) || roomReports.listActiveReports(room.id).length > 0) {
       return false
     }
     const roomSid = rt.sessionOfRoom(room)
@@ -8813,18 +8829,18 @@ export function install(rt) {
     if ([...(rt.switchJobs?.() ?? [])].some(job => job.roomId === room.id)) return false
     return true
   }
-  rt.roomHasLiveWork = (roomId, { excludeInboxEventSeq } = {}) => {
+  rt.roomHasLiveWork = (roomId, { excludeInboxEventSeq, excludeInboxRpcId } = {}) => {
     const room = rt.roomOf(roomId)
     if (room === undefined) return false
-    return !isRoomTrulyIdle(room, { ignoreRoomTurn: true, ignoreRoomInbox: false, ignoreIncomingTurn: true, excludeInboxEventSeq })
+    return !isRoomTrulyIdle(room, { ignoreRoomTurn: true, ignoreIncomingTurn: true, excludeInboxEventSeq, excludeInboxRpcId })
   }
-  rt.roomHasPendingWork = (roomId, { excludeSessionId, includeRoomCalls = false, excludeInboxEventSeq } = {}) => {
+  rt.roomHasPendingWork = (roomId, { excludeSessionId, includeRoomCalls = false, excludeInboxEventSeq, excludeInboxRpcId } = {}) => {
     const room = rt.roomOf(roomId)
     if (room === undefined) return false
     if (rt.roomActive?.(room.id) === true || runningRound(room.id) !== undefined || finalizing.has(room.id)) return true
     if ((pendingRoomPosts.get(room.id) ?? 0) > 0) return true
     if ((laterPosts.get(room.id)?.length ?? 0) > 0) return true
-    if (hasBlockingRoomInbox(room, excludeInboxEventSeq)) return true
+    if (hasBlockingRoomInbox(room, { excludeInboxEventSeq, excludeInboxRpcId })) return true
     if (hasPendingRoomLedgerWork(room) || inFlightRecoveredDispatches.has(room.id)) return true
     for (const byRoom of inflightDequeuedPosts.values()) {
       if ((byRoom.get(room.id)?.length ?? 0) > 0) return true
@@ -8845,9 +8861,9 @@ export function install(rt) {
     return false
   }
   rt.taintRoomReportOrigins = (roomId, incomingOrigin, opts) => roomReports.taintRoomReportOrigins(roomId, incomingOrigin, opts)
-  const clearRoomImOriginIfIdle = (room, { ignoreRoomInbox = false } = {}) => {
+  const clearRoomImOriginIfIdle = (room, { excludeInboxEventSeq, excludeInboxRpcId } = {}) => {
     if (room === undefined) return
-    if (isRoomTrulyIdle(room, { ignoreRoomInbox })) {
+    if (isRoomTrulyIdle(room, { excludeInboxEventSeq, excludeInboxRpcId })) {
       pendingIdleOriginClear.delete(room.id)
       roomReports.clearRoomOriginState?.(room.id)
       rt.clearImOrigin?.(rt.sessionOfRoom(room))
@@ -8855,9 +8871,13 @@ export function install(rt) {
     }
     // A fast/zero-member round (e.g. a late visible post) can settle before the room's own
     // `group_relay` turn emits `turn/end`; defer the idle clear until that turn finishes.
-    if (isRoomTrulyIdle(room, { ignoreRoomTurn: true, ignoreRoomInbox })) {
-      const prev = pendingIdleOriginClear.get(room.id) === true
-      pendingIdleOriginClear.set(room.id, prev || Boolean(ignoreRoomInbox))
+    if (isRoomTrulyIdle(room, { ignoreRoomTurn: true, excludeInboxEventSeq, excludeInboxRpcId })) {
+      const prev = pendingIdleOriginClear.get(room.id)
+      const next = {
+        excludeInboxEventSeq: excludeInboxEventSeq ?? prev?.excludeInboxEventSeq,
+        excludeInboxRpcId: excludeInboxRpcId ?? prev?.excludeInboxRpcId,
+      }
+      pendingIdleOriginClear.set(room.id, next)
     }
   }
   // A post whose line landed after its round closed waits here for the next round, which
@@ -14412,7 +14432,10 @@ export function install(rt) {
     if (event?.type === 'turn/start') {
       sessionTurnSeq.set(sid, (sessionTurnSeq.get(sid) ?? 0) + 1)
       const startedRoom = rt.roomOf(sid)
-      if (startedRoom !== undefined) pendingIdleOriginClear.delete(startedRoom.id)
+      if (startedRoom !== undefined) {
+        pendingIdleOriginClear.delete(startedRoom.id)
+        lastRoomTurnInput.delete(startedRoom.id)
+      }
       return
     }
     if (event?.type === 'turn/end') {
@@ -14441,15 +14464,32 @@ export function install(rt) {
         }
         handoffOrphanedRoomInboxLedgerPosts(room, { ownerSessionId: sid, agent: ctx.get?.('agents')?.get?.(sid) })
         const abortedOrFailed = event.data?.reason?.kind === 'error' || event.data?.reason?.kind === 'aborted'
+        const turnInput = lastRoomTurnInput.get(room.id)
+        lastRoomTurnInput.delete(room.id)
+        const pendingClear = pendingIdleOriginClear.get(room.id)
         const hadPending = pendingIdleOriginClear.delete(room.id)
         if (hadPending || !rt.roomActive(room.id)) {
-          queueMicrotask(() => clearRoomImOriginIfIdle(rt.roomOf(room.id), { ignoreRoomInbox: abortedOrFailed }))
+          const ignoreOpts = abortedOrFailed && turnInput !== undefined
+            ? { excludeInboxEventSeq: turnInput.eventSeq, excludeInboxRpcId: turnInput.rpcId }
+            : (pendingClear && typeof pendingClear === 'object' ? pendingClear : undefined)
+          queueMicrotask(() => clearRoomImOriginIfIdle(rt.roomOf(room.id), ignoreOpts))
         }
       }
       wakeSessionTurnWaiters(sid)
       return
     }
     if (event?.type !== 'user/message') return
+    const inputRoom = rt.roomOf(sid)
+    if (inputRoom !== undefined) {
+      const src = event.data?.source
+      if (src?.kind === 'user' || src?.kind === 'schedule' || (src?.kind === SOURCE_KIND && src?.role === 'event')) {
+        const inputRpcId = typeof src?.rpcId === 'string' && src.rpcId.trim() !== '' ? src.rpcId.trim() : undefined
+        const inputSeq = Number.isInteger(event.seq) ? event.seq : undefined
+        if (inputSeq !== undefined || inputRpcId !== undefined) {
+          lastRoomTurnInput.set(inputRoom.id, { eventSeq: inputSeq, rpcId: inputRpcId })
+        }
+      }
+    }
     if (event.data?.source?.kind === SOURCE_KIND && Array.isArray(event.data?.source?.ledgerDispatchSeqs)) {
       const memberRoomId = typeof event.data.source.roomId === 'string' ? event.data.source.roomId : undefined
       const memberRoom = memberRoomId !== undefined ? rt.roomOf(memberRoomId) : undefined
@@ -14570,10 +14610,13 @@ export function install(rt) {
     if (status !== 'idle') return
     const idleRoomId = roomIdForAgent(agent)
     if (idleRoomId !== undefined) {
-      const pendingIgnoreInbox = pendingIdleOriginClear.get(idleRoomId)
+      const pendingClear = pendingIdleOriginClear.get(idleRoomId)
       const hadPending = pendingIdleOriginClear.delete(idleRoomId)
       if (hadPending || !rt.roomActive(idleRoomId)) {
-        queueMicrotask(() => clearRoomImOriginIfIdle(rt.roomOf(idleRoomId), { ignoreRoomInbox: pendingIgnoreInbox === true }))
+        queueMicrotask(() => clearRoomImOriginIfIdle(
+          rt.roomOf(idleRoomId),
+          pendingClear && typeof pendingClear === 'object' ? pendingClear : undefined,
+        ))
       }
     }
     if (!rewakeAfterStrippedPreStep.delete(sid)) return

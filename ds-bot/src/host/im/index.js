@@ -1505,23 +1505,33 @@ export function install(rt) {
     } catch { /* best-effort */ }
     return undefined
   }
+  const COORD_WORK_SCAN_LIMIT = 500
   const coordImOriginOfRoom = (roomId, botId) => {
     const db = readableCoordDb()
     if (!db || !roomId) return undefined
     try {
-      const candidates = db.listWorks({ roomId, activeOnly: true, limit: 100 })
-        .filter(w => w.apiRunId === null && w.originKind !== 'request_dedup' && (botId === undefined || w.botId === botId))
+      const raw = db.listWorks({ roomId, activeOnly: true, limit: COORD_WORK_SCAN_LIMIT })
+      if (raw.length >= COORD_WORK_SCAN_LIMIT) return { mixed: true }
+      const candidates = raw.filter(w => w.apiRunId === null
+        && w.originKind !== 'request_dedup'
+        && w.status !== 'idle'
+        && (botId === undefined || w.botId === botId))
       let picked
+      let hasNonIm = false
       for (const work of candidates) {
         const origin = extractWorkImOrigin(work)
         if (origin?.mixed === true) return { mixed: true }
-        if (origin === undefined) continue
+        if (origin === undefined) {
+          hasNonIm = true
+          continue
+        }
         if (picked === undefined) picked = origin
         else if (!sameImChat(picked, origin)) return { mixed: true }
       }
+      if (hasNonIm) return { mixed: true }
       return picked
     } catch {
-      return undefined
+      return { mixed: true }
     }
   }
   const coordWorkImOrigin = (workOrId) => {
@@ -1546,11 +1556,16 @@ export function install(rt) {
       if (work && work.kind !== 'foreground') markCoordTainted(work.workId)
     } catch { /* best-effort */ }
   }
-  const COORD_WORK_SCAN_LIMIT = 500
   const taintCoordForRoom = (roomId, incomingOrigin, { excludeReportId } = {}) => {
     let tainted = false
-    if (roomId && rt.taintRoomReportOrigins?.(roomId, incomingOrigin, { excludeReportId }) === true) {
-      tainted = true
+    if (roomId) {
+      try {
+        if (rt.taintRoomReportOrigins?.(roomId, incomingOrigin, { excludeReportId }) === true) {
+          tainted = true
+        }
+      } catch {
+        tainted = true
+      }
     }
     const db = readableCoordDb()
     if (!db || !roomId) return tainted
@@ -1830,7 +1845,7 @@ export function install(rt) {
   const peekImOrigin = (sessionId, token) => {
     const entry = token === undefined ? undefined : resumedOrigins.get(token)
     if (entry === undefined) return
-    claimOrigin(sessionId, entry.connId, entry.chatKey, entry.senderId, entry.binding)
+    claimOrigin(sessionId, entry.connId, entry.chatKey, entry.senderId, entry.binding, { skipRoomActiveCheck: true })
     if (!mixed.has(sessionId)) entry.activeOn = sessionId
   }
   const dropImOrigin = (token) => {
@@ -1839,7 +1854,14 @@ export function install(rt) {
   const detachHeldOrigin = (sessionId) => {
     for (const held of resumedOrigins.values()) if (held.activeOn === sessionId) held.activeOn = undefined
   }
-  const claimOrigin = (sessionId, connId, chatKey, senderId, binding) => {
+  const claimOrigin = (
+    sessionId,
+    connId,
+    chatKey,
+    senderId,
+    binding,
+    { excludeSessionId, excludeWorkIds, excludeInboxEventSeq, excludeInboxRpcId, skipRoomActiveCheck = false } = {},
+  ) => {
     if (sessionId === undefined || connId === undefined) return
     if (apiOrigins.has(sessionId)) {
       markWithheldOrigin(sessionId, 'API turn cannot claim an IM origin', platformOfOrigin(connId))
@@ -1854,23 +1876,37 @@ export function install(rt) {
       dropOrigin(sessionId)
       return
     }
+    let bound = binding
+    if (bound === undefined) {
+      const conn = Object.values(connections()).find(item => item.id === connId)
+      bound = conn === undefined ? undefined : bindingOf(conn, chatKey)
+    }
+    const nextOrigin = { connId, chatKey, senderId, binding: bound }
     const claimedRoom = rt.roomOf(sessionId)
-    if (claimedRoom !== undefined && (proactiveTurns.has(sessionId) || nonImTurn.has(sessionId) || roomWebRounds.has(claimedRoom.id))) {
-      markWithheldOrigin(sessionId, 'turn origin was dropped or mixed', platformOfOrigin(connId))
-      dropOrigin(sessionId)
-      return
+    if (claimedRoom !== undefined) {
+      const taintedOther = taintCoordForRoom(claimedRoom.id, nextOrigin)
+      const inMemoryBlocked = proactiveTurns.has(sessionId)
+        || nonImTurn.has(sessionId)
+        || roomWebRounds.has(claimedRoom.id)
+      const persistedBlocked = previous === undefined
+        && !skipRoomActiveCheck
+        && hasActiveWebWork(claimedRoom, excludeSessionId ?? sessionId, nextOrigin, {
+          excludeWorkIds,
+          excludeInboxEventSeq,
+          excludeInboxRpcId,
+        })
+      if (taintedOther || inMemoryBlocked || persistedBlocked) {
+        markWithheldOrigin(sessionId, 'turn origin was dropped or mixed', platformOfOrigin(connId))
+        dropOrigin(sessionId)
+        return
+      }
     }
     for (const [token, held] of resumedOrigins) {
       if (held.activeOn === sessionId && (held.connId !== connId || held.chatKey !== chatKey || held.senderId !== senderId)) {
         resumedOrigins.delete(token)
       }
     }
-    let bound = binding
-    if (bound === undefined) {
-      const conn = Object.values(connections()).find(item => item.id === connId)
-      bound = conn === undefined ? undefined : bindingOf(conn, chatKey)
-    }
-    origins.set(sessionId, { connId, chatKey, senderId, binding: bound, at: Date.now() })
+    origins.set(sessionId, { ...nextOrigin, at: Date.now() })
     proactiveTurns.delete(sessionId)
     if (claimedRoom !== undefined) roomWebRounds.delete(claimedRoom.id)
   }
@@ -1881,6 +1917,7 @@ export function install(rt) {
     const origin = origins.get(sessionId)
     if (missingRequestPlatform !== undefined) markWithheldOrigin(sessionId, 'unknown IM request', missingRequestPlatform)
     else if (origin !== undefined) markWithheldOrigin(sessionId, 'turn origin was dropped or mixed', platformOfOrigin(origin.connId))
+    pendingReset.delete(sessionId)
     origins.delete(sessionId)
     mixed.add(sessionId)
     proactiveTurns.delete(sessionId)
@@ -1890,7 +1927,7 @@ export function install(rt) {
     const droppedRoom = rt.roomOf(sessionId)
     if (droppedRoom !== undefined) taintCoordForRoom(droppedRoom.id, undefined)
   }
-  const resetOrigin = (sessionId) => {
+  const resetOrigin = (sessionId, { excludeInboxEventSeq, excludeInboxRpcId } = {}) => {
     apiOrigins.delete(sessionId)
     origins.delete(sessionId)
     mixed.delete(sessionId)
@@ -1902,7 +1939,9 @@ export function install(rt) {
     proactiveTurns.delete(sessionId)
     proactiveTainted.delete(sessionId)
     const resetRoom = rt.roomOf(sessionId)
-    if (resetRoom !== undefined) roomWebRounds.delete(resetRoom.id)
+    if (resetRoom !== undefined && rt.roomHasLiveWork?.(resetRoom.id, { excludeInboxEventSeq, excludeInboxRpcId }) !== true) {
+      roomWebRounds.delete(resetRoom.id)
+    }
   }
   const warnWithheldOrigin = (sessionId, turn) => {
     const withheld = withheldOrigins.get(sessionId)
@@ -1987,7 +2026,7 @@ export function install(rt) {
       roomWebRounds.add(room.id)
     }
   }
-  const hasActiveWebWork = (room, excludeSessionId, expectedOrigin, { excludeWorkIds, excludeInboxEventSeq } = {}) => {
+  const hasActiveWebWork = (room, excludeSessionId, expectedOrigin, { excludeWorkIds, excludeInboxEventSeq, excludeInboxRpcId } = {}) => {
     if (room === undefined) return false
     if (rt.roomActive?.(room.id) === true) return true
     const excludeBotId = excludeSessionId === undefined ? undefined : rt.groupOwners.get(excludeSessionId)?.botId
@@ -2001,7 +2040,7 @@ export function install(rt) {
     if (roomWebRounds.has(room.id)) {
       const working = proactiveTurns.has(roomSid)
         || (excludeSessionId !== roomSid && (roomMidTurn || nonImTurn.has(roomSid)))
-        || rt.roomHasPendingWork?.(room.id, { excludeSessionId, includeRoomCalls: true, excludeInboxEventSeq }) === true
+        || rt.roomHasPendingWork?.(room.id, { excludeSessionId, includeRoomCalls: true, excludeInboxEventSeq, excludeInboxRpcId }) === true
         || rt.roomBatchPending?.(room.id) === true
         || hasCoordNonImRoomWork(room.id, { excludeWorkIds, expectedOrigin })
         || (room.members ?? []).some(id => id !== excludeBotId && hasNonImRoomTask(id))
@@ -2025,7 +2064,7 @@ export function install(rt) {
     // restore an IM origin onto active Web/non-IM or different-IM room work.
     if (proactiveTurns.has(roomSid)
       || (excludeSessionId !== roomSid && (roomMidTurn || nonImTurn.has(roomSid)))
-      || rt.roomHasPendingWork?.(room.id, { excludeSessionId, includeRoomCalls: false, excludeInboxEventSeq }) === true
+      || rt.roomHasPendingWork?.(room.id, { excludeSessionId, includeRoomCalls: false, excludeInboxEventSeq, excludeInboxRpcId }) === true
       || hasCoordNonImRoomWork(room.id, { excludeWorkIds, expectedOrigin })) return true
     if ((room.members ?? []).some(id => hasNonImRoomTask(id))) return true
     if (excludeBotId !== undefined && hasNonImRoomTask(excludeBotId)) return true
@@ -2150,8 +2189,8 @@ export function install(rt) {
     }
     const live = origins.get(roomSid)
     if (live === undefined && !mixed.has(roomSid) && !hasActiveWebWork(room, sessionId, saved)) {
-      claimOrigin(roomSid, saved.connId, saved.chatKey, saved.senderId, saved.binding)
-    } else if (live !== undefined && !sameImChat(live, saved)) {
+      claimOrigin(roomSid, saved.connId, saved.chatKey, saved.senderId, saved.binding, { skipRoomActiveCheck: true })
+    } else if (live === undefined || !sameImChat(live, saved)) {
       dropOrigin(roomSid)
     }
   }
@@ -6344,9 +6383,11 @@ export function install(rt) {
         if (live === undefined && !mixed.has(roomSid) && !hasActiveWebWork(room, sessionId, saved, { excludeWorkIds })) {
           // Restore after restart even while sibling IM tasks run, but never reopen
           // an active round, live Web work, or a round blocked by conflicting IM claims.
-          claimOrigin(roomSid, saved.connId, saved.chatKey, saved.senderId, saved.binding)
-        } else if (live !== undefined && !sameImChat(live, saved)) {
-          // A different IM chat currently owns the room; mix so neither chat sees the other's report.
+          claimOrigin(roomSid, saved.connId, saved.chatKey, saved.senderId, saved.binding, { skipRoomActiveCheck: true })
+        } else if (live === undefined || !sameImChat(live, saved)) {
+          // Either active non-IM/conflicting room work blocked restoration while `live` was
+          // unset (or `roomSid` was already mixed), or a different IM chat currently owns
+          // the room; drop/taint so neither side leaks into the other's report or replies.
           dropOrigin(roomSid)
         }
       } else {
@@ -6427,13 +6468,13 @@ export function install(rt) {
       const { conn, entry } = savedRequest
       entry.consumedOn = sessionId
       void rt.save().catch(() => {})
-      claimOrigin(sessionId, conn.id, entry.chatKey, entry.senderId, entry.binding)
+      claimOrigin(sessionId, conn.id, entry.chatKey, entry.senderId, entry.binding, { excludeInboxEventSeq: eventSeq, excludeInboxRpcId: rpcId })
     } else if (asked === undefined) dropOrigin(sessionId, platform)
     else {
       consumedRequests.add(rpcId)
       if (consumedRequests.size > CONSUMED_REQUESTS_KEEP) consumedRequests.delete(consumedRequests.values().next().value)
       restoreCardRoomOrigin(sessionId, asked.roomCardOrigin)
-      claimOrigin(sessionId, asked.connId, asked.chatKey, asked.senderId, asked.binding)
+      claimOrigin(sessionId, asked.connId, asked.chatKey, asked.senderId, asked.binding, { excludeInboxEventSeq: eventSeq, excludeInboxRpcId: rpcId })
     }
     pulseTypingForSession(sessionId)
   }
@@ -6575,7 +6616,7 @@ export function install(rt) {
           || (source?.kind === SOURCE_KIND && source.role === 'post' && !isOpeningPost)
         if (pendingReset.delete(session.id) && !continuesRoomWork) {
           forgetHeldOrigins(session.id)
-          resetOrigin(session.id)
+          resetOrigin(session.id, { excludeInboxEventSeq: event.seq, excludeInboxRpcId: rpcId })
         }
         if (typeof rpcId === 'string' && rpcId.startsWith('api:') && !origins.has(session.id)) apiOrigins.add(session.id)
         if (source?.kind === 'tool-jobs' || source?.kind === 'subagent-settled') {
@@ -6598,7 +6639,7 @@ export function install(rt) {
           // Still what the Bot started itself: the user may yet join it from elsewhere.
           if (resumed?.selfStarted === true) selfStarted.add(session.id)
           if (resumed === undefined) dropOrigin(session.id)
-          else claimOrigin(session.id, resumed.connId, resumed.chatKey, resumed.senderId, resumed.binding)
+          else claimOrigin(session.id, resumed.connId, resumed.chatKey, resumed.senderId, resumed.binding, { skipRoomActiveCheck: true })
         } else if (isTaskReport) {
           // Resolve the persisted `imOrigin` from `rt.coordDb` (`works`) or legacy `task.imOrigin`
           // so deferred redelivery and post-restart recovery never lose the IM chat claim.
@@ -6701,14 +6742,11 @@ export function install(rt) {
             if (memberOwner !== undefined) {
               const memberRoom = rt.roomOf(memberOwner.roomId)
               const memberRoomSid = memberRoom === undefined ? undefined : rt.sessionOfRoom(memberRoom)
-              const isVerifiedGroupClarification = () => {
-                if (source?.kind !== SOURCE_KIND || (source.role !== 'ask_back' && source.role !== 'answer')) return false
-                if (memberRoom === undefined || source.roomId !== memberRoom.id) return false
-                const workIds = [...new Set([source.coordWorkId, source.work, source.askWork].filter(id => typeof id === 'string' && id !== ''))]
-                if (workIds.length === 0) return false
+              const liveRoomOrigin = memberRoomSid === undefined ? undefined : origins.get(memberRoomSid)
+              const verifyRoomWorks = (workIds) => {
+                if (memberRoom === undefined || workIds.length === 0) return false
                 const db = readableCoordDb()
                 if (!db) return false
-                const liveRoomOrigin = memberRoomSid === undefined ? undefined : origins.get(memberRoomSid)
                 try {
                   for (const wid of workIds) {
                     const work = db.getWork(wid)
@@ -6717,16 +6755,50 @@ export function install(rt) {
                     if (work.meta?.kind === 'room_report' || ['done', 'failed', 'stopped'].includes(work.status)) return false
                     const workOrigin = extractWorkImOrigin(work)
                     if (workOrigin?.mixed === true) return false
-                    if (liveRoomOrigin !== undefined && workOrigin !== undefined && !sameImOrigin(workOrigin, liveRoomOrigin)) return false
+                    if (liveRoomOrigin !== undefined && (workOrigin === undefined || !sameImOrigin(workOrigin, liveRoomOrigin))) return false
                   }
                   return true
                 } catch {
                   return false
                 }
               }
-              const internalMemberRole = (source?.kind === SOURCE_KIND
-                && (source.role === 'room' || source.role === 'continue' || source.role === 'handoff'))
-                || isVerifiedGroupClarification()
+              const isVerifiedGroupClarification = () => {
+                if (source?.kind !== SOURCE_KIND || (source.role !== 'ask_back' && source.role !== 'answer')) return false
+                if (memberRoom === undefined || source.roomId !== memberRoom.id) return false
+                const workIds = [...new Set([source.coordWorkId, source.work, source.askWork].filter(id => typeof id === 'string' && id !== ''))]
+                return verifyRoomWorks(workIds)
+              }
+              const isVerifiedInternalMemberRole = () => {
+                if (source?.kind !== SOURCE_KIND || memberRoom === undefined) return false
+                if (source.role === 'room') {
+                  return source.roomId === undefined || source.roomId === memberRoom.id
+                }
+                if (source.role === 'continue') {
+                  if (source.roomId !== undefined && source.roomId !== memberRoom.id) return false
+                  const workIds = [...new Set([source.coordWorkId, source.work].filter(id => typeof id === 'string' && id !== ''))]
+                  if (workIds.length > 0) return verifyRoomWorks(workIds)
+                  return source.roomId === memberRoom.id && source.byUser !== true
+                }
+                if (source.role === 'handoff') {
+                  if (source.handoff !== true) return false
+                  if (source.roomId !== undefined && source.roomId !== memberRoom.id) return false
+                  const fromSid = typeof source.handoffFrom === 'string' && source.handoffFrom !== '' ? source.handoffFrom : undefined
+                  if (fromSid === undefined) return false
+                  const fromOwner = rt.pastOwners?.get(fromSid) ?? rt.groupOwners.get(fromSid)
+                  const ownerMatched = fromOwner !== undefined
+                    ? (fromOwner.roomId === memberRoom.id && fromOwner.botId === memberOwner.botId)
+                    : source.roomId === memberRoom.id
+                  if (!ownerMatched) return false
+                  if (nonImTurn.has(fromSid) || nonImInput.has(fromSid) || mixed.has(fromSid) || memberRoundOrigins.get(fromSid)?.mixed === true) {
+                    return false
+                  }
+                  const workIds = [...new Set([source.coordWorkId, source.work].filter(id => typeof id === 'string' && id !== ''))]
+                  if (workIds.length > 0) return verifyRoomWorks(workIds)
+                  return true
+                }
+                return isVerifiedGroupClarification()
+              }
+              const internalMemberRole = isVerifiedInternalMemberRole()
               const imGroupCall = internalMemberRole
                 && memberRoomSid !== undefined && origins.has(memberRoomSid) && !mixed.has(memberRoomSid)
               if (imGroupCall) {
