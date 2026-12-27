@@ -57812,6 +57812,8 @@ function getBucket(sessionId) {
     // { keys, prefixes, doneTokens, fetcher, hostEpoch, hostSeq }
     doneTokens: /* @__PURE__ */ new Set(),
     listeners: /* @__PURE__ */ new Set(),
+    clearGen: 0,
+    // monotonic generation bumped on clearBucketData to fence stale in-flight RPCs
     gen: 0
   };
   sessions2.set(sessionId, bucket);
@@ -57826,12 +57828,14 @@ function getBucket(sessionId) {
   return bucket;
 }
 function clearBucketData(bucket) {
+  bucket.clearGen += 1;
   bucket.rev = 0;
   bucket.sawHostRev = false;
   bucket.entries.clear();
   bucket.prefixes.clear();
   bucket.failed.clear();
   bucket.doneTokens.clear();
+  bucket.pending = null;
   clearRetryTimer(bucket);
 }
 function isPinnedEntry(bucket, candidate) {
@@ -57980,9 +57984,11 @@ function scheduleFetch(sessionId, fetcher, { keys = [], prefixes = [], doneToken
       hostSeq
     };
     const pending = bucket.pending;
+    const scheduledClearGen = bucket.clearGen;
     queueMicrotask(() => {
       if (bucket.pending === pending) bucket.pending = null;
       if (sessions2.get(sessionId) !== bucket || bucket.listeners.size === 0) return;
+      if (bucket.clearGen !== scheduledClearGen) return;
       const allKeys = [...pending.keys];
       const allPrefixes = [...pending.prefixes];
       if (allKeys.length === 0 && allPrefixes.length === 0) return;
@@ -58008,6 +58014,7 @@ function scheduleFetch(sessionId, fetcher, { keys = [], prefixes = [], doneToken
         tokenTrackers.set(token, tracker);
       }
       const dispatchedEpoch = pending.hostEpoch || bucket.epoch || "";
+      const dispatchedClearGen = bucket.clearGen;
       const runBatch = (batchKeys, batchPrefixes, ownedDoneTokens) => {
         const tokens = [...batchKeys, ...batchPrefixes.map((prefix) => `p:${prefix}`)];
         for (const token of tokens) incInFlight(bucket, token);
@@ -58018,6 +58025,7 @@ function scheduleFetch(sessionId, fetcher, { keys = [], prefixes = [], doneToken
           request2 = Promise.reject(error);
         }
         request2.then((result) => {
+          if (sessions2.get(sessionId) !== bucket || bucket.clearGen !== dispatchedClearGen) return;
           const serverEpoch = typeof result?.epoch === "string" ? result.epoch : "";
           if (!switchEpoch(bucket, serverEpoch, { keepVisible: true, dispatchedEpoch })) {
             if (batchKeys.some((key) => !bucket.entries.has(key)) || batchPrefixes.some((prefix) => !bucket.prefixes.has(prefix))) {
@@ -58034,6 +58042,7 @@ function scheduleFetch(sessionId, fetcher, { keys = [], prefixes = [], doneToken
           const serverRev = Number.isInteger(result?.rev) && result.rev >= 0 ? result.rev : 0;
           if (serverRev > bucket.rev) bucket.rev = serverRev;
           const records = result?.entries !== null && typeof result?.entries === "object" && !Array.isArray(result.entries) ? result.entries : {};
+          const batchKeySet = new Set(batchKeys);
           for (const key of batchKeys) {
             bucket.failed.delete(key);
             const entry = Object.hasOwn(records, key) ? records[key] : null;
@@ -58041,6 +58050,8 @@ function scheduleFetch(sessionId, fetcher, { keys = [], prefixes = [], doneToken
           }
           for (const prefix of batchPrefixes) {
             bucket.failed.delete(`p:${prefix}`);
+            const existingPrefix = bucket.prefixes.get(prefix);
+            if (existingPrefix !== void 0 && serverRev < existingPrefix.rev) continue;
             for (const [entryKey2, entryRecord] of bucket.entries) {
               if (!entryKey2.startsWith("@") && entryKey2.startsWith(prefix) && (entryRecord.rev < 0 || entryRecord.rev < serverRev && !Object.hasOwn(records, entryKey2))) {
                 bucket.entries.delete(entryKey2);
@@ -58049,9 +58060,25 @@ function scheduleFetch(sessionId, fetcher, { keys = [], prefixes = [], doneToken
             setPrefix(bucket, prefix, serverRev);
           }
           for (const key of Object.keys(records)) {
-            if (!batchKeys.includes(key)) setEntry2(bucket, key, records[key], serverRev);
+            if (batchKeySet.has(key)) continue;
+            if (!key.startsWith("@")) {
+              let matchedPrefix = false;
+              let stalePrefix = false;
+              for (const prefix of batchPrefixes) {
+                if (!key.startsWith(prefix)) continue;
+                matchedPrefix = true;
+                const existingPrefix = bucket.prefixes.get(prefix);
+                if (existingPrefix !== void 0 && existingPrefix.rev > serverRev) {
+                  stalePrefix = true;
+                  break;
+                }
+              }
+              if (!matchedPrefix || stalePrefix) continue;
+            }
+            setEntry2(bucket, key, records[key], serverRev);
           }
         }).catch(() => {
+          if (sessions2.get(sessionId) !== bucket || bucket.clearGen !== dispatchedClearGen) return;
           const retryAfter = Date.now() + FAILED_RETRY_COOLDOWN_MS;
           for (const token of tokens) {
             bucket.failed.set(token, { epoch: pending.hostEpoch, rev: pending.hostSeq, retryAfter });
@@ -58064,7 +58091,7 @@ function scheduleFetch(sessionId, fetcher, { keys = [], prefixes = [], doneToken
           scheduleRetryNotify(sessionId, bucket, FAILED_RETRY_COOLDOWN_MS);
         }).finally(() => {
           for (const token of tokens) decInFlight(bucket, token);
-          notify2(bucket);
+          if (sessions2.get(sessionId) === bucket) notify2(bucket);
         });
       };
       for (let i = 0; i < count; i += 1) {
@@ -58150,7 +58177,7 @@ function useResolvedViews({ sessionId, query, roster, actions, done, refreshKey 
   const epochChanged = parsedRev.epoch !== "" && !hostRetired && bucket !== void 0 && bucket.epoch !== null && bucket.epoch !== parsedRev.epoch;
   const hostEpoch = hostRetired ? bucket?.epoch ?? "" : parsedRev.epoch;
   const hostSeq = hostRetired ? 0 : parsedRev.seq;
-  const activeSessionCleared = enabled && !archived && roster?.ready === true && parsedRev.epoch === "" && parsedRev.seq === 0 && bucket?.sawHostRev === true && bucket.rev > 0;
+  const activeSessionCleared = enabled && !archived && roster?.ready === true && parsedRev.epoch === "" && parsedRev.seq === 0 && bucket?.sawHostRev === true && (bucket.rev > 0 || bucket.entries.size > 0 || bucket.prefixes.size > 0 || bucket.inFlight.size > 0 || bucket.pending !== null);
   const missingKeys = [];
   const missingPrefixes = [];
   let anyInFlight = false;
@@ -58247,10 +58274,8 @@ function useResolvedViews({ sessionId, query, roster, actions, done, refreshKey 
     const target = getBucket(sessionId);
     if (parsedRev.seq > 0 && !hostRetired) target.sawHostRev = true;
     if (activeSessionCleared) {
-      if (target.rev > 0) {
-        clearBucketData(target);
-        notify2(target);
-      }
+      clearBucketData(target);
+      notify2(target);
       return;
     }
     if (hostEpoch !== "" && !switchEpoch(target, hostEpoch, { keepVisible: true, authoritative: true })) return;

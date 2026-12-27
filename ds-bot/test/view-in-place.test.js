@@ -814,6 +814,44 @@ test('read-only secondary host revalidates resolved-views disk stamps and concur
   const forcedReload = errRt.loadResolvedViews('s1', { forceReload: true })
   await Promise.all([staleRead, freshWrite, forcedReload])
   assert.equal(errRt.resolvedViewsOf('s1')?.['@1:old']?.view?.value, 123, 'superseded loadResolvedViews never rolls back newer snapshot')
+
+  // Part F: lease-loss rollback bumps revSeq, concurrent queryResolvedViews waits for pendingOps
+  // instead of serving uncommitted writes, and legacy state.resolvedViews[sid] survives failed writes.
+  const revBeforeLeaseLoss = Number(errRt.resolvedViewsRevOf('s1').split(':')[1])
+  const legacySnapshot = { '@9:leg': { callId: 'lg1', base: 0, step: 1, revision: 1, title: '', view: metric(77), interactive: false } }
+  errRt.state.resolvedViews.s1 = legacySnapshot
+  writeFileSync(join(errHome, 'state.lock'), JSON.stringify({ pid: process.ppid, host: hostname(), token: 'other-owner-3', since: Date.now() }))
+  const inflightWrite = errRt.setResolvedViews('s1', { '@1:old': { callId: 'o1', base: 0, step: 1, revision: 11, title: '', view: metric(555), interactive: false } })
+  const revDuringWrite = Number(errRt.resolvedViewsRevOf('s1').split(':')[1])
+  const concurrentQuery = errRt.queryResolvedViews('s1', { keys: ['@1:old', '@9:leg'] })
+  const [writeRes, queryRes] = await Promise.all([inflightWrite, concurrentQuery])
+  assert.equal(writeRes, false, 'ELOCKLOST write fails')
+  const revAfterRollback = Number(errRt.resolvedViewsRevOf('s1').split(':')[1])
+  assert.ok(revAfterRollback > revDuringWrite && revDuringWrite > revBeforeLeaseLoss, 'rollbackUncommitted bumps revSeq past optimistic write rev')
+  assert.equal(queryRes.entries['@1:old']?.view?.value, 123, 'concurrent queryResolvedViews awaits pendingOps and serves committed disk state, never uncommitted 555')
+  assert.equal(errRt.state.resolvedViews.s1, legacySnapshot, 'failed setResolvedViews preserves legacy state.resolvedViews[sid] in memory')
+  assert.equal(queryRes.entries['@9:leg']?.view?.value, 77, 'legacy snapshot remains visible again after lease-loss rollback')
+  delete errRt.state.resolvedViews.s1
+
+  // Part G: transient readErrors recovery via loadResolvedViews (without a second setResolvedViews)
+  // merges unpersisted in-memory writes and durably persists them to disk.
+  rmSync(join(errHome, 'state.lock'), { force: true })
+  await errRt.refresh()
+  const preErrBackup = readFileSync(errRvFile, 'utf8')
+  unlinkSync(errRvFile)
+  mkdirSync(errRvFile, { recursive: true })
+  await errRt.loadResolvedViews('s1', { forceReload: true })
+  const dirtyWrite = await errRt.setResolvedViews('s1', { '@3:dirty': { callId: 'd3', base: 0, step: 1, revision: 1, title: '', view: metric(333), interactive: false } })
+  assert.equal(dirtyWrite, false, 'write during transient EISDIR cannot persist yet')
+  // Disk becomes readable again; recover purely via queryResolvedViews -> loadResolvedViews (no second setResolvedViews).
+  rmSync(errRvFile, { recursive: true, force: true })
+  writeFileSync(errRvFile, preErrBackup)
+  const recoveredRpc = await errRt.queryResolvedViews('s1', { keys: ['@1:old', '@3:dirty'] })
+  assert.equal(recoveredRpc.entries['@1:old']?.view?.value, 123, 'recovered RPC preserves prior disk entry')
+  assert.equal(recoveredRpc.entries['@3:dirty']?.view?.value, 333, 'recovered RPC includes dirty in-memory write')
+  const persistedAfterRecover = JSON.parse(readFileSync(errRvFile, 'utf8'))
+  assert.equal(persistedAfterRecover['@1:old']?.view?.value, 123, 'recovery persist preserves disk history on disk')
+  assert.equal(persistedAfterRecover['@3:dirty']?.view?.value, 333, 'recovery persist durably flushes unpersisted write to disk')
 })
 
 test('WidgetCell coalesces on-demand resolved-views fetches, refreshes in place without blanking, rejects stale out-of-order replies, and falls back on error', async () => {
@@ -1364,4 +1402,65 @@ test('WidgetCell coalesces on-demand resolved-views fetches, refreshes in place 
     globalThis.clearTimeout = origClearTimeout
     unmount()
   }
+
+  // 13. In-flight same-epoch RPC must NOT resurrect cleared entries after activeSessionCleared.
+  resetResolvedViewsCache()
+  requests.length = 0
+  resolvers.length = 0
+  const clrCalls = [{ turn: 1, step: 1, callTime: 70_001, revision: 1, callId: 'clr1', done: false, args: { view_id: 'clr', view: metric('rawClr') } }]
+  const clrRosterRev1 = { ready: true, bots: [], byId: {}, roomsById: {}, views: {}, resolvedViewsRev: { s1: 'clrE1:1' } }
+  draw({ roster: clrRosterRev1, calls: clrCalls })
+  await Promise.resolve()
+  assert.equal(requests.length, 1)
+  const inflightBeforeClear = resolvers.shift()
+  // Host clears session views within the same boot epoch before Batch A returns.
+  const clrRosterEmpty = { ready: true, bots: [], byId: {}, roomsById: {}, views: {}, resolvedViewsRev: {} }
+  tree = draw({ roster: clrRosterEmpty, calls: clrCalls })
+  // Now Batch A resolves with stale same-epoch snapshot -> must be discarded by clearGen!
+  inflightBeforeClear.resolve({
+    epoch: 'clrE1',
+    rev: 1,
+    entries: { '@1:clr': { callId: 'clr1', base: 0, step: 1, callTime: 70_001, revision: 1, title: '', view: metric('staleResurrected'), interactive: false } },
+  })
+  await new Promise(resolve => setImmediate(resolve))
+  tree = draw({ roster: clrRosterEmpty, calls: clrCalls })
+  assert.deepEqual(metricValues(tree), ['rawClr'], 'stale in-flight same-epoch RPC does not resurrect cleared entries')
+
+  // 14. Out-of-order prefix responses must NOT re-insert server-trimmed single-call snapshots.
+  unmount()
+  resetResolvedViewsCache()
+  requests.length = 0
+  resolvers.length = 0
+  const prefixCalls = [{ turn: 1, step: undefined, callTime: 80_001, revision: 1, callId: 'pf1', done: true, args: { base_revision: 1, view: metric('rawPf') } }]
+  const pfRosterV1 = { ready: true, bots: [], byId: {}, roomsById: {}, views: {}, resolvedViewsRev: { s1: 'pfE1:1' } }
+  draw({ roster: pfRosterV1, calls: prefixCalls })
+  await Promise.resolve()
+  assert.equal(requests.length, 1)
+  assert.deepEqual(requests[0].prefixes, ['pf1@1.'], 'missing step triggers prefix query')
+  const batchRev1 = resolvers.shift()
+  // Rev 2 arrives while rev 1 is still in flight (`needsDoneRefresh` dispatches an overlapping batch).
+  const pfRosterV2 = { ...pfRosterV1, resolvedViewsRev: { s1: 'pfE1:2' } }
+  const prefixCallsDone2 = [{ turn: 1, step: undefined, callTime: 80_002, revision: 2, callId: 'pf1', done: true, args: { base_revision: 1, view: metric('rawPf2') } }]
+  draw({ roster: pfRosterV2, calls: prefixCallsDone2 })
+  await Promise.resolve()
+  assert.equal(requests.length, 2, 'needsDoneRefresh dispatches overlapping rev 2 prefix batch')
+  const batchRev2 = resolvers.shift()
+  // Rev 2 resolves FIRST: server trimmed `pf1@1.1`, only `pf1@1.2` remains.
+  batchRev2.resolve({
+    epoch: 'pfE1',
+    rev: 2,
+    entries: { 'pf1@1.2': { callId: 'pf1', viewId: '', base: 1, step: 2, callTime: 80_002, revision: 2, title: '', view: metric('savedRev2'), interactive: false } },
+  })
+  await new Promise(resolve => setImmediate(resolve))
+  // Late Rev 1 resolves SECOND: still contains trimmed `pf1@1.1` -> must NOT resurrect `pf1@1.1`!
+  batchRev1.resolve({
+    epoch: 'pfE1',
+    rev: 1,
+    entries: { 'pf1@1.1': { callId: 'pf1', viewId: '', base: 1, step: 1, callTime: 80_001, revision: 1, title: '', view: metric('trimmedRev1'), interactive: false } },
+  })
+  await new Promise(resolve => setImmediate(resolve))
+  // Mount original callTime=80_001 alongside callTime=80_002: `pf1@1.1` was trimmed at rev 2 and must not have been resurrected by late rev 1!
+  tree = draw({ roster: pfRosterV2, calls: [prefixCalls[0], prefixCallsDone2[0]] })
+  assert.deepEqual(metricValues(tree), ['rawPf', 'savedRev2'], 'late rev 1 prefix response does not resurrect server-trimmed pf1@1.1')
+  unmount()
 })
