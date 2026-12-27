@@ -80537,6 +80537,98 @@ function metaToolTextName(text) {
   return metaToolName(first);
 }
 
+// src/client/repeated-calls.js
+var CALL_ROW_KIND = "ds-bot:tool-call";
+var STEP_CALLS_KIND = "ds-bot:step-calls";
+var inStep = (dshDefinition, event) => {
+  const call2 = dshDefinition()?.match(event);
+  const { turn, step } = event.data ?? {};
+  return call2 && Number.isInteger(turn) && Number.isInteger(step) ? { call: call2, turn, step } : null;
+};
+var withState = (context, state) => ({ ...context, state });
+function withCall({ places, size } = { places: /* @__PURE__ */ new Map(), size: 0 }, callId) {
+  const isNewest = places.size === 0 || places.last === size || places.last === size + 1 && places.lastId === callId;
+  const list = isNewest ? places : new Map([...places].filter(([, place]) => place <= size));
+  if (!list.has(callId)) list.set(callId, size + 1);
+  list.last = size + 1;
+  list.lastId = callId;
+  return { seen: { places: list, size: size + 1 }, isRepeated: list.get(callId) <= size };
+}
+function repeatedCallRows(dshDefinition) {
+  const match = (event) => {
+    const found = inStep(dshDefinition, event);
+    return found && { id: JSON.stringify([found.turn, found.step, found.call.id]), role: found.call.role };
+  };
+  return {
+    kind: CALL_ROW_KIND,
+    target: "chat",
+    match: { "assistant/live-chunk": match, "tool/call": match, "tool/result": match },
+    start(context, start, reader) {
+      return {
+        call: dshDefinition().start(context, start, reader),
+        ...withCall(reader.previous(CALL_ROW_KIND)?.state.seen, JSON.parse(context.id)[2])
+      };
+    },
+    update: (context, next) => ({ ...context.state, call: dshDefinition().update(withState(context, context.state.call), next) }),
+    publication: (next) => dshDefinition()?.publication?.(next) ?? "immediate",
+    buildViewNode(context) {
+      if (context.state?.isRepeated) return dshDefinition().buildViewNode(withState(context, context.state.call));
+      const current2 = context.current.get("chat");
+      return !current2 || current2.visibility === "hidden" ? current2 ?? null : { ...current2, visibility: "hidden" };
+    }
+  };
+}
+function stepCalls(dshDefinition) {
+  const match = (event) => {
+    const found = inStep(dshDefinition, event);
+    return found && { id: JSON.stringify([found.turn, found.step]), role: "start" };
+  };
+  const follow = (context, calls, next, reader) => {
+    const definition = dshDefinition();
+    const { id, role } = definition.match(next.event);
+    let state = calls.get(id);
+    if (state === void 0) {
+      state = definition.start(withState(context, void 0), next, reader);
+      if (role === "update") state = definition.update(withState(context, state), next);
+    } else state = definition.update(withState(context, state), next);
+    return new Map(calls).set(id, state);
+  };
+  return {
+    kind: STEP_CALLS_KIND,
+    match: { "tool/call": match, "tool/result": match },
+    start: (context, next, reader) => follow(context, /* @__PURE__ */ new Map(), next, reader),
+    update: (context, next) => follow(context, context.state, next),
+    buildLocationData(context, scope, previous) {
+      const location2 = context.start?.location;
+      if (scope !== "step" || location2?.kind !== "step") return null;
+      const value = /* @__PURE__ */ new Map();
+      for (const [id, state] of context.state) {
+        const root = dshDefinition()?.buildViewNode({ ...withState(context, state), current: /* @__PURE__ */ new Map() })?.data.root;
+        if (root !== void 0) value.set(id, root);
+      }
+      const isUnchanged = previous?.value.size === value.size && [...value].every(([id, root]) => previous.value.get(id) === root);
+      return isUnchanged ? previous : { kind: "step", turn: location2.turn.turn, step: location2.step.step, key: STEP_CALLS_KIND, value };
+    }
+  };
+}
+function installRepeatedCallRows(uiConversation) {
+  const events = uiConversation?.events;
+  if (typeof events?.register !== "function" || typeof events.entries !== "function") return () => {
+  };
+  const dshDefinition = () => events.entries().find((entry) => entry.kind === "tool-call" && entry.target === "chat");
+  const removers = [stepCalls(dshDefinition), repeatedCallRows(dshDefinition)].map((definition) => events.register(definition));
+  return () => {
+    for (const remove of removers.reverse()) remove();
+  };
+}
+var isSameCall = (a, b2) => a.kind === b2.kind && a.time === b2.time && a.callTime === b2.callTime;
+function callOf(node) {
+  const root = node?.data?.root;
+  if (!root || typeof root !== "object") return null;
+  const own = node.location?.step?.data?.get?.(STEP_CALLS_KIND)?.get(root.callId);
+  return own === void 0 || isSameCall(own, root) ? root : { ...own, subCalls: root.subCalls };
+}
+
 // src/shared/text-count.js
 var FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})/;
 var FENCE_CLOSE = /^ {0,3}(`{3,}|~{3,})[ \t]*$/;
@@ -86957,8 +87049,7 @@ function renderCall(call2, { sessionId, turn, roster, actions, useRoster, useUi,
 function ToolCell({ node, sessionId, openFile, useRoster, useUi, useWork, useHeldCards, useBrowserHolds, useBrowserTabs, useBrowserPages, useComputer, actions }) {
   const roster = useRosterPick(useRoster, TOOL_ROSTER_FIELDS);
   const heldCards = useHeldCards?.((state) => state[sessionId]);
-  const root = node?.data?.root;
-  const safeRoot = root && typeof root === "object" ? root : null;
+  const safeRoot = callOf(node);
   const turn = node?.location?.turn?.turn ?? safeRoot?.turn;
   const hidden = isHiddenTurn(roster, sessionId, turn);
   const findBot2 = (nameOrId) => roster?.byId?.[nameOrId] ?? (Array.isArray(roster?.bots) ? roster.bots.find((bot2) => typeof bot2?.name === "string" && bot2.name.toLowerCase() === String(nameOrId ?? "").toLowerCase()) : void 0);
@@ -136498,6 +136589,7 @@ ${rules.join("\n")}` : rules.join("\n");
     () => shadow("conversation.chat.node", { key: "assistant-step", priority: BOT_PRIORITY, locale: "chat", inject: assistantFace }, AssistantCell),
     () => shadow("conversation.chat.node", { key: "turn-trigger", priority: BOT_PRIORITY, locale: "chat", inject: face2 }, TriggerCell),
     () => shadow("conversation.chat.node", { key: "tool-call", priority: BOT_PRIORITY, locale: "chat", inject: face2 }, ToolCell),
+    () => installRepeatedCallRows(ctx.uiConversation),
     () => shadow("conversation.chat.node", { key: "turn-process", priority: BOT_PRIORITY, locale: "chat", inject: face2 }, TurnProcessCell),
     // A failed turn shows what the user can do about it instead of the provider's raw text.
     () => shadow("conversation.chat.node", { key: "turn-error", priority: BOT_PRIORITY, locale: "chat", inject: face2 }, FailureCell),
