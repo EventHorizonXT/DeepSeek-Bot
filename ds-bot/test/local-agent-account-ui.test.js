@@ -3,7 +3,7 @@
 // fetch transport; no host, real CLI, account, network or credential is used.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { loadClientBundle, makeStatefulReact } from './stateful-react.js'
+import { attachMenus, loadClientBundle, makeStatefulReact, menuDocument, menuTrigger, menuWindow, openMenu } from './stateful-react.js'
 
 async function load() {
   const code = await loadClientBundle(`
@@ -75,6 +75,10 @@ function installFetch(t, handler) {
 const flush = async (rounds = 4) => {
   for (let i = 0; i < rounds; i += 1) await Promise.resolve()
 }
+
+// The row menus read the window when they open.
+globalThis.window = menuWindow()
+globalThis.document = menuDocument()
 
 test('safeAuthUrl accepts https and loopback http, rejects credentials and dangerous schemes', async () => {
   const { safeAuthUrl } = await load()
@@ -661,10 +665,12 @@ test('review: signing in again over a live account warns that existing CLI sessi
     route: 'local-codex-cli', isGlobal: true, title: 'Global', name: 'Codex CLI', version: '0.80.0',
     signIn: 'codex login', signedIn: true, available: true, canLogin: true, canLogout: true,
   }
-  const render = acct => harness.render(harness.React.createElement(AccountRow, { account: acct, grouped: true, readOnly: false }))
+  const render = acct => harness.render(harness.React.createElement(AccountRow, { account: acct, readOnly: false }), attachMenus)
   let tree = render(signedInAccount)
-  assert.ok(buttonByText(tree, 'Sign in again'), 'a signed-in account offers Sign in again')
-  buttonByText(tree, 'Sign in again').props.onClick()
+  assert.equal(buttonByText(tree, 'Sign in'), undefined, 'a signed-in row has no Sign in button')
+  const again = openMenu(() => render(signedInAccount), 'Global').find(item => item.label === 'Sign in again')
+  assert.ok(again, 'a signed-in account offers Sign in again')
+  again.choose()
   tree = render(signedInAccount)
   await flush()
   tree = render(signedInAccount)
@@ -745,15 +751,12 @@ test('r3-5: the Local agents page renders no Add account control for a CLI whose
   const render = () => harness.render(harness.React.createElement(LocalAgentsPage, {
     run: promise => promise.then(() => true, () => false),
     readOnly: false,
-  }))
+  }), attachMenus)
   let tree = render()
   await flush(8)
   tree = render()
-  assert.equal(buttonByText(tree, 'Add account'), undefined, 'no Add account control renders while the installation cannot isolate named accounts')
-  assert.equal(find(tree, node => node.props?.['aria-label'] === 'Add account'), undefined, 'no icon-only Add account either')
-  assert.ok(buttonByText(tree, 'Edit'), 'the pre-existing named account keeps its Edit control')
-  const remove = find(tree, node => node.props?.['aria-label'] === 'Remove')
-  assert.ok(remove !== undefined, 'the pre-existing named account keeps its Remove control')
+  assert.equal(menuTrigger(tree, 'Grok CLI'), undefined, 'no Add account entry while the installation cannot isolate named accounts')
+  assert.deepEqual(openMenu(render, 'Work').map(item => item.label), ['Edit', 'Delete'], 'the pre-existing named account stays editable and removable')
   harness.unmount()
 })
 
@@ -879,7 +882,7 @@ test('browser flow with acceptsCode shows the paste-back hint, not the generic b
   harness.unmount()
 })
 
-test('opening LoginPanel disables Sign out, Edit and Remove on the same row', async (t) => {
+test('opening LoginPanel locks the menu that holds Sign out, Edit and Delete on the same row', async (t) => {
   const { harness, AccountRow } = await load()
   installFetch(t, async (endpoint) => {
     if (endpoint === 'local-agent-login-begin') {
@@ -899,28 +902,20 @@ test('opening LoginPanel disables Sign out, Edit and Remove on the same row', as
     onEdit: () => {},
     onRemove: () => {},
     onLogout: () => {},
-  }))
-  let tree = render()
-  const before = {
-    signOut: buttonByText(tree, 'Sign out'),
-    edit: buttonByText(tree, 'Edit'),
-    remove: find(tree, node => node.type === 'button' && node.props?.['aria-label'] === 'Remove'),
-  }
-  assert.equal(before.signOut.props.disabled, false)
-  assert.equal(before.edit.props.disabled, false)
-  assert.equal(before.remove.props.disabled, false)
-  buttonByText(tree, 'Sign in again').props.onClick()
-  tree = render()
+  }), attachMenus)
+  assert.equal(menuTrigger(render(), 'Work').props.disabled, false)
+  const items = openMenu(render, 'Work')
+  assert.deepEqual(items.map(item => item.label), ['Edit', 'Sign in again', 'Sign out', 'Delete'])
+  items[1].choose()
+  render()
   await flush()
-  tree = render()
+  const tree = render()
   assert.ok(find(tree, node => node.props?.className?.includes?.('bt-la-login')), 'login panel is open')
-  assert.equal(buttonByText(tree, 'Sign out').props.disabled, true, 'Sign out is locked while the panel is open')
-  assert.equal(buttonByText(tree, 'Edit').props.disabled, true, 'Edit is locked while the panel is open')
-  assert.equal(find(tree, node => node.type === 'button' && node.props?.['aria-label'] === 'Remove').props.disabled, true, 'Remove is locked while the panel is open')
+  assert.equal(menuTrigger(tree, 'Work').props.disabled, true, 'the menu is locked while the panel is open')
   harness.unmount()
 })
 
-test('Local agents page renders flat peer account rows with a single header Add account button, untouched Custom agents, and one unified hover card', async (t) => {
+test('Local agents page lists each CLI once with its accounts below, custom agents in the same list, and one unified hover card', async (t) => {
   const { harness, LocalAgentsPage } = await loadPage()
   installControllableFetch(t, async (endpoint) => {
     if (endpoint === 'local-agents') {
@@ -928,7 +923,7 @@ test('Local agents page renders flat peer account rows with a single header Add 
         available: true,
         detected: [{ route: 'local-codex-cli', name: 'Codex CLI', version: '0.80.0', path: 'C:\\codex.cmd', signIn: 'codex login', signedIn: true, supportsProfiles: true }],
         profiles: [{ id: 'work', baseRoute: 'local-codex-cli', route: 'local-codex-cli@work', name: 'Work laptop', version: '0.80.0', signIn: 'codex login', signedIn: false, available: true, configDir: 'work-dir' }],
-        custom: [],
+        custom: [{ id: 'mine', route: 'local-acp-mine', name: 'My agent', command: 'my-agent', args: ['acp'] }],
       }
     }
     if (endpoint === 'local-agent-accounts') {
@@ -945,23 +940,25 @@ test('Local agents page renders flat peer account rows with a single header Add 
   const render = () => harness.render(harness.React.createElement(LocalAgentsPage, {
     run: promise => promise.then(() => true, () => false),
     readOnly: false,
-  }))
+  }), attachMenus)
   let tree = render()
   await flush(8)
   tree = render()
   const pageText = textOf(tree)
-  assert.match(pageText, /Detected agents/)
-  assert.match(pageText, /Custom agents/)
-  assert.match(pageText, /Codex CLI/)
-  assert.match(pageText, /Work laptop/)
+  assert.doesNotMatch(pageText, /Detected agents|Custom agents/, 'no heading repeats what the list shows')
+  assert.match(pageText, /my-agent acp/, 'a custom agent is a row of the same list')
   assert.equal(pageText.includes('Global'), false, 'the nested Global row name is gone')
-  assert.equal(find(tree, node => String(node.props?.className ?? '').includes('bt-la-account')), undefined, 'no indented nested account row')
-  const addAccountBtns = findAll(tree, node => node.type === 'button' && node.props?.['aria-label'] === 'Add account')
-  assert.equal(addAccountBtns.length, 1, 'a single Add account button sits in the section header rather than repeating on every row')
   const names = findAll(tree, node => node.props?.className === 'bt-la-name').map(textOf)
-  assert.deepEqual(names, ['Codex CLI', 'Work laptop'])
+  assert.deepEqual(names, ['Codex CLI', 'Work laptop', 'My agent'])
   const logos = findAll(tree, node => node.type === 'img' && String(node.props?.className ?? '').includes('bt-la-logo'))
-  assert.equal(logos.length, 2, 'each account is a full peer row with its own logo')
+  assert.equal(logos.length, 2, 'one logo for the CLI and one for the custom agent; the account below the CLI has none')
+  const items = openMenu(render, 'Codex CLI')
+  assert.deepEqual(items.map(item => item.label), ['Add account', 'Sign in again', 'Sign out'])
+  items[0].choose()
+  tree = render()
+  assert.match(textOf(tree), /Account name/, 'Add account opens its form under that CLI')
+  buttonByText(tree, 'Cancel').props.onClick()
+  tree = render()
   assert.equal(pageText.includes('C:\\codex.cmd'), false, 'binary path is hidden by default for a clean layout')
   assert.equal(pageText.includes('work-dir'), false, 'config folder is hidden by default for a clean layout')
 
@@ -979,9 +976,9 @@ test('Local agents page renders flat peer account rows with a single header Add 
   tree = render()
   assert.equal(findAll(tree, node => String(node.props?.className ?? '').includes('bt-la-q-pop')).length, 0, 'leaving immediately hides a path-only hover card')
 
-  // Custom agents "+ Add agent" stays dedicated to custom ACP agents.
+  // "Add agent" at the end of the list is for custom ACP agents.
   buttonByText(tree, 'Add agent').props.onClick()
   tree = render()
-  assert.match(textOf(tree), /Command/, 'Add agent directly opens the Custom agents command form')
+  assert.match(textOf(tree), /Command/, 'Add agent opens the command form')
   harness.unmount()
 })

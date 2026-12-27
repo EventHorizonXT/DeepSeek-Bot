@@ -548,7 +548,6 @@ var init_zh = __esm({
       // Models page
       "This DSH cannot set up model providers.": "这个 DSH 不能设置模型服务商。",
       "This DSH cannot set up model providers": "这个 DSH 不能设置模型服务商",
-      "Model providers · {count}": "模型服务商 · {count}",
       "Add a provider": "添加服务商",
       "Needs an API key": "需要 API key",
       "Key set": "已配置",
@@ -3122,7 +3121,6 @@ var init_zh = __esm({
       "Multi-Bot team chat, scheduled tasks, and group collaboration.": "多 Bot 团队对话、定时任务与群聊协作。",
       "Color mode": "颜色模式",
       "Turn on": "开启",
-      "No custom agents yet.": "还没有自定义 Agent。",
       "Paired devices": "已配对设备",
       "Configure": "前往配置",
       "Control macOS desktop apps with Accessibility and Screen Recording permissions.": "使用辅助功能和屏幕录制权限操控 macOS 桌面应用。",
@@ -5044,7 +5042,6 @@ var init_ja = __esm({
       "Another provider": "別のプロバイダー",
       "This DSH cannot set up model providers.": "この DSH ではモデルプロバイダーを設定できません。",
       "This DSH cannot set up model providers": "この DSH ではモデルプロバイダーを設定できません",
-      "Model providers · {count}": "モデルプロバイダー · {count}",
       "Add a provider": "プロバイダーを追加",
       "Needs an API key": "API キーが必要",
       "Key set": "キー設定済み",
@@ -7706,7 +7703,6 @@ var init_ja = __esm({
       "Multi-Bot team chat, scheduled tasks, and group collaboration.": "複数 Bot のチームチャット、定期タスク、グループ連携。",
       "Color mode": "カラーモード",
       "Turn on": "オンにする",
-      "No custom agents yet.": "カスタム Agent はまだありません。",
       "Paired devices": "ペアリング済みのデバイス",
       "Configure": "設定する",
       "Control macOS desktop apps with Accessibility and Screen Recording permissions.": "アクセシビリティと画面収録の権限を使って macOS のデスクトップアプリを操作します。",
@@ -9815,7 +9811,6 @@ var init_ko = __esm({
       // Models page
       "This DSH cannot set up model providers.": "이 DSH에서는 모델 제공자를 설정할 수 없습니다.",
       "This DSH cannot set up model providers": "이 DSH에서는 모델 제공자를 설정할 수 없습니다",
-      "Model providers · {count}": "모델 제공자 · {count}",
       "Add a provider": "제공자 추가",
       "Needs an API key": "API 키 필요",
       "Key set": "키 설정됨",
@@ -12518,7 +12513,6 @@ var init_ko = __esm({
       "Multi-Bot team chat, scheduled tasks, and group collaboration.": "멀티 Bot 팀 채팅, 예약 작업 및 그룹 협업.",
       "Color mode": "색상 모드",
       "Turn on": "켜기",
-      "No custom agents yet.": "아직 사용자 지정 Agent가 없습니다.",
       "Paired devices": "페어링된 기기",
       "Configure": "설정",
       "Control macOS desktop apps with Accessibility and Screen Recording permissions.": "손쉬운 사용 및 화면 기록 권한으로 macOS 데스크톱 앱을 제어합니다.",
@@ -14628,7 +14622,6 @@ var init_es = __esm({
       // Models page
       "This DSH cannot set up model providers.": "Este DSH no puede configurar proveedores de modelos.",
       "This DSH cannot set up model providers": "Este DSH no puede configurar proveedores de modelos",
-      "Model providers · {count}": "Proveedores de modelos · {count}",
       "Add a provider": "Añadir proveedor",
       "Needs an API key": "Requiere clave API",
       "Key set": "Clave configurada",
@@ -17331,7 +17324,6 @@ var init_es = __esm({
       "Multi-Bot team chat, scheduled tasks, and group collaboration.": "Chat de equipo multi-Bot, tareas programadas y colaboración en grupo.",
       "Color mode": "Modo de color",
       "Turn on": "Activar",
-      "No custom agents yet.": "Aún no hay agentes personalizados.",
       "Paired devices": "Dispositivos emparejados",
       "Configure": "Configurar",
       "Control macOS desktop apps with Accessibility and Screen Recording permissions.": "Controla aplicaciones de escritorio de macOS con permisos de Accesibilidad y Grabación de pantalla.",
@@ -19438,7 +19430,6 @@ var init_fr = __esm({
       "Another provider": "Autre fournisseur",
       "This DSH cannot set up model providers.": "Ce DSH ne peut pas configurer les fournisseurs de modèles.",
       "This DSH cannot set up model providers": "Ce DSH ne peut pas configurer les fournisseurs de modèles",
-      "Model providers · {count}": "Fournisseurs de modèles · {count}",
       "Add a provider": "Ajouter un fournisseur",
       "Needs an API key": "Clé API requise",
       "Key set": "Clé configurée",
@@ -22100,7 +22091,6 @@ var init_fr = __esm({
       "Multi-Bot team chat, scheduled tasks, and group collaboration.": "Chat d’équipe multi-Bot, tâches planifiées et collaboration de groupe.",
       "Color mode": "Mode de couleur",
       "Turn on": "Activer",
-      "No custom agents yet.": "Aucun agent personnalisé pour le moment.",
       "Paired devices": "Appareils associés",
       "Configure": "Configurer",
       "Control macOS desktop apps with Accessibility and Screen Recording permissions.": "Contrôlez les applications macOS grâce aux autorisations d’accessibilité et d’enregistrement de l’écran.",
@@ -24209,7 +24199,6 @@ var init_de = __esm({
       // Models page
       "This DSH cannot set up model providers.": "Dieses DSH kann keine Modellanbieter einrichten.",
       "This DSH cannot set up model providers": "Dieses DSH kann keine Modellanbieter einrichten",
-      "Model providers · {count}": "Modellanbieter · {count}",
       "Add a provider": "Anbieter hinzufügen",
       "Needs an API key": "API-Schlüssel erforderlich",
       "Key set": "Schlüssel hinterlegt",
@@ -26912,7 +26901,6 @@ var init_de = __esm({
       "Multi-Bot team chat, scheduled tasks, and group collaboration.": "Multi-Bot-Teamchat, geplante Aufgaben und Gruppenzusammenarbeit.",
       "Color mode": "Farbmodus",
       "Turn on": "Aktivieren",
-      "No custom agents yet.": "Noch keine eigenen Agents.",
       "Paired devices": "Gekoppelte Geräte",
       "Configure": "Konfigurieren",
       "Control macOS desktop apps with Accessibility and Screen Recording permissions.": "Steuert macOS-Desktop-Apps mit den Berechtigungen für Bedienungshilfen und Bildschirmaufnahme.",
@@ -46541,18 +46529,38 @@ button.bt-set-row:hover .bt-collapse-chevron{color:var(--bt-ink-2)}
 .bt-collapse-chevron[data-open]{transform:rotate(180deg)}
 .bt-la-sec-head{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px}
 .bt-la-sec-head>h3{margin:0}
-.bt-la-sec-actions{display:inline-flex;align-items:center;gap:6px}
-.bt-la-row{padding:12px 16px;flex-wrap:wrap;gap:8px 12px}
-.bt-la-logo{flex:none;width:32px;height:32px;border-radius:8px}
+.bt-set-foot{display:flex;align-items:center;padding-right:16px}
+.bt-set-foot>.bt-set-add{flex:1;min-width:0}
+.bt-set-add{width:100%;justify-content:flex-start;gap:12px;border:0;background:none;color:var(--bt-ink-2);font:inherit;font-size:13px;line-height:18px;text-align:left;cursor:pointer;transition:background-color .12s ease,color .12s ease}
+.bt-set-add:hover:not(:disabled){background:var(--bt-hover);color:var(--bt-ink)}
+.bt-set-add:disabled{opacity:.5;cursor:default}
+.bt-set-add:focus-visible{outline:2px solid var(--bt-accent);outline-offset:-2px}
+.bt-set-add-mark{flex:none;width:32px;height:32px;display:inline-flex;align-items:center;justify-content:center}
+.bt-set-add-mark svg{width:16px;height:16px}
+.bt-la-row{padding:12px 16px;gap:12px}
+.bt-la-row[data-nested]{padding-block:10px}
+.bt-la-row>.bt-la-logo{flex:none;width:32px;height:32px;border-radius:8px}
+.bt-la-row[data-nested]>.bt-la-logo{height:0}
+.bt-la-more{flex:none;width:28px;height:28px;margin-right:-6px}
+.bt-la-refresh{flex:none;margin-right:-6px}
+.bt-la-more:disabled{opacity:.4;cursor:default}
+.bt-la-more svg{width:18px;height:18px;stroke-width:2.2}
+.bt-la-refresh svg{width:16px;height:16px}
+.bt-la-refresh[data-spinning] svg{animation:bt-la-spin .8s linear infinite}
+.bt-la-glance.bt-la-glance{width:160px;justify-content:flex-end}
+.bt-la-glance>.bt-la-q-name{min-width:0;color:var(--bt-ink-3)}
+.bt-la-glance>.bt-la-q-track{flex:0 0 56px}
+.bt-la-glance>.bt-la-q-skel{width:56px;margin-right:42px}
+.bt-la-confirm{display:flex;flex-direction:column;gap:4px;padding:8px 16px 4px;font-size:13px;line-height:20px;color:var(--bt-ink-2)}
+.bt-la-confirm>strong{font-weight:500;color:var(--bt-ink)}
 .bt-la-copy{flex:1 1 130px;min-width:110px;gap:3px;overflow:hidden}
 .bt-la-head{display:flex;align-items:baseline;gap:8px;min-width:0;overflow:hidden}
 .bt-la-name{flex:0 0 auto;max-width:100%;font-size:13px;line-height:18px;font-weight:500;color:var(--bt-ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .bt-la-ver{flex:0 1 auto;min-width:0;max-width:112px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;line-height:16px;color:var(--bt-ink-3);font-variant-numeric:tabular-nums}
 .bt-la-path{font-size:12px;line-height:16px;font-family:var(--bt-mono);color:var(--bt-ink-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .bt-la-note{margin-top:2px}
-.bt-la-actions{flex:0 1 auto;margin-left:auto;justify-content:flex-end;gap:8px;flex-wrap:wrap}
-.bt-la-state{display:inline-flex;align-items:center;gap:6px;font-size:12px;line-height:16px;color:var(--bt-ink-2);white-space:nowrap}
-.bt-la-state[data-state=true] .bt-cli-dot{background:var(--bt-green)}
+.bt-la-actions{flex:none;margin-left:auto;justify-content:flex-end;gap:8px}
+.bt-la-state{font-size:12px;line-height:16px;color:var(--bt-ink-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .bt-la-item{display:flex;flex-direction:column}
 .bt-la-item:focus-visible{outline:2px solid var(--bt-accent);outline-offset:-2px;border-radius:10px}
 .bt-la-hover-quota>.bt-la-row,.bt-la-hover-detail>.bt-la-row{cursor:pointer;transition:background-color .12s ease}
@@ -46604,17 +46612,18 @@ button.bt-set-row:hover .bt-collapse-chevron{color:var(--bt-ink-2)}
 .bt-la-q-skel::after{content:'';position:absolute;inset:0;background:linear-gradient(90deg,transparent,var(--bt-active),transparent);transform:translateX(-100%);animation:bt-la-skel 1.2s ease-in-out infinite}
 @keyframes bt-la-spin{to{transform:rotate(360deg)}}
 @keyframes bt-la-skel{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
-[data-bt-effects=off] .bt-la-q-refresh[data-spinning] svg,[data-bt-effects=off] .bt-la-q-skel::after,[data-bt-effects=off] .bt-us-card-btn[data-spinning] svg{animation:none!important}
-@media (prefers-reduced-motion:reduce){.bt-la-q-refresh[data-spinning] svg,.bt-la-q-skel::after,.bt-us-card-btn[data-spinning] svg{animation:none}}
-@media(max-width:600px){.bt-la-quota{padding:0 16px 12px}.bt-la-q-meters{grid-template-columns:1fr}}
+[data-bt-effects=off] :is(.bt-la-q-refresh,.bt-la-refresh)[data-spinning] svg,[data-bt-effects=off] .bt-la-q-skel::after,[data-bt-effects=off] .bt-us-card-btn[data-spinning] svg{animation:none!important}
+@media (prefers-reduced-motion:reduce){:is(.bt-la-q-refresh,.bt-la-refresh)[data-spinning] svg,.bt-la-q-skel::after,.bt-us-card-btn[data-spinning] svg{animation:none}}
+@media(max-width:600px){.bt-set-card :is(.bt-la-form,.bt-la-login){padding-left:16px}.bt-la-glance.bt-la-glance{width:auto}.bt-la-glance>.bt-la-q-name,.bt-la-glance>.bt-la-q-track,.bt-la-glance>.bt-la-q-skel{display:none}.bt-la-quota{padding:0 16px 12px}.bt-la-q-meters{grid-template-columns:1fr}}
 .bt-set-form{display:flex;flex-direction:column;gap:12px;padding:14px 16px}
 .bt-set-form-row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .bt-set-field{display:flex;flex-direction:column;gap:6px;min-width:0;font-size:12px;line-height:16px;font-weight:500;color:var(--bt-ink-2)}
 .bt-set-field>.bt-input{background:var(--bt-main)}
 .bt-set-field>.bt-sel{width:100%;height:36px;background:var(--bt-main)}
 .bt-la-code-input{font-family:var(--bt-mono)}
-.bt-la-sub{font-size:12px;line-height:16px;color:var(--bt-ink-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.bt-set-card .bt-la-login{display:flex;flex-direction:column;gap:10px;padding:12px 16px 14px;border-top:.5px solid var(--bt-line);background:var(--bt-hover)}
+.bt-set-card .bt-la-login{display:flex;flex-direction:column;gap:10px;padding:4px 16px 16px 60px}
+.bt-set-card .bt-la-form{padding:4px 16px 16px 60px}
+.bt-set-card>.bt-la-form{padding-top:14px}
 .bt-la-login>.bt-error{padding:0}
 .bt-la-login:focus{outline:none}
 .bt-la-login-line{font-size:13px;line-height:18px;color:var(--bt-ink)}
@@ -47196,8 +47205,8 @@ body[data-ds-dark-theme] .bt-cli-logo{background:var(--bt-cli-tile);filter:brigh
   .bt-browser-form>.bt-set-row>.bt-set-control,.bt-plg-form>.bt-set-row>.bt-set-control{flex:1 1 auto;justify-content:flex-start}
   .bt-browser-form :is(.bt-select,.bt-sel){width:100%;min-width:0;max-width:100%}
   .bt-browser-action-list{justify-content:flex-start}
-  .bt-la-row{flex-direction:row;align-items:center;flex-wrap:wrap}
-  .bt-la-row>.bt-set-copy{width:auto;flex:1 1 160px;min-width:120px}
+  .bt-la-row{flex-direction:row;align-items:center}
+  .bt-la-row>.bt-set-copy{width:auto;flex:1 1 0;min-width:0}
   .bt-la-row>.bt-set-control{margin-left:auto;justify-content:flex-end}
   .bt-set-model .bt-set-control,.bt-set-places .bt-set-control{max-width:none}
   .bt-set-row .bt-model-trigger[data-wide]{width:100%;min-width:0;max-width:100%;flex-shrink:1}
@@ -47251,8 +47260,8 @@ body[data-ds-dark-theme] .bt-cli-logo{background:var(--bt-cli-tile);filter:brigh
   .bt-browser-form>.bt-set-row>.bt-set-control,.bt-plg-form>.bt-set-row>.bt-set-control{flex:1 1 auto;justify-content:flex-start}
   .bt-browser-form :is(.bt-select,.bt-sel){width:100%;min-width:0;max-width:100%}
   .bt-browser-action-list{justify-content:flex-start}
-  .bt-la-row{flex-direction:row;align-items:center;flex-wrap:wrap}
-  .bt-la-row>.bt-set-copy{width:auto;flex:1 1 160px;min-width:120px}
+  .bt-la-row{flex-direction:row;align-items:center}
+  .bt-la-row>.bt-set-copy{width:auto;flex:1 1 0;min-width:0}
   .bt-la-row>.bt-set-control{margin-left:auto;justify-content:flex-end}
   .bt-set-model .bt-set-control{max-width:none}
   .bt-ui-dialog-mask[data-variant="console"] .bt-model-trigger[data-wide]{width:100%;min-width:0;max-width:100%;flex-shrink:1}
@@ -49905,6 +49914,14 @@ function SettingSection({ title = null, action = null, className = "", tour = nu
     },
     action ? (0, import_react13.createElement)("div", { className: "bt-la-sec-head" }, title ? (0, import_react13.createElement)("h3", null, title) : null, action) : title ? (0, import_react13.createElement)("h3", null, title) : null,
     (0, import_react13.createElement)("div", { className: "bt-set-card" }, children)
+  );
+}
+function AddRow({ label, tour = void 0, disabled = false, onClick }) {
+  return (0, import_react13.createElement)(
+    "button",
+    { type: "button", className: "bt-set-row bt-set-add", "data-tour": tour, disabled, onClick },
+    (0, import_react13.createElement)("span", { className: "bt-set-add-mark", "aria-hidden": true }, (0, import_react13.createElement)(PlusIcon)),
+    (0, import_react13.createElement)("span", { className: "bt-set-copy" }, label)
   );
 }
 function SettingCard({ title = null, children }) {
@@ -90897,6 +90914,34 @@ function MeterRow({ entry, now: now3, datetime, percent: percent3, reserveReset 
     countdown !== null ? (0, import_react80.createElement)("time", { className: "bt-la-q-reset", dateTime: new Date(entry.resetAt).toISOString(), title: resetTitle }, countdown) : reserveReset ? (0, import_react80.createElement)("span", { className: "bt-la-q-reset", "aria-hidden": true }) : null
   );
 }
+function QuotaGlance({ result, loading = false }) {
+  const locale = dateLocale();
+  const percent3 = (0, import_react80.useMemo)(() => new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 0 }), [locale]);
+  let least = null;
+  for (const group2 of result?.status === "ok" ? result.groups ?? [] : []) {
+    for (const entry2 of group2.windows ?? []) {
+      if (entry2.disabled === true || typeof entry2.remainingFraction !== "number") continue;
+      if (least === null || entry2.remainingFraction < least.entry.remainingFraction) least = { entry: entry2, group: group2 };
+    }
+  }
+  if (least === null) return loading ? (0, import_react80.createElement)("span", { className: "bt-la-glance", "aria-hidden": true }, (0, import_react80.createElement)("span", { className: "bt-la-q-skel" })) : null;
+  const { entry, group } = least;
+  const label = windowLabel(entry);
+  const value = percent3.format(entry.remainingFraction);
+  const width = Math.min(100, Math.max(0, Math.round(entry.remainingFraction * 100)));
+  return (0, import_react80.createElement)(
+    "span",
+    {
+      className: "bt-la-glance bt-la-q-meter",
+      "data-tone": quotaTone(entry.remainingFraction, false),
+      role: "img",
+      "aria-label": [group.label, label, value].filter(Boolean).join(" · ")
+    },
+    (0, import_react80.createElement)("span", { className: "bt-la-q-name" }, label),
+    (0, import_react80.createElement)("span", { className: "bt-la-q-track" }, (0, import_react80.createElement)("span", { className: "bt-la-q-fill", style: { width: `${width}%` } })),
+    (0, import_react80.createElement)("span", { className: "bt-la-q-pct" }, value)
+  );
+}
 function QuotaStrip({ result, loading, onRefresh, compact: compact2 = false }) {
   const [now3, setNow] = (0, import_react80.useState)(() => Date.now());
   const hasReset = result?.status === "ok" && result.groups?.some((g) => g.windows?.some((w) => w.resetAt != null));
@@ -98356,15 +98401,59 @@ function uniquePaths(list) {
   }
   return out;
 }
-function AccountRow({ account, readOnly = false, quotaAction = null, addAction = null, armedRemove = false, armedLogout = false, onEdit, onRemove, onLogout, onBlurRemove, onChanged, onLoginOpenChange }) {
+function RowMenu({ label, items, disabled = false }) {
+  const { isOpen, shownPlace, leaving, button, menu, open, close } = useAnchoredMenu(184);
+  (0, import_react94.useEffect)(() => {
+    if (disabled) close();
+  }, [disabled]);
+  const plain2 = items.filter((item) => item && !item.danger);
+  const danger = items.filter((item) => item && item.danger);
+  if (plain2.length + danger.length === 0) return (0, import_react94.createElement)("span", { className: "bt-la-more", "aria-hidden": true });
+  const entry = (item) => (0, import_react94.createElement)("button", {
+    key: item.label,
+    type: "button",
+    role: "menuitem",
+    "data-danger": item.danger ? "" : void 0,
+    onClick: () => {
+      close();
+      button.current?.focus?.({ preventScroll: true });
+      item.onSelect();
+    }
+  }, (0, import_react94.createElement)("span", { className: "bt-menu-label" }, item.label));
+  return [
+    (0, import_react94.createElement)("button", {
+      key: "more",
+      ref: button,
+      type: "button",
+      className: "bt-icon-btn bt-la-more",
+      "aria-label": label,
+      title: label,
+      "aria-haspopup": "menu",
+      "aria-expanded": isOpen,
+      disabled,
+      onClick: () => {
+        if (isOpen) close();
+        else open();
+      }
+    }, (0, import_react94.createElement)(DotsIcon)),
+    (0, import_react94.createElement)(
+      PopoverMenu,
+      { key: "menu", menuRef: menu, place: shownPlace, leaving, label },
+      plain2.map(entry),
+      plain2.length > 0 && danger.length > 0 ? (0, import_react94.createElement)("div", { className: "bt-menu-sep", role: "separator" }) : null,
+      danger.map(entry)
+    )
+  ];
+}
+function AccountRow({ account, readOnly = false, nested = false, quota = null, onAdd, onEdit, onRemove, onLogout, onChanged, onLoginOpenChange }) {
   const [open, setOpen] = (0, import_react94.useState)(false);
-  const signButton = (0, import_react94.useRef)(null);
+  const actions = (0, import_react94.useRef)(null);
   const wasOpen = (0, import_react94.useRef)(false);
   const onLoginOpenRef = (0, import_react94.useRef)(onLoginOpenChange);
   onLoginOpenRef.current = onLoginOpenChange;
   const effectiveOpen = open && !readOnly;
   (0, import_react94.useEffect)(() => {
-    if (wasOpen.current && !effectiveOpen && !readOnly) signButton.current?.focus();
+    if (wasOpen.current && !effectiveOpen && !readOnly) actions.current?.querySelector?.("button")?.focus();
     if (wasOpen.current !== effectiveOpen) onLoginOpenRef.current?.(effectiveOpen);
     wasOpen.current = effectiveOpen;
   }, [effectiveOpen, readOnly]);
@@ -98375,18 +98464,18 @@ function AccountRow({ account, readOnly = false, quotaAction = null, addAction =
   const version2 = shortVersion(account.version);
   const named = account.profile !== void 0;
   const present = account.available !== false;
+  const signedIn = account.signedIn === true;
   const guided = present && account.canLogin === true;
-  const canCopy = present && !guided && Boolean(account.signIn) && account.signedIn !== true;
-  const status = !present ? t("Not installed") : account.signedIn === true ? t("Signed in") : account.signedIn === false ? t("Not signed in") : account.signedIn === "pending" ? t("Signing in…") : account.signInCheckable === false ? t("Sign-in unknown") : null;
-  const signLabel = account.signedIn === true ? t("Sign in again") : t("Sign in");
-  const uses = usesOf(account.refs);
-  const cliTag = named && account.name && account.title !== account.name ? account.name : null;
-  const person = [cliTag, account.label, account.plan].filter(Boolean).join(" · ");
+  const canCopy = present && !guided && Boolean(account.signIn) && !signedIn;
+  const status = !present ? t("Not installed") : signedIn ? t("Signed in") : account.signedIn === false ? t("Not signed in") : account.signedIn === "pending" ? t("Signing in…") : account.signInCheckable === false ? t("Sign-in unknown") : null;
+  const cliTag = named && !nested && account.name && account.title !== account.name ? account.name : null;
+  const identity = [account.label, account.plan].filter(Boolean);
+  const line = [cliTag, ...identity, signedIn && identity.length > 0 ? null : status].filter(Boolean).join(" · ");
   const busy = readOnly || open;
   const row = (0, import_react94.createElement)(
     "div",
-    { key: "row", className: "bt-set-row bt-la-row" },
-    (0, import_react94.createElement)(AgentLogo, { route: account.route, name: account.name, size: 32, className: "bt-cli-logo bt-la-logo" }),
+    { key: "row", className: "bt-set-row bt-la-row", "data-nested": nested ? "" : void 0 },
+    nested ? (0, import_react94.createElement)("span", { className: "bt-la-logo", "aria-hidden": true }) : (0, import_react94.createElement)(AgentLogo, { route: account.route, name: account.name, size: 32, className: "bt-cli-logo bt-la-logo" }),
     (0, import_react94.createElement)(
       "div",
       { className: "bt-set-copy bt-la-copy" },
@@ -98394,51 +98483,37 @@ function AccountRow({ account, readOnly = false, quotaAction = null, addAction =
         "span",
         { className: "bt-la-head" },
         (0, import_react94.createElement)("span", { className: "bt-la-name" }, account.title),
-        version2 ? (0, import_react94.createElement)("span", { className: "bt-la-ver", title: version2 }, version2) : null
+        version2 && !nested ? (0, import_react94.createElement)("span", { className: "bt-la-ver", title: version2 }, version2) : null
       ),
-      person !== "" ? (0, import_react94.createElement)("span", { className: "bt-la-sub" }, person) : null,
-      armedRemove && uses !== "" ? (0, import_react94.createElement)("span", { className: "bt-note bt-la-note bt-danger", role: "alert" }, t("Still used by {uses}. They will need another account.", { uses })) : null,
-      armedLogout && account.profile === void 0 ? (0, import_react94.createElement)("span", { className: "bt-note bt-la-note bt-danger", role: "alert" }, t("This also signs {agent} out in your terminal.", { agent: account.name })) : null,
+      line !== "" ? (0, import_react94.createElement)("span", { className: "bt-la-state", title: line }, line) : null,
       message
     ),
-    status !== null || guided || canCopy || named || quotaAction !== null || addAction !== null ? (0, import_react94.createElement)(
+    (0, import_react94.createElement)(
       "div",
-      { className: "bt-set-control bt-la-actions" },
-      status !== null ? (0, import_react94.createElement)(
-        "span",
-        { className: "bt-la-state", "data-state": String(present ? account.signedIn : false) },
-        (0, import_react94.createElement)("i", { className: "bt-cli-dot", "aria-hidden": true }),
-        status
-      ) : null,
-      guided ? (0, import_react94.createElement)("button", { ref: signButton, type: "button", className: "bt-soft bt-soft-sm", disabled: busy, onClick: () => {
+      { ref: actions, className: "bt-set-control bt-la-actions" },
+      quota,
+      guided && !signedIn ? (0, import_react94.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", disabled: busy, onClick: () => {
         if (!busy) setOpen(true);
-      } }, signLabel) : null,
+      } }, t("Sign in")) : null,
       canCopy ? (0, import_react94.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", title: t("Copies the sign-in command"), onClick: copy2 }, t("Sign in")) : null,
-      guided && account.canLogout && account.signedIn === true ? (0, import_react94.createElement)("button", {
-        type: "button",
-        className: armedLogout ? "bt-soft bt-soft-sm bt-danger bt-la-armed" : "bt-soft bt-soft-sm",
+      (0, import_react94.createElement)(RowMenu, {
+        label: t("{name} actions", { name: account.title }),
         disabled: busy,
-        onClick: onLogout,
-        onBlur: onBlurRemove
-      }, armedLogout ? t("Sign out?") : t("Sign out")) : null,
-      addAction,
-      quotaAction,
-      named ? (0, import_react94.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", disabled: busy, onClick: onEdit }, t("Edit")) : null,
-      named ? (0, import_react94.createElement)("button", {
-        type: "button",
-        disabled: busy,
-        className: armedRemove ? "bt-soft bt-soft-sm bt-danger bt-la-armed" : "bt-soft bt-soft-sm bt-danger",
-        "aria-label": armedRemove ? t("Click again to remove") : t("Remove"),
-        onClick: onRemove,
-        onBlur: onBlurRemove
-      }, armedRemove ? t("Remove?") : (0, import_react94.createElement)(TrashIcon)) : null
-    ) : null
+        items: [
+          onAdd ? { label: t("Add account"), onSelect: onAdd } : null,
+          named && onEdit ? { label: t("Edit"), onSelect: onEdit } : null,
+          guided && signedIn ? { label: t("Sign in again"), onSelect: () => setOpen(true) } : null,
+          guided && signedIn && account.canLogout && onLogout ? { label: t("Sign out"), danger: true, onSelect: onLogout } : null,
+          named && onRemove ? { label: t("Delete"), danger: true, onSelect: onRemove } : null
+        ]
+      })
+    )
   );
   if (!open || readOnly) return row;
   const close = () => setOpen(false);
   return [
     row,
-    (0, import_react94.createElement)(LoginPanel, { key: "login", account, replacing: account.signedIn === true, onClose: close, onDone: () => {
+    (0, import_react94.createElement)(LoginPanel, { key: "login", account, replacing: signedIn, onClose: close, onDone: () => {
       close();
       onChanged?.();
     } })
@@ -98459,7 +98534,7 @@ function AgentForm({ initial, submit, close }) {
   };
   return (0, import_react95.createElement)(
     "div",
-    { className: "bt-set-form" },
+    { className: "bt-set-form bt-la-form" },
     (0, import_react95.createElement)("label", { className: "bt-set-field" }, (0, import_react95.createElement)("span", null, t("Name")), (0, import_react95.createElement)("input", { className: "bt-input", value: name, autoFocus: true, onChange: (event) => setName(event.target.value) })),
     (0, import_react95.createElement)(
       "div",
@@ -98476,22 +98551,19 @@ function AgentForm({ initial, submit, close }) {
     )
   );
 }
-function ProfileForm({ initial, detected, submit, close }) {
-  const [baseRoute, setBaseRoute] = (0, import_react95.useState)(initial?.baseRoute ?? detected[0]?.route ?? "");
+function ProfileForm({ initial, baseRoute, submit, close }) {
   const [name, setName] = (0, import_react95.useState)(initial?.name ?? "");
   const [configDir, setConfigDir] = (0, import_react95.useState)(initial?.customConfigDir ?? "");
   const [saving, setSaving] = (0, import_react95.useState)(false);
   const [error, setError] = (0, import_react95.useState)("");
   const savingRef = (0, import_react95.useRef)(false);
-  const isEdit = Boolean(initial);
-  const selectedBaseRoute = isEdit ? initial.baseRoute : detected.some((item) => item.route === baseRoute) ? baseRoute : detected[0]?.route ?? "";
-  const canSave = !saving && (isEdit || selectedBaseRoute !== "");
   const save = () => {
-    if (savingRef.current || !canSave) return;
+    if (savingRef.current) return;
     savingRef.current = true;
     setSaving(true);
     setError("");
-    const payload = isEdit ? { route: initial.route, name, configDir: configDir.trim() === "" ? null : configDir.trim() } : { baseRoute: selectedBaseRoute, name, ...configDir.trim() === "" ? {} : { configDir: configDir.trim() } };
+    const dir = configDir.trim();
+    const payload = initial ? { route: initial.route, name, configDir: dir === "" ? null : dir } : { baseRoute, name, ...dir === "" ? {} : { configDir: dir } };
     submit(payload).then(() => close()).catch((failure) => {
       savingRef.current = false;
       setSaving(false);
@@ -98500,46 +98572,29 @@ function ProfileForm({ initial, detected, submit, close }) {
   };
   return (0, import_react95.createElement)(
     "div",
-    { className: "bt-set-form" },
+    { className: "bt-set-form bt-la-form" },
     (0, import_react95.createElement)(
       "div",
       { className: "bt-set-form-row" },
-      isEdit ? (0, import_react95.createElement)(
-        "label",
-        { className: "bt-set-field" },
-        (0, import_react95.createElement)("span", null, t("Agent")),
-        (0, import_react95.createElement)("input", { className: "bt-input", value: detected.find((item) => item.route === initial.baseRoute)?.name ?? initial.baseRoute, disabled: true })
-      ) : (0, import_react95.createElement)(
-        "div",
-        { className: "bt-set-field" },
-        (0, import_react95.createElement)("span", null, t("Agent")),
-        (0, import_react95.createElement)(SelectMenu, {
-          "aria-label": t("Agent"),
-          value: selectedBaseRoute,
-          disabled: saving || detected.length === 0,
-          options: detected.map((agent) => ({ value: agent.route, label: agent.name })),
-          onChange: (value) => setBaseRoute(value)
-        })
-      ),
       (0, import_react95.createElement)(
         "label",
         { className: "bt-set-field" },
         (0, import_react95.createElement)("span", null, t("Account name")),
         (0, import_react95.createElement)("input", { className: "bt-input", value: name, autoFocus: true, disabled: saving, placeholder: "Work", maxLength: 32, onChange: (event) => setName(event.target.value) })
+      ),
+      (0, import_react95.createElement)(
+        "label",
+        { className: "bt-set-field" },
+        (0, import_react95.createElement)("span", null, t("Config folder")),
+        (0, import_react95.createElement)("input", { className: "bt-input bt-la-code-input", value: configDir, disabled: saving, placeholder: t("Default folder"), spellCheck: false, onChange: (event) => setConfigDir(event.target.value) })
       )
-    ),
-    (0, import_react95.createElement)(
-      "label",
-      { className: "bt-set-field" },
-      (0, import_react95.createElement)("span", null, t("Config folder")),
-      (0, import_react95.createElement)("input", { className: "bt-input bt-la-code-input", value: configDir, disabled: saving, placeholder: t("Default folder"), spellCheck: false, onChange: (event) => setConfigDir(event.target.value) })
     ),
     error ? (0, import_react95.createElement)("div", { className: "bt-error", role: "alert" }, error) : null,
     (0, import_react95.createElement)(
       "div",
       { className: "bt-set-actions bt-set-form-foot" },
       (0, import_react95.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", disabled: saving, onClick: close }, t("Cancel")),
-      (0, import_react95.createElement)("button", { type: "button", className: "bt-send bt-soft-sm", disabled: !canSave, onClick: save }, saving ? t("Saving…") : t("Save"))
+      (0, import_react95.createElement)("button", { type: "button", className: "bt-send bt-soft-sm", disabled: saving, onClick: save }, saving ? t("Saving…") : t("Save"))
     )
   );
 }
@@ -98559,32 +98614,49 @@ function AgentSignInRow({ agent, account = null, ...rest }) {
   const row = (0, import_react95.createElement)(AccountRow, { ...rest, account: resolved });
   return paths.length > 0 ? (0, import_react95.createElement)(QuotaHoverRow, { supportsQuota: false, paths }, row) : row;
 }
-function CustomAgentRow({ agent, readOnly, armed, onEdit, onRemove, onBlurRemove }) {
+function CustomAgentRow({ agent, readOnly, onEdit, onRemove }) {
   const command = [agent.command, ...agent.args ?? []].join(" ").trim();
-  const row = (0, import_react95.createElement)(
+  return (0, import_react95.createElement)(
     "div",
     { className: "bt-set-row bt-la-row" },
     (0, import_react95.createElement)(AgentLogo, { route: agent.route, name: agent.name, size: 32, className: "bt-cli-logo bt-la-logo" }),
     (0, import_react95.createElement)(
       "div",
       { className: "bt-set-copy bt-la-copy" },
-      (0, import_react95.createElement)("span", { className: "bt-la-head" }, (0, import_react95.createElement)("span", { className: "bt-la-name" }, agent.name))
+      (0, import_react95.createElement)("span", { className: "bt-la-head" }, (0, import_react95.createElement)("span", { className: "bt-la-name" }, agent.name)),
+      command !== "" ? (0, import_react95.createElement)("span", { className: "bt-la-path", title: command }, command) : null
     ),
     (0, import_react95.createElement)(
       "div",
       { className: "bt-set-control bt-la-actions" },
-      (0, import_react95.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", disabled: readOnly, onClick: onEdit }, t("Edit")),
-      (0, import_react95.createElement)("button", {
-        type: "button",
+      (0, import_react95.createElement)(RowMenu, {
+        label: t("{name} actions", { name: agent.name }),
         disabled: readOnly,
-        className: armed ? "bt-soft bt-soft-sm bt-danger bt-la-armed" : "bt-soft bt-soft-sm bt-danger",
-        "aria-label": armed ? t("Click again to remove") : t("Remove"),
-        onClick: onRemove,
-        onBlur: onBlurRemove
-      }, armed ? t("Remove?") : (0, import_react95.createElement)(TrashIcon))
+        items: [{ label: t("Edit"), onSelect: onEdit }, { label: t("Delete"), danger: true, onSelect: onRemove }]
+      })
     )
   );
-  return (0, import_react95.createElement)(QuotaHoverRow, { supportsQuota: false, paths: uniquePaths([command]) }, row);
+}
+function ConfirmDialog({ ask, close }) {
+  return (0, import_react95.createElement)(Dialog, {
+    variant: "confirm",
+    portal: true,
+    label: ask.title,
+    title: ask.title,
+    onClose: close,
+    footer: [
+      (0, import_react95.createElement)("button", { key: "no", type: "button", className: "bt-soft bt-soft-sm", onClick: close }, t("Cancel")),
+      (0, import_react95.createElement)("button", { key: "yes", type: "button", className: "bt-soft bt-soft-sm bt-danger", "data-confirm": "", onClick: () => {
+        close();
+        ask.act();
+      } }, ask.action)
+    ]
+  }, ask.name || ask.detail ? (0, import_react95.createElement)(
+    "div",
+    { className: "bt-la-confirm" },
+    ask.name ? (0, import_react95.createElement)("strong", null, ask.name) : null,
+    ask.detail ? (0, import_react95.createElement)("span", null, ask.detail) : null
+  ) : null);
 }
 function quotaEligibleRoutesOf(viewData) {
   if (!viewData || viewData.available === false) return [];
@@ -98605,11 +98677,12 @@ function quotaEligibleRoutesOf(viewData) {
 function LocalAgentsPage({ run: run2, readOnly = false }) {
   const [view, setView] = (0, import_react95.useState)(null);
   const [editing, setEditing] = (0, import_react95.useState)(null);
-  const [armedRemove, setArmedRemove] = (0, import_react95.useState)(null);
+  const [ask, setAsk] = (0, import_react95.useState)(null);
   const [failed, setFailed] = (0, import_react95.useState)(false);
   const [loginOpenRoutes, setLoginOpenRoutes] = (0, import_react95.useState)(() => /* @__PURE__ */ new Set());
   const [accounts, setAccounts] = (0, import_react95.useState)(null);
   const [accountsError, setAccountsError] = (0, import_react95.useState)(false);
+  const [refreshing, setRefreshing] = (0, import_react95.useState)(false);
   const accountsSeq = (0, import_react95.useRef)(0);
   const loadSeq = (0, import_react95.useRef)(0);
   const latestViewRef = (0, import_react95.useRef)(null);
@@ -98657,10 +98730,6 @@ function LocalAgentsPage({ run: run2, readOnly = false }) {
     void load("local-agents");
   }, []);
   const groups = (0, import_react95.useMemo)(() => view && view.available !== false ? accountGroups(view, accounts) : [], [view, accounts]);
-  const addableAgents = (0, import_react95.useMemo)(
-    () => groups.filter((group) => group.installed && group.canAdd).map((group) => group.agent),
-    [groups]
-  );
   const { quotaRoutes, initialQuotas } = (0, import_react95.useMemo)(() => {
     const routes = [];
     const initial = {};
@@ -98679,6 +98748,7 @@ function LocalAgentsPage({ run: run2, readOnly = false }) {
   const { quotas, loadingByRoute, refreshOne, refreshRoutes } = useAutoQuotas(quotaRoutes, initialQuotas);
   const refresh = () => {
     if (readOnly) return Promise.resolve(null);
+    setRefreshing(true);
     return load("local-agent-refresh").then((next) => {
       if (next === null) return null;
       const dropped = droppedRoutesRef.current;
@@ -98686,7 +98756,7 @@ function LocalAgentsPage({ run: run2, readOnly = false }) {
       invalidateClientQuotas([.../* @__PURE__ */ new Set([...quotaRoutes, ...freshRoutes, ...dropped])]);
       refreshRoutes(freshRoutes, true);
       return next;
-    });
+    }).finally(() => setRefreshing(false));
   };
   const reloadAfterAccountChange = (route, { refetch = true } = {}) => {
     if (refetch) droppedRoutesRef.current.delete(route);
@@ -98703,7 +98773,6 @@ function LocalAgentsPage({ run: run2, readOnly = false }) {
     return (0, import_react95.createElement)(
       "section",
       { className: "bt-set-section", "data-tour": "la-detected" },
-      (0, import_react95.createElement)("div", { className: "bt-la-sec-head" }, (0, import_react95.createElement)("h3", null, t("Detected agents"))),
       (0, import_react95.createElement)(
         "div",
         { className: "bt-set-card" },
@@ -98721,57 +98790,56 @@ function LocalAgentsPage({ run: run2, readOnly = false }) {
     );
   }
   if (view.available === false) return (0, import_react95.createElement)("p", { className: "bt-set-hint" }, t("This DSH cannot register local agent routes."));
-  const confirmed = (key) => {
-    if (readOnly) return false;
-    if (armedRemove !== key) {
-      setArmedRemove(key);
-      return false;
-    }
-    setArmedRemove(null);
-    return true;
+  const edit = (key) => {
+    if (!readOnly) setEditing(key);
   };
-  const disarm = (key) => {
-    if (armedRemove === key) setArmedRemove(null);
+  const confirm = (next) => {
+    if (!readOnly) setAsk(next);
   };
-  const renderAccountRow = (group, account) => {
+  const askLogout = (account) => confirm({
+    title: t("Sign out?"),
+    name: account.title,
+    detail: account.isGlobal ? t("This also signs {agent} out in your terminal.", { agent: account.name }) : null,
+    action: t("Sign out"),
+    act: () => void run2(call("local-agent-logout", { route: account.route })).then((ok) => {
+      if (ok) void reloadAfterAccountChange(account.route, { refetch: false });
+    })
+  });
+  const askRemove = (account) => {
+    const uses = usesOf(account.refs);
+    confirm({
+      title: t("Delete {name}?", { name: account.title }),
+      detail: uses === "" ? null : t("Still used by {uses}. They will need another account.", { uses }),
+      action: t("Delete"),
+      act: () => void run2(call("local-agent-profile-remove", { route: account.route })).then((ok) => {
+        if (ok) void reloadAfterAccountChange(account.route, { refetch: false });
+      })
+    });
+  };
+  const renderAccountRow = (group, account, nested) => {
     const profile = account.profile;
     const key = profile === void 0 ? null : `profile:${account.route}`;
     if (key !== null && editing === key && !readOnly) {
       return (0, import_react95.createElement)(ProfileForm, {
         key,
         initial: profile,
-        detected: [group.agent],
         close: () => setEditing(null),
         submit: (payload) => call("local-agent-profile-update", payload).then(() => reloadAfterAccountChange(account.route))
       });
     }
-    const logoutKey = `logout:${account.route}`;
+    const supportsQuota = (account.isGlobal ? group.agent.supportsQuota === true : account.available !== false && profile?.supportsQuota === true) && account.signedIn !== false;
+    const quota = supportsQuota ? quotas[account.route] ?? null : null;
+    const loading = supportsQuota && loadingByRoute[account.route] === true;
     const row = (0, import_react95.createElement)(AccountRow, {
       key: account.route,
       account,
+      nested,
       readOnly,
-      armedRemove: key !== null && armedRemove === key,
-      armedLogout: armedRemove === logoutKey,
-      onEdit: () => {
-        if (!readOnly) {
-          setArmedRemove(null);
-          setEditing(key);
-        }
-      },
-      onRemove: () => {
-        if (confirmed(key)) void run2(call("local-agent-profile-remove", { route: account.route })).then((ok) => {
-          if (ok) void reloadAfterAccountChange(account.route, { refetch: false });
-        });
-      },
-      onLogout: () => {
-        if (confirmed(logoutKey)) void run2(call("local-agent-logout", { route: account.route })).then((ok) => {
-          if (ok) void reloadAfterAccountChange(account.route, { refetch: false });
-        });
-      },
-      onBlurRemove: () => {
-        disarm(key);
-        disarm(logoutKey);
-      },
+      quota: supportsQuota ? (0, import_react95.createElement)(QuotaGlance, { result: quota, loading }) : null,
+      onAdd: account.isGlobal && group.canAdd ? () => edit(`add:${group.agent.route}`) : void 0,
+      onEdit: () => edit(key),
+      onRemove: () => askRemove(account),
+      onLogout: () => askLogout(account),
       onChanged: () => {
         void reloadAfterAccountChange(account.route);
       },
@@ -98784,7 +98852,6 @@ function LocalAgentsPage({ run: run2, readOnly = false }) {
         return next;
       })
     });
-    const supportsQuota = (account.isGlobal ? group.agent.supportsQuota === true : account.available !== false && profile?.supportsQuota === true) && account.signedIn !== false;
     const paths = uniquePaths([account.path, account.configDir]);
     if (!supportsQuota && paths.length === 0) return row;
     return (0, import_react95.createElement)(QuotaHoverRow, {
@@ -98792,104 +98859,65 @@ function LocalAgentsPage({ run: run2, readOnly = false }) {
       route: account.route,
       supportsQuota,
       initialQuota: account.isGlobal ? group.agent.quota ?? null : profile?.quota ?? null,
-      quota: supportsQuota ? quotas[account.route] ?? null : null,
-      loading: supportsQuota ? loadingByRoute[account.route] === true : false,
+      quota,
+      loading,
       onRefresh: supportsQuota ? () => refreshOne(account.route) : void 0,
       paths,
       disabled: loginOpenRoutes.has(account.route)
     }, row);
   };
-  return [
+  return (0, import_react95.createElement)(
+    "section",
+    { className: "bt-set-section", "data-tour": "la-detected" },
     (0, import_react95.createElement)(
-      "section",
-      { key: "found", className: "bt-set-section", "data-tour": "la-detected" },
-      (0, import_react95.createElement)(
+      "div",
+      { className: "bt-set-card" },
+      accountsError ? (0, import_react95.createElement)(
         "div",
-        { className: "bt-la-sec-head" },
-        (0, import_react95.createElement)("h3", null, t("Detected agents")),
-        (0, import_react95.createElement)(
-          "div",
-          { className: "bt-la-sec-actions" },
-          addableAgents.length > 0 && editing !== "profile:new" ? (0, import_react95.createElement)("button", {
-            type: "button",
-            className: "bt-soft bt-soft-sm bt-with-icon",
-            disabled: readOnly,
-            "aria-label": t("Add account"),
-            onClick: () => {
-              if (!readOnly) {
-                setArmedRemove(null);
-                setEditing("profile:new");
-              }
-            }
-          }, (0, import_react95.createElement)(PlusIcon), t("Add account")) : null,
-          (0, import_react95.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", disabled: readOnly, onClick: refresh }, t("Refresh"))
-        )
-      ),
-      (0, import_react95.createElement)(
+        { className: "bt-set-row" },
+        (0, import_react95.createElement)("span", { className: "bt-set-hint bt-danger", role: "alert" }, t("Could not load account details.")),
+        (0, import_react95.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: () => void loadAccounts() }, t("Try again"))
+      ) : null,
+      groups.length === 0 && view.custom.length === 0 ? (0, import_react95.createElement)("div", { className: "bt-set-row" }, (0, import_react95.createElement)("span", { className: "bt-set-hint" }, t("No agent CLIs found"))) : null,
+      groups.map((group) => (0, import_react95.createElement)(
         "div",
-        { className: "bt-set-card" },
-        accountsError ? (0, import_react95.createElement)(
-          "div",
-          { className: "bt-set-row" },
-          (0, import_react95.createElement)("span", { className: "bt-set-hint bt-danger", role: "alert" }, t("Could not load account details.")),
-          (0, import_react95.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: () => void loadAccounts() }, t("Try again"))
-        ) : null,
-        groups.length === 0 && editing !== "profile:new" ? (0, import_react95.createElement)("div", { className: "bt-set-row" }, (0, import_react95.createElement)("span", { className: "bt-set-hint" }, t("No agent CLIs found"))) : null,
-        groups.map((group) => group.accounts.map((account) => renderAccountRow(group, account))),
-        editing === "profile:new" && !readOnly && addableAgents.length > 0 ? (0, import_react95.createElement)(ProfileForm, {
-          key: "profile:new",
-          detected: addableAgents,
+        { key: group.agent.route, className: "bt-la-group" },
+        group.accounts.map((account, index) => renderAccountRow(group, account, index > 0)),
+        editing === `add:${group.agent.route}` && !readOnly ? (0, import_react95.createElement)(ProfileForm, {
+          key: "add",
+          baseRoute: group.agent.route,
           close: () => setEditing(null),
           submit: (payload) => call("local-agent-profile-add", payload).then(() => load("local-agents"))
         }) : null
+      )),
+      view.custom.map((agent) => editing === agent.id && !readOnly ? (0, import_react95.createElement)(AgentForm, { key: agent.id, initial: agent, close: () => setEditing(null), submit: (payload) => call("local-agent-update", { id: agent.id, ...payload }).then(() => load("local-agents")) }) : (0, import_react95.createElement)(CustomAgentRow, {
+        key: agent.id,
+        agent,
+        readOnly,
+        onEdit: () => edit(agent.id),
+        onRemove: () => confirm({
+          title: t("Delete {name}?", { name: agent.name }),
+          action: t("Delete"),
+          act: () => void run2(call("local-agent-remove", { id: agent.id })).then(() => load("local-agents"))
+        })
+      })),
+      editing === "new" && !readOnly ? (0, import_react95.createElement)(AgentForm, { key: "new", close: () => setEditing(null), submit: (payload) => call("local-agent-add", payload).then(() => load("local-agents")) }) : (0, import_react95.createElement)(
+        "div",
+        { key: "foot", className: "bt-set-foot" },
+        (0, import_react95.createElement)(AddRow, { label: t("Add agent"), tour: "la-add", disabled: readOnly, onClick: () => edit("new") }),
+        (0, import_react95.createElement)("button", {
+          type: "button",
+          className: "bt-icon-btn bt-la-refresh",
+          "aria-label": t("Refresh"),
+          title: t("Refresh"),
+          disabled: readOnly,
+          "data-spinning": refreshing ? "true" : void 0,
+          onClick: refresh
+        }, (0, import_react95.createElement)(ResetIcon))
       )
     ),
-    (0, import_react95.createElement)(
-      "section",
-      { key: "custom", className: "bt-set-section" },
-      (0, import_react95.createElement)(
-        "div",
-        { className: "bt-la-sec-head" },
-        (0, import_react95.createElement)("h3", null, t("Custom agents")),
-        editing === "new" ? null : (0, import_react95.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm bt-with-icon", disabled: readOnly, "aria-label": t("Add agent"), "data-tour": "la-add", onClick: () => {
-          if (!readOnly) {
-            setArmedRemove(null);
-            setEditing("new");
-          }
-        } }, (0, import_react95.createElement)(PlusIcon), t("Add agent"))
-      ),
-      (0, import_react95.createElement)(
-        "div",
-        { className: "bt-set-card" },
-        view.custom.length === 0 && editing !== "new" ? (0, import_react95.createElement)("div", { className: "bt-set-row" }, (0, import_react95.createElement)("span", { className: "bt-set-hint" }, t("No custom agents yet."))) : null,
-        view.custom.map((agent) => editing === agent.id && !readOnly ? (0, import_react95.createElement)(AgentForm, { key: agent.id, initial: agent, close: () => setEditing(null), submit: (payload) => call("local-agent-update", { id: agent.id, ...payload }).then(() => load("local-agents")) }) : (0, import_react95.createElement)(CustomAgentRow, {
-          key: agent.id,
-          agent,
-          readOnly,
-          armed: armedRemove === agent.id,
-          onEdit: () => {
-            if (!readOnly) {
-              setArmedRemove(null);
-              setEditing(agent.id);
-            }
-          },
-          onRemove: () => {
-            if (readOnly) return;
-            if (armedRemove !== agent.id) {
-              setArmedRemove(agent.id);
-              return;
-            }
-            setArmedRemove(null);
-            void run2(call("local-agent-remove", { id: agent.id })).then(() => load("local-agents"));
-          },
-          onBlurRemove: () => {
-            if (armedRemove === agent.id) setArmedRemove(null);
-          }
-        })),
-        editing === "new" ? (0, import_react95.createElement)(AgentForm, { key: "new", close: () => setEditing(null), submit: (payload) => call("local-agent-add", payload).then(() => load("local-agents")) }) : null
-      )
-    )
-  ];
+    ask === null ? null : (0, import_react95.createElement)(ConfirmDialog, { ask, close: () => setAsk(null) })
+  );
 }
 
 // src/client/phone-browser.js
@@ -105910,11 +105938,11 @@ function ProvidersPage({ actions, roster, Section: Section2 }) {
   if (view === null) return (0, import_react106.createElement)(Skeleton2, { rows: 3 });
   if (!view.available) return (0, import_react106.createElement)("p", { className: "bt-set-hint" }, t("This DSH cannot set up model providers."));
   const open = (id) => actions.openSettings("models", `provider:${id}`);
-  const addBtn = view.addable.length > 0 || view.protocols?.length > 0 ? (0, import_react106.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm bt-with-icon", "data-tour": "provider-add", onClick: () => actions.openSettings("models", "add") }, (0, import_react106.createElement)(PlusIcon), t("Add a provider")) : null;
   return (0, import_react106.createElement)(
     Section2,
-    { title: t("Model providers · {count}", { count: view.providers.length }), action: addBtn, tour: "provider-list", className: "bt-pv-list" },
-    view.providers.map((provider) => (0, import_react106.createElement)(ProviderRow, { key: provider.id, provider, roster, onOpen: () => open(provider.id) }))
+    { tour: "provider-list", className: "bt-pv-list" },
+    view.providers.map((provider) => (0, import_react106.createElement)(ProviderRow, { key: provider.id, provider, roster, onOpen: () => open(provider.id) })),
+    view.addable.length > 0 || view.protocols?.length > 0 ? (0, import_react106.createElement)(AddRow, { key: "add", label: t("Add a provider"), tour: "provider-add", onClick: () => actions.openSettings("models", "add") }) : null
   );
 }
 function SponsoredTag() {
@@ -105922,9 +105950,9 @@ function SponsoredTag() {
 }
 function ProviderRow({ provider, roster, onOpen }) {
   const isPlan = provider.auth === "chatgpt" || provider.auth === "xai-plan";
-  const state = isPlan ? null : keyState(provider.key);
   const count = provider.models.length;
-  const hint = provider.error ?? (count > 0 ? t("{count} models", { count }) : state?.[0] === "missing" ? "" : t("No models"));
+  const problem2 = provider.error ?? (!isPlan && keyState(provider.key)?.[0] === "missing" ? t("Needs an API key") : null);
+  const hint = problem2 ?? (count > 0 ? t("{count} models", { count }) : t("No models"));
   return (0, import_react106.createElement)(
     "button",
     { type: "button", className: "bt-set-row bt-pv-row", onClick: onOpen },
@@ -105939,13 +105967,12 @@ function ProviderRow({ provider, roster, onOpen }) {
         provider.sponsored ? (0, import_react106.createElement)(SponsoredTag) : null,
         provider.custom && !provider.preset && provider.name !== provider.id ? (0, import_react106.createElement)("code", { className: "bt-pv-row-id" }, provider.id) : null
       ),
-      hint ? (0, import_react106.createElement)("span", { className: "bt-set-hint", "data-error": provider.error ? "" : void 0 }, hint) : null
+      (0, import_react106.createElement)("span", { className: "bt-set-hint", "data-error": problem2 ? "" : void 0 }, hint)
     ),
     (0, import_react106.createElement)(
       "span",
       { className: "bt-set-control" },
       (0, import_react106.createElement)(UsedBy, { bots: usersOf(provider, roster) }),
-      state ? (0, import_react106.createElement)("span", { className: "bt-pv-state", "data-state": state[0], title: state[1] }, (0, import_react106.createElement)("span", { className: "bt-pv-state-text" }, state[1])) : null,
       (0, import_react106.createElement)("span", { className: "bt-pv-chevron", "aria-hidden": true }, (0, import_react106.createElement)(ChevronRightIcon))
     )
   );
@@ -106815,7 +106842,6 @@ var PROVIDERS_CSS = `${PROVIDER_LOGO_CSS}
 .bt-pv-logo-plus{background:color-mix(in srgb,var(--bt-accent) 12%,transparent);color:var(--bt-accent)}
 .bt-pv-list .bt-set-card{padding:0}
 .bt-pv-row{width:100%;gap:12px;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer;transition:background .12s ease}
-.bt-pv-row+.bt-pv-row{border-top:1px solid var(--bt-line)}
 .bt-pv-row:hover{background:var(--bt-hover)}
 .bt-pv-row:focus-visible{outline:2px solid var(--bt-accent);outline-offset:-2px}
 .bt-pv-row .bt-set-copy{min-width:0;flex:1}
@@ -106923,7 +106949,6 @@ var PROVIDERS_CSS = `${PROVIDER_LOGO_CSS}
 ${MODEL_EDITOR_CSS}
 ${RETRY_EDITOR_CSS}
 @container (max-width:520px){.bt-pv-field{grid-template-columns:minmax(0,1fr);gap:6px}.bt-pv-field-top>.bt-pv-label{padding-top:0}.bt-pv-row .bt-used-by{display:none}}
-@container (max-width:440px){.bt-pv-row .bt-pv-state-text{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}}
 @media (max-width:768px){.bt-pv-field{grid-template-columns:minmax(0,1fr);gap:6px}.bt-pv-field-top>.bt-pv-label{padding-top:0}.bt-pv-row .bt-used-by{display:none}.bt-pv-savebar{border-radius:16px}}
 @media (prefers-reduced-motion:reduce){.bt-pv-page,.bt-pv-add-page,.bt-pv-confirm{animation:none}.bt-pv-savebar,.bt-pv-savebar[data-leaving]{animation:none}.bt-pv-tile,.bt-pv-chevron{transition:none}}
 `;
@@ -113049,7 +113074,7 @@ var SETTINGS_LOOK_CSS = `
 .bt-intent :is(.bt-create-looks,.bt-create-section){padding:0;border:0;border-radius:0;background:none}
 .bt-intent .bt-create-looks .bt-shapes{grid-template-columns:repeat(auto-fill,minmax(80px,1fr))}
 .bt-intent .bt-create-looks .bt-colors{grid-template-columns:repeat(auto-fit,minmax(40px,1fr))}
-.bt-intent .bt-pv-row-name{font-size:13px;line-height:18px}
+.bt-intent .bt-pv-row-name{font-size:13px;line-height:18px;font-weight:500}
 /* Apps and plugins: a list in two columns, each a name and what can be done with it. */
 .bt-intent :is(.bt-app,.bt-plg-tile){border:0;background:none;box-shadow:none}
 .bt-intent :is(.bt-app,.bt-plg-tile):hover{background:var(--bt-hover)}

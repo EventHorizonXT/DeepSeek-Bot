@@ -4,9 +4,10 @@
 // no token or raw callback ever reaches this page.
 import { createElement as h, useEffect, useRef, useState } from 'react'
 import { AgentLogo, shortVersion } from './agent-cards.js'
-import { TrashIcon } from './icons.js'
+import { DotsIcon } from './icons.js'
 import { call } from './api.js'
 import { t } from './i18n.js'
+import { PopoverMenu, useAnchoredMenu } from './ui/popover.js'
 
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]'])
 
@@ -384,7 +385,7 @@ function LoginPanel({ account, replacing = false, onClose, onDone }) {
       ]))
 }
 
-const usesOf = (refs) => {
+export const usesOf = (refs) => {
   if (refs === null || refs === undefined) return ''
   return [['Bots', refs.bots], ['Group chats', refs.rooms], ['Classic sessions', refs.classic], ['Archived sessions', refs.archived]]
     .filter(([, count]) => Number(count) > 0)
@@ -405,18 +406,47 @@ export function uniquePaths(list) {
   return out
 }
 
-// One account's row: who it is, whether it is signed in, and what can be done with it.
+// What can be done with a row now and then, behind one button at its end. A row with
+// nothing to offer keeps the button's place, so the column before it stays in line.
+export function RowMenu({ label, items, disabled = false }) {
+  const { isOpen, shownPlace, leaving, button, menu, open, close } = useAnchoredMenu(184)
+  useEffect(() => { if (disabled) close() }, [disabled])
+  const plain = items.filter(item => item && !item.danger)
+  const danger = items.filter(item => item && item.danger)
+  if (plain.length + danger.length === 0) return h('span', { className: 'bt-la-more', 'aria-hidden': true })
+  const entry = item => h('button', {
+    key: item.label,
+    type: 'button',
+    role: 'menuitem',
+    'data-danger': item.danger ? '' : undefined,
+    onClick: () => { close(); button.current?.focus?.({ preventScroll: true }); item.onSelect() },
+  }, h('span', { className: 'bt-menu-label' }, item.label))
+  return [
+    h('button', {
+      key: 'more', ref: button, type: 'button', className: 'bt-icon-btn bt-la-more',
+      'aria-label': label, title: label, 'aria-haspopup': 'menu', 'aria-expanded': isOpen, disabled,
+      onClick: () => { if (isOpen) close(); else open() },
+    }, h(DotsIcon)),
+    h(PopoverMenu, { key: 'menu', menuRef: menu, place: shownPlace, leaving, label },
+      plain.map(entry),
+      plain.length > 0 && danger.length > 0 ? h('div', { className: 'bt-menu-sep', role: 'separator' }) : null,
+      danger.map(entry)),
+  ]
+}
+
+// One account's row: who it is, how much quota is left, and a Sign in button only while it
+// is needed. A `nested` row belongs to the CLI above it and leaves the logo out.
 // A CLI with no guided sign-in keeps the copy-command button.
-export function AccountRow({ account, readOnly = false, quotaAction = null, addAction = null, armedRemove = false, armedLogout = false, onEdit, onRemove, onLogout, onBlurRemove, onChanged, onLoginOpenChange }) {
+export function AccountRow({ account, readOnly = false, nested = false, quota = null, onAdd, onEdit, onRemove, onLogout, onChanged, onLoginOpenChange }) {
   const [open, setOpen] = useState(false)
-  // Focus goes back to the Sign in button when the panel closes.
-  const signButton = useRef(null)
+  // Focus goes back to the row's last button when the panel closes.
+  const actions = useRef(null)
   const wasOpen = useRef(false)
   const onLoginOpenRef = useRef(onLoginOpenChange)
   onLoginOpenRef.current = onLoginOpenChange
   const effectiveOpen = open && !readOnly
   useEffect(() => {
-    if (wasOpen.current && !effectiveOpen && !readOnly) signButton.current?.focus()
+    if (wasOpen.current && !effectiveOpen && !readOnly) actions.current?.querySelector?.('button')?.focus()
     if (wasOpen.current !== effectiveOpen) onLoginOpenRef.current?.(effectiveOpen)
     wasOpen.current = effectiveOpen
   }, [effectiveOpen, readOnly])
@@ -425,57 +455,50 @@ export function AccountRow({ account, readOnly = false, quotaAction = null, addA
   const version = shortVersion(account.version)
   const named = account.profile !== undefined
   const present = account.available !== false
+  const signedIn = account.signedIn === true
   const guided = present && account.canLogin === true
-  const canCopy = present && !guided && Boolean(account.signIn) && account.signedIn !== true
+  const canCopy = present && !guided && Boolean(account.signIn) && !signedIn
   // A CLI with no sign-in check cannot answer, so say unknown instead of leaving the
   // row looking signed out (#2648). A check that answered null still means signed out.
   const status = !present ? t('Not installed')
-    : account.signedIn === true ? t('Signed in')
+    : signedIn ? t('Signed in')
       : account.signedIn === false ? t('Not signed in')
         : account.signedIn === 'pending' ? t('Signing in…')
           : account.signInCheckable === false ? t('Sign-in unknown') : null
-  const signLabel = account.signedIn === true ? t('Sign in again') : t('Sign in')
-  const uses = usesOf(account.refs)
-  const cliTag = named && account.name && account.title !== account.name ? account.name : null
-  const person = [cliTag, account.label, account.plan].filter(Boolean).join(' · ')
+  const cliTag = named && !nested && account.name && account.title !== account.name ? account.name : null
+  const identity = [account.label, account.plan].filter(Boolean)
+  // Who is signed in already says that someone is.
+  const line = [cliTag, ...identity, signedIn && identity.length > 0 ? null : status].filter(Boolean).join(' · ')
   const busy = readOnly || open
-  const row = h('div', { key: 'row', className: 'bt-set-row bt-la-row' },
-    h(AgentLogo, { route: account.route, name: account.name, size: 32, className: 'bt-cli-logo bt-la-logo' }),
+  const row = h('div', { key: 'row', className: 'bt-set-row bt-la-row', 'data-nested': nested ? '' : undefined },
+    nested
+      ? h('span', { className: 'bt-la-logo', 'aria-hidden': true })
+      : h(AgentLogo, { route: account.route, name: account.name, size: 32, className: 'bt-cli-logo bt-la-logo' }),
     h('div', { className: 'bt-set-copy bt-la-copy' },
       h('span', { className: 'bt-la-head' },
         h('span', { className: 'bt-la-name' }, account.title),
-        version ? h('span', { className: 'bt-la-ver', title: version }, version) : null),
-      person !== '' ? h('span', { className: 'bt-la-sub' }, person) : null,
-      armedRemove && uses !== '' ? h('span', { className: 'bt-note bt-la-note bt-danger', role: 'alert' }, t('Still used by {uses}. They will need another account.', { uses })) : null,
-      armedLogout && account.profile === undefined ? h('span', { className: 'bt-note bt-la-note bt-danger', role: 'alert' }, t('This also signs {agent} out in your terminal.', { agent: account.name })) : null,
+        version && !nested ? h('span', { className: 'bt-la-ver', title: version }, version) : null),
+      line !== '' ? h('span', { className: 'bt-la-state', title: line }, line) : null,
       message),
-    status !== null || guided || canCopy || named || quotaAction !== null || addAction !== null ? h('div', { className: 'bt-set-control bt-la-actions' },
-      status !== null ? h('span', { className: 'bt-la-state', 'data-state': String(present ? account.signedIn : false) },
-        h('i', { className: 'bt-cli-dot', 'aria-hidden': true }), status) : null,
-      guided ? h('button', { ref: signButton, type: 'button', className: 'bt-soft bt-soft-sm', disabled: busy, onClick: () => { if (!busy) setOpen(true) } }, signLabel) : null,
+    h('div', { ref: actions, className: 'bt-set-control bt-la-actions' },
+      quota,
+      guided && !signedIn ? h('button', { type: 'button', className: 'bt-soft bt-soft-sm', disabled: busy, onClick: () => { if (!busy) setOpen(true) } }, t('Sign in')) : null,
       canCopy ? h('button', { type: 'button', className: 'bt-soft bt-soft-sm', title: t('Copies the sign-in command'), onClick: copy }, t('Sign in')) : null,
-      guided && account.canLogout && account.signedIn === true ? h('button', {
-        type: 'button',
-        className: armedLogout ? 'bt-soft bt-soft-sm bt-danger bt-la-armed' : 'bt-soft bt-soft-sm',
+      h(RowMenu, {
+        label: t('{name} actions', { name: account.title }),
         disabled: busy,
-        onClick: onLogout,
-        onBlur: onBlurRemove,
-      }, armedLogout ? t('Sign out?') : t('Sign out')) : null,
-      addAction,
-      quotaAction,
-      named ? h('button', { type: 'button', className: 'bt-soft bt-soft-sm', disabled: busy, onClick: onEdit }, t('Edit')) : null,
-      named ? h('button', {
-        type: 'button',
-        disabled: busy,
-        className: armedRemove ? 'bt-soft bt-soft-sm bt-danger bt-la-armed' : 'bt-soft bt-soft-sm bt-danger',
-        'aria-label': armedRemove ? t('Click again to remove') : t('Remove'),
-        onClick: onRemove,
-        onBlur: onBlurRemove,
-      }, armedRemove ? t('Remove?') : h(TrashIcon)) : null) : null)
+        items: [
+          onAdd ? { label: t('Add account'), onSelect: onAdd } : null,
+          named && onEdit ? { label: t('Edit'), onSelect: onEdit } : null,
+          guided && signedIn ? { label: t('Sign in again'), onSelect: () => setOpen(true) } : null,
+          guided && signedIn && account.canLogout && onLogout ? { label: t('Sign out'), danger: true, onSelect: onLogout } : null,
+          named && onRemove ? { label: t('Delete'), danger: true, onSelect: onRemove } : null,
+        ],
+      })))
   if (!open || readOnly) return row
   const close = () => setOpen(false)
   return [
     row,
-    h(LoginPanel, { key: 'login', account, replacing: account.signedIn === true, onClose: close, onDone: () => { close(); onChanged?.() } }),
+    h(LoginPanel, { key: 'login', account, replacing: signedIn, onClose: close, onDone: () => { close(); onChanged?.() } }),
   ]
 }

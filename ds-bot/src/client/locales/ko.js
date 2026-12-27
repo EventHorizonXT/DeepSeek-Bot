@@ -640,7 +640,6 @@ export const KO = {
   // Models page
   'This DSH cannot set up model providers.': '이 DSH에서는 모델 제공자를 설정할 수 없습니다.',
   'This DSH cannot set up model providers': '이 DSH에서는 모델 제공자를 설정할 수 없습니다',
-  'Model providers · {count}': '모델 제공자 · {count}',
   'Add a provider': '제공자 추가',
   'Needs an API key': 'API 키 필요',
   'Key set': '키 설정됨',
@@ -3333,7 +3332,6 @@ export const KO = {
   "Multi-Bot team chat, scheduled tasks, and group collaboration.": "멀티 Bot 팀 채팅, 예약 작업 및 그룹 협업.",
   "Color mode": "색상 모드",
   "Turn on": "켜기",
-  "No custom agents yet.": "아직 사용자 지정 Agent가 없습니다.",
   "Paired devices": "페어링된 기기",
   "Configure": "설정",
   "Control macOS desktop apps with Accessibility and Screen Recording permissions.": "손쉬운 사용 및 화면 기록 권한으로 macOS 데스크톱 앱을 제어합니다.",

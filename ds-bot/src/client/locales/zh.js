@@ -500,7 +500,6 @@ export const ZH = {
   // Models page
   'This DSH cannot set up model providers.': '这个 DSH 不能设置模型服务商。',
   'This DSH cannot set up model providers': '这个 DSH 不能设置模型服务商',
-  'Model providers · {count}': '模型服务商 · {count}',
   'Add a provider': '添加服务商',
   'Needs an API key': '需要 API key',
   'Key set': '已配置',
@@ -3066,7 +3065,6 @@ export const ZH = {
   "Multi-Bot team chat, scheduled tasks, and group collaboration.": "多 Bot 团队对话、定时任务与群聊协作。",
   "Color mode": "颜色模式",
   "Turn on": "开启",
-  "No custom agents yet.": "还没有自定义 Agent。",
   "Paired devices": "已配对设备",
   "Configure": "前往配置",
   "Control macOS desktop apps with Accessibility and Screen Recording permissions.": "使用辅助功能和屏幕录制权限操控 macOS 桌面应用。",

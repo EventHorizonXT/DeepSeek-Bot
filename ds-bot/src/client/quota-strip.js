@@ -322,6 +322,34 @@ function MeterRow({ entry, now, datetime, percent, reserveReset = false }) {
       : reserveReset ? h('span', { className: 'bt-la-q-reset', 'aria-hidden': true }) : null)
 }
 
+// The one number a row shows: the window with the least left, which is the one that stops the
+// account first. The rest is in the row's detail card. Its place is held while it loads.
+export function QuotaGlance({ result, loading = false }) {
+  const locale = dateLocale()
+  const percent = useMemo(() => new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 0 }), [locale])
+  let least = null
+  for (const group of result?.status === 'ok' ? result.groups ?? [] : []) {
+    for (const entry of group.windows ?? []) {
+      if (entry.disabled === true || typeof entry.remainingFraction !== 'number') continue
+      if (least === null || entry.remainingFraction < least.entry.remainingFraction) least = { entry, group }
+    }
+  }
+  if (least === null) return loading ? h('span', { className: 'bt-la-glance', 'aria-hidden': true }, h('span', { className: 'bt-la-q-skel' })) : null
+  const { entry, group } = least
+  const label = windowLabel(entry)
+  const value = percent.format(entry.remainingFraction)
+  const width = Math.min(100, Math.max(0, Math.round(entry.remainingFraction * 100)))
+  return h('span', {
+    className: 'bt-la-glance bt-la-q-meter',
+    'data-tone': quotaTone(entry.remainingFraction, false),
+    role: 'img',
+    'aria-label': [group.label, label, value].filter(Boolean).join(' · '),
+  },
+  h('span', { className: 'bt-la-q-name' }, label),
+  h('span', { className: 'bt-la-q-track' }, h('span', { className: 'bt-la-q-fill', style: { width: `${width}%` } })),
+  h('span', { className: 'bt-la-q-pct' }, value))
+}
+
 export function QuotaStrip({ result, loading, onRefresh, compact = false }) {
   const [now, setNow] = useState(() => Date.now())
   const hasReset = result?.status === 'ok' && result.groups?.some(g => g.windows?.some(w => w.resetAt != null))

@@ -640,7 +640,6 @@ export const ES = {
   // Models page
   'This DSH cannot set up model providers.': 'Este DSH no puede configurar proveedores de modelos.',
   'This DSH cannot set up model providers': 'Este DSH no puede configurar proveedores de modelos',
-  'Model providers · {count}': 'Proveedores de modelos · {count}',
   'Add a provider': 'Añadir proveedor',
   'Needs an API key': 'Requiere clave API',
   'Key set': 'Clave configurada',
@@ -3333,7 +3332,6 @@ export const ES = {
   "Multi-Bot team chat, scheduled tasks, and group collaboration.": "Chat de equipo multi-Bot, tareas programadas y colaboración en grupo.",
   "Color mode": "Modo de color",
   "Turn on": "Activar",
-  "No custom agents yet.": "Aún no hay agentes personalizados.",
   "Paired devices": "Dispositivos emparejados",
   "Configure": "Configurar",
   "Control macOS desktop apps with Accessibility and Screen Recording permissions.": "Controla aplicaciones de escritorio de macOS con permisos de Accesibilidad y Grabación de pantalla.",

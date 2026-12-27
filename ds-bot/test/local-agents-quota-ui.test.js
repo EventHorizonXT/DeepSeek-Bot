@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { runInNewContext } from 'node:vm'
-import { loadClientBundle, makeStatefulReact } from './stateful-react.js'
+import { attachMenus, chooseMenu, confirmDialog, loadClientBundle, makeStatefulReact, menuDocument, menuWindow } from './stateful-react.js'
 
 const text = node => typeof node === 'string' ? node : (node?.children ?? []).map(text).join('')
 function findAll(nodes, match) {
@@ -19,6 +19,7 @@ test('LocalAgentsPage prefetches quotas on mount and shows one right-aligned flo
   const ok = value => ({ ok: true, json: async () => ({ ok: true, value }) })
   runInNewContext(code, {
     module, exports: module.exports, btoa, TextEncoder, setTimeout, clearTimeout,
+    window: menuWindow(), document: menuDocument(),
     require: name => (name === 'react' ? harness.React : name === 'react-dom' ? { createPortal: node => node } : {}),
     fetch: async (_url, init) => {
       const request = JSON.parse(init.body)
@@ -105,6 +106,11 @@ test('LocalAgentsPage prefetches quotas on mount and shows one right-aligned flo
 
   const hoverRows = findAll(tree, node => typeof node.props.className === 'string' && node.props.className.includes('bt-la-hover-quota'))
   assert.equal(hoverRows.length, 2)
+  // Each row shows the window with the least left; a paused window does not count.
+  assert.deepEqual(
+    findAll(tree, node => typeof node.props.className === 'string' && node.props.className.includes('bt-la-glance')).map(node => [node.props['aria-label'], node.props['data-tone']]),
+    [['Gemini Models · Weekly · 0%', 'danger'], ['5h · 72%', 'ok']],
+  )
   const callsAfterPrefetch = quotaCalls().length
 
   // Hovering directly on an action button (e.g. Edit) must NOT open the floating popover.
@@ -220,6 +226,7 @@ test('forced Refresh supersedes in-flight prefetch, readOnly disables Refresh, a
   const ok = value => ({ ok: true, json: async () => ({ ok: true, value }) })
   runInNewContext(code, {
     module, exports: module.exports, btoa, TextEncoder, setTimeout, clearTimeout,
+    window: menuWindow(), document: menuDocument(),
     require: name => (name === 'react' ? harness.React : name === 'react-dom' ? { createPortal: node => node } : {}),
     fetch: async (_url, init) => {
       const request = JSON.parse(init.body)
@@ -252,7 +259,7 @@ test('forced Refresh supersedes in-flight prefetch, readOnly disables Refresh, a
   const settle = () => new Promise(resolve => setImmediate(resolve))
   const run = promise => Promise.resolve(promise).then(() => true, () => false)
   let readOnly = false
-  const draw = () => harness.render(harness.React.createElement(module.exports.LocalAgentsPage, { run, readOnly }))
+  const draw = () => harness.render(harness.React.createElement(module.exports.LocalAgentsPage, { run, readOnly }), attachMenus)
 
   draw()
   await settle()
@@ -267,7 +274,7 @@ test('forced Refresh supersedes in-flight prefetch, readOnly disables Refresh, a
 
   // Clicking Refresh while prefetch is in-flight MUST send a new forced request,
   // and the stale prefetch resolving later must NOT overwrite the forced result.
-  const refreshBtn = findAll(tree, node => node.type === 'button' && text(node) === 'Refresh')[0]
+  const refreshBtn = findAll(tree, node => node.type === 'button' && node.props['aria-label'] === 'Refresh')[0]
   assert.ok(refreshBtn)
   assert.equal(refreshBtn.props.disabled, false)
   await refreshBtn.props.onClick()
@@ -298,14 +305,12 @@ test('forced Refresh supersedes in-flight prefetch, readOnly disables Refresh, a
   assert.equal(findAll(tree, node => text(node) === '99%').length, 0, 'superseded prefetch cannot backfill cache')
 
   // Updating profile configDir invalidates client quota cache and forces a fresh probe for the new folder.
-  const editBtn = findAll(tree, node => node.type === 'button' && text(node) === 'Edit')[0]
-  assert.ok(editBtn)
-  editBtn.props.onClick()
+  chooseMenu(draw, 'Work', 'Edit')
   tree = draw()
   const form = findAll(tree, node => typeof node.props.className === 'string' && node.props.className.includes('bt-set-form'))[0]
   assert.ok(form)
   const inputs = findAll(form, node => node.type === 'input')
-  inputs[2].props.onChange({ target: { value: '/tmp/codex-new' } })
+  inputs[1].props.onChange({ target: { value: '/tmp/codex-new' } })
   tree = draw()
   const saveBtn = findAll(tree, node => node.type === 'button' && text(node) === 'Save')[0]
   assert.ok(saveBtn)
@@ -331,7 +336,7 @@ test('forced Refresh supersedes in-flight prefetch, readOnly disables Refresh, a
   // In readOnly windows, Refresh is disabled and invoking it emits no refresh or forced quota requests.
   readOnly = true
   tree = draw()
-  const roRefresh = findAll(tree, node => node.type === 'button' && text(node) === 'Refresh')[0]
+  const roRefresh = findAll(tree, node => node.type === 'button' && node.props['aria-label'] === 'Refresh')[0]
   assert.equal(roRefresh.props.disabled, true)
   const beforeRo = requests.length
   await roRefresh.props.onClick()
@@ -489,6 +494,7 @@ test('out-of-order LocalAgentsPage reload response cannot resurrect removed acco
   let loadCount = 0
   runInNewContext(code, {
     module, exports: module.exports, btoa, TextEncoder, setTimeout, clearTimeout,
+    window: menuWindow(), document: menuDocument(),
     require: name => (name === 'react' ? harness.React : name === 'react-dom' ? { createPortal: node => node } : {}),
     fetch: async (_url, init) => {
       const request = JSON.parse(init.body)
@@ -506,24 +512,18 @@ test('out-of-order LocalAgentsPage reload response cannot resurrect removed acco
   })
   const settle = () => new Promise(resolve => setImmediate(resolve))
   const run = promise => Promise.resolve(promise).then(() => true, () => false)
-  const draw = () => harness.render(harness.React.createElement(module.exports.LocalAgentsPage, { run, readOnly: false }))
+  const draw = () => harness.render(harness.React.createElement(module.exports.LocalAgentsPage, { run, readOnly: false }), attachMenus)
 
   draw()
   await settle()
   let tree = draw()
 
-  // Remove Acct A (two clicks to arm + confirm), then immediately remove Acct B before first reload returns.
-  const removeBtns1 = findAll(tree, node => node.type === 'button' && node.props['aria-label'] === 'Remove')
-  assert.equal(removeBtns1.length, 2)
-  removeBtns1[0].props.onClick()
-  tree = draw()
-  findAll(tree, node => node.type === 'button' && node.props['aria-label'] === 'Click again to remove')[0].props.onClick()
+  // Remove Acct A, then immediately remove Acct B before the first reload returns.
+  chooseMenu(draw, 'Acct A', 'Delete')
+  confirmDialog(draw)
   await settle()
-  tree = draw()
-  const removeBtns2 = findAll(tree, node => node.type === 'button' && node.props['aria-label'] === 'Remove')
-  removeBtns2[1].props.onClick()
-  tree = draw()
-  findAll(tree, node => node.type === 'button' && node.props['aria-label'] === 'Click again to remove')[0].props.onClick()
+  chooseMenu(draw, 'Acct B', 'Delete')
+  confirmDialog(draw)
   await settle()
 
   assert.equal(loadResolvers.length, 2, 'two concurrent reloads in flight')
@@ -560,6 +560,7 @@ test('overlapping Refresh + account removal still force-refreshes remaining rout
   let loadCount = 0
   runInNewContext(code, {
     module, exports: module.exports, btoa, TextEncoder, setTimeout, clearTimeout,
+    window: menuWindow(), document: menuDocument(),
     require: name => (name === 'react' ? harness.React : name === 'react-dom' ? { createPortal: node => node } : {}),
     fetch: async (_url, init) => {
       const request = JSON.parse(init.body)
@@ -581,7 +582,7 @@ test('overlapping Refresh + account removal still force-refreshes remaining rout
   })
   const settle = () => new Promise(resolve => setImmediate(resolve))
   const run = promise => Promise.resolve(promise).then(() => true, () => false)
-  const draw = () => harness.render(harness.React.createElement(module.exports.LocalAgentsPage, { run, readOnly: false }))
+  const draw = () => harness.render(harness.React.createElement(module.exports.LocalAgentsPage, { run, readOnly: false }), attachMenus)
 
   draw()
   await settle()
@@ -590,10 +591,9 @@ test('overlapping Refresh + account removal still force-refreshes remaining rout
   const beforeCalls = quotaCalls.length
 
   // Start Refresh, then while Refresh is in-flight remove @drop and complete its newer reload first.
-  const refreshPromise = findAll(tree, node => node.type === 'button' && text(node) === 'Refresh')[0].props.onClick()
-  findAll(tree, node => node.type === 'button' && node.props['aria-label'] === 'Remove')[0].props.onClick()
-  tree = draw()
-  findAll(tree, node => node.type === 'button' && node.props['aria-label'] === 'Click again to remove')[0].props.onClick()
+  const refreshPromise = findAll(tree, node => node.type === 'button' && node.props['aria-label'] === 'Refresh')[0].props.onClick()
+  chooseMenu(draw, 'Drop', 'Delete')
+  confirmDialog(draw)
   await settle()
 
   assert.ok(resolveRefresh && resolveReload)
@@ -632,6 +632,7 @@ test('overlapping Refresh resolving BEFORE newer account-removal reload waits fo
   let loadCount = 0
   runInNewContext(code, {
     module, exports: module.exports, btoa, TextEncoder, setTimeout, clearTimeout,
+    window: menuWindow(), document: menuDocument(),
     require: name => (name === 'react' ? harness.React : name === 'react-dom' ? { createPortal: node => node } : {}),
     fetch: async (_url, init) => {
       const request = JSON.parse(init.body)
@@ -653,7 +654,7 @@ test('overlapping Refresh resolving BEFORE newer account-removal reload waits fo
   })
   const settle = () => new Promise(resolve => setImmediate(resolve))
   const run = promise => Promise.resolve(promise).then(() => true, () => false)
-  const draw = () => harness.render(harness.React.createElement(module.exports.LocalAgentsPage, { run, readOnly: false }))
+  const draw = () => harness.render(harness.React.createElement(module.exports.LocalAgentsPage, { run, readOnly: false }), attachMenus)
 
   draw()
   await settle()
@@ -662,10 +663,9 @@ test('overlapping Refresh resolving BEFORE newer account-removal reload waits fo
   const beforeCalls = quotaCalls.length
 
   // Start Refresh, then trigger removal of @drop so newer reload is in-flight.
-  const refreshPromise = findAll(tree, node => node.type === 'button' && text(node) === 'Refresh')[0].props.onClick()
-  findAll(tree, node => node.type === 'button' && node.props['aria-label'] === 'Remove')[0].props.onClick()
-  tree = draw()
-  findAll(tree, node => node.type === 'button' && node.props['aria-label'] === 'Click again to remove')[0].props.onClick()
+  const refreshPromise = findAll(tree, node => node.type === 'button' && node.props['aria-label'] === 'Refresh')[0].props.onClick()
+  chooseMenu(draw, 'Drop', 'Delete')
+  confirmDialog(draw)
   await settle()
 
   // Resolve Refresh FIRST while removal reload is still pending: Refresh must wait and NEVER probe @drop.
