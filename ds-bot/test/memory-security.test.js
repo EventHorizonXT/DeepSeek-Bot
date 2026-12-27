@@ -4439,30 +4439,30 @@ test('PR4707-R18: groupBatch internal Watch never clears IM externalTurn, skippe
       { who: 'Watchdog', eventSource: true, trust: 'internal', text: 'R18_INTERNAL_WATCH_AFTER_OWNER_OK', seq: 14 },
     ],
   }
-  // Build 250 legacy turnless clean pairs (seq 1..500) + clean turn seq 501..502 on `b2`,
-  // and a truncated unclosed single-steered turn (>205 tools, zero turn markers in window) on `m1`.
+  // Build a complete legacy turnless clean session (`b2`, reaching true session start)
+  // AND a long truncated external Watch turn (`m1`, >4,000 events with >=2 mid-turn Owner steers
+  // and zero turn markers inside the truncated scan window) to verify strict fail-closed behavior
+  // in both `parts.js` and `memory-review.js`.
   const legacyTurnlessEvents = []
-  for (let i = 0; i < 250; i += 1) {
+  for (let i = 0; i < 5; i += 1) {
     const uSeq = i * 2 + 1
     const aSeq = i * 2 + 2
     legacyTurnlessEvents.push({ event: { seq: uSeq, type: 'user/message', data: { source: { kind: 'user' }, content: [{ type: 'text', text: `Legacy prompt ${i}` }] } } })
     legacyTurnlessEvents.push({ event: { seq: aSeq, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: `Legacy reply ${i}` }] } } } })
   }
-  legacyTurnlessEvents.push(
-    { event: { seq: 501, type: 'user/message', data: { source: { kind: 'user' }, content: [{ type: 'text', text: 'R18_LEGACY_NEW_OWNER_PROMPT' }] } } },
-    { event: { seq: 502, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'R18_LEGACY_NEW_CLEAN_REPLY' }] } } } },
-  )
   const truncatedUnclosedEvents = [
     { event: { seq: 1, type: 'turn/start', data: { turn: 1 } } },
     { event: { seq: 2, type: 'user/message', data: { source: { kind: 'bot', form: 'event', role: 'event', trust: 'external_untrusted' }, content: [{ type: 'text', text: 'R18_DEEP_UNCLOSED_WATCH' }] } } },
   ]
-  for (let s = 3; s <= 212; s += 1) {
+  for (let s = 3; s <= 4050; s += 1) {
     truncatedUnclosedEvents.push({ event: { seq: s, type: 'tool/call', data: { name: 'read_file' } } })
   }
   truncatedUnclosedEvents.push(
-    { event: { seq: 213, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'R18_DEEP_UNCLOSED_A1' }] } } } },
-    { event: { seq: 214, type: 'user/message', data: { source: { kind: 'user' }, content: [{ type: 'text', text: 'R18_DEEP_UNCLOSED_STEER' }] } } },
-    { event: { seq: 215, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'R18_DEEP_UNCLOSED_A2' }] } } } },
+    { event: { seq: 4051, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'R18_DEEP_UNCLOSED_A1' }] } } } },
+    { event: { seq: 4052, type: 'user/message', data: { source: { kind: 'user' }, content: [{ type: 'text', text: 'R18_DEEP_UNCLOSED_STEER_1' }] } } },
+    { event: { seq: 4053, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'R18_DEEP_UNCLOSED_A2' }] } } } },
+    { event: { seq: 4054, type: 'user/message', data: { source: { kind: 'user' }, content: [{ type: 'text', text: 'R18_DEEP_UNCLOSED_STEER_2' }] } } },
+    { event: { seq: 4055, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'R18_DEEP_UNCLOSED_A3' }] } } } },
   )
   const history = {
     // `b3`: Turn 1 external Watch -> turn/end(1) -> Turn 2 opens with skipped `!keepAnswers` bot
@@ -4485,7 +4485,12 @@ test('PR4707-R18: groupBatch internal Watch never clears IM externalTurn, skippe
   const { ctx, rt, call, requests, stop } = start({
     rooms: { r1: cleanRoom },
     history,
-    replies: [JSON.stringify({ changes: [] }), JSON.stringify({ changes: [] })],
+    replies: [
+      JSON.stringify({ changes: [] }),
+      JSON.stringify({ changes: [] }),
+      JSON.stringify({ changes: [] }),
+      JSON.stringify({ changes: [] }),
+    ],
     config: { memoryReviewDelayMs: 0 },
   })
   t.after(stop)
@@ -4555,22 +4560,35 @@ test('PR4707-R18: groupBatch internal Watch never clears IM externalTurn, skippe
     'Order-2 clean steer after abnormal exit + turnless pre-turn non-clean message must verify snapshot and stay tainted',
   )
 
-  // 4) P2 #3 (Neon `parts.js:1298`): legacy turnless session with >200 historical events at/before
-  //    `sinceSeq: 500` MUST keep clean reply `seq 502` untainted, while a genuinely truncated
-  //    unclosed Watch turn with >200 tool calls MUST STILL fail closed!
+  // 4) Complete legacy turnless session (`b2`) splits cleanly without false taint, while a
+  //    truncated/lookback-bounded single Watch turn containing >=2 mid-turn Owner steers (`m1`,
+  //    zero turn markers in the scanned window) MUST ALWAYS fail closed in BOTH `parts.js` and
+  //    `memory-review.js` so tainted replies never launder into durable memory!
   const legacyTracked = []
-  for await (const line of rt.partLines('b2', AbortSignal.timeout(5_000), { pages: 50, trackExternal: true, sinceSeq: 500, lookbackEvents: 200 })) {
+  for await (const line of rt.partLines('b2', AbortSignal.timeout(5_000), { pages: 10, trackExternal: true })) {
     legacyTracked.push(line)
   }
   const legacyBySeq = new Map(legacyTracked.map(line => [line.seq, line]))
-  assert.equal(legacyBySeq.get(501)?.external, undefined, 'legacy turnless sinceSeq: owner prompt stays clean')
-  assert.equal(legacyBySeq.get(502)?.external, undefined, 'legacy turnless sinceSeq: clean assistant reply must NOT falsely fail-closed')
+  assert.equal(legacyBySeq.get(9)?.external, undefined, 'complete legacy turnless: owner prompt stays clean')
+  assert.equal(legacyBySeq.get(10)?.external, undefined, 'complete legacy turnless: clean assistant reply stays clean')
 
   const truncatedTracked = []
-  for await (const line of rt.partLines('m1', AbortSignal.timeout(5_000), { pages: 50, trackExternal: true, sinceSeq: 213, lookbackEvents: 200 })) {
+  for await (const line of rt.partLines('m1', AbortSignal.timeout(5_000), { pages: 50, trackExternal: true, sinceSeq: 4050, lookbackEvents: 200 })) {
     truncatedTracked.push(line)
   }
   const truncatedBySeq = new Map(truncatedTracked.map(line => [line.seq, line]))
-  assert.equal(truncatedBySeq.get(214)?.external, undefined, 'truncated unclosed Watch turn: owner steer stays owner')
-  assert.equal(truncatedBySeq.get(215)?.external, true, 'truncated unclosed Watch turn (>200 tools): Step-2 reply must STILL fail closed')
+  assert.equal(truncatedBySeq.get(4052)?.external, undefined, 'truncated Watch turn (2 steers): owner steer 1 stays owner')
+  assert.equal(truncatedBySeq.get(4054)?.external, undefined, 'truncated Watch turn (2 steers): owner steer 2 stays owner')
+  assert.equal(truncatedBySeq.get(4053)?.external, true, 'truncated Watch turn (2 steers): Step-2 reply must fail closed')
+  assert.equal(truncatedBySeq.get(4055)?.external, true, 'truncated Watch turn (2 steers): Step-3 reply must fail closed')
+
+  // Same >4,000-event Watch turn with >=2 mid-turn Owner steers in `memory-review.js`:
+  // Pass 2 (`since = 3800`, `windowMax = 4055`) scans a truncated window with 0 turn markers
+  // and 2 mid-turn Owner steers — tainted replies A2/A3 must NEVER enter the review prompt!
+  await idleReview(ctx, call, 'm1')
+  const m1Prompts = requests.slice(2).map(req => req.messages[0].content[0].text).join('\n')
+  assert.match(m1Prompts, /R18_DEEP_UNCLOSED_STEER_1/, 'verified owner steer 1 is preserved in review prompt')
+  assert.match(m1Prompts, /R18_DEEP_UNCLOSED_STEER_2/, 'verified owner steer 2 is preserved in review prompt')
+  assert.doesNotMatch(m1Prompts, /R18_DEEP_UNCLOSED_A2/, 'memory-review must fail closed on truncated Watch turn with >=2 steers (A2)')
+  assert.doesNotMatch(m1Prompts, /R18_DEEP_UNCLOSED_A3/, 'memory-review must fail closed on truncated Watch turn with >=2 steers (A3)')
 })

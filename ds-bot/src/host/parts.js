@@ -1583,17 +1583,10 @@ export function install(rt) {
     }
     const failClosed = lookbackExceeded || (scan.capped === true && scan.complete !== true)
     if (!explicitTurns && unseenEntries.length > 0) {
-      let seenAnswer = false
-      let legacyUserTurns = 0
-      for (const item of unseenEntries) {
-        if (item.entry.answer) {
-          seenAnswer = true
-        } else if (item.entry.who === 'user' && item.entry.keepAnswers && seenAnswer) {
-          legacyUserTurns += 1
-          seenAnswer = false
-        }
-      }
-      explicitTurns = failClosed && legacyUserTurns < 2
+      // Always fail closed whenever a truncated or lookback-exceeded scan ends without any
+      // turn boundary, so a long Watch turn containing >=2 mid-turn steers or card replies
+      // never drops `external: true` on tainted assistant replies.
+      explicitTurns = failClosed
       turnPhase = 'in-turn'
       const buffered = unseenEntries
       unseenEntries = []

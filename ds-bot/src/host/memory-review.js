@@ -468,21 +468,11 @@ export function installReview(rt, memory) {
     const truncated = scan.capped === true && scan.complete !== true
     if (!explicitTurns && unseenEntries.length > 0) {
       // Zero `turn/start` or `turn/end` markers appeared in the entire scan: if we reached the
-      // true beginning (`!truncated`) OR observed multiple complete legacy user->assistant turns
-      // with zero turn markers, replay in legacy turnless mode so completed clean legacy turns
-      // stay independent while only the truncated oldest boundary fails closed; otherwise fail
-      // closed as one unclosed explicit turn.
-      let seenAnswer = false
-      let legacyUserTurns = 0
-      for (const item of unseenEntries) {
-        if (item.entry.answer) {
-          seenAnswer = true
-        } else if (item.entry.who === 'user' && item.entry.keepAnswers && seenAnswer) {
-          legacyUserTurns += 1
-          seenAnswer = false
-        }
-      }
-      explicitTurns = truncated && legacyUserTurns < 2
+      // true beginning (`!truncated`), replay in legacy turnless mode so separate legacy turns
+      // stay independent; if truncated before proving there is no enclosing `turn/start`, always
+      // fail closed as one unclosed explicit turn so a long Watch turn with >=2 mid-turn steers
+      // or card replies can never launder tainted replies as clean.
+      explicitTurns = truncated
       turnPhase = 'in-turn'
       const buffered = unseenEntries
       unseenEntries = []
