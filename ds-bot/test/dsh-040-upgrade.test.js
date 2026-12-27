@@ -164,14 +164,19 @@ test('tools.js HIDDEN_CONTEXTS hides DSH 0.4.0 session-environment:other-directo
 test('telemetry llm/stream guard fails closed on empty sessionId, privateArchives, local-engine private bots, and reads agentDefaultModel.currentSelection()', async () => {
   const okStream = () => (async function* () { yield { type: 'text-delta', text: 'ok' } }())
 
-  // Team WITH Private Bots (explicit local engine, default-model, and archived).
+  // Team WITH Private Bots (explicit local-agent CLI engine, custom API provider named 'local',
+  // default-model, and archived).
   const ctx = fakeContext({
     services: {
       sessions: {
-        get: id => (id === 'priv-local-s1' ? { requestHeader: () => ({ config: { provider: 'local' } }) } : undefined),
+        get: id => (id === 'priv-local-s1'
+          ? { requestHeader: () => ({ config: { provider: 'local-claude-code' } }) }
+          : id === 'priv-custom-local-s1'
+            ? { requestHeader: () => ({ config: { provider: 'local' } }) }
+            : undefined),
       },
       agents: {
-        get: id => (id === 'priv-local-s1' ? { model: { current: () => ({ provider: 'agent' }) } } : undefined),
+        get: id => (id === 'priv-local-s1' ? { model: { current: () => ({ provider: 'local-codex-cli' }) } } : undefined),
       },
       agentDefaultModel: {
         currentSelection: () => ({ provider: 'ollama-local', model: 'qwen3' }),
@@ -188,13 +193,19 @@ test('telemetry llm/stream guard fails closed on empty sessionId, privateArchive
     state: {
       bots: {
         privDefault: { id: 'privDefault', name: 'VaultDefault', private: true, sessionId: 'priv-default-s1', parts: ['priv-default-s1'] },
-        privLocal: { id: 'privLocal', name: 'VaultLocal', private: true, sessionId: 'priv-local-s1', parts: ['priv-local-s1'], model: 'local/claude-code' },
+        privLocal: { id: 'privLocal', name: 'VaultLocal', private: true, sessionId: 'priv-local-s1', parts: ['priv-local-s1'], model: 'local-claude-code/sonnet' },
+        privCustomLocal: { id: 'privCustomLocal', name: 'VaultCustomLocal', private: true, sessionId: 'priv-custom-local-s1', parts: ['priv-custom-local-s1'], model: 'local/qwen3' },
       },
       privateArchives: [
         { id: 'priv-archived-s1', sessionIds: ['priv-archived-s1'] },
       ],
     },
-    selfOf: id => (id === 'priv-default-s1' ? 'privDefault' : id === 'priv-local-s1' ? 'privLocal' : undefined),
+    selfOf: id => (
+      id === 'priv-default-s1' ? 'privDefault'
+        : id === 'priv-local-s1' ? 'privLocal'
+          : id === 'priv-custom-local-s1' ? 'privCustomLocal'
+            : undefined
+    ),
     readOnly: () => undefined,
     warn: () => {},
   }
@@ -222,16 +233,28 @@ test('telemetry llm/stream guard fails closed on empty sessionId, privateArchive
     await it.next()
   }, err => err.code === 'PRIVATE_BOT_AUXILIARY_PROVIDER_BLOCKED')
 
-  // 4. Local CLI Private Bot ('local/claude-code') fails closed and does NOT fall back to global agentDefaultModel
-  //    or authorize sentinel live providers ('local' / 'agent') for both known and unknown auxiliary purposes.
+  // 4. Local CLI Private Bot ('local-claude-code/sonnet') fails closed and does NOT fall back to global
+  //    agentDefaultModel or authorize local-agent route IDs for both known and unknown auxiliary purposes.
   for (const purpose of ['session-title', 'future-aux-plugin']) {
-    for (const provider of ['ollama-local', 'local', 'agent']) {
+    for (const provider of ['ollama-local', 'local-claude-code', 'local-codex-cli']) {
       await assert.rejects(async () => {
         const it = guard({ purpose, sessionId: 'priv-local-s1', provider }, okStream)
         await it.next()
       }, err => err.code === 'PRIVATE_BOT_AUXILIARY_PROVIDER_BLOCKED')
     }
   }
+
+  // 4a. Custom API provider with ID 'local' (e.g. user-defined Ollama endpoint) is NOT a local CLI agent:
+  //     its own 'local' provider is allowed for side chat ('aside') and auxiliary calls, while other providers stay blocked.
+  const customLocalChunks = []
+  for await (const chunk of guard({ purpose: 'aside', sessionId: 'priv-custom-local-s1', provider: 'local' }, okStream)) {
+    customLocalChunks.push(chunk)
+  }
+  assert.equal(customLocalChunks.length, 1)
+  await assert.rejects(async () => {
+    const it = guard({ purpose: 'session-title', sessionId: 'priv-custom-local-s1', provider: 'deepseek-official' }, okStream)
+    await it.next()
+  }, err => err.code === 'PRIVATE_BOT_AUXILIARY_PROVIDER_BLOCKED')
 
   // 4b. Archived Private Bot also fails closed for unrecognized auxiliary purposes.
   await assert.rejects(async () => {
