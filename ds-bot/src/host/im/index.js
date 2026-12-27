@@ -7638,7 +7638,7 @@ export function install(rt) {
                 && extractWorkImOrigin(openingReportWork)?.mixed !== true
               if (ownImOpeningReport) {
                 const taintedOther = taintCoordForRoom(room.id, openingReportOrigin, { excludeReportId: openingReportId })
-                const conflicted = origins.has(session.id)
+                const conflicted = (origins.has(session.id) && !sameImOrigin(origins.get(session.id), openingReportOrigin))
                   || proactiveTurns.has(session.id)
                   || mixed.has(session.id)
                   || apiOrigins.has(session.id)

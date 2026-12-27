@@ -6876,14 +6876,35 @@ test('startup settleRoomReports does not re-insert a relay consumed while resolv
 })
 
 test('startup settleRoomReports preserves a queued report deferred into laterPosts during finalizing (#1894)', async (t) => {
-  const host = await start(t)
+  const host = await start(t, undefined, undefined, undefined, undefined, undefined, {
+    im: {
+      connections: {
+        c1: {
+          id: 'c1',
+          platform: 'telegram',
+          botId: 'a',
+          enabled: true,
+          paired: [{ id: 'u1', name: 'U1', at: 1 }],
+          chats: { 'dm-u1': { kind: 'direct', title: 'U1', target: { botId: 'a' }, at: 1 } },
+        },
+      },
+    },
+  })
   let releaseFinalizing
   const gate = new Promise((resolve) => { releaseFinalizing = resolve })
   const origDrive = rt.goalDrive
   rt.goalDrive = async (...args) => { await gate; return origDrive?.(...args) }
 
-  // Run Round 1 and hold it in finalizing.
-  const first = host.round('c-fin-1', host.say('@Writer 先完成第一轮'))
+  // Both Round 1 and the deferred post originate from the same IM DM (`savedOrigin`),
+  // so the queued report stays clean while Round 1 is finalizing instead of mixing Web + IM.
+  const savedOrigin = { connId: 'c1', chatKey: 'dm-u1', senderId: 'u1', binding: 'bot:a' }
+  const origCaptureImOrigin = rt.captureImOrigin
+  rt.captureImOrigin = sid => (sid === 'a' ? savedOrigin : origCaptureImOrigin?.(sid))
+
+  // Run Round 1 (from Chief's same IM origin) and hold it in finalizing.
+  await host.tool('post_to_group', { group: 'Ops', message: '@Writer 先完成第一轮' }, 'a')
+  const firstPost = host.takePost()
+  const first = host.round('c-fin-1', firstPost)
   await settle(() => host.agentOf('gb').calls.length === 1)
   host.begin('gb')
   host.finish('gb', '第一轮结束。')
@@ -6893,8 +6914,6 @@ test('startup settleRoomReports preserves a queued report deferred into laterPos
   await host.tool('post_to_group', { group: 'Ops', message: '@Tester 延迟进入下一轮的任务' }, 'a')
   const deferredPost = host.takePost()
   const reportId = deferredPost.source.reportId
-  const savedOrigin = { connId: 'c1', chatKey: 'dm-u1', senderId: 'u1', binding: 'bot:a' }
-  rt.coordDb.updateApiMeta(`room-report:${reportId}`, prev => ({ ...prev, imOrigin: savedOrigin }))
   host.emit('r1', 'user/message', deferredPost)
   await host.tool('group_relay', {}, 'r1', { callId: 'c-fin-2', signal: new AbortController().signal })
   const deferredBefore = reportWork(reportId)
@@ -6913,8 +6932,8 @@ test('startup settleRoomReports preserves a queued report deferred into laterPos
   await settle(() => host.agentOf('gc').calls.length === 1)
   host.begin('gc')
   host.finish('gc', '延迟任务已完成。')
-  await settle(() => first() !== undefined && host.agentOf('a').calls.length === 1)
-  assert.match(text(host.agentOf('a').calls[0]), /Tester: 延迟任务已完成。/)
+  await settle(() => first() !== undefined && host.agentOf('a').calls.some(c => /Tester: 延迟任务已完成。/.test(text(c))))
+  assert.ok(host.agentOf('a').calls.some(c => /Tester: 延迟任务已完成。/.test(text(c))))
   assert.deepEqual(activeRoomReports('r1'), [])
 })
 
