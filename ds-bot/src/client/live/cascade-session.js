@@ -479,6 +479,10 @@ export function createCascadeLiveSession({
         }
         return
       }
+      // Late stream frames (`start` replay, cumulative chunk, or `end`) for a previously ended
+      // attempt recorded in `endedAttemptCovers` (e.g. an early-settled Attempt A superseded by
+      // Attempt B) must be ignored so they never flush, replay, or retire the active attempt.
+      if (incomingId !== null && endedAttemptCovers.has(incomingId)) return
       if (data.phase === 'start') {
         // SSE reconnect replay of an already-silenced attempt must stay suppressed.
         if (incomingId !== null && incomingId === silencedAttemptId && (replySilenced || awaitingNewAttempt)) {
@@ -558,6 +562,10 @@ export function createCascadeLiveSession({
           // consumed silently instead of replaying from sentence 0.
           return
         }
+        // Ignore a stale `phase:'end'` belonging to a different attempt than the currently
+        // active one (e.g. an attempt started before Live voice opened, or an overlapped prior
+        // attempt) so it never prematurely flushes or resets the active reply's splitter.
+        if (incomingId !== null && activeAttemptId !== null && incomingId !== activeAttemptId) return
         const endedUnspoken = replySilenced || awaitingNewAttempt || turnTtsFailed || muted || suspendedByReadAloud || recordingUtterance || SILENT_SENTINEL.test(lastStreamRaw)
         const spokeDuringAttempt = !endedUnspoken && activeReplyTurn
         const wasEarlySettled = activeAttemptSettled

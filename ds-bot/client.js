@@ -120787,6 +120787,7 @@ function createCascadeLiveSession({
         }
         return;
       }
+      if (incomingId !== null && endedAttemptCovers.has(incomingId)) return;
       if (data.phase === "start") {
         if (incomingId !== null && incomingId === silencedAttemptId && (replySilenced || awaitingNewAttempt)) {
           streamInFlight = true;
@@ -120848,6 +120849,7 @@ function createCascadeLiveSession({
           }
           return;
         }
+        if (incomingId !== null && activeAttemptId !== null && incomingId !== activeAttemptId) return;
         const endedUnspoken = replySilenced || awaitingNewAttempt || turnTtsFailed || muted || suspendedByReadAloud || recordingUtterance || SILENT_SENTINEL.test(lastStreamRaw);
         const spokeDuringAttempt = !endedUnspoken && activeReplyTurn;
         const wasEarlySettled = activeAttemptSettled;

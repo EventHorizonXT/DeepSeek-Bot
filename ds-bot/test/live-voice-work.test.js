@@ -7687,6 +7687,54 @@ test('Cascade fails closed on unattributed post-user turnless replies (zero-text
     FakeAudio.all.at(-1)?.end()
     await tick()
     ttsSession.stop()
+
+    // 7. Neon P1: Early-settled Attempt A superseded by Attempt B -> late `phase:'end'` or late
+    //    cumulative chunk for Attempt A (as well as `phase:'end'` for an unrelated pre-existing
+    //    attempt) MUST NOT flush, replay, or retire Attempt B!
+    const overlapListeners = new Set()
+    const overlapSpoken = []
+    const overlapSession = createCascadeLiveSession({
+      sessionId: 'b-overlap-guard',
+      actions: {
+        send: async () => {},
+        synthesizeSpeech: async ({ text }) => { overlapSpoken.push(text); return clip() },
+        watchStream: (_sid, fn) => { overlapListeners.add(fn); return () => overlapListeners.delete(fn) },
+      },
+      getPrefs: () => ({ deepseekServices: { tts: 'deepseek', voice: 'stella' } }),
+      getRunning: () => false,
+    })
+    const emitOv = (ev, data) => { for (const fn of overlapListeners) fn(ev, data) }
+    await overlapSession.start()
+
+    // Attempt A streams and settles early BEFORE its own phase:'end'
+    emitOv('stream', { sessionId: 'b-overlap-guard', attemptId: 'ov-a', phase: 'start', turn: 1, step: 0 })
+    emitOv('stream', { sessionId: 'b-overlap-guard', attemptId: 'ov-a', text: 'Attempt A done. ' })
+    await tick()
+    emitOv('message', { sessionId: 'b-overlap-guard', item: { kind: 'bot', seq: 100, turn: 1, step: 0, attemptId: 'ov-a', text: 'Attempt A done.' } })
+    await tick()
+    assert.deepEqual(overlapSpoken, ['Attempt A done.'])
+
+    // Attempt B starts BEFORE Attempt A's delayed chunk/end arrives
+    emitOv('stream', { sessionId: 'b-overlap-guard', attemptId: 'ov-b', phase: 'start', turn: 1, step: 1 })
+    emitOv('stream', { sessionId: 'b-overlap-guard', attemptId: 'ov-b', text: 'Here is the real answer. And more' })
+    await tick()
+    assert.deepEqual(overlapSpoken, ['Attempt A done.', 'Here is the real answer.'])
+
+    // Stale Attempt A cumulative chunk + delayed phase:'end' + unrelated pre-existing phase:'end'
+    emitOv('stream', { sessionId: 'b-overlap-guard', attemptId: 'ov-a', text: 'Attempt A done. ' })
+    emitOv('stream', { sessionId: 'b-overlap-guard', attemptId: 'ov-a', phase: 'end', turn: 1, step: 0 })
+    emitOv('stream', { sessionId: 'b-overlap-guard', attemptId: 'pre-existing-old', phase: 'end', turn: 0, step: 0 })
+    await tick()
+    assert.deepEqual(overlapSpoken, ['Attempt A done.', 'Here is the real answer.'], 'stale Attempt A frames and unrelated phase:end must not flush or retire Attempt B')
+
+    // Attempt B continues and finishes cleanly with ZERO sentence-0 replay!
+    emitOv('stream', { sessionId: 'b-overlap-guard', attemptId: 'ov-b', text: 'Here is the real answer. And more details follow.' })
+    emitOv('stream', { sessionId: 'b-overlap-guard', attemptId: 'ov-b', phase: 'end', turn: 1, step: 1 })
+    FakeAudio.all.at(-1)?.end()
+    await tick()
+    await tick()
+    assert.deepEqual(overlapSpoken, ['Attempt A done.', 'Here is the real answer.', 'And more details follow.'], 'Attempt B must continue seamlessly without replaying sentence 0 or being retired')
+    overlapSession.stop()
   } finally {
     globalThis.window = prevWin
     if (prevNavDesc) Object.defineProperty(globalThis, 'navigator', prevNavDesc)
