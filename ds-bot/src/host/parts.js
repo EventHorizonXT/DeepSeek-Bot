@@ -1296,6 +1296,10 @@ export function install(rt) {
     let pastSince = 0
     let lookbackExceeded = false
     const hasBuffered = () => unseenEntries.length > 0 || pendingUsers.length > 0 || turnSteps.length > 0 || pendingTail.length > 0 || answers.length > 0
+    const hasVerifiedTurnOpener = () => (
+      pendingUsers.length > 0
+      || (turnSteps.length > 0 && turnSteps[turnSteps.length - 1].relayOpener !== true)
+    )
     const markExternal = items => items.map(item => (item.external === true ? item : { ...item, external: true }))
     // Flush a turn cluster: consecutive user prompts together with their direct
     // assistant replies, any intra-turn multi-step steer/reply pairs, and any follow-up
@@ -1349,6 +1353,7 @@ export function install(rt) {
               users: pendingUsers,
               keepAnswers: pendingUsers[0].keepAnswers,
               external: pendingUsers.some(item => item.external),
+              relayOpener: false,
             })
             answers = []
             pendingUsers = []
@@ -1358,9 +1363,13 @@ export function install(rt) {
             if (atOrBeforeSince) return true
           }
         } else if (turnSteps.length > 0 && (!explicitTurns || turnPhase !== 'in-turn')) {
-          yield* flushCluster()
-          if (explicitTurns) turnPhase = 'in-turn'
-          if (atOrBeforeSince) return true
+          if (hasVerifiedTurnOpener()) {
+            yield* flushCluster()
+            if (explicitTurns) turnPhase = 'in-turn'
+            if (atOrBeforeSince) return true
+          } else if (explicitTurns) {
+            turnPhase = 'in-turn'
+          }
         } else if (explicitTurns && turnPhase === 'pre-turn') {
           turnPhase = 'in-turn'
         }
@@ -1402,6 +1411,7 @@ export function install(rt) {
               users: [...pendingUsers, ...(line !== undefined ? [{ external: false, keepAnswers: true, line, botLine: true }] : [])],
               keepAnswers: pendingUsers.length > 0 ? pendingUsers[0].keepAnswers : true,
               external: pendingUsers.some(item => item.external),
+              relayOpener: true,
             })
             answers = []
             pendingUsers = []
@@ -1424,6 +1434,7 @@ export function install(rt) {
               users: pendingUsers,
               keepAnswers: pendingUsers[0].keepAnswers,
               external: pendingUsers.some(item => item.external),
+              relayOpener: false,
             })
             pendingUsers = []
           }
@@ -1517,7 +1528,7 @@ export function install(rt) {
           }
         }
         if (event.type === 'turn/end') {
-          if (pendingUsers.length > 0 || turnSteps.length > 0) {
+          if (hasVerifiedTurnOpener()) {
             yield* flushCluster()
             if (atOrBeforeSince) break
           }

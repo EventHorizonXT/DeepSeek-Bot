@@ -966,7 +966,6 @@ export function install(rt) {
       pending.tentative = false
     }
   }
-  const hasPendingUntrustedWatch = sessionId => sessionUntrustedContext.has(sessionId)
   const sessionSnapshotHasUntrustedEvent = (sessionId, turn) => {
     if (typeof sessionId !== 'string' || sessionId === '') return false
     const session = liveSessionOf(sessionId)
@@ -1094,12 +1093,15 @@ export function install(rt) {
         phase = 'earlier'
         continue
       }
+      const isTurnBodyExecution = ev.type === 'assistant/message'
+        || ev.type === 'tool/call'
+        || ev.type === 'tool/ptc-dispatch-start'
       // Inside `pre-turn`, an event belonging to an earlier unclosed turn (explicit smaller
-      // `data.turn < turn`, or an `assistant/message` which can only occur inside a turn body
-      // and never in an idle pre-turn inbox) marks the boundary out of `pre-turn`.
+      // `data.turn < turn`, or an assistant output / tool dispatch which can only occur inside
+      // a turn body and never in an idle pre-turn inbox) marks the boundary out of `pre-turn`.
       if (phase === 'pre-turn' && (
         (explicitTurn && Number.isInteger(ev.data?.turn) && ev.data.turn < turn)
-        || ev.type === 'assistant/message'
+        || isTurnBodyExecution
       )) {
         if (sawCleanTrigger) break
         clearedTargetTurn = true
@@ -1110,25 +1112,18 @@ export function install(rt) {
           break
         }
       }
-      // Inside `in-turn`, an earlier assistant output or tool dispatch proves any clean
-      // `user/message` seen later in this turn (earlier in the backwards scan) was a mid-turn
-      // steer rather than the turn's opening trigger — do not let a mid-turn steer clear taint
-      // inherited by a background/subagent/scheduled turn.
-      if (phase === 'in-turn' && (
-        ev.type === 'assistant/message'
-        || ev.type === 'tool/call'
-        || ev.type === 'tool/ptc-dispatch-start'
-      )) {
+      // Inside `in-turn` or `earlier`, an earlier assistant output or tool dispatch proves any
+      // clean `user/message` seen later in that turn (earlier in the backwards scan) was a
+      // mid-turn steer rather than the turn's opening trigger — do not let a mid-turn steer
+      // clear taint inherited by a background/subagent/scheduled turn.
+      if ((phase === 'in-turn' || phase === 'earlier') && isTurnBodyExecution) {
         sawCleanTrigger = false
       }
-      // While seeking backwards across an unclosed gap below a later `turn/start(T' > turn)`,
-      // crossing an assistant output or tool dispatch means any clean trigger seen after it
-      // was either a mid-turn steer or belonged to `T'`'s pre-turn inbox.
-      if (phase === 'seeking' && !sawAnyTurnEnd && (
-        ev.type === 'assistant/message'
-        || ev.type === 'tool/call'
-        || ev.type === 'tool/ptc-dispatch-start'
-      )) {
+      // While seeking backwards across an unclosed active turn or unclosed gap below a later
+      // `turn/start(T' > turn)`, crossing an assistant output or tool dispatch proves any clean
+      // trigger seen after it was either a mid-turn steer or belonged to `T'`'s pre-turn inbox.
+      if (phase === 'seeking' && (!sawAnyTurnEnd || (explicitTurn && ev.data?.turn === turn)) && isTurnBodyExecution) {
+        sawCleanTrigger = false
         seenCleanInUnclosedTail = false
       }
       if (ev.type === 'user/message') {
@@ -1142,9 +1137,10 @@ export function install(rt) {
           } else if (!sawAnyTurnEnd) {
             seenCleanInUnclosedTail = true
           }
-        } else if (phase === 'in-turn') {
+        } else if (phase === 'in-turn' || phase === 'earlier') {
           sawCleanTrigger = false
-        } else if (phase === 'seeking' && !sawAnyTurnEnd) {
+        } else if (phase === 'seeking' && (!sawAnyTurnEnd || (explicitTurn && ev.data?.turn === turn))) {
+          sawCleanTrigger = false
           seenCleanInUnclosedTail = false
         }
       }
@@ -1159,10 +1155,13 @@ export function install(rt) {
     if (Number.isInteger(resolvedTurn) && taintedSessionTurns.get(sessionId)?.has(resolvedTurn) === true) {
       return true
     }
-    if (hasPendingUntrustedWatch(sessionId)) return true
-    if (Number.isInteger(resolvedTurn) && sessionCleanObservedTurns.get(sessionId)?.has(resolvedTurn) === true) {
+    const pending = sessionUntrustedContext.get(sessionId)
+    if (Number.isInteger(resolvedTurn)
+      && sessionCleanObservedTurns.get(sessionId)?.has(resolvedTurn) === true
+      && pending?.consumingTurn !== resolvedTurn) {
       return false
     }
+    if (pending !== undefined) return true
     return sessionSnapshotHasUntrustedEvent(sessionId, resolvedTurn)
   }
   const isSessionActiveTurnTainted = (sessionId) => {
@@ -1175,9 +1174,14 @@ export function install(rt) {
     if (activeTurn !== undefined && taintedSessionTurns.get(sessionId)?.has(activeTurn) === true) {
       return true
     }
-    if (hasPendingUntrustedWatch(sessionId)) return true
+    const pending = sessionUntrustedContext.get(sessionId)
+    if (activeTurn !== undefined
+      && sessionCleanObservedTurns.get(sessionId)?.has(activeTurn) === true
+      && pending?.consumingTurn !== activeTurn) {
+      return false
+    }
+    if (pending !== undefined) return true
     if (activeTurn === undefined) return false
-    if (sessionCleanObservedTurns.get(sessionId)?.has(activeTurn) === true) return false
     return sessionSnapshotHasUntrustedEvent(sessionId, activeTurn)
   }
 

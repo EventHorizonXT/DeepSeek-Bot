@@ -3417,3 +3417,254 @@ test('R11: Watch taint is per-session (never cleared by @otherBot or schedule:tr
   const coldSteerLine = room.log.find(line => line.text?.includes('R11_COLD_STEERED_BG_TURN2'))
   assert.equal(coldSteerLine?.trust, 'external_untrusted', 'cold snapshot must keep background/scheduled Turn 2 tainted even after mid-turn owner steer')
 })
+
+test('R12: snapshot mid-turn steer in seeking/earlier stays tainted, clean completed turn ignores future idle Watch, and cross-turn bot relay with owner steer inherits taint in memory-review and partLines', async (t) => {
+  const cleanRoom = {
+    ...TEAM.rooms.r1,
+    sessions: { b2: 'g2', b3: 'g3' },
+    seq: 1,
+    log: [{ who: 'User', text: 'Owner kickoff: R12', seq: 1 }],
+  }
+  const history = {
+    b3: [
+      // Turn 1: External Watch -> turn/end(1)
+      { event: { seq: 1, type: 'turn/start', data: { turn: 1 } } },
+      { event: { seq: 2, type: 'user/message', data: { source: { kind: 'bot', form: 'event', role: 'event', trust: 'external_untrusted' }, content: [{ type: 'text', text: 'R12_DM_WATCH_T1' }] } } },
+      { event: { seq: 3, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'R12_DM_WATCH_T1_REPLY' }] } } } },
+      { event: { seq: 4, type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } } },
+      // Turn 2: Cross-turn non-external bot relay -> Step 1 reply -> mid-turn owner steer -> Step 2 reply -> turn/end(2)
+      { event: { seq: 5, type: 'turn/start', data: { turn: 2 } } },
+      { event: { seq: 6, type: 'user/message', data: { source: { kind: 'bot', form: 'relay', role: 'reply', senderName: 'Writer' }, content: [{ type: 'text', text: 'R12_DM_RELAY_FROM_T1' }] } } },
+      { event: { seq: 7, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'R12_DM_RELAY_STEP1_REPLY' }] } } } },
+      { event: { seq: 8, type: 'user/message', data: { source: { kind: 'user' }, content: [{ type: 'text', text: 'R12 owner mid-turn steer during relay' }] } } },
+      { event: { seq: 9, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'R12_DM_RELAY_STEP2_REPLY' }] } } } },
+      { event: { seq: 10, type: 'turn/end', data: { turn: 2, reason: { kind: 'completed' } } } },
+      // Turn 3: External im: user -> turn/end(3)
+      { event: { seq: 11, type: 'turn/start', data: { turn: 3 } } },
+      { event: { seq: 12, type: 'user/message', data: { source: { kind: 'user', rpcId: 'im:telegram:42' }, content: [{ type: 'text', text: 'R12_IM_USER_T3' }] } } },
+      { event: { seq: 13, type: 'turn/end', data: { turn: 3, reason: { kind: 'completed' } } } },
+      // Turn 4: Bot relay coalesced directly with owner steer (no Step 1 reply between them) -> reply -> turn/end(4)
+      { event: { seq: 14, type: 'turn/start', data: { turn: 4 } } },
+      { event: { seq: 15, type: 'user/message', data: { source: { kind: 'bot', form: 'relay', role: 'reply', senderName: 'Writer' }, content: [{ type: 'text', text: 'R12_DM_RELAY_FROM_IM_T3' }] } } },
+      { event: { seq: 16, type: 'user/message', data: { source: { kind: 'user' }, content: [{ type: 'text', text: 'R12 owner coalesced steer' }] } } },
+      { event: { seq: 17, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'R12_DM_COALESCED_RELAY_REPLY' }] } } } },
+      { event: { seq: 18, type: 'turn/end', data: { turn: 4, reason: { kind: 'completed' } } } },
+      // Turn 5 (clean control): Verified owner prompt -> mid-turn bot relay -> reply -> turn/end(5)
+      { event: { seq: 19, type: 'turn/start', data: { turn: 5 } } },
+      { event: { seq: 20, type: 'user/message', data: { source: { kind: 'user' }, content: [{ type: 'text', text: 'R12 clean owner opener' }] } } },
+      { event: { seq: 21, type: 'user/message', data: { source: { kind: 'bot', form: 'relay', role: 'reply', senderName: 'Writer' }, content: [{ type: 'text', text: 'R12_CLEAN_MIDTURN_RELAY' }] } } },
+      { event: { seq: 22, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'R12_CLEAN_OWNER_TURN5_REPLY' }] } } } },
+      { event: { seq: 23, type: 'turn/end', data: { turn: 5, reason: { kind: 'completed' } } } },
+    ],
+  }
+  const { ctx, rt, call, requests, stop } = start({
+    rooms: { r1: cleanRoom },
+    history,
+    replies: [JSON.stringify({ changes: [] })],
+    config: { memoryReviewDelayMs: 0 },
+  })
+  t.after(stop)
+
+  const emitSessionEvent = (session, event) => {
+    for (const listener of [...(ctx.listeners.get('session/event') ?? [])]) {
+      listener(session, event)
+    }
+  }
+  ctx.sessions.flush = async () => {}
+
+  await call('state', {})
+  rt.ledger.open('group-r1')
+  rt.ledger.append('group-r1', { event: 'anchor', from: 1 })
+  await rt.ledger.written?.('group-r1')
+  const room = rt.roomOf('r1')
+  const writer = rt.botOf('b2')
+  const chief = rt.botOf('b3')
+
+  // P1-1a (`seeking` phase): Turn 0 Watch -> turn/end(0) -> unclosed active Turn 1 opens with
+  // non-clean `schedule: true` -> `tool/call` -> mid-turn owner steer (`turn: 1`) -> NO turn/end(1).
+  const seekingSteerSnapshot = [
+    { seq: 1, type: 'turn/start', data: { turn: 0 } },
+    { seq: 2, type: 'user/message', data: { turn: 0, source: { kind: 'bot', form: 'event', role: 'event', trust: 'external_untrusted', silent: true, contextId: 'ctx-r12-seek' }, content: [{ type: 'text', text: 'R12_SEEK_WATCH_T0' }] } },
+    { seq: 3, type: 'turn/end', data: { turn: 0, reason: { kind: 'completed' } } },
+    { seq: 4, type: 'turn/start', data: { turn: 1 } },
+    { seq: 5, type: 'user/message', data: { turn: 1, source: { kind: 'bot', role: 'room', userOriginated: true, schedule: true }, content: [{ type: 'text', text: '[Scheduled reminder] R12' }] } },
+    { seq: 6, type: 'tool/call', data: { name: 'read_file' } },
+    { seq: 7, type: 'user/message', data: { turn: 1, source: { kind: 'bot', role: 'room', userOriginated: true }, content: [{ type: 'text', text: 'Owner mid-turn steer in active Turn 1' }] } },
+  ]
+  // P1-1b (`earlier` phase): Turn 0 Watch -> turn/end(0) -> completed Turn 1 opens with non-clean
+  // `schedule: true` -> Step 1 assistant -> mid-turn owner steer -> Step 2 assistant -> turn/end(1)
+  // -> Turn 2 background wake (`subagent`) -> turn/end(2).
+  const earlierSteerSnapshot = [
+    { seq: 1, type: 'turn/start', data: { turn: 0 } },
+    { seq: 2, type: 'user/message', data: { turn: 0, source: { kind: 'bot', form: 'event', role: 'event', trust: 'external_untrusted', silent: true, contextId: 'ctx-r12-earlier' }, content: [{ type: 'text', text: 'R12_EARLIER_WATCH_T0' }] } },
+    { seq: 3, type: 'turn/end', data: { turn: 0, reason: { kind: 'completed' } } },
+    { seq: 4, type: 'turn/start', data: { turn: 1 } },
+    { seq: 5, type: 'user/message', data: { turn: 1, source: { kind: 'bot', role: 'room', userOriginated: true, schedule: true }, content: [{ type: 'text', text: '[Scheduled reminder] Earlier T1' }] } },
+    { seq: 6, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'Earlier Step 1' }] } } },
+    { seq: 7, type: 'user/message', data: { turn: 1, source: { kind: 'bot', role: 'room', userOriginated: true }, content: [{ type: 'text', text: 'Mid-turn steer in earlier Turn 1' }] } },
+    { seq: 8, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'Earlier Step 2' }] } } },
+    { seq: 9, type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } },
+    { seq: 10, type: 'turn/start', data: { turn: 2 } },
+    { seq: 11, type: 'user/message', data: { turn: 2, source: { kind: 'subagent' }, content: [{ type: 'text', text: 'Background report' }] } },
+    { seq: 12, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'Turn 2 reply' }] } } },
+    { seq: 13, type: 'turn/end', data: { turn: 2, reason: { kind: 'completed' } } },
+  ]
+  // Clean unclosed Turn 1 control (opened by owner -> tool/call, no turn/end(1)): must stay clean!
+  const cleanSeekingSnapshot = [
+    { seq: 1, type: 'turn/start', data: { turn: 0 } },
+    { seq: 2, type: 'user/message', data: { turn: 0, source: { kind: 'bot', form: 'event', role: 'event', trust: 'external_untrusted', silent: true, contextId: 'ctx-r12-clean' }, content: [{ type: 'text', text: 'R12_CLEAN_CONTROL_WATCH_T0' }] } },
+    { seq: 3, type: 'turn/end', data: { turn: 0, reason: { kind: 'completed' } } },
+    { seq: 4, type: 'turn/start', data: { turn: 1 } },
+    { seq: 5, type: 'user/message', data: { turn: 1, source: { kind: 'bot', role: 'room', userOriginated: true }, content: [{ type: 'text', text: 'Owner clean opener for Turn 1' }] } },
+    { seq: 6, type: 'tool/call', data: { name: 'read_file' } },
+  ]
+  const origGet = ctx.get
+  ctx.get = name => (name === 'agents'
+    ? new Map([
+        ['g2-seek', { id: 'g2-seek', session: { id: 'g2-seek', snapshotEvents: () => seekingSteerSnapshot } }],
+        ['g2-earlier', { id: 'g2-earlier', session: { id: 'g2-earlier', snapshotEvents: () => earlierSteerSnapshot } }],
+        ['g2-clean-seek', { id: 'g2-clean-seek', session: { id: 'g2-clean-seek', snapshotEvents: () => cleanSeekingSnapshot } }],
+      ])
+    : origGet(name))
+
+  rt.live.set('g2-seek', { turn: 1 })
+  await rt.postToRoom(room, writer, 'R12_SEEKING_MIDTURN_STEER_POST', { callerSessionId: 'g2-seek', route: { kind: 'visible' } })
+  rt.live.delete('g2-seek')
+  assert.equal(
+    room.log.find(line => line.text?.includes('R12_SEEKING_MIDTURN_STEER_POST'))?.trust,
+    'external_untrusted',
+    'seeking phase must clear sawCleanTrigger on earlier tool/non-clean events in unclosed active Turn 1',
+  )
+
+  rt.live.set('g2-earlier', { turn: 2 })
+  await rt.postToRoom(room, writer, 'R12_EARLIER_MIDTURN_STEER_POST', { callerSessionId: 'g2-earlier', route: { kind: 'visible' } })
+  rt.live.delete('g2-earlier')
+  assert.equal(
+    room.log.find(line => line.text?.includes('R12_EARLIER_MIDTURN_STEER_POST'))?.trust,
+    'external_untrusted',
+    'earlier phase must clear sawCleanTrigger on earlier assistant/non-clean events in completed Turn 1',
+  )
+
+  rt.live.set('g2-clean-seek', { turn: 1 })
+  await rt.postToRoom(room, writer, 'R12_CLEAN_SEEKING_CONTROL_POST', { callerSessionId: 'g2-clean-seek', route: { kind: 'visible' } })
+  rt.live.delete('g2-clean-seek')
+  assert.equal(
+    room.log.find(line => line.text?.includes('R12_CLEAN_SEEKING_CONTROL_POST'))?.trust,
+    undefined,
+    'clean owner-opened unclosed Turn 1 with tool/call must stay untainted in seeking phase',
+  )
+
+  // P2-1: Clean completed Turn 10 in `sessionCleanObservedTurns` must NOT be spuriously tainted
+  // by an idle external Watch arriving later for future Turn 11!
+  emitSessionEvent({ id: 'g3' }, { seq: 100, type: 'turn/start', data: { turn: 10 } })
+  emitSessionEvent({ id: 'g3' }, { seq: 101, type: 'user/message', data: { turn: 10, source: { kind: 'bot', role: 'room', userOriginated: true }, content: [{ type: 'text', text: 'Owner clean Turn 10' }] } })
+  emitSessionEvent({ id: 'g3' }, { seq: 102, type: 'turn/end', data: { turn: 10, reason: { kind: 'completed' } } })
+  // Idle silent external Watch arrives for future Turn 11 while Turn 10's async post still completes.
+  emitSessionEvent({ id: 'g3' }, {
+    seq: 103,
+    type: 'user/message',
+    data: { source: { kind: 'bot', form: 'event', role: 'event', trust: 'external_untrusted', silent: true, contextId: 'ctx-r12-future-11' }, content: [{ type: 'text', text: 'R12_FUTURE_WATCH_11' }] },
+  })
+  rt.live.set('g3', { turn: 10 })
+  await rt.postToRoom(room, chief, 'R12_COMPLETED_CLEAN_TURN10_POST', { callerSessionId: 'g3', route: { kind: 'visible' } })
+  rt.live.delete('g3')
+  assert.equal(
+    room.log.find(line => line.text?.includes('R12_COMPLETED_CLEAN_TURN10_POST'))?.trust,
+    undefined,
+    'idle Watch for future Turn 11 must not spuriously taint completed clean Turn 10 via active-turn check',
+  )
+  const origResolve = ctx.sessionController.resolveAgent
+  ctx.sessionController.resolveAgent = async (sessionId) => {
+    const resolved = await origResolve(sessionId)
+    return {
+      ...resolved,
+      agent: {
+        ...resolved.agent,
+        id: sessionId,
+        inbox: { nextStep: [], nextTurn: [] },
+        followup(msg) {
+          emitSessionEvent({ id: sessionId }, {
+            type: 'user/message',
+            data: { source: msg.source, content: msg.content },
+          })
+        },
+      },
+    }
+  }
+  await rt.lateRoomReply('g3', { roomId: 'r1' }, 'R12_COMPLETED_CLEAN_TURN10_LATE', { turn: 10 })
+  const relayTool = rt.teamTools.find(d => d.name === 'group_relay')
+  await relayTool.execute({ roundId: 'r12-turn10-late' }, {
+    agent: { id: 'r1', session: { id: 'r1' }, inbox: { nextStep: [], nextTurn: [] } },
+    callId: 'r12-turn10-call',
+    concludeTurn() {},
+  })
+  assert.equal(
+    room.log.find(line => line.text?.includes('R12_COMPLETED_CLEAN_TURN10_LATE'))?.trust,
+    undefined,
+    'idle Watch for future Turn 11 must not spuriously taint completed clean Turn 10 via isSessionTurnTainted(sid, 10)',
+  )
+  // Turn 11 opens and consumes that pending idle Watch -> MUST be tainted!
+  emitSessionEvent({ id: 'g3' }, { seq: 104, type: 'turn/start', data: { turn: 11 } })
+  await rt.postToRoom(room, chief, 'R12_TURN11_CONSUMED_WATCH_POST', { callerSessionId: 'g3', route: { kind: 'visible' } })
+  assert.equal(
+    room.log.find(line => line.text?.includes('R12_TURN11_CONSUMED_WATCH_POST'))?.trust,
+    'external_untrusted',
+    'Turn 11 consuming the idle Watch must still be tainted',
+  )
+  emitSessionEvent({ id: 'g3' }, { seq: 105, type: 'turn/end', data: { turn: 11, reason: { kind: 'completed' } } })
+
+  // P1-2 (`memory-review.js:transcriptLines`): DM memory review for b3 MUST exclude cross-turn
+  // bot relays and assistant replies from Turns 2 & 4 (even with mid-turn owner steers), while
+  // preserving verified owner steer text AND clean owner-opened Turn 5!
+  await idleReview(ctx, call, 'b3')
+  assert.equal(requests.length, 1, 'DM memory review runs for b3')
+  const prompt = requests[0].messages[0].content[0].text
+  assert.match(prompt, /R12 owner mid-turn steer during relay/)
+  assert.match(prompt, /R12 owner coalesced steer/)
+  assert.match(prompt, /R12 clean owner opener/)
+  assert.match(prompt, /R12_CLEAN_MIDTURN_RELAY/)
+  assert.match(prompt, /R12_CLEAN_OWNER_TURN5_REPLY/)
+  for (const forbidden of [
+    'R12_DM_WATCH_T1',
+    'R12_DM_WATCH_T1_REPLY',
+    'R12_DM_RELAY_FROM_T1',
+    'R12_DM_RELAY_STEP1_REPLY',
+    'R12_DM_RELAY_STEP2_REPLY',
+    'R12_IM_USER_T3',
+    'R12_DM_RELAY_FROM_IM_T3',
+    'R12_DM_COALESCED_RELAY_REPLY',
+  ]) {
+    assert.doesNotMatch(prompt, new RegExp(forbidden), `memory-review prompt must exclude ${forbidden}`)
+  }
+
+  // P1-3 (`parts.js:partLines(trackExternal: true)`): verify both full scan AND bounded `since`
+  // scan (with `since` landing between Turn 1 and Turn 2!) mark Turns 2 & 4 relays + replies external!
+  const fullTracked = []
+  for await (const line of rt.partLines('b3', AbortSignal.timeout(5_000), { pages: 10, trackExternal: true })) {
+    fullTracked.push(line)
+  }
+  const bySeq = new Map(fullTracked.map(line => [line.seq, line]))
+  assert.equal(bySeq.get(6)?.external, true, 'partLines: Turn 2 bot relay after Watch Turn 1 marked external')
+  assert.equal(bySeq.get(7)?.external, true, 'partLines: Turn 2 Step 1 reply marked external')
+  assert.equal(bySeq.get(8)?.external, undefined, 'partLines: Turn 2 owner mid-turn steer stays owner')
+  assert.equal(bySeq.get(9)?.external, true, 'partLines: Turn 2 Step 2 reply after owner steer marked external')
+  assert.equal(bySeq.get(15)?.external, true, 'partLines: Turn 4 bot relay after im: Turn 3 marked external')
+  assert.equal(bySeq.get(16)?.external, undefined, 'partLines: Turn 4 owner coalesced steer stays owner')
+  assert.equal(bySeq.get(17)?.external, true, 'partLines: Turn 4 coalesced relay reply marked external')
+  assert.equal(bySeq.get(20)?.external, undefined, 'partLines: Turn 5 clean owner opener stays clean')
+  assert.equal(bySeq.get(21)?.external, undefined, 'partLines: Turn 5 mid-turn relay inside owner turn stays clean')
+  assert.equal(bySeq.get(22)?.external, undefined, 'partLines: Turn 5 clean owner reply stays clean')
+
+  // Bounded `since: 4` (right at `turn/end(1)` between Turn 1 Watch and Turn 2 relay + steer,
+  // with `maxSeq: 10` stopping after Turn 2): scanner MUST NOT stop at `turn/end(1)` and MUST
+  // read Turn 1's Watch to taint Turn 2's relay & replies!
+  const sinceTracked = []
+  for await (const line of rt.partLines('b3', AbortSignal.timeout(5_000), { pages: 10, maxSeq: 10, since: 4, trackExternal: true })) {
+    sinceTracked.push(line)
+  }
+  const sinceBySeq = new Map(sinceTracked.map(line => [line.seq, line]))
+  assert.equal(sinceBySeq.get(6)?.external, true, 'partLines(since=4): Turn 2 bot relay inherits Watch taint across since boundary')
+  assert.equal(sinceBySeq.get(7)?.external, true, 'partLines(since=4): Turn 2 Step 1 reply marked external across since boundary')
+  assert.equal(sinceBySeq.get(8)?.external, undefined, 'partLines(since=4): Turn 2 owner steer stays owner')
+  assert.equal(sinceBySeq.get(9)?.external, true, 'partLines(since=4): Turn 2 Step 2 reply marked external across since boundary')
+})

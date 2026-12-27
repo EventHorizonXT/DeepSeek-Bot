@@ -203,6 +203,13 @@ export function installReview(rt, memory) {
     // legacy turnless logs (zero turn markers through true session start) still split cleanly.
     let unseenEntries = []
     const markExternal = items => items.map(item => ({ ...item, trust: 'external' }))
+    // True when the oldest buffered prompt opening the current turn is a verified user prompt
+    // or `internalEvent` (not a cross-turn non-external bot relay that must inherit taint from
+    // the initiating turn behind `turn/end`).
+    const hasVerifiedTurnOpener = () => (
+      pendingUsers.length > 0
+      || (turnSteps.length > 0 && turnSteps[turnSteps.length - 1].relayOpener !== true)
+    )
     // Flush a turn cluster: consecutive user prompts together with both their direct
     // assistant replies, any intra-turn multi-step steer/reply pairs, AND any follow-up
     // `who: 'bot'` relay/task-report turns and summaries that ran before the next user turn.
@@ -255,6 +262,7 @@ export function installReview(rt, memory) {
               users: pendingUsers,
               keepAnswers: pendingUsers[0].keepAnswers,
               external: pendingUsers.some(item => item.trust === 'external'),
+              relayOpener: false,
             })
             answers = []
             pendingUsers = []
@@ -263,8 +271,12 @@ export function installReview(rt, memory) {
             if (explicitTurns) turnPhase = 'in-turn'
           }
         } else if (turnSteps.length > 0 && (!explicitTurns || turnPhase !== 'in-turn')) {
-          yield* flushCluster()
-          if (explicitTurns) turnPhase = 'in-turn'
+          if (hasVerifiedTurnOpener()) {
+            yield* flushCluster()
+            if (explicitTurns) turnPhase = 'in-turn'
+          } else if (explicitTurns) {
+            turnPhase = 'in-turn'
+          }
         } else if (explicitTurns && turnPhase === 'pre-turn') {
           turnPhase = 'in-turn'
         }
@@ -292,6 +304,7 @@ export function installReview(rt, memory) {
               users: [...pendingUsers, ...(line !== undefined ? [{ trust, keepAnswers: true, line, botLine: true }] : [])],
               keepAnswers: pendingUsers.length > 0 ? pendingUsers[0].keepAnswers : true,
               external: pendingUsers.some(item => item.trust === 'external'),
+              relayOpener: true,
             })
             answers = []
             pendingUsers = []
@@ -315,6 +328,7 @@ export function installReview(rt, memory) {
               users: pendingUsers,
               keepAnswers: pendingUsers[0].keepAnswers,
               external: pendingUsers.some(item => item.trust === 'external'),
+              relayOpener: false,
             })
             pendingUsers = []
           }
@@ -394,8 +408,10 @@ export function installReview(rt, memory) {
         }
         if (event.type === 'turn/end') {
           // A completed turn boundary separates a newer owner or internal-Watch turn
-          // from an earlier Watch turn that ended with no transcript answer.
-          if (pendingUsers.length > 0 || turnSteps.length > 0) yield* flushCluster()
+          // from an earlier Watch turn that ended with no transcript answer — but keep
+          // a turn whose oldest opener is a cross-turn bot relay buffered across `turn/end`
+          // until the initiating turn behind it resolves trust.
+          if (hasVerifiedTurnOpener()) yield* flushCluster()
           turnPhase = 'in-turn'
           continue
         }
