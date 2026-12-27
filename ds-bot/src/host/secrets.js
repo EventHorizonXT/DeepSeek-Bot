@@ -21,6 +21,7 @@ import { executionRoomId } from './threads.js'
 import { replaceFile, syncDir, syncDirRequired, writeFileFlushed } from './files.js'
 import { createTrackedMap, createTrackedObject } from './live-versions.js'
 import { output } from './tools.js'
+import { callMark } from './call-mark.js'
 
 export const GROUP_SCHEDULE_LOCKED = 'The vault is locked or unavailable. Open Settings → Secrets before scheduling a group message.'
 
@@ -2526,6 +2527,7 @@ export function install(rt) {
         id: randomUUID(),
         ...(exec.callId ? { callId: exec.callId } : {}),
         ...(typeof exec.rootCallId === 'string' && exec.rootCallId !== '' && exec.rootCallId !== exec.callId ? { rootCallId: exec.rootCallId } : {}),
+        ...callMark(rt, id, exec.callId),
         sessionId: id,
         ...(roomId === undefined ? {} : { roomId }),
         name,
