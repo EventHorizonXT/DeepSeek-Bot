@@ -575,42 +575,55 @@ export function installReview(rt, memory) {
   // their lines stay out of the transcript exactly as external lines of a Bot's
   // own chat do.
   function groupBatch(room, since, blockedThrough) {
-    const reached = (room.log ?? []).filter(line => line.seq > blockedThrough && line.kind === undefined && typeof line.text === 'string' && line.text.trim() !== '')
-    // The cursor passes external turns too, so ignoring them is final: `through`
-    // is the last line the review reached, kept or dropped. Drop both the external
-    // user post and any Bot replies before the next direct owner post so an
-    // external sender cannot launder instructions through a Bot's reply either.
     const isEventEntry = item => item.eventSource === true || item.event === true
+    const isDirectOwnerEntry = item => !isEventEntry(item)
+      && item.botId === undefined
+      && item.who === 'User'
+      && item.schedule !== true
+    // Advance `externalTurn` across ALL `line.kind === undefined` entries in order —
+    // including empty-text/media-only entries (such as image-only IM messages or
+    // empty-text external Watch events) and entries at or before `blockedThrough` —
+    // so an untrusted trigger can never be pre-filtered out before tainting follow-up
+    // Bot replies. The cursor (`through`) passes external turns too, so ignoring them
+    // is final.
     let externalTurn = false
+    let through
     const log = []
-    for (const entry of reached) {
-      const line = rt.projectRoomLine?.(rt.roomOf(room.id) ?? room, entry) ?? entry
+    for (const entry of (room.log ?? [])) {
+      if (entry.kind !== undefined) continue
+      const hasText = typeof entry.text === 'string' && entry.text.trim() !== ''
+      const reachable = entry.seq > blockedThrough && hasText
+      if (reachable) through = entry.seq
+      const line = reachable ? (rt.projectRoomLine?.(rt.roomOf(room.id) ?? room, entry) ?? entry) : undefined
       if (isEventEntry(entry) || entry.trust === 'external' || entry.trust === 'external_untrusted') {
         if (entry.trust === 'internal' && entry.botId === undefined) {
           externalTurn = false
-          log.push(line)
+          if (line !== undefined) log.push(line)
         } else {
           externalTurn = true
         }
-      } else if (entry.botId === undefined && entry.who === 'User') {
+      } else if (isDirectOwnerEntry(entry)) {
         externalTurn = entry.via !== undefined
-        if (!externalTurn) log.push(line)
-      } else if (!externalTurn) {
+        if (!externalTurn && line !== undefined) log.push(line)
+      } else if (!externalTurn && line !== undefined) {
         log.push(line)
       }
     }
     // A first review reads back at least to the user's latest line, which a round of
     // replies from many members can push out of the last few.
-    const lastUser = log.findLastIndex(line => !isEventEntry(line) && line.who === 'User' && line.botId === undefined)
+    const lastUser = log.findLastIndex(isDirectOwnerEntry)
     let start = since === undefined ? Math.max(0, Math.min(log.length - REVIEW_FIRST_LINES, lastUser === -1 ? log.length : lastUser)) : log.findIndex(line => line.seq > since)
     if (start === -1) start = log.length
     const line = (entry) => {
-      const who = !isEventEntry(entry) && entry.botId === undefined && entry.who === 'User' ? 'user' : 'bot'
-      return { who, text: `${who === 'user' ? 'User' : inlineUntrusted(speakerOf(entry))}: ${entry.text}`, seq: entry.seq }
+      const who = isDirectOwnerEntry(entry) ? 'user' : 'bot'
+      const speaker = who === 'user'
+        ? 'User'
+        : (entry.schedule === true ? 'Scheduled reminder' : inlineUntrusted(speakerOf(entry)))
+      return { who, text: `${speaker}: ${entry.text}`, seq: entry.seq }
     }
     const name = inlineUntrusted(room.name)
     return {
-      through: reached.at(-1)?.seq,
+      through,
       fresh: log.slice(start).map(line),
       earlier: log.slice(Math.max(0, start - REVIEW_CONTEXT_LINES), start).map(line),
       where: `the group chat "${name}"`,

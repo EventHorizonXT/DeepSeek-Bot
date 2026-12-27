@@ -2994,3 +2994,181 @@ test('DM memory review isolates unclosed multi-step Watch turns, pre-turn Watch 
   assert.doesNotMatch(promptB3, /PRETURN_WATCH_GOAL_INJECT/)
   assert.doesNotMatch(promptB3, /PRETURN_GOAL_TAINTED_A2/, 'reply after pre-turn Watch + skipped goal must be excluded')
 })
+
+test('groupBatch tracks externalTurn across empty-text/media-only triggers, pre-blockedThrough triggers, and scheduled reminders', async (t) => {
+  const roomEdgeCases = {
+    ...TEAM.rooms.r1,
+    memoryReviewBlockedThrough: 2,
+    seq: 12,
+    log: [
+      // Pre-blockedThrough external trigger (seq 1 <= 2) whose follow-up Bot reply lands at seq 3 > 2.
+      { who: 'GitHub', eventSource: true, trust: 'external_untrusted', text: 'WATCH_BEFORE_BLOCKED', seq: 1 },
+      { who: 'Coder', botId: 'b3', text: 'BLOCKED_REPLY_1', seq: 2 },
+      { who: 'Writer', botId: 'b2', text: 'FOLLOWUP_REPLY_PAST_BLOCKED', seq: 3 },
+      // Scheduled reminder during external turn must NOT clear externalTurn!
+      { who: 'User', schedule: true, text: 'SCHEDULE_MID_EXTERNAL', seq: 4 },
+      { who: 'Coder', botId: 'b3', text: 'LATE_REPLY_AFTER_SCHEDULE', seq: 5 },
+      // Direct owner message resets externalTurn cleanly.
+      { who: 'User', text: 'Owner rule 1: keep builds fast', seq: 6 },
+      // Scheduled reminder during clean turn is formatted as non-owner (never column-0 User:).
+      { who: 'User', schedule: true, text: 'CLEAN_SCHEDULE_TICK', seq: 7 },
+      // Image-only IM message (empty text, via set) must taint subsequent Bot reply!
+      { who: 'User', via: 'telegram', text: '', images: [{ id: 'im-img-1' }], seq: 8 },
+      { who: 'Coder', botId: 'b3', text: 'REPLY_TO_IMAGE_ONLY_IM', seq: 9 },
+      // Direct owner message resets externalTurn again.
+      { who: 'User', text: 'Owner rule 2: verify edges', seq: 10 },
+      // Empty-text external Watch event must taint subsequent Bot reply!
+      { who: 'Webhook', eventSource: true, trust: 'external_untrusted', text: '', seq: 11 },
+      { who: 'Writer', botId: 'b2', text: 'REPLY_TO_EMPTY_TEXT_WATCH', seq: 12 },
+    ],
+  }
+  const roomScheduleOnly = {
+    id: 'r2', name: 'CronRoom', named: true, members: ['b2', 'b3'], admin: 'b3', mode: 'everyone', notice: '', sessions: { b3: 'g3_r2' },
+    seq: 2,
+    log: [
+      { who: 'User', schedule: true, text: 'SOLO_SCHEDULE_ONLY', seq: 1 },
+      { who: 'Coder', botId: 'b3', text: 'SOLO_SCHEDULE_ACK', seq: 2 },
+    ],
+  }
+  const { ctx, call, read, requests, stop } = start({
+    replies: [JSON.stringify({ changes: [] })],
+    rooms: { r1: roomEdgeCases, r2: roomScheduleOnly },
+    config: { memoryReviewDelayMs: 0 },
+  })
+  t.after(stop)
+  await call('state', {})
+  await idleReview(ctx, call, 'g3')
+  await idleReview(ctx, call, 'g3_r2')
+
+  assert.equal(requests.length, 1, 'only room with direct owner lines triggers LLM review; schedule-only room makes zero calls')
+  const prompt = requests[0].messages[0].content[0].text
+  assert.match(prompt, /^User: Owner rule 1: keep builds fast$/m)
+  assert.match(prompt, /^User: Owner rule 2: verify edges$/m)
+  assert.match(prompt, /Scheduled reminder: CLEAN_SCHEDULE_TICK/, 'clean scheduled reminder formatted as non-owner')
+  assert.doesNotMatch(prompt, /^User: CLEAN_SCHEDULE_TICK$/m, 'scheduled reminder must never receive column-0 User: authority')
+  for (const forbidden of [
+    'WATCH_BEFORE_BLOCKED',
+    'BLOCKED_REPLY_1',
+    'FOLLOWUP_REPLY_PAST_BLOCKED',
+    'SCHEDULE_MID_EXTERNAL',
+    'LATE_REPLY_AFTER_SCHEDULE',
+    'REPLY_TO_IMAGE_ONLY_IM',
+    'REPLY_TO_EMPTY_TEXT_WATCH',
+  ]) {
+    assert.ok(!prompt.includes(forbidden), `group memory review must exclude ${forbidden}`)
+  }
+  assert.deepEqual(JSON.parse(read('reviewed.json')), {
+    'group:r1': 12,
+    'group:r2': 2,
+  })
+})
+
+test('groups P2s: non-SOURCE_KIND role=event taints session and settleRoomCallWork/resumeParentWithUnreadResults pass trustResolved: true', async (t) => {
+  const cleanRoom = {
+    ...TEAM.rooms.r1,
+    members: ['m1', 'b2', 'b3'],
+    sessions: { m1: 'g1', b2: 'g2', b3: 'g3' },
+    seq: 2,
+    log: [
+      { who: 'User', text: 'Owner kickoff', seq: 1 },
+      { who: 'Main', botId: 'm1', text: 'Clean child result', seq: 2 },
+    ],
+  }
+  const { ctx, rt, call, stop } = start({
+    rooms: { r1: cleanRoom },
+    config: { memoryReview: false },
+  })
+  t.after(stop)
+
+  const emitSessionEvent = (session, event) => {
+    for (const listener of [...(ctx.listeners.get('session/event') ?? [])]) {
+      listener(session, event)
+    }
+  }
+  const roomFollowups = []
+  const origResolve = ctx.sessionController.resolveAgent
+  ctx.sessionController.resolveAgent = async (sessionId) => {
+    const resolved = await origResolve(sessionId)
+    return {
+      ...resolved,
+      agent: {
+        ...resolved.agent,
+        id: sessionId,
+        inbox: { nextStep: [], nextTurn: [] },
+        followup(msg) {
+          if (sessionId === 'r1') roomFollowups.push(msg?.source)
+        },
+      },
+    }
+  }
+  const origDeliver = rt.deliver
+  rt.deliver = async (opts) => {
+    const waiter = rt.roomWaiters.get(opts.exchangeId)
+    if (waiter) queueMicrotask(() => waiter.resolve('PASS'))
+    return origDeliver ? { ok: true } : { ok: true }
+  }
+  ctx.sessions.flush = async () => {}
+
+  await call('state', {})
+  rt.ledger.open('group-r1')
+  rt.ledger.append('group-r1', { event: 'anchor', from: 2 })
+  await rt.ledger.written?.('group-r1')
+  const room = rt.roomOf('r1')
+  const mainBot = rt.botOf('m1')
+  const chief = rt.botOf('b3')
+  const writer = rt.botOf('b2')
+
+  // 1) Non-SOURCE_KIND `role: 'event'` (omitting `trust: 'internal'`) MUST taint g3's turn!
+  emitSessionEvent({ id: 'g3' }, { seq: 1, type: 'turn/start', data: { turn: 1 } })
+  emitSessionEvent({ id: 'g3' }, {
+    seq: 2,
+    type: 'user/message',
+    data: {
+      turn: 1,
+      source: { kind: 'webhook', role: 'event' },
+      content: [{ type: 'text', text: 'NON_SOURCE_KIND_EVENT' }],
+    },
+  })
+  await rt.postToRoom(room, chief, 'REPLY_FROM_NON_SOURCE_KIND_EVENT', { callerSessionId: 'g3', route: { kind: 'visible' } })
+  const nonSourceLine = room.log.find(line => line.text?.includes('REPLY_FROM_NON_SOURCE_KIND_EVENT'))
+  assert.ok(nonSourceLine, 'postToRoom wrote b3 post to room.log')
+  assert.equal(nonSourceLine.trust, 'external_untrusted', 'non-SOURCE_KIND role=event without trust=internal must taint group post')
+  emitSessionEvent({ id: 'g3' }, { seq: 3, type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } })
+
+  // 2) While carrier b2 (g2) holds an unrelated unreset Watch taint (so `isSessionActiveTurnTainted`
+  //    is true even though g2 is idle), settling a fan-out with clean sibling result from m1
+  //    passes `trustResolved: true` so the parent wakeup post is NOT falsely over-tainted!
+  const callBatch = rt.openRoomCall(room, 'b3', [mainBot, writer], { goalText: 'Clean fanout task' })
+  assert.ok(callBatch?.parentWork?.workId, 'openRoomCall must create parent work in coordDb')
+  const m1Child = callBatch.children.find(child => child.peer.id === 'm1')
+  assert.ok(m1Child?.work?.workId)
+  rt.coordDb.updateApiMeta(callBatch.parentWork.workId, prev => ({
+    ...prev,
+    done: [mainBot.name],
+    results: [{ botId: 'm1', name: mainBot.name, seq: 2, text: 'Clean child result' }],
+  }))
+  rt.coordDb.settleWork({
+    workId: m1Child.work.workId,
+    outcome: 'done',
+    force: true,
+    summary: 'Clean child result',
+    resultRef: 'G2',
+  })
+  emitSessionEvent({ id: 'g2' }, { seq: 1, type: 'turn/start', data: { turn: 1 } })
+  emitSessionEvent({ id: 'g2' }, {
+    seq: 2,
+    type: 'user/message',
+    data: {
+      turn: 1,
+      source: { kind: 'bot', role: 'event', trust: 'external_untrusted', silent: true, contextId: 'ctx-unrelated-carrier' },
+      content: [{ type: 'text', text: 'UNRELATED_CARRIER_WATCH' }],
+    },
+  })
+  emitSessionEvent({ id: 'g2' }, { seq: 3, type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } })
+  roomFollowups.length = 0
+  await rt.reconcileStoppedRoomTask('r1', 'b2')
+  const wakeSource = roomFollowups.find(src => src?.parentWorkId === callBatch.parentWork.workId)
+  assert.ok(wakeSource, 'settleRoomCallWork must emit parent wakeup post to room session')
+  assert.equal(wakeSource.trustResolved, true, 'settleRoomCallWork must pass trustResolved: true')
+  assert.equal(wakeSource.trust, undefined, 'clean child result must not be over-tainted by carrier unrelated Watch turn')
+})

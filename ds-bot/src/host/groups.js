@@ -871,7 +871,7 @@ export function install(rt) {
   const isUntrustedEventSource = (source) => {
     if (!source || typeof source !== 'object') return false
     if (source.trust === 'external' || source.trust === 'external_untrusted') return true
-    if (source.kind === SOURCE_KIND && source.role === 'event' && source.trust !== 'internal') return true
+    if (source.role === 'event' && source.trust !== 'internal') return true
     if (source.silent === true && (source.contextId !== undefined || source.contextClaimId !== undefined) && source.trust !== 'internal') return true
     return false
   }
@@ -6372,6 +6372,7 @@ export function install(rt) {
       throughSeq: maxSeq,
       resumeWorkId: latest.workId,
       resumeBy: latest.meta?.callerBotId,
+      trustResolved: true,
       ...(resTrust ? { trust: resTrust } : {}),
     }
     if (activeRound !== undefined && !activeRound.closed && !activeRound.abort?.signal.aborted) {
@@ -6398,6 +6399,7 @@ export function install(rt) {
       throughSeq: maxSeq,
       resumeWorkId: latest.workId,
       resumeBy: latest.meta?.callerBotId,
+      trustResolved: true,
       ...(resTrust ? { trust: resTrust } : {}),
     }).catch((err) => {
       if (!err?.delivered) releaseSynthesisWake(latest.workId, maxSeq)
@@ -6805,6 +6807,7 @@ export function install(rt) {
             route: roomResult(caller.id, parentWorkId),
             parentWorkId,
             wakeSnapshot: wake,
+            trustResolved: true,
             ...(resTrust ? { trust: resTrust } : {}),
             ...(isNestedUpstream && wakeSeq > 0 ? { throughSeq: wakeSeq } : {}),
             ...(isNestedUpstream ? { resumeWorkId: parentWorkId, resumeBy: parentWork.meta?.callerBotId } : { resultOnly: true }),
@@ -6872,6 +6875,7 @@ export function install(rt) {
           route: roomResult(caller.id, parentWorkId),
           parentWorkId,
           wakeSnapshot: wake,
+          trustResolved: true,
           ...(resTrust ? { trust: resTrust } : {}),
           ...(isNestedUpstream && wakeSeq > 0 ? { throughSeq: wakeSeq } : {}),
           ...(isNestedUpstream ? { resumeWorkId: parentWorkId, resumeBy: parentWork.meta?.callerBotId } : { resultOnly: true }),
@@ -6896,6 +6900,7 @@ export function install(rt) {
       route: roomResult(caller.id, parentWorkId),
       parentWorkId,
       wakeSnapshot: wake,
+      trustResolved: true,
       ...(resTrust ? { trust: resTrust } : {}),
       ...(isNestedUpstream && wakeSeq > 0 ? { throughSeq: wakeSeq } : {}),
       ...(isNestedUpstream ? { resumeWorkId: parentWorkId, resumeBy: parentWork.meta?.callerBotId } : { resultOnly: true }),
