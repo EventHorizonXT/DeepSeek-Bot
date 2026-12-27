@@ -3296,6 +3296,34 @@ describe('version rollback', () => {
     await assert.rejects(() => pending, { name: 'AbortError' })
   })
 
+  test('failing onBeforeRollbackInstall after beforeInstall stopped Host invokes onInstallAborted to recover app', async () => {
+    const updater = new FakeUpdater()
+    updater.downloadRollback = async (version) => {
+      updater.emit('update-downloaded', { version, isRollback: true })
+      return ['/tmp/rb']
+    }
+    let aborted = 0
+    let quitInstalled = 0
+    updater.quitAndInstall = () => { quitInstalled += 1 }
+    const updates = watchUpdates({
+      updater,
+      current: '0.4.15',
+      autoUpdate: false,
+      beforeInstall: async () => {},
+      onBeforeRollbackInstall: async () => { throw new Error('ENOSPC') },
+      onInstallAborted: () => { aborted += 1 },
+      log: quietLog(),
+    })
+    updates.rollback('0.4.14')
+    await sleep(10)
+    assert.equal(updates.state().phase, 'downloaded')
+
+    await assert.rejects(() => updates.install(), /ENOSPC/u)
+    assert.equal(quitInstalled, 0)
+    assert.equal(aborted, 1, 'must invoke onInstallAborted after Host was stopped so desktop shell relaunches cleanly')
+    updates.stop()
+  })
+
   test('watchReleases.listVersions rejects non-HTTPS non-loopback custom feed URLs and untrusted redirects', async () => {
     const badFeed = watchReleases({
       current: '0.5.0',

@@ -1045,8 +1045,10 @@ export function watchUpdates({ updater, current, beforeInstall, onBeforeRollback
       undoRollbackPrefs = null
       try { await undo() } catch { /* ignore restore failure */ }
     }
+    let hostStopped = false
     try {
       await beforeInstall()
+      hostStopped = true
       if (!canInstallNow()) {
         installing = false
         if (!stopped) onInstallAborted?.()
@@ -1065,6 +1067,7 @@ export function watchUpdates({ updater, current, beforeInstall, onBeforeRollback
     } catch (error) {
       await restoreRollbackPrefs()
       installing = false
+      if (hostStopped && !stopped) onInstallAborted?.()
       throw error
     }
     return true

@@ -323,6 +323,7 @@ export function createMacUpdater({
   quit,
   onWillQuit,
   onBeforeRollbackSwap,
+  onRollbackSwapAborted,
   shouldInstallOnQuit = () => true,
   log = console,
   pid = process.pid,
@@ -413,7 +414,14 @@ export function createMacUpdater({
       }
       if (pendingExplicitRelaunch !== null) {
         if (staged.isRollback === true && typeof onBeforeRollbackSwap === 'function') {
-          onBeforeRollbackSwap(staged.version)
+          try {
+            onBeforeRollbackSwap(staged.version)
+          } catch (error) {
+            log.error(`DS Bot: failed to save rollback preferences before swap: ${error instanceof Error ? error.message : String(error)}`)
+            pendingExplicitRelaunch = null
+            onRollbackSwapAborted?.(error)
+            return
+          }
         }
         installTriggered = true
         spawnSwap({ relaunch: pendingExplicitRelaunch })
@@ -549,14 +557,15 @@ export function createMacUpdater({
         pendingExplicitRelaunch = null
         if (previousStageDir && previousStageDir !== stageDir) safeRm(previousStageDir)
 
-        if (!isRollback && updater.autoInstallOnAppQuit === true) ensureQuitHook()
-
         const downloadedInfo = {
           version: release.version,
           ...(isRollback ? { isRollback: true } : {}),
           ...(release.releaseNotes ? { releaseNotes: release.releaseNotes } : {}),
         }
         emitter.emit('update-downloaded', downloadedInfo)
+        // Register the quit-install hook AFTER emitting update-downloaded so listeners
+        // (e.g. watchUpdates clearing a prior rollbackFailed guard) can re-arm autoInstallOnAppQuit first.
+        if (!isRollback && updater.autoInstallOnAppQuit === true) ensureQuitHook()
         return [stagedApp]
       } catch (error) {
         safeRm(stageDir)
@@ -911,7 +920,13 @@ export function createMacUpdater({
         return
       }
       if (staged.isRollback === true && typeof onBeforeRollbackSwap === 'function') {
-        onBeforeRollbackSwap(staged.version)
+        try {
+          onBeforeRollbackSwap(staged.version)
+        } catch (error) {
+          log.error(`DS Bot: failed to save rollback preferences before swap: ${error instanceof Error ? error.message : String(error)}`)
+          onRollbackSwapAborted?.(error)
+          return
+        }
       }
       installTriggered = true
       spawnSwap({ relaunch })

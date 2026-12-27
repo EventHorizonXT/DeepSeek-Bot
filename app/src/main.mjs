@@ -2291,6 +2291,9 @@ function startUpdates() {
         onBeforeRollbackSwap: (targetVersion) => {
           writeUpdatePrefs(updatePrefsFile(), { autoUpdate: false, channel: defaultUpdateChannel(targetVersion) })
         },
+        onRollbackSwapAborted: () => {
+          if (!shell.isSessionEnding()) relaunchApp()
+        },
         shouldInstallOnQuit,
       })
       return watchUpdates({
