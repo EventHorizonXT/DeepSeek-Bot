@@ -1579,7 +1579,8 @@ export function install(rt, host) {
   // --- Google sign-in ------------------------------------------------------
 
   const SIGN_IN_TIMEOUT_MS = 10 * 60_000
-  const googlePendings = createTrackedMap(() => rt.bumpLive?.('connectors'))
+  const notifyConnectors = () => (rt.notifyLive ?? rt.bumpLive)?.('connectors')
+  const googlePendings = createTrackedMap(notifyConnectors)
   const activeGoogleListeners = new Set()
   const closeGoogleListener = (listener, { immediate = false, response } = {}) => {
     if (!listener) return
@@ -1685,7 +1686,7 @@ export function install(rt, host) {
       pending.url = authUrl.toString()
       pending.timer = setTimeout(() => dropGooglePending(address), SIGN_IN_TIMEOUT_MS)
       pending.timer.unref?.()
-      rt.bumpLive?.('connectors')
+      notifyConnectors()
     } catch (error) {
       closeGoogleListener(listener, { immediate: true })
       if (googlePendings.get(address) === pending) dropGooglePending(address)

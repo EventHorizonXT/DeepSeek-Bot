@@ -2242,6 +2242,8 @@ export const JA = {
   "No folders inside.": "中にフォルダはありません。",
   "Some folders are not shown.": "一部のフォルダは表示されていません。",
   "Waiting for sign-in…": "サインインを待っています…",
+  'Connect {name}': '{name} を接続',
+  '{name} is connected': '{name} を接続しました',
   "This service needs an app client ID": "このサービスにはアプリの Client ID が必要です",
   "Remote MCP unavailable": "リモート MCP は利用できません",
   "{name} remote MCP only allows approved clients.": "{name} のリモート MCP は承認済みクライアントのみ許可しています。",
@@ -2672,7 +2674,7 @@ export const JA = {
   "Click a group row to change its members, admin, or shared folder.": "グループ行をクリックするとメンバー・管理者・共有フォルダを変更できます。",
   "Click \"+ New task\" to pick a Bot, schedule, and prompt.": "「+ 新しいタスク」で実行する Bot・スケジュール・指示を設定します。",
   'Click "+ Custom" to add your own MCP server.': '「+ カスタム」をクリックして、独自の MCP サーバーを追加します。',
-  "Click \"Connect\" on any card to sign in or paste credentials.": "各カードの「接続」をクリックしてサインインまたは認証情報を入力します。",
+  'Click + on any app to sign in or paste credentials.': 'アプリの + を押して、サインインするか認証情報を入力します。',
   'Click "New token", then choose the allowed targets and scopes before creating it.': '「新しいトークン」をクリックし、許可する対象とスコープを選んでから作成します。',
   "Click a platform below and follow its steps to bind a Bot.": "下のプラットフォームを選んで手順どおりに設定し、Bot を紐付けます。",
   "Click \"Turn on & pair\" to show a one-time QR code, then scan it on your phone.": "「オンにしてペアリング」で 1 回限りの QR コードを表示し、スマホで読み取ります。",
@@ -3998,6 +4000,10 @@ export const JA = {
 }
 
 export const HOST_ERRORS_JA = [
+  [/^Could not connect$/, '接続できませんでした'],
+  [/^Could not reach (.+)\. Check your network and try again\.$/, '$1 に接続できません。ネットワークを確認して、もう一度お試しください。'],
+  [/^(.+) did not accept the connection\. Check the key and try again\.$/, '$1 が接続を受け付けませんでした。キーを確認して、もう一度お試しください。'],
+  [/^No MCP server answered at this address\. Check it and try again\.$/, 'このアドレスでは MCP サーバーが応答しませんでした。確認して、もう一度お試しください。'],
   [/^No model is available yet\. Add one in Settings\.$/, '使えるモデルがまだありません。設定で追加してください。'],
   [/^The request contains a secret$/, 'シークレットが含まれているため、モデルには送っていません。'],
   [/^The request contains a saved secret$/, '保存済みのシークレットが含まれているため、モデルには送っていません。'],

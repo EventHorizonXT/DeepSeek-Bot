@@ -2273,6 +2273,8 @@ export const KO = {
   'No folders inside.': '하위 폴더가 없습니다.',
   'Some folders are not shown.': '일부 폴더가 표시되지 않았습니다.',
   'Waiting for sign-in…': '로그인 대기 중…',
+  'Connect {name}': '{name} 연결',
+  '{name} is connected': '{name} 연결됨',
   'This service needs an app client ID': '이 서비스는 앱 Client ID가 필요합니다',
   'Remote MCP unavailable': '원격 MCP 사용 불가',
   '{name} remote MCP only allows approved clients.': '{name} 원격 MCP는 승인된 클라이언트만 허용합니다.',
@@ -2706,7 +2708,7 @@ export const KO = {
   'Click a group row to change its members, admin, or shared folder.': '그룹 행을 눌러 멤버, 관리자, 공유 폴더를 변경하세요.',
   'Click "+ New task" to pick a Bot, schedule, and prompt.': '"+ 새 작업"을 눌러 실행할 Bot, 일정, 프롬프트를 설정하세요.',
   'Click "+ Custom" to add your own MCP server.': '"+ 사용자 지정"을 눌러 MCP 서버를 추가하세요.',
-  'Click "Connect" on any card to sign in or paste credentials.': '카드의 "연결"을 눌러 로그인하거나 인증 정보를 입력하세요.',
+  'Click + on any app to sign in or paste credentials.': '앱의 +를 눌러 로그인하거나 인증 정보를 입력하세요.',
   'Click "New token", then choose the allowed targets and scopes before creating it.': '"새 토큰"을 누르고 허용할 대상과 범위를 선택한 뒤 만드세요.',
   'Click a platform below and follow its steps to bind a Bot.': '아래 플랫폼을 누르고 안내에 따라 Bot을 연결하세요.',
   'Click "Turn on & pair" to show a one-time QR code, then scan it on your phone.': '"켜고 페어링"을 눌러 일회용 QR 코드를 띄운 뒤 휴대폰으로 스캔하세요.',
@@ -4031,6 +4033,10 @@ export const KO = {
 }
 
 export const HOST_ERRORS_KO = [
+  [/^Could not connect$/, '연결할 수 없습니다'],
+  [/^Could not reach (.+)\. Check your network and try again\.$/, '$1에 연결할 수 없습니다. 네트워크를 확인하고 다시 시도하세요.'],
+  [/^(.+) did not accept the connection\. Check the key and try again\.$/, '$1에서 연결을 허용하지 않았습니다. 키를 확인하고 다시 시도하세요.'],
+  [/^No MCP server answered at this address\. Check it and try again\.$/, '이 주소에서 MCP 서버가 응답하지 않았습니다. 주소를 확인하고 다시 시도하세요.'],
   [/^No model is available yet\. Add one in Settings\.$/, '아직 사용할 수 있는 모델이 없습니다. 설정에서 추가하세요.'],
   [/^The request contains a secret$/, '비밀 값이 있어 모델에 보내지 않았습니다.'],
   [/^The request contains a saved secret$/, '저장된 비밀 값이 있어 모델에 보내지 않았습니다.'],

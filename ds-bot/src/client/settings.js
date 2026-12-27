@@ -224,13 +224,11 @@ export function SettingsPages({ page, id, roster, actions: hostActions, useUpdat
   const activeGroup = section ? null : groups.find(group => group.pages.some(([key]) => key === shown)) ?? groups[0]
   const usageFocus = shown === 'usage' && id ? id : null
   const atHome = shown === 'overview'
-  const connectorLabel = connectorRoute === 'connected'
-    ? t('Connected')
-    : connectorRoute === 'custom'
-      ? t('Other MCP server')
-      : connectorAppId === 'mail'
-        ? t('Mailbox')
-        : connectorEntry?.name ?? null
+  const connectorLabel = connectorRoute === 'custom'
+    ? t('Other MCP server')
+    : connectorAppId === 'mail'
+      ? t('Mailbox')
+      : connectorEntry?.name ?? null
   const label = section ? section.label : creatingBot ? t('New Bot') : connectorLabel ?? (enginePlugins ? t('Engine plugins') : atHome && narrowNav ? t('Settings') : t(activeGroup.label))
   // Phone width: the rail hides and Overview lists the pages, so each page leads back there.
   const back = bot || creatingBot ? t('Back to Bots') : room ? t('Back to group chats') : usageFocus ? t('All usage') : providerRoute ? t('Back to models') : connectorRoute ? t('Back to Connectors') : enginePlugins ? t('Back to Plugins') : narrowNav && !atHome ? t('Settings') : null

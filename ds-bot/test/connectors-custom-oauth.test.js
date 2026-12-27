@@ -150,3 +150,68 @@ for (const typed of ['Authorization', 'authorization', 'AUTHORIZATION', 'AuThOrI
     assert.equal(headers['X-Team'], 'one', 'other typed headers stay as they were')
   })
 }
+
+test('an address added with oauth auto signs in only when its server asks for it', async (t) => {
+  const real = globalThis.fetch
+  const local = url => String(url?.url ?? url).startsWith('http://127.0.0.1:')
+  globalThis.fetch = async (url, init) => {
+    if (local(url)) return real(url, init)
+    url = String(url?.url ?? url)
+    if (url.startsWith('https://down.test')) throw new Error('unreachable')
+    if (url.startsWith('https://open.test')) return json({}, 200)
+    // Refuses the request but names no sign-in: it wants a header of its own.
+    if (url.startsWith('https://header.test')) return new Response('', { status: url.endsWith('/mcp') ? 401 : 404 })
+    if (url.includes('oauth-authorization-server')) return json(AS)
+    return new Response('', { status: 401 })
+  }
+  t.after(() => { globalThis.fetch = real })
+  assert.equal(await oauth.wantsSignIn('https://signs.test/mcp'), true)
+  assert.equal(await oauth.wantsSignIn('https://open.test/mcp'), false)
+  assert.equal(await oauth.wantsSignIn('https://header.test/mcp'), false)
+  assert.equal(await oauth.wantsSignIn('https://down.test/mcp'), false)
+  assert.equal(await oauth.wantsSignIn('http://127.0.0.1:3845/mcp'), false, 'a loopback server is never probed')
+
+  const home = teamHome()
+  const ctx = fakeContext()
+  const rt = createRuntime(ctx, { home, github: false })
+  t.after(async () => { await ctx.dispose(); rmSync(home, { recursive: true, force: true }) })
+  await rt.load()
+  const kindOf = async (name, url) => {
+    const view = await rt.connectorEndpoint('connector-add', { name, url, oauth: 'auto' })
+    const row = view.connectors.find(entry => entry.id === view.created)
+    assert.equal(row.name, name, 'the answer says which row is new')
+    return row.auth.kind
+  }
+  assert.equal(await kindOf('Signs', 'https://signs.test/mcp'), 'oauth')
+  assert.equal(await kindOf('Open', 'https://open.test/mcp'), 'custom')
+})
+
+test('an open window hears about a connector change at once', async (t) => {
+  const home = teamHome()
+  const ctx = fakeContext()
+  const rt = createRuntime(ctx, { home, github: false })
+  t.after(async () => { await ctx.dispose(); rmSync(home, { recursive: true, force: true }) })
+  await rt.load()
+  const heard = []
+  t.mock.method(rt, 'notifyLive', (...domains) => { heard.push(...domains) })
+  rt.connectorsInternals.statuses.set('github', { state: 'connecting', owner: 'mount' })
+  rt.connectorsInternals.statuses.delete('github')
+  assert.deepEqual(heard, ['connectors', 'connectors'])
+})
+
+test('a server that does not start says what to do, not what the protocol said', async (t) => {
+  const home = teamHome()
+  const ctx = fakeContext()
+  const rt = createRuntime(ctx, { home, github: false })
+  t.after(async () => { await ctx.dispose(); rmSync(home, { recursive: true, force: true }) })
+  const { plainReason } = rt.connectorsInternals
+  const failed = detail => new Error(`mcp-client(x): initial connection or tool synchronization failed: ${detail}`)
+  const amap = { name: 'Amap', auth: { kind: 'key' } }
+  const added = { name: 'Mine', auth: { kind: 'custom' }, custom: { url: 'https://mine.test/mcp' } }
+  assert.equal(plainReason(amap, failed('Version negotiation probe failed: [\n  {\n    "code": "invalid_union"')), 'Amap did not accept the connection. Check the key and try again.')
+  assert.equal(plainReason(amap, failed('Version negotiation failed: the server answered the probe with HTTP 502')), 'Could not reach Amap. Check your network and try again.')
+  assert.equal(plainReason(added, failed('Error POSTing to endpoint: <!doctype html><html lang="en">')), 'No MCP server answered at this address. Check it and try again.')
+  assert.equal(plainReason(amap, new TypeError('fetch failed', { cause: new Error('Client network socket disconnected before secure TLS connection was established') })), 'Could not reach Amap. Check your network and try again.')
+  assert.equal(plainReason(added, failed('tool names collide')), 'tool names collide')
+  assert.equal(plainReason(added, new Error('This DSH cannot load connectors')), 'This DSH cannot load connectors')
+})

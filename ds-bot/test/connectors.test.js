@@ -197,6 +197,16 @@ test('a failed MCP connection shows the error without the token, and Try again m
   assert.equal(mounts.length, 2)
 })
 
+test('connecting one server leaves the ones already running alone', async (t) => {
+  const { ctx, home, mounts } = setup()
+  t.after(async () => { await ctx.dispose(); rmSync(home, { recursive: true, force: true, maxRetries: 5 }) })
+  await call(ctx, 'connector-add', { name: 'One', url: 'http://127.0.0.1:9/one' })
+  await call(ctx, 'connector-add', { name: 'Two', url: 'http://127.0.0.1:9/two' })
+  assert.deepEqual(mounts.map(mount => [mount.config.serverName, mount.disposed === true]), [['one', false], ['two', false]])
+  await call(ctx, 'connector-retry', { id: 'two' })
+  assert.deepEqual(mounts.map(mount => [mount.config.serverName, mount.disposed === true]), [['one', false], ['two', true], ['two', false]])
+})
+
 test('deleting GITHUB_TOKEN on the Secrets page unmounts GitHub', async (t) => {
   const realFetch = globalThis.fetch
   t.after(() => { globalThis.fetch = realFetch })

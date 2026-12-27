@@ -2242,6 +2242,8 @@ export const FR = {
   "No folders inside.": "Aucun sous-dossier.",
   "Some folders are not shown.": "Certains dossiers ne sont pas affichés.",
   "Waiting for sign-in…": "En attente de connexion…",
+  'Connect {name}': 'Connecter {name}',
+  '{name} is connected': '{name} est connecté',
   "This service needs an app client ID": "Ce service nécessite un Client ID d’application",
   "Remote MCP unavailable": "MCP distant indisponible",
   "{name} remote MCP only allows approved clients.": "Le MCP distant de {name} n’autorise que les clients approuvés.",
@@ -2672,7 +2674,7 @@ export const FR = {
   "Click a group row to change its members, admin, or shared folder.": "Cliquez sur un groupe pour modifier ses membres, son admin ou son dossier partagé.",
   "Click \"+ New task\" to pick a Bot, schedule, and prompt.": "Cliquez sur « + Nouvelle tâche » pour définir le Bot, la fréquence et la consigne.",
   'Click "+ Custom" to add your own MCP server.': 'Cliquez sur « + Personnalisé » pour ajouter votre propre serveur MCP.',
-  "Click \"Connect\" on any card to sign in or paste credentials.": "Cliquez sur « Connecter » sur une carte pour vous connecter ou coller vos identifiants.",
+  'Click + on any app to sign in or paste credentials.': 'Cliquez sur + à côté d’une application pour vous connecter ou coller des identifiants.',
   'Click "New token", then choose the allowed targets and scopes before creating it.': 'Cliquez sur « Nouveau jeton », puis choisissez les cibles et les portées autorisées avant de le créer.',
   "Click a platform below and follow its steps to bind a Bot.": "Cliquez sur une plateforme ci-dessous et suivez les étapes pour lier un Bot.",
   "Click \"Turn on & pair\" to show a one-time QR code, then scan it on your phone.": "Cliquez sur « Activer et associer » pour afficher un QR code unique à scanner sur téléphone.",
@@ -3998,6 +4000,10 @@ export const FR = {
 }
 
 export const HOST_ERRORS_FR = [
+  [/^Could not connect$/, 'Connexion impossible'],
+  [/^Could not reach (.+)\. Check your network and try again\.$/, 'Impossible de joindre $1. Vérifiez le réseau et réessayez.'],
+  [/^(.+) did not accept the connection\. Check the key and try again\.$/, '$1 n’a pas accepté la connexion. Vérifiez la clé et réessayez.'],
+  [/^No MCP server answered at this address\. Check it and try again\.$/, 'Aucun serveur MCP n’a répondu à cette adresse. Vérifiez-la et réessayez.'],
   [/^No model is available yet\. Add one in Settings\.$/, 'Aucun modèle n’est encore disponible. Ajoutez-en un dans les réglages.'],
   [/^The request contains a secret$/, 'La demande contient un secret et n’a pas été envoyée.'],
   [/^The request contains a saved secret$/, 'La demande contient un secret enregistré et n’a pas été envoyée.'],

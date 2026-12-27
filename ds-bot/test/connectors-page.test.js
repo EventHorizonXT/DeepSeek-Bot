@@ -16,7 +16,7 @@ const { JSDOM } = createRequire(join(process.env.DSH_HARNESS ?? join(PLUGIN, '..
 // stable because the tree expands the same way every pass.
 const { outputFiles } = await build({
   stdin: {
-    contents: "export { AddMenu, BotConnectors, cancelSignInEpoch, ConnectorRow, MailCatalogRow, MailToolCell, openSignIn, writeClipboardText } from './src/client/connectors.js'\nexport { ConnectorsPage, CONNECTORS_PAGE_CSS } from './src/client/connectors-page.js'\nexport { SHELL_CSS } from './src/client/styles.js'",
+    contents: "export { AddMenu, BotConnectors, cancelSignInEpoch, ConnectorRow, ConnectorToolCell, nameFromAddress, MailCatalogRow, MailToolCell, openSignIn, writeClipboardText } from './src/client/connectors.js'\nexport { ConnectorsPage } from './src/client/connectors-page.js'\nexport { SHELL_CSS } from './src/client/styles.js'",
     resolveDir: PLUGIN,
   },
   bundle: true, format: 'cjs', platform: 'browser', write: false, logLevel: 'silent',
@@ -87,9 +87,10 @@ runInNewContext(outputFiles[0].text, {
   document: dom.window.document,
   navigator: { clipboard },
   window: sandboxWindow,
+  setTimeout, clearTimeout,
   require: name => (name === 'react' ? react : name === 'react-dom' ? { createPortal: node => node } : {}),
 })
-const { AddMenu, BotConnectors, cancelSignInEpoch, ConnectorRow, MailCatalogRow, MailToolCell, openSignIn, writeClipboardText, ConnectorsPage, CONNECTORS_PAGE_CSS, SHELL_CSS } = module.exports
+const { AddMenu, BotConnectors, cancelSignInEpoch, ConnectorRow, ConnectorToolCell, nameFromAddress, MailCatalogRow, MailToolCell, openSignIn, writeClipboardText, ConnectorsPage, SHELL_CSS } = module.exports
 // The mail tests below draw MailCatalogRow; the connector tests name their own component.
 const render = (component = MailCatalogRow) => { active = () => expand({ type: component, props }); rerender() }
 const renderCell = (cellProps) => { slots.length = 0; active = () => expand({ type: MailToolCell, props: cellProps }); rerender() }
@@ -375,67 +376,55 @@ test('a mail failure without a Gmail code offers no diagnostics copy', async () 
   assert.equal(collect(n => n.type === 'button' && flatten(n).join('') === 'Copy diagnostics').length, 0)
 })
 
-// Your own MCP servers: an address may sign in with OAuth, a command cannot.
-test('the add form offers OAuth only for an address and sends the flag', async () => {
+// Your own MCP servers: the host finds out whether an address signs in, a command never does.
+test('the add form needs only an address, lets the host find the sign-in, and names the server itself', async () => {
   const adds = []
-  const actions = { connectorAdd: (body) => { adds.push(body); return Promise.resolve({ connectors: [] }) } }
+  const added = []
+  const view = { connectors: [], created: 'example' }
+  const actions = { connectorAdd: (body) => { adds.push({ ...body }); return Promise.resolve(view) } }
   // The real page passes a `run` that shows failures; here it just awaits.
-  props = { actions, run: task => Promise.resolve(task) }
+  props = { actions, run: (task, done) => Promise.resolve(task).then(done), onAdded: value => added.push(value) }
   slots.length = 0
   render(AddMenu)
   click('Add')
-  // The switch keeps its own aria-label inside the row.
-  const findToggle = () => collect(n => n.type === 'button' && n.props?.['aria-label'] === 'Sign in')[0]
   const findAdd = () => collect(n => n.type === 'button' && flatten(n).join('') === 'Add').at(-1)
-  assert.ok(findToggle(), 'the address form offers OAuth sign-in')
+  assert.equal(collect(n => n.props?.role === 'switch').length, 0, 'nothing to know about OAuth')
+  assert.equal(findAdd().props.disabled, true, 'an empty form cannot be sent')
   fill('Server address', 'https://mcp.example.com/mcp')
-  findToggle().props.onClick()
-  assert.equal(findToggle().props['aria-checked'], true)
-  fill('Name', 'Example')
+  assert.equal(findAdd().props.disabled, false)
   findAdd().props.onClick()
   await flush()
-  // Bodies cross the vm boundary, so compare field by field rather than by prototype.
-  const pick = body => ({ ...body })
-  assert.deepEqual(pick(adds[0]), { name: 'Example', url: 'https://mcp.example.com/mcp', oauth: true })
+  assert.deepEqual(adds, [{ name: 'Example', url: 'https://mcp.example.com/mcp', oauth: 'auto' }])
+  assert.deepEqual(added, [view], 'the page hears what was added and can go on to its sign-in')
 
-  // Off by default: a fixed-header server sends no flag and behaves as it always did.
   adds.length = 0
   slots.length = 0
   render(AddMenu)
   click('Add')
-  fill('Server address', 'https://fixed.example.com/mcp')
-  fill('Name', 'Fixed')
+  fill('Server address', 'https://mcp.example.com/mcp')
+  fill('Name', 'My server')
   findAdd().props.onClick()
   await flush()
-  assert.deepEqual(pick(adds[0]), { name: 'Fixed', url: 'https://fixed.example.com/mcp' })
+  assert.deepEqual(adds, [{ name: 'My server', url: 'https://mcp.example.com/mcp', oauth: 'auto' }])
 
-  // A command has no browser sign-in to offer, and switching back drops the flag.
-  slots.length = 0
-  render(AddMenu)
-  click('Add')
-  fill('Server address', 'https://mcp.example.com/mcp')
-  click('Command')
-  assert.equal(collect(n => n.props?.['aria-label'] === 'Sign in').length, 0, 'no OAuth switch for command')
-  click('Address')
-  assert.equal(findToggle().props['aria-checked'], false)
-
-  // Turning it on and then switching kinds must not carry the choice back: an address
-  // submitted after that would otherwise silently ask for OAuth.
-  slots.length = 0
-  render(AddMenu)
-  click('Add')
-  fill('Server address', 'https://mcp.example.com/mcp')
-  findToggle().props.onClick()
-  assert.equal(findToggle().props['aria-checked'], true)
-  click('Command')
-  click('Address')
-  assert.equal(findToggle().props['aria-checked'], false, 'switching kinds clears the OAuth choice')
+  // A command has no browser sign-in to look for.
   adds.length = 0
-  fill('Server address', 'https://after-switch.example.com/mcp')
-  fill('Name', 'After switch')
+  slots.length = 0
+  render(AddMenu)
+  click('Add')
+  click('Command')
+  fill('Command', 'npx -y my-mcp')
+  fill('Name', 'Local')
   findAdd().props.onClick()
   await flush()
-  assert.deepEqual(pick(adds[0]), { name: 'After switch', url: 'https://after-switch.example.com/mcp' })
+  assert.equal(adds.length, 1)
+  assert.equal(adds[0].oauth, undefined)
+})
+
+test('a server name is suggested from its address', () => {
+  const name = nameFromAddress
+  assert.equal(name('https://mcp.example.com/mcp'), 'Example')
+  assert.equal(name('not an address'), '')
 })
 
 // An added OAuth server that has not signed in yet keeps a way to be removed.
@@ -466,8 +455,8 @@ test('an added OAuth server that has not signed in is listed on the default page
   const added = { id: 'example-mcp', name: 'Example MCP', category: 'custom', about: 'https://mcp.example.com/mcp', auth: { kind: 'oauth' }, custom: true, offFor: [], tools: 0, state: 'off' }
   const actions = { connectorConnect: (id) => { connects.push(id); return Promise.resolve({ connectors: [added] }) } }
   renderPage(pageWith(added, actions))
-  const connect = sectionButton('Other MCP server', 'Connect')
-  assert.ok(connect, 'the added server offers Connect under its own heading')
+  const connect = tileButton('Connect Example MCP')
+  assert.equal(sectionOf(connect), 'Other MCP server', 'the added server offers Connect under its own heading')
   connect.props.onClick()
   await flush()
   assert.deepEqual(connects, ['example-mcp'])
@@ -489,7 +478,13 @@ const sectionOf = (node) => {
   }
   return null
 }
-const sectionButton = (section, text) => collect(n => n.type === 'button' && flatten(n).join('') === text).find(n => sectionOf(n) === section)
+const tileButton = (label) => {
+  const button = collect(n => n.type === 'button' && (n.props?.['aria-label'] ?? flatten(n).join('')) === label)[0]
+  assert.ok(button, `button "${label}"`)
+  return button
+}
+const dialog = () => has('bt-cx')[0] ?? null
+const dialogStep = () => has('bt-cx-body')[0]?.props['data-step'] ?? null
 
 test('a recommended app is listed once, and under its category when that is picked', () => {
   slots.length = 0
@@ -501,7 +496,7 @@ test('a recommended app is listed once, and under its category when that is pick
   assert.equal(tiles().length, 1)
 })
 
-test('a device sign-in shows its code on the clicked tile and says copied only once the write worked', async () => {
+test('a device sign-in shows its code in the dialog and says copied only once the write worked', async () => {
   slots.length = 0
   opened.length = 0
   let finishCopy = null
@@ -511,16 +506,16 @@ test('a device sign-in shows its code on the clicked tile and says copied only o
   const actions = { connectorConnect: () => Promise.resolve({ connectors: [pending] }) }
   const page = pageWith(github(), actions)
   renderPage(page)
-  sectionButton('Recommended', 'Connect').props.onClick()
+  tileButton('Connect GitHub').props.onClick()
   // The host's update reaches the page while the clipboard write is still running.
   page.roster = pageWith(pending).roster
   await flush()
   rerender()
   assert.deepEqual(written, ['WDJB-MJHT'])
   assert.deepEqual(opened, [], 'the page waits for the clipboard: it takes the focus as it opens')
-  assert.equal(has('bt-connector-code').length, 1, 'one tile draws the code')
+  assert.equal(dialogStep(), 'device')
+  assert.equal(has('bt-connector-code').length, 1, 'the code is drawn once')
   assert.equal(flatten(has('bt-connector-code')[0]).join(''), 'WDJB-MJHT')
-  assert.equal(sectionOf(has('bt-connector-code')[0]), 'Recommended', 'on the tile that was clicked')
   assert.match(pageText(), /github\.com\/login\/device/)
   assert.doesNotMatch(pageText(), /Copied to clipboard/)
   finishCopy()
@@ -536,7 +531,7 @@ test('a refused clipboard write shows no copied hint and the Copy button can sti
   const pending = github(devicePending('REFU-SED1'))
   const page = pageWith(github(), { connectorConnect: () => Promise.resolve({ connectors: [pending] }) })
   renderPage(page)
-  sectionButton('Recommended', 'Connect').props.onClick()
+  tileButton('Connect GitHub').props.onClick()
   await flush()
   page.roster = pageWith(pending).roster
   await flush()
@@ -544,20 +539,108 @@ test('a refused clipboard write shows no copied hint and the Copy button can sti
   assert.equal(flatten(has('bt-connector-code')[0]).join(''), 'REFU-SED1')
   assert.doesNotMatch(pageText(), /Copied to clipboard/)
   clipboard.writeText = () => Promise.resolve()
-  click('Copy')
+  tileButton('Copy').props.onClick()
   await flush()
   rerender()
   assert.match(pageText(), /Copied to clipboard/)
 })
 
-test('a sign-in found after a reload is drawn once, and a browser sign-in says where to finish', () => {
+test('a sign-in found after a reload waits on its tile and opens again from there', () => {
   slots.length = 0
   renderPage(pageWith(github(devicePending('RELO-ADED'))))
-  assert.equal(has('bt-connector-code').length, 1)
-  assert.equal(sectionOf(has('bt-connector-code')[0]), 'Recommended')
+  assert.equal(dialog(), null, 'nothing opens by itself')
+  assert.match(pageText(), /Waiting for sign-in/)
+  tileButton('Continue').props.onClick()
+  assert.equal(flatten(has('bt-connector-code')[0]).join(''), 'RELO-ADED')
   slots.length = 0
   renderPage(pageWith(github({ state: 'connecting', pending: { kind: 'browser', url: 'https://github.com/login/oauth' } })))
+  tileButton('Continue').props.onClick()
+  assert.equal(dialogStep(), 'browser')
   assert.equal(pageText().split('Finish signing in in your browser.').length - 1, 1)
+})
+
+test('the dialog follows a sign-in to the end, says it is connected, and closes by itself', async () => {
+  slots.length = 0
+  const pending = github({ state: 'connecting', pending: { kind: 'browser', url: 'https://github.com/login/oauth' } })
+  const page = pageWith(github(), { connectorConnect: () => Promise.resolve({ connectors: [pending] }) })
+  renderPage(page)
+  tileButton('Connect GitHub').props.onClick()
+  assert.equal(dialogStep(), 'busy')
+  page.roster = pageWith(pending).roster
+  await flush()
+  rerender()
+  assert.equal(dialogStep(), 'browser')
+  page.roster = pageWith(github({ state: 'connecting' })).roster
+  rerender()
+  assert.equal(dialogStep(), 'busy', 'back from the browser, the tools are being loaded')
+  page.roster = pageWith(github({ state: 'ready', account: 'octocat' })).roster
+  effects.length = 0
+  collectEffects = true
+  try {
+    rerender()
+    assert.equal(dialogStep(), 'done')
+    assert.match(pageText(), /GitHub is connected/)
+    assert.match(pageText(), /octocat/)
+    runEffects()
+  } finally {
+    collectEffects = false
+    effects.length = 0
+  }
+  await new Promise(resolve => setTimeout(resolve, 1700))
+  rerender()
+  assert.equal(dialog(), null)
+})
+
+test('a failed sign-in keeps the dialog with the whole reason, and Try again signs in anew', async () => {
+  slots.length = 0
+  const calls = []
+  const page = pageWith(github(), {
+    connectorConnect: (id) => { calls.push(['connect', id]); return Promise.reject(new Error('The server refused the sign-in: a reason long enough that a tile would cut it off.')) },
+    connectorRetry: (id) => { calls.push(['retry', id]); return Promise.resolve() },
+  })
+  renderPage(page)
+  tileButton('Connect GitHub').props.onClick()
+  await flush()
+  rerender()
+  assert.equal(dialogStep(), 'stopped')
+  assert.match(flatten(has('bt-cx-error')[0]).join(''), /a tile would cut it off\.$/)
+  page.roster = pageWith(github({ state: 'error', error: 'refused' })).roster
+  rerender()
+  click('Try again')
+  await flush()
+  assert.deepEqual(calls, [['connect', 'github'], ['connect', 'github']], 'without a saved credential there is nothing to retry with')
+})
+
+test('closing the dialog leaves a waiting sign-in alone, and cancels one that has no page yet', async () => {
+  const cancels = []
+  const waiting = github({ state: 'connecting', pending: { kind: 'browser', url: 'https://github.com/login/oauth' } })
+  slots.length = 0
+  renderPage(pageWith(waiting, { connectorCancel: (id) => { cancels.push(id); return Promise.resolve() } }))
+  tileButton('Continue').props.onClick()
+  tileButton('Close').props.onClick()
+  assert.deepEqual(cancels, [])
+  slots.length = 0
+  renderPage(pageWith(github(), { connectorConnect: () => new Promise(() => {}), connectorCancel: (id) => { cancels.push(id); return Promise.resolve() } }))
+  tileButton('Connect GitHub').props.onClick()
+  tileButton('Close').props.onClick()
+  assert.deepEqual(cancels, ['github'])
+})
+
+test('a connector request in a chat opens the same dialog in place', () => {
+  slots.length = 0
+  const connects = []
+  const request = { id: 'r1', connectorId: 'github', name: 'GitHub', status: 'pending', callId: 'c1', sessionId: 's1' }
+  const roster = {
+    ...pageWith(github()).roster,
+    byId: { s1: { id: 'b1', name: 'Chief' } },
+    connectorRequests: { b1: [request] },
+  }
+  const actions = { connectorConnect: (id) => { connects.push(id); return new Promise(() => {}) }, openConnectors: () => assert.fail('Settings must not open') }
+  active = () => expand({ type: ConnectorToolCell, props: { sessionId: 's1', callId: 'c1', roster, actions } })
+  rerender()
+  click('Connect')
+  assert.deepEqual(connects, ['github'])
+  assert.equal(dialogStep(), 'busy')
 })
 
 test('the client form says where to allow the redirect URL before the client is pasted', () => {
@@ -657,12 +740,9 @@ test('ConnectorsPage disables ConnectorRow actions in detail and connected views
   assert.ok(tileMain, 'GitHub tile opens detail')
   tileMain.props.onClick()
   const connectBtn = collect(n => n.type === 'button' && flatten(n).join('') === 'Connect')[0]
-  const tokenBtn = collect(n => n.type === 'button' && flatten(n).join('') === 'Use a token instead')[0]
   assert.ok(connectBtn, 'detail Connect button rendered')
   assert.equal(connectBtn.props.disabled, true, 'detail Connect button disabled in read-only mode')
-  assert.equal(tokenBtn?.props.disabled, true, 'Use a token instead disabled in read-only mode')
   connectBtn.props.onClick?.()
-  tokenBtn?.props.onClick?.()
   assert.deepEqual(calls, [], 'read-only detail actions never fire host calls')
 
   // Direct ConnectorRow for a ready connector also disables Disconnect and Read-only switch.
@@ -804,7 +884,7 @@ test('X connector row shows live download progress with Cancel, Sign in again wi
   assert.deepEqual(structuredClone(saved), [{ id: 'x', patch: { command: '/usr/local/bin/grok' } }])
 })
 
-test('X connector tile opens dual-mode detail view supporting both Grok CLI managed install and X Platform API Bearer Token', async () => {
+test('X connector tile opens a dual-mode dialog supporting both Grok CLI managed install and X Platform API Bearer Token', async () => {
   const connectCalls = []
   const xApp = {
     id: 'x',
@@ -837,22 +917,10 @@ test('X connector tile opens dual-mode detail view supporting both Grok CLI mana
   }
   slots.length = 0
   renderPage(pageProps)
-  const xTile = collect(n => n.props?.className === 'bt-app' && flatten(n).includes('X'))[0]
-  assert.ok(xTile, 'X app tile rendered')
-  const xConnectBtn = (() => {
-    let found = null
-    const walk = (node) => {
-      if (!node || typeof node !== 'object') return
-      if (Array.isArray(node)) { node.forEach(walk); return }
-      if (node.type === 'button' && flatten(node).join('') === 'Connect') found = node
-      walk(node.props?.children)
-    }
-    walk(xTile)
-    return found
-  })()
-  assert.ok(xConnectBtn, 'X tile Connect button')
-  // Clicking Connect on the tile opens the X detail view so user can choose Grok CLI or X Platform API.
-  xConnectBtn.props.onClick()
+  // The dialog asks for the choice between Grok CLI and X Platform API before anything starts.
+  tileButton('Connect X').props.onClick()
+  assert.equal(dialogStep(), 'cli')
+  assert.deepEqual(connectCalls, [])
   await flush()
   assert.ok(collect(n => n.type === 'button' && flatten(n).join('') === 'Grok CLI').length === 1)
   assert.ok(collect(n => n.type === 'button' && flatten(n).join('') === 'X Platform API').length === 1)
@@ -884,18 +952,14 @@ test('X connector tile opens dual-mode detail view supporting both Grok CLI mana
   assert.deepEqual(structuredClone(connectCalls.at(-1)), { id: 'x', body: { mode: 'api', bearerToken: 'AAAA-DEMO-TOKEN' } })
 })
 
-test('signing-in catalog tiles contain BrowserPanel without overflowing and keep Open again + Cancel grouped', async () => {
-  // CSS containment invariants: border-box prevents padding-left:48px + flex-basis:100%
-  // from overflowing the right border of compact 2-column .bt-app[data-signing] tiles,
-  // and form rows wrap cleanly with shrinkable inputs.
+test('connector forms stay contained, and a browser sign-in can be reopened, finished by hand, or cancelled', async () => {
+  // CSS containment invariants: border-box forms and rows that wrap with shrinkable inputs.
   assert.match(SHELL_CSS, /\.bt-connector-form\{[^}]*box-sizing:border-box[^}]*min-width:0/)
   assert.match(SHELL_CSS, /\.bt-connector-form-row\{[^}]*flex-wrap:wrap[^}]*min-width:0/)
   assert.match(SHELL_CSS, /\.bt-connector-form-row>\.bt-input\{[^}]*flex:1 1 160px;min-width:0/)
   assert.match(SHELL_CSS, /\.bt-connector-form-actions\{flex:none;display:inline-flex;align-items:center;gap:8px\}/)
   assert.match(SHELL_CSS, /\.bt-cloud-manual\{[^}]*flex-wrap:wrap/)
   assert.match(SHELL_CSS, /\.bt-cloud-manual-input\{flex:1 1 160px;min-width:0\}/)
-  assert.match(CONNECTORS_PAGE_CSS, /\.bt-app\[data-signing\] \.bt-app-main\{flex-basis:100%;min-height:39px\}/)
-  assert.match(CONNECTORS_PAGE_CSS, /\.bt-app\[data-signing\] \.bt-connector-form\{flex:1 0 100%;min-width:0;padding-left:0\}/)
   // Same-class 100% + horizontal-padding rules across settings/chat stay border-box contained.
   assert.match(readFileSync(join(PLUGIN, 'src/client/providers-page.js'), 'utf8'), /\.bt-pv-confirm\{[^}]*width:100%;box-sizing:border-box/)
   assert.match(readFileSync(join(PLUGIN, 'src/client/providers-page.js'), 'utf8'), /\.bt-xai-plan-sub \.bt-connector-form-row>:first-child\{flex:1 1 160px;min-width:0\}/)
@@ -922,17 +986,11 @@ test('signing-in catalog tiles contain BrowserPanel without overflowing and keep
     },
   })
 
-  // Instruction text sits above the action row, and Open again + Cancel stay grouped inside .bt-connector-form-actions.
-  const actionGroups = collect(n => n.props?.className === 'bt-connector-form-actions')
-  assert.equal(actionGroups.length, 1)
-  assert.deepEqual(flatten(actionGroups[0]), ['Open again', 'Cancel'])
-
+  tileButton('Continue').props.onClick()
   click('Open again')
   assert.deepEqual(opened, ['https://www.figma.com/oauth/mcp?state=test'])
 
-  // Switching to manual callback paste keeps Open again + Cancel grouped and submits pasted redirect URLs.
   click('Did not come back here?')
-  assert.equal(collect(n => n.props?.className === 'bt-connector-form-actions').length, 1)
   fill('Paste the address you land on', 'http://127.0.0.1:38517/callback?code=abc')
   click('Finish sign-in')
   await flush()
@@ -1016,7 +1074,7 @@ test('public#1217: allowlisted Figma connector stays out of Recommended and open
   assert.equal(calls[0][0], 'add')
   assert.equal(calls[0][1].name, 'Figma Local')
   assert.equal(calls[0][1].url, 'http://127.0.0.1:3845/mcp')
-  assert.equal(calls[0][1].oauth, undefined)
+  assert.equal(calls[0][1].oauth, 'auto', 'the host finds that a loopback server has no sign-in')
 
   // Legacy stored Figma row in needs-sign-in hides Sign in again, keeps Disconnect, and shows local-server guidance.
   const expiredCalls = []
@@ -1063,6 +1121,8 @@ test('device code auto-copy uses Electron dsBotApp.copyText, falls back to execC
     collectEffects = true
     const pending = github(devicePending('AUTO-9876'))
     renderPage(pageWith(pending, { connectorCancel: () => Promise.resolve() }))
+    effects.length = 0
+    tileButton('Continue').props.onClick()
     runEffects()
     collectEffects = false
     await flush()
@@ -1071,7 +1131,7 @@ test('device code auto-copy uses Electron dsBotApp.copyText, falls back to execC
     assert.match(pageText(), /Copied to clipboard/)
 
     // Clicking the code button itself also copies the code, and Open again refreshes clipboard before opening.
-    const codeBtn = collect(n => n.type === 'button' && n.props?.className === 'bt-connector-code-btn')[0]
+    const codeBtn = collect(n => n.type === 'button' && n.props?.className === 'bt-cx-code')[0]
     assert.ok(codeBtn, 'device code is directly clickable to copy')
     codeBtn.props.onClick()
     await flush()
@@ -1096,7 +1156,7 @@ test('device code auto-copy uses Electron dsBotApp.copyText, falls back to execC
     const pendingRetry = github(devicePending(retryCode))
     slots.length = 0
     renderPage(pageWith(github(), { connectorConnect: () => Promise.resolve({ connectors: [pendingRetry] }) }))
-    sectionButton('Recommended', 'Connect').props.onClick()
+    tileButton('Connect GitHub').props.onClick()
     await flush()
     assert.doesNotMatch(pageText(), /Copied to clipboard/)
     const retried = []
@@ -1105,6 +1165,8 @@ test('device code auto-copy uses Electron dsBotApp.copyText, falls back to execC
     effects.length = 0
     collectEffects = true
     renderPage(pageWith(pendingRetry, { connectorCancel: () => Promise.resolve() }))
+    effects.length = 0
+    tileButton('Continue').props.onClick()
     runEffects()
     collectEffects = false
     await flush()
@@ -1144,6 +1206,8 @@ test('device code auto-copy uses Electron dsBotApp.copyText, falls back to execC
     effects.length = 0
     collectEffects = true
     renderPage(pageWith(sharedPending, { connectorCancel: () => Promise.resolve() }))
+    effects.length = 0
+    tileButton('Continue').props.onClick()
     runEffects()
     collectEffects = false
     const sharedWent = []

@@ -1,17 +1,18 @@
 // Settings → Connectors: connected rows, a catalog with search and categories,
 // an Add menu, and the mailbox. One row component draws the mark, name, status
 // and the expanding panels (browser sign-in, device code, key/token, client).
-import { createElement as h, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { createElement as h, Fragment, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Switch, SwitchRow } from './bot-settings.js'
-import { Segmented, useMorph } from './motion.js'
+import { Segmented, SPRING_SHAPE, useLinger, useMorph } from './motion.js'
 import { openPage, reserveWindow } from './open-window.js'
 import { contentText, currentPart } from './text.js'
 import { useDockHold } from './card-hold.js'
 import { heldCardKey } from './sources.js'
 import { CellEmpty } from './cell-empty.js'
 import { hostText, t } from './i18n.js'
-import { CheckIcon, ChevronDownIcon } from './icons.js'
-import { useEscape } from './overlay-hooks.js'
+import { CheckIcon, ChevronDownIcon, CloseIcon, SpinnerIcon } from './icons.js'
+import { ESCAPE_PRIORITY, useEscape } from './overlay-hooks.js'
+import { Dialog } from './ui/dialog.js'
 import { DeepView } from './ui/deep-view.js'
 import { DeepViewActions, DeepViewFields, MaskedInput, useCardAction } from './ui/deep-view-blocks.js'
 import { autoCopyCode, codeCopies, copyCode, watchCopies, writeClipboardText } from './clipboard.js'
@@ -53,7 +54,7 @@ function statusText(connector) {
   if ((connector.state === 'off' || connector.state === 'needs-sign-in') && connector.auth?.allowlist && !connector.auth.client?.id) return t('Remote MCP unavailable')
   if (connector.state === 'needs-sign-in') return t('Sign in again')
   if (connector.state === 'needs-client') return t('This service needs an app client ID')
-  if (connector.state === 'error') return t('Could not connect: {error}', { error: hostText(connector.error ?? '') })
+  if (connector.state === 'error') return hostText(connector.error || 'Could not connect')
   if (connector.state === 'ready') {
     const who = connector.account ? t('Connected as {account}', { account: connector.account }) : t('Connected')
     return connector.tools > 0 ? `${who} · ${t('{count} tools', { count: connector.tools })}` : who
@@ -88,10 +89,8 @@ function detailStatusText(connector) {
   return statusText(connector)
 }
 
-function DevicePanel({ connector, actions, run, onUseToken }) {
-  const { userCode, verificationUri, verificationUriComplete } = connector.pending
-  const openUrl = verificationUriComplete || verificationUri
-  const hostLabel = verificationUri.replace(/^https?:\/\//, '').split('?')[0]
+// A device code goes on the clipboard by itself, again once the window has the focus if it was refused.
+function useCodeCopies(userCode) {
   const copies = useSyncExternalStore(watchCopies, () => codeCopies.get(userCode) ?? 0)
   useEffect(() => {
     if (!userCode) return undefined
@@ -103,6 +102,14 @@ function DevicePanel({ connector, actions, run, onUseToken }) {
     window.addEventListener('focus', onFocus)
     return () => { window.removeEventListener('focus', onFocus) }
   }, [userCode])
+  return copies
+}
+
+function DevicePanel({ connector, actions, run, onUseToken }) {
+  const { userCode, verificationUri, verificationUriComplete } = connector.pending
+  const openUrl = verificationUriComplete || verificationUri
+  const hostLabel = verificationUri.replace(/^https?:\/\//, '').split('?')[0]
+  const copies = useCodeCopies(userCode)
   return h('div', { className: 'bt-connector-form bt-connector-device-panel' },
     h('div', { className: 'bt-connector-device' },
       h('button', {
@@ -160,7 +167,7 @@ function ClientPanel({ connector, actions, run }) {
         ? h('button', { type: 'button', className: 'bt-connector-link', onClick: () => openPage(setup.appUrl) }, t('Open app settings'))
         : h('span', { className: 'bt-connector-wait' }),
       h('button', { type: 'button', className: 'bt-soft bt-soft-sm', onClick: () => void run(actions.connectorCancel(connector.id)) }, t('Cancel')),
-      h('button', { type: 'button', className: 'bt-soft bt-soft-sm', disabled: clientId.trim() === '', onClick: () => void run(actions.connectorClient(connector.id, clientId.trim(), clientSecret.trim() || undefined)) }, t('Continue'))))
+      h('button', { type: 'button', className: 'bt-send bt-soft-sm', disabled: clientId.trim() === '', onClick: () => void run(actions.connectorClient(connector.id, clientId.trim(), clientSecret.trim() || undefined)) }, t('Continue'))))
 }
 
 function AllowlistPanel({ connector, onUseLocal, readOnly = false }) {
@@ -187,11 +194,11 @@ function AllowlistPanel({ connector, onUseLocal, readOnly = false }) {
         : null) : null)
 }
 
-function TokenPanel({ connector, actions, run, onDone }) {
+function TokenPanel({ connector, actions, run, onDone = null, busy = false }) {
   const [token, setToken] = useState('')
   const isKey = connector.auth?.kind === 'key'
   const connect = () => {
-    if (token.trim() === '') return
+    if (busy || token.trim() === '') return
     void run(isKey ? actions.connectorConnect(connector.id, { key: token.trim() }) : actions.connectorConnect(connector.id, { token: token.trim() }), () => { setToken(''); onDone?.() })
   }
   return h('div', { className: 'bt-connector-form' },
@@ -199,8 +206,8 @@ function TokenPanel({ connector, actions, run, onDone }) {
     h('div', { className: 'bt-connector-form-row' },
       (connector.id === 'github' ? h('a', { className: 'bt-connector-link', href: TOKEN_URL, target: '_blank', rel: 'noopener noreferrer' }, t('Create a token on GitHub'))
         : connector.auth?.keyUrl ? h('a', { className: 'bt-connector-link', href: connector.auth.keyUrl, target: '_blank', rel: 'noopener noreferrer' }, t('Get a key')) : h('span', { className: 'bt-connector-wait' })),
-      h('button', { type: 'button', className: 'bt-soft bt-soft-sm', onClick: onDone }, t('Cancel')),
-      h('button', { type: 'button', className: 'bt-soft bt-soft-sm', disabled: token.trim() === '', onClick: connect }, t('Connect'))))
+      onDone ? h('button', { type: 'button', className: 'bt-soft bt-soft-sm', onClick: onDone }, t('Cancel')) : null,
+      h('button', { type: 'button', className: 'bt-send bt-soft-sm', disabled: busy || token.trim() === '', onClick: connect }, busy ? t('Connecting…') : t('Connect'))))
 }
 
 const signInEpochs = new Map()
@@ -459,32 +466,30 @@ function CliPanel({ connector, actions, run, onCliConnect, readOnly, busy = fals
         ? (apiAuth === 'oauth'
           ? h('button', {
             type: 'button',
-            className: 'bt-soft bt-soft-sm',
+            className: 'bt-send bt-soft-sm',
             disabled: busy || !oauthReady,
             onClick: connectOAuth,
           }, busy ? t('Connecting…') : t('Sign in with X'))
           : h('button', {
             type: 'button',
-            className: 'bt-soft bt-soft-sm',
+            className: 'bt-send bt-soft-sm',
             disabled: busy || bearerToken.trim() === '',
             onClick: connectApi,
           }, busy ? t('Connecting…') : t('Connect')))
         : h('button', {
           type: 'button',
-          className: 'bt-soft bt-soft-sm',
+          className: 'bt-send bt-soft-sm',
           disabled: busy,
           onClick: onCliConnect,
         }, cliActionLabel)))
 }
 
-export function ConnectorRow({ connector, actions, readOnly = false, initialError = null, onUseLocal = null, detail = false }) {
+// `onConnect`: whoever draws the row has the connect dialog, so nothing opens inside it.
+export function ConnectorRow({ connector, actions, readOnly = false, onUseLocal = null, detail = false, onConnect = null }) {
   const [form, setForm] = useState(null)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState(initialError)
+  const [error, setError] = useState(null)
   const [xMode, setXMode] = useState(connector.mode === 'api' || connector.mode === 'oauth' ? 'api' : 'cli')
-  useEffect(() => {
-    if (initialError) setError(initialError)
-  }, [initialError])
   useEffect(() => {
     if (connector.state === 'ready') setError(null)
   }, [connector.state])
@@ -492,7 +497,7 @@ export function ConnectorRow({ connector, actions, readOnly = false, initialErro
     if (connector.mode === 'api' || connector.mode === 'oauth') setXMode('api')
     else if (connector.mode === 'cli') setXMode('cli')
   }, [connector.mode])
-  useAutoOpenCliSignIn(connector, connector.auth?.kind === 'cli')
+  useAutoOpenCliSignIn(connector, connector.auth?.kind === 'cli' && onConnect === null)
   const run = (task, after, failed) => {
     setBusy(true); setError(null)
     return Promise.resolve(task).then(value => { after?.(value) }, (failure) => { failed?.(); setError(failure?.message ?? String(failure)) }).finally(() => setBusy(false))
@@ -525,7 +530,20 @@ export function ConnectorRow({ connector, actions, readOnly = false, initialErro
   }
   const button = (label, onClick, primary = false) => h('button', { type: 'button', className: primary ? 'bt-send bt-soft-sm' : 'bt-soft bt-soft-sm', disabled: locked, onClick: () => { if (!readOnly) onClick() } }, label)
   let actionsNode = null
-  if (pending || form || connector.state === 'needs-client') actionsNode = null
+  if (onConnect && !allowlistBlocked && connector.state !== 'ready') {
+    const waiting = pending || installingCli || connector.state === 'connecting'
+    const neverConnected = connector.auth?.kind === 'oauth' && !connector.custom && connector.readOnly === undefined
+    actionsNode = [
+      waiting
+        ? pending || installingCli ? h('button', { key: 'go', type: 'button', className: 'bt-send bt-soft-sm', disabled: locked, onClick: () => onConnect() }, t('Continue')) : null
+        : h('button', { key: 'go', type: 'button', className: 'bt-send bt-soft-sm', disabled: locked, onClick: () => onConnect() }, connector.state === 'needs-sign-in' ? t('Sign in again') : connector.state === 'error' ? t('Try again') : t('Connect')),
+      // Nothing is saved for an app that has never been connected, so there is nothing to disconnect.
+      waiting && (pending || installingCli || neverConnected)
+        ? h('button', { key: 'end', type: 'button', className: 'bt-soft bt-soft-sm', disabled: locked, onClick: () => { cancelSignInEpoch(connector.id); void run(actions.connectorCancel(connector.id)) } }, t('Cancel'))
+        : on || connector.custom ? h('button', { key: 'end', type: 'button', className: 'bt-soft bt-soft-sm', disabled: locked, onClick: () => void run(actions.connectorDisconnect(connector.id)) }, connector.custom ? t('Remove') : neverConnected ? t('Dismiss') : t('Disconnect')) : null,
+    ]
+  }
+  else if (pending || form || connector.state === 'needs-client') actionsNode = null
   else if (allowlistBlocked) actionsNode = connector.state === 'needs-sign-in' ? button(connector.custom ? t('Remove') : t('Disconnect'), () => void run(actions.connectorDisconnect(connector.id))) : null
   else if (installingCli) actionsNode = button(t('Cancel'), () => { cancelSignInEpoch(connector.id); void run(actions.connectorCancel(connector.id)) })
   else if (isDualSetup) actionsNode = on ? button(t('Disconnect'), () => void run(actions.connectorDisconnect(connector.id))) : null
@@ -543,11 +561,13 @@ export function ConnectorRow({ connector, actions, readOnly = false, initialErro
     ]
   }
   const showReadOnly = connector.readOnly !== undefined && on && connector.state === 'ready'
-  const showCliPanel = connector.auth?.kind === 'cli' && !installingCli && !pending && !readOnly && (connector.state !== 'ready' || (connector.mode !== 'api' && connector.mode !== 'oauth'))
+  const inPlace = onConnect === null
+  const showCliPanel = (inPlace || connector.state === 'ready') && connector.auth?.kind === 'cli' && !installingCli && !pending && !readOnly && (connector.state !== 'ready' || (connector.mode !== 'api' && connector.mode !== 'oauth'))
   const showAllowlist = allowlistBlocked && !pending?.kind
-  const showClient = !readOnly && connector.state === 'needs-client' && !pending?.kind
-  const showToken = !readOnly && form === 'token'
-  const hasPanel = Boolean(pending?.kind || showCliPanel || showAllowlist || showClient || showToken)
+  const showClient = inPlace && !readOnly && connector.state === 'needs-client' && !pending?.kind
+  const showToken = inPlace && !readOnly && form === 'token'
+  const showSignIn = inPlace && Boolean(pending?.kind)
+  const hasPanel = Boolean(showSignIn || showCliPanel || showAllowlist || showClient || showToken)
 
   if (detail) {
     return h('div', { ref: row, className: 'bt-conn-detail', 'data-state': connector.state },
@@ -563,7 +583,7 @@ export function ConnectorRow({ connector, actions, readOnly = false, initialErro
             h('span', { className: 'bt-conn-hero-status' }, detailStatusText(connector)))),
         actionsNode ? h('div', { className: 'bt-conn-hero-actions' }, actionsNode) : null),
       hasPanel ? h('div', { className: 'bt-set-card bt-conn-panel-card' },
-        h(SignInPanel, { connector, actions, run, onUseToken: () => { if (!readOnly) setForm('token') } }),
+        !showSignIn ? null : h(SignInPanel, { connector, actions, run, onUseToken: () => { if (!readOnly) setForm('token') } }),
         showCliPanel ? h(CliPanel, { connector, actions, run, onCliConnect: signIn, readOnly, busy, xMode, onModeChange: (next) => { setXMode(next); setError(null) } }) : null,
         showAllowlist ? h(AllowlistPanel, { connector, onUseLocal, readOnly }) : null,
         showClient ? h(ClientPanel, { connector, actions, run }) : null,
@@ -718,7 +738,7 @@ export function mailDiagnostics(code, provider) {
 // The add form opens under the Mailbox catalog row. While the host verifies the
 // login every field is disabled, so a second click cannot add twice; a good add
 // closes the form and drops what was typed.
-function MailForm({ mail, actions, onClose }) {
+function MailForm({ mail, actions, onClose, cancelable = true }) {
   const [fields, setFields] = useState({ address: '', password: '', provider: '', imapHost: '', smtpHost: '' })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
@@ -774,8 +794,8 @@ function MailForm({ mail, actions, onClose }) {
     h('div', { className: 'bt-secret-row-actions' },
       google ? h('button', { type: 'button', className: 'bt-soft bt-soft-sm', disabled: busy, onClick: signInWithGoogle }, t('Sign in with Google')) : null,
       h('span', { className: 'bt-set-hint' }),
-      h('button', { type: 'button', className: 'bt-soft bt-soft-sm', disabled: busy, onClick: onClose }, t('Cancel')),
-      h('button', { type: 'button', className: 'bt-soft bt-soft-sm', disabled: busy || !fields.address.includes('@') || fields.password === '' || (chosen === 'other' && (fields.imapHost.trim() === '' || fields.smtpHost.trim() === '')), onClick: add }, busy ? t('Verifying…') : t('Add'))))
+      cancelable ? h('button', { type: 'button', className: 'bt-soft bt-soft-sm', disabled: busy, onClick: onClose }, t('Cancel')) : null,
+      h('button', { type: 'button', className: 'bt-send bt-soft-sm', disabled: busy || !fields.address.includes('@') || fields.password === '' || (chosen === 'other' && (fields.imapHost.trim() === '' || fields.smtpHost.trim() === '')), onClick: add }, busy ? t('Verifying…') : t('Add'))))
 }
 
 // The Mailbox in the catalog: one row for every mail service, with the add form.
@@ -794,22 +814,31 @@ export function MailCatalogRow({ mail, actions, readOnly = false }) {
     !readOnly && open ? h(MailForm, { mail, actions, onClose: () => setOpen(false) }) : null)
 }
 
+// The name an address suggests: mcp.acme.com reads as Acme.
+export function nameFromAddress(address) {
+  let host
+  try { host = new URL(address.trim()).hostname } catch { return '' }
+  if (!host.includes('.') || /^[\d.]+$/.test(host)) return host.replace(/^\[|\]$/g, '')
+  const parts = host.split('.').slice(0, -1).filter(part => !/^(?:www|mcp|api|remote)$/.test(part))
+  const word = parts.at(-1) ?? host.split('.')[0]
+  return word.slice(0, 1).toUpperCase() + word.slice(1)
+}
+
 // Your own MCP servers: an address, a command, or ones found in other apps.
-export function AddMenu({ actions, run, initialKind = null, initialName = '', initialUrl = '', onCancel = null, readOnly = false }) {
+export function AddMenu({ actions, run, initialKind = null, initialName = '', initialUrl = '', onCancel = null, onAdded = null, titled = true, readOnly = false }) {
   const [kind, setKind] = useState(initialKind)
   const [name, setName] = useState(initialName)
   const [url, setUrl] = useState(initialUrl)
-  const [oauth, setOauth] = useState(false)
   const [command, setCommand] = useState('')
   const [found, setFound] = useState(null)
   const [picked, setPicked] = useState([])
+  const [busy, setBusy] = useState(false)
   const row = useRef(null)
   useMorph(row, `${kind}:${found === null}`)
   const reset = () => {
     setKind(initialKind)
     setName('')
     setUrl('')
-    setOauth(false)
     setCommand('')
     setFound(null)
     setPicked([])
@@ -817,14 +846,23 @@ export function AddMenu({ actions, run, initialKind = null, initialName = '', in
   }
   const choose = (next) => {
     setKind(next)
-    // Only an address can sign in, so leaving that kind drops the choice with it.
-    if (next !== 'url') setOauth(false)
     if (next === 'import' && found === null) void Promise.resolve(actions.connectorImportScan()).then(list => setFound(Array.isArray(list) ? list : list?.items ?? []), () => setFound([]))
   }
   const key = (item) => `${item.source}:${item.name}`
-  const ready = name.trim() !== '' && (kind === 'url' ? url.trim() !== '' : command.trim() !== '')
+  const suggested = kind === 'url' ? nameFromAddress(url) : ''
+  const finalName = name.trim() || suggested
+  const ready = finalName !== '' && (kind === 'url' ? url.trim() !== '' : command.trim() !== '')
+  // Whether the address needs a sign-in is the server's answer, not the user's guess.
+  const add = () => {
+    if (readOnly || !ready || busy) return
+    setBusy(true)
+    const task = kind === 'url'
+      ? actions.connectorAdd({ name: finalName, url: url.trim(), oauth: 'auto' })
+      : actions.connectorAdd({ name: finalName, command: command.trim() })
+    void Promise.resolve(run(task, (view) => { onAdded?.(view); reset() })).finally(() => setBusy(false))
+  }
   return h('div', { ref: row, className: 'bt-connector', 'data-state': 'off' },
-    h('div', { className: 'bt-connector-head' },
+    !titled ? null : h('div', { className: 'bt-connector-head' },
       h('span', { className: 'bt-connector-mark' }, h(ConnectorMark, { connector: { id: 'custom', name: '+' } })),
       h('span', { className: 'bt-connector-text' },
         h('span', { className: 'bt-connector-name' }, t('Other MCP server')),
@@ -842,18 +880,220 @@ export function AddMenu({ actions, run, initialKind = null, initialName = '', in
                 h('span', { className: 'bt-connector-status' }, `${item.source} · ${item.url ?? item.command}`)),
               h(Switch, { label: item.name, disabled: readOnly, on: picked.some(p => key(p) === key(item)), onChange: on => setPicked(list => on ? [...list, { source: item.source, name: item.name }] : list.filter(p => key(p) !== key(item))) })))))
         : [
-          h('input', { key: 'name', className: 'bt-input', 'aria-label': t('Name'), placeholder: t('Name'), value: name, disabled: readOnly, onChange: e => setName(e.target.value) }),
           kind === 'url'
-            ? h('input', { key: 'url', className: 'bt-input', 'aria-label': t('Server address'), placeholder: 'https://…', value: url, spellCheck: false, disabled: readOnly, onChange: e => setUrl(e.target.value) })
-            : h('input', { key: 'cmd', className: 'bt-input', 'aria-label': t('Command'), placeholder: t('Command, e.g. npx -y some-mcp'), value: command, spellCheck: false, disabled: readOnly, onChange: e => setCommand(e.target.value) }),
-          // A command has nowhere to send a browser sign-in; only an address offers it.
-          kind === 'url' ? h(SwitchRow, { key: 'oauth', label: t('Sign in'), on: oauth, disabled: readOnly, onChange: setOauth }) : null,
+            ? h('input', { key: 'url', className: 'bt-input', 'aria-label': t('Server address'), placeholder: 'https://…', value: url, spellCheck: false, autoFocus: true, disabled: readOnly || busy, onChange: e => setUrl(e.target.value), onKeyDown: e => { if (e.key === 'Enter') add() } })
+            : h('input', { key: 'cmd', className: 'bt-input', 'aria-label': t('Command'), placeholder: t('Command, e.g. npx -y some-mcp'), value: command, spellCheck: false, autoFocus: true, disabled: readOnly || busy, onChange: e => setCommand(e.target.value), onKeyDown: e => { if (e.key === 'Enter') add() } }),
+          h('input', { key: 'name', className: 'bt-input', 'aria-label': t('Name'), placeholder: suggested || t('Name'), value: name, disabled: readOnly || busy, onChange: e => setName(e.target.value), onKeyDown: e => { if (e.key === 'Enter') add() } }),
         ],
       h('div', { className: 'bt-secret-row-actions' },
-        h('button', { type: 'button', className: 'bt-soft bt-soft-sm', onClick: reset }, t('Cancel')),
+        h('button', { type: 'button', className: 'bt-soft bt-soft-sm', disabled: busy, onClick: reset }, t('Cancel')),
         kind === 'import'
-          ? h('button', { type: 'button', className: 'bt-soft bt-soft-sm', disabled: readOnly || picked.length === 0, onClick: () => { if (!readOnly) void run(actions.connectorImport(picked), reset) } }, t('Import {count}', { count: picked.length }))
-          : h('button', { type: 'button', className: 'bt-soft bt-soft-sm', disabled: readOnly || !ready, onClick: () => { if (!readOnly) void run(kind === 'url' ? actions.connectorAdd({ name: name.trim(), url: url.trim(), ...(oauth ? { oauth: true } : {}) }) : actions.connectorAdd({ name: name.trim(), command: command.trim() }), reset) } }, t('Add')))))
+          ? h('button', { type: 'button', className: 'bt-send bt-soft-sm', disabled: readOnly || picked.length === 0, onClick: () => { if (!readOnly) void run(actions.connectorImport(picked), reset) } }, t('Import {count}', { count: picked.length }))
+          : h('button', { type: 'button', className: 'bt-send bt-soft-sm', disabled: readOnly || !ready || busy, onClick: add }, busy ? t('Connecting…') : t('Add')))))
+}
+
+// --- connect dialog --------------------------------------------------------
+
+// The mailbox is many accounts behind one catalog entry.
+export function mailboxOf(mail) {
+  const accounts = mail?.accounts ?? []
+  const pending = mail?.pending ?? []
+  return {
+    id: 'mail', name: t('Mailbox'), category: 'work', about: t('QQ, 163, 126, Gmail, iCloud, and other IMAP mail'),
+    state: accounts.length > 0 ? 'ready' : pending.length > 0 ? 'connecting' : 'off',
+    account: accounts.length === 1 ? accounts[0].address : accounts.length > 1 ? t('{count} accounts', { count: accounts.length }) : null,
+    ...(accounts.length === 0 && pending.length > 0 ? { pending: { kind: 'browser', url: pending.at(-1).url } } : {}),
+  }
+}
+
+const isAllowlisted = app => Boolean(app.auth?.allowlist && !app.auth.client?.id)
+
+// What has to be filled in before this app can connect, or null when a click is enough.
+function formOf(app) {
+  const auth = app.auth ?? {}
+  if (app.id === 'mail') return 'mail'
+  if (isAllowlisted(app)) return 'allowlist'
+  if (auth.kind === 'key' || (auth.kind === 'oauth' && auth.token && !auth.client?.id)) return 'token'
+  if (auth.kind === 'cli' && (app.state === 'off' || app.mode === 'api' || app.mode === 'oauth')) return 'cli'
+  return null
+}
+
+const DONE_MS = 1400
+
+// Connecting looks the same wherever it starts: the page, an app's own view and a
+// request card in a chat all hold this flow and draw its one dialog.
+export function useConnect({ apps, mail = null, actions, readOnly = false, onUseLocal = null }) {
+  const [flow, setFlow] = useState(null)
+  const seq = useRef(0)
+  const live = useRef(null)
+  const setLive = (next) => { live.current = next; setFlow(next) }
+  const patch = (key, next) => { if (live.current?.key === key) setLive({ ...live.current, ...next }) }
+  const run = (task, after, failed) => {
+    const key = live.current?.key
+    patch(key, { busy: true, error: null })
+    return Promise.resolve(task).then((value) => { after?.(value) }, (failure) => {
+      failed?.(failure)
+      patch(key, { quiet: false, error: failure?.message ?? String(failure) })
+    }).finally(() => patch(key, { busy: false }))
+  }
+  // Runs inside the click: a browser sign-in reserves its window there so it is not blocked.
+  const signIn = (app, payload = {}) => {
+    const key = live.current?.key
+    const win = reserveWindow()
+    return void run(actions.connectorConnect(app.id, payload), view => openSignIn(win, app.id, view, () => live.current?.key === key), () => win.close())
+  }
+  const go = (app) => {
+    const auth = app.auth ?? {}
+    if (auth.kind === 'cli') return signIn(app, { mode: 'cli' })
+    // A row with no credential has nothing to retry with: it signs in again.
+    if (auth.kind === 'oauth' && (app.state !== 'error' || app.readOnly === undefined)) return signIn(app)
+    if (app.state === 'error') return void run(actions.connectorRetry(app.id))
+    return void run(actions.connectorConnect(app.id, {}))
+  }
+  const start = (app) => {
+    if (readOnly) return
+    seq.current += 1
+    const form = app.pending ? null : formOf(app)
+    // Nothing to ask and nowhere to go: the row itself shows it.
+    const quiet = !app.pending && form === null && !['oauth', 'cli'].includes(app.auth?.kind) && app.state === 'off'
+    setLive({ id: app.id, key: seq.current, form, quiet, busy: false, error: null })
+    // A saved key may be fine and the server was away: try it before asking for another.
+    const saved = form === 'token' && app.state === 'error' && app.auth.kind === 'key'
+    if (app.pending || (form !== null && !saved) || app.cli?.setup) return
+    go(app)
+  }
+  const close = () => {
+    const current = live.current
+    if (current === null) return
+    const app = apps.find(entry => entry.id === current.id)
+    // Closed before the sign-in page was ready: nothing is waiting for an answer yet.
+    if (current.busy && current.form === null && !app?.pending && app?.state !== 'ready') {
+      cancelSignInEpoch(current.id)
+      void Promise.resolve(actions.connectorCancel?.(current.id)).catch(() => {})
+    }
+    setLive(null)
+  }
+  const app = flow === null ? null : apps.find(entry => entry.id === flow.id) ?? null
+  const dialog = h(ConnectDialog, {
+    key: 'connect',
+    flow: flow !== null && !flow.quiet && app !== null ? flow : null,
+    app, mail, actions, run,
+    onStart: () => app && go(app),
+    onForm: form => patch(live.current?.key, { form, error: null }),
+    onClose: close,
+    onUseLocal: onUseLocal ? (local) => { setLive(null); onUseLocal(local) } : null,
+  })
+  return { start, dialog, busyId: flow?.busy ? flow.id : null }
+}
+
+function ConnectDialog({ flow, app, mail, actions, run, onStart, onForm, onClose, onUseLocal }) {
+  const [shown, leaving] = useLinger(flow === null ? null : { flow, app }, 160)
+  return shown ? h(ConnectSteps, { key: shown.flow.key, ...shown, leaving, mail, actions, run, onStart, onForm, onClose, onUseLocal }) : null
+}
+
+function connectStep(app, flow) {
+  if (app.state === 'ready') return 'done'
+  if (app.pending?.kind === 'browser' || app.pending?.kind === 'device') return app.pending.kind
+  if (app.state === 'needs-client') return 'client'
+  if (flow.form !== null && app.state !== 'connecting' && !(flow.busy && app.state === 'error')) return flow.form
+  if (flow.busy || app.state === 'connecting') return 'busy'
+  return 'stopped'
+}
+
+function ConnectSteps({ flow, app, leaving, mail, actions, run, onStart, onForm, onClose, onUseLocal }) {
+  const [xMode, setXMode] = useState(app.mode === 'api' || app.mode === 'oauth' ? 'api' : 'cli')
+  const [pasting, setPasting] = useState(false)
+  const body = useRef(null)
+  const step = connectStep(app, flow)
+  const error = flow.error ?? (['stopped', 'token'].includes(step) ? app.error ?? null : null)
+  useMorph(body, `${step}:${pasting}:${xMode}:${error !== null}`)
+  useAutoOpenCliSignIn(app, app.auth?.kind === 'cli')
+  useEffect(() => {
+    if (step !== 'done' || leaving) return undefined
+    const timer = setTimeout(onClose, DONE_MS)
+    return () => clearTimeout(timer)
+  }, [step, leaving])
+  const cancel = () => { cancelSignInEpoch(app.id); void run(actions.connectorCancel(app.id)); onClose() }
+  const quiet = (label, onClick) => h('button', { type: 'button', className: 'bt-cx-link', onClick }, label)
+  const wide = (label, onClick, primary = false) => h('button', { type: 'button', className: primary ? 'bt-send bt-cx-wide' : 'bt-soft bt-cx-wide', onClick }, label)
+  const waiting = step === 'busy' || step === 'browser' || step === 'device'
+  const line = {
+    done: app.account ?? null,
+    busy: cliSetupText(app.cli?.setup) ?? t('Connecting…'),
+    browser: t('Finish signing in in your browser.'),
+    stopped: error === null && app.about ? t(app.about) : null,
+    token: app.about ? t(app.about) : null,
+  }[step] ?? null
+  const usesToken = app.auth?.kind === 'oauth' && app.auth.token === true
+  let content = null
+  if (step === 'browser') {
+    // The mailbox signs in at Google, which reports back by itself.
+    const own = app.id !== 'mail'
+    content = [
+      pasting ? h(PasteAddress, { key: 'paste', app, actions, run }) : null,
+      wide(t('Open again'), () => openPage(app.pending.url)),
+      own ? h('div', { key: 'links', className: 'bt-cx-links' },
+        pasting ? null : quiet(t('Did not come back here?'), () => setPasting(true)),
+        quiet(t('Cancel'), cancel)) : null,
+    ]
+  } else if (step === 'device') {
+    content = h(DeviceCode, { app, links: [
+      usesToken ? quiet(t('Use a token instead'), () => { cancelSignInEpoch(app.id); void run(actions.connectorCancel(app.id), () => onForm('token')) }) : null,
+      quiet(t('Cancel'), cancel),
+    ], wide })
+  } else if (step === 'stopped') {
+    content = [
+      wide(error === null ? t('Connect') : t('Try again'), onStart, true),
+      usesToken ? h('div', { key: 'links', className: 'bt-cx-links' }, quiet(t('Use a token instead'), () => onForm('token'))) : null,
+    ]
+  } else if (step === 'busy' && app.cli?.setup) {
+    content = h('div', { className: 'bt-cx-links' }, quiet(t('Cancel'), cancel))
+  } else if (step === 'client') content = h(ClientPanel, { connector: app, actions, run })
+  else if (step === 'token') content = h(TokenPanel, { connector: app, actions, run, busy: flow.busy })
+  else if (step === 'allowlist') content = h(AllowlistPanel, { connector: app, onUseLocal })
+  else if (step === 'mail') content = h(MailForm, { mail, actions, cancelable: false, onClose: () => {} })
+  else if (step === 'cli') content = h(CliPanel, { connector: app, actions, run, onCliConnect: onStart, readOnly: false, busy: flow.busy, xMode, onModeChange: setXMode })
+  return h(Dialog, {
+    portal: true,
+    leaving,
+    label: t('Connect {name}', { name: app.name }),
+    size: 'sm',
+    className: 'bt-cx',
+    escapePriority: ESCAPE_PRIORITY.MODAL_CHILD,
+    onClose,
+  },
+  h('button', { type: 'button', className: 'bt-icon-btn bt-cx-close', 'aria-label': t('Close'), onClick: onClose }, h(CloseIcon)),
+  h('div', { ref: body, className: 'bt-cx-body', 'data-step': step },
+    h('span', { className: 'bt-cx-icon' }, h(ConnectorMark, { connector: app }),
+      step === 'done' ? h('span', { className: 'bt-cx-badge bt-cx-badge-done' }, h(CheckIcon))
+        : waiting ? h('span', { className: 'bt-cx-badge' }, h('span', { className: 'bt-spin bt-cx-spin' }, h(SpinnerIcon))) : null),
+    h('div', { className: 'bt-cx-head', role: 'status' },
+      h('h2', null, step === 'done' ? t('{name} is connected', { name: app.name }) : t('Connect {name}', { name: app.name })),
+      line ? h('p', null, line) : null),
+    error !== null ? h('div', { className: 'bt-cx-error', role: 'alert' }, hostText(error)) : null,
+    content ? h('div', { className: 'bt-cx-content' }, content) : null))
+}
+
+function PasteAddress({ app, actions, run }) {
+  const [input, setInput] = useState('')
+  const finish = () => { if (input.trim() !== '') void run(actions.connectorSignInCode(app.id, input.trim())) }
+  return h('div', { className: 'bt-cx-paste' },
+    h('input', { className: 'bt-input', 'aria-label': t('Paste the address you land on'), placeholder: t('Paste the address you land on'), value: input, spellCheck: false, autoComplete: 'off', autoFocus: true, onChange: e => setInput(e.target.value), onKeyDown: e => { if (e.key === 'Enter') finish() } }),
+    h('button', { type: 'button', className: 'bt-send bt-soft-sm', disabled: input.trim() === '', onClick: finish }, t('Finish sign-in')))
+}
+
+function DeviceCode({ app, links, wide }) {
+  const { userCode, verificationUri, verificationUriComplete } = app.pending
+  const host = verificationUri.replace(/^https?:\/\//, '').split('?')[0]
+  const copies = useCodeCopies(userCode)
+  return [
+    h('button', { key: 'code', type: 'button', className: 'bt-cx-code', 'aria-label': t('Copy'), onClick: () => void copyCode(userCode) },
+      h('code', { className: 'bt-connector-code' }, userCode),
+      h('span', { className: 'bt-cx-copied', role: 'status' }, copies > 0 ? h('span', { key: copies, className: 'bt-connector-copied-text' }, h(CheckIcon), t('Copied to clipboard')) : t('Copy'))),
+    h('p', { key: 'hint', className: 'bt-cx-hint' }, t('Paste the code on {host} and authorize.', { host })),
+    wide(t('Open again'), () => { void copyCode(userCode); openPage(verificationUriComplete || verificationUri) }),
+    h('div', { key: 'links', className: 'bt-cx-links' }, links),
+  ]
 }
 
 // --- cards ---------------------------------------------------------------
@@ -865,7 +1105,7 @@ const MailIcon = () => h('svg', { width: 14, height: 14, viewBox: '0 0 20 20', f
   h('rect', { x: 2.5, y: 4.5, width: 15, height: 11, rx: 2 }),
   h('path', { d: 'M3 5.5l7 5 7-5' }))
 
-export function ConnectorCard({ sessionId, bot, request, actions, inline = false }) {
+export function ConnectorCard({ sessionId, bot, request, actions, onConnect = null, inline = false }) {
   const name = request.name ?? request.connectorId
   const hold = useDockHold(sessionId, 'connector', request.id, actions, inline)
   const { busy, error, run } = useCardAction(() => {
@@ -875,7 +1115,8 @@ export function ConnectorCard({ sessionId, bot, request, actions, inline = false
   const connect = () => {
     if (busy) return
     hold()
-    actions.openConnectors?.()
+    if (onConnect) onConnect()
+    else actions.openConnectors?.()
   }
   const dismiss = () => { void run() }
   return h(DeepView, {
@@ -908,6 +1149,18 @@ function SettledConnector({ bot, request }) {
   })
 }
 
+// Outlives the card's change from pending to settled, so the dialog can say it is done.
+function ConnectorRequest({ sessionId, bot, request, roster, actions, inline = false, hidden = false }) {
+  const mail = roster?.connectors?.mail ?? null
+  const apps = [mailboxOf(mail), ...(roster?.connectors?.connectors ?? []).filter(entry => entry.id !== 'mail')]
+  const { start, dialog } = useConnect({ apps, mail, actions, readOnly: Boolean(roster?.readOnly) })
+  const app = apps.find(entry => entry.id === request.connectorId)
+  const card = hidden ? h(CellEmpty) : h('div', { className: 'bt-q-inline' }, request.status === 'pending'
+    ? h(ConnectorCard, { sessionId, bot, request, actions, inline, onConnect: app ? () => start(app) : null })
+    : h(SettledConnector, { bot, request }))
+  return [h(Fragment, { key: 'card' }, card), dialog]
+}
+
 const humanSize = bytes => bytes >= 1024 * 1024 ? `${(bytes / (1024 * 1024)).toFixed(1)} MB` : bytes >= 1024 ? `${Math.round(bytes / 1024)} KB` : `${bytes} B`
 
 const NONE = {}
@@ -915,11 +1168,9 @@ export function ConnectorToolCell({ sessionId, callId, done, content, roster, ac
   const bot = roster.byId[sessionId]
   if (!bot) return h(CellEmpty)
   const request = (roster.connectorRequests?.[bot.id] ?? []).find(entry => entry.callId === callId && (entry.sessionId ?? sessionId) === sessionId)
-  if (request?.status === 'pending' && heldCards[heldCardKey('connector', request.id)] > 0) return h(CellEmpty)
   if (request) {
-    return request.status === 'pending'
-      ? h('div', { className: 'bt-q-inline' }, h(ConnectorCard, { sessionId, bot, request, actions, inline: true }))
-      : h('div', { className: 'bt-q-inline' }, h(SettledConnector, { bot, request }))
+    const hidden = request.status === 'pending' && heldCards[heldCardKey('connector', request.id)] > 0
+    return h(ConnectorRequest, { key: request.id, sessionId, bot, request, roster, actions, hidden, inline: true })
   }
   if (done && /already connected/.test(contentText(content))) return h(CellEmpty)
   return h(CellEmpty)
@@ -935,8 +1186,7 @@ export function ConnectorTail({ ctx }) {
   const drawn = entry => entry.callId && entry.sessionId === sessionId && shown[entry.callId] > 0 && !(held[heldCardKey('connector', entry.id)] > 0)
   const waiting = (roster.connectorRequests?.[bot.id] ?? []).filter(entry => entry.status === 'pending' && !drawn(entry))
   if (waiting.length === 0) return null
-  return waiting.map(request => h('div', { key: request.id, className: 'bt-q-inline' },
-    h(ConnectorCard, { sessionId, bot, request, actions })))
+  return waiting.map(request => h(ConnectorRequest, { key: request.id, sessionId, bot, request, roster, actions }))
 }
 
 const RULE_LABELS = {
@@ -1104,6 +1354,37 @@ export const CONNECTOR_CSS = `
 .bt-connector-code-btn:hover .bt-connector-code{background:var(--bt-active)}
 .bt-connector-code-btn:focus-visible{outline:2px solid var(--bt-accent);outline-offset:2px}
 .bt-connector-code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:15px;line-height:20px;font-weight:600;letter-spacing:.14em;padding:5px 12px;border-radius:8px;background:var(--bt-hover);box-shadow:inset 0 0 0 .5px var(--bt-line-2);color:var(--bt-ink);transition:background-color .12s ease}
+.bt-cx{width:min(400px,100%)}
+.bt-cx:focus-visible{outline:none}
+.bt-cx-close{position:absolute;top:12px;right:12px;z-index:1}
+.bt-cx-body{display:flex;flex-direction:column;align-items:center;gap:16px;padding:32px 24px 24px;min-height:0;overflow-y:auto;box-sizing:border-box}
+.bt-cx-icon{--bt-mark-ink:var(--bt-ink);position:relative;flex:none;width:56px;height:56px;border-radius:16px;display:inline-flex;align-items:center;justify-content:center;background:var(--bt-card);box-shadow:inset 0 0 0 .5px var(--bt-line-2),var(--bt-card-shadow)}
+.bt-cx-icon>svg,.bt-cx-icon>.bt-connector-mono{width:30px;height:30px}
+.bt-cx-icon>.bt-connector-mono{border-radius:8px;font-size:16px}
+.bt-cx-badge{position:absolute;right:-6px;bottom:-6px;width:22px;height:22px;border-radius:50%;corner-shape:round;display:inline-flex;align-items:center;justify-content:center;background:var(--bt-main);color:var(--bt-ink-2);box-shadow:0 0 0 .5px var(--bt-line-2)}
+.bt-cx-badge svg{width:14px;height:14px}
+.bt-cx-badge-done{background:var(--bt-green);color:var(--bt-main);box-shadow:0 0 0 2px var(--bt-main);animation:bt-cx-pop ${SPRING_SHAPE.duration}ms ${SPRING_SHAPE.easing}}
+@keyframes bt-cx-pop{0%{scale:.4;opacity:0}}
+.bt-cx-spin{display:inline-flex;animation:bt-mem-spin .9s linear infinite}
+.bt-cx-head{display:flex;flex-direction:column;gap:4px;max-width:100%;text-align:center}
+.bt-cx-head h2{margin:0;font-size:16px;line-height:22px;font-weight:600;color:var(--bt-ink)}
+.bt-cx-head p,.bt-cx-hint{margin:0;font-size:13px;line-height:18px;color:var(--bt-ink-2);text-align:center;text-wrap:pretty;overflow-wrap:anywhere}
+.bt-cx-error{align-self:stretch;padding:10px 12px;border-radius:10px;background:var(--bt-danger-soft);color:var(--bt-danger);font-size:12px;line-height:17px;overflow-wrap:anywhere}
+.bt-cx-content{align-self:stretch;display:flex;flex-direction:column;gap:12px;min-width:0}
+.bt-cx-content .bt-connector-form{padding-left:0;gap:12px;animation:none}
+.bt-cx-content .bt-seg{width:100%;align-self:stretch}
+.bt-cx-content .bt-x-body{height:auto;min-height:0}
+.bt-cx-wide{width:100%;height:36px;font-size:13px;font-weight:500}
+.bt-cx-links{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 8px}
+.bt-cx-link{min-height:28px;padding:0 8px;border:0;border-radius:8px;background:none;color:var(--bt-ink-2);font:inherit;font-size:12px;cursor:pointer;transition:background-color .12s ease,color .12s ease}
+.bt-cx-link:hover{background:var(--bt-hover);color:var(--bt-ink)}
+.bt-cx-code{display:flex;flex-direction:column;align-items:center;gap:6px;padding:14px 12px 10px;border:0;border-radius:12px;background:var(--bt-hover);color:var(--bt-ink-2);font:inherit;font-size:12px;line-height:16px;cursor:pointer;transition:background-color .12s ease}
+.bt-cx-code:hover{background:var(--bt-active)}
+.bt-cx-code .bt-connector-code{padding:0;background:none;box-shadow:none;font-size:22px;line-height:28px}
+.bt-cx-copied{min-height:16px}
+.bt-cx-paste{display:flex;align-items:center;gap:8px}
+.bt-cx-paste .bt-input{flex:1;min-width:0}
+@media (prefers-reduced-motion:reduce){.bt-cx-badge-done{animation:none}}
 .bt-connector-bot .bt-set-copy{min-width:0}
 .bt-x-form{gap:10px}
 .bt-x-seg{align-self:flex-start}

@@ -62,6 +62,20 @@ export async function discover(serverUrl, { fetch: request = fetch, originFallba
   }
 }
 
+// Whether an address the user typed asks for a browser sign-in: it refuses an
+// anonymous request and says where to sign in. An unreachable one says neither.
+export async function wantsSignIn(serverUrl, { fetch: request = fetch } = {}) {
+  if (!/^https:\/\//i.test(String(serverUrl))) return false
+  try {
+    const probe = await timed(request)(serverUrl, { method: 'POST', headers: { Accept: 'application/json, text/event-stream', 'Content-Type': 'application/json' }, body: '{}' })
+    await probe.body?.cancel()
+    if (probe.status !== 401) return false
+    return (await discover(serverUrl, { fetch: request })).metadata !== undefined
+  } catch {
+    return false
+  }
+}
+
 // Picks how this attempt identifies itself to the AS. Returns {clientInformation,
 // via, store} or null when nothing works — the row then shows the client form.
 // `stored` is the client state saved last time; `persist` writes DCR results.
