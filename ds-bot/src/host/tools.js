@@ -2275,16 +2275,6 @@ export function install(rt) {
       const issueDraft = args.report_issue === undefined ? undefined : rt.claimIssueDraft?.(id, args.report_issue, checked)
       if (args.report_issue !== undefined && issueDraft === undefined) return 'This draft changed or expired. Call prepare_ds_bot_issue again and use its exact arguments.'
       const revision = viewId === undefined ? undefined : (existing?.revision ?? 0) + 1
-      if (viewId !== undefined) {
-        rememberViewSnapshot(id, viewId, {
-          id: viewId,
-          title,
-          view,
-          interactive: checked.interactive,
-          revision,
-          ...(resolved.source !== undefined ? { source: resolved.source } : {}),
-        })
-      }
       // A turn taken over after a reload can be without its number; the call has it from the log.
       const liveTurn = rt.callTurn?.(id, exec.callId) ?? rt.live?.get(id)?.turn
       const turn = Number.isInteger(liveTurn) && liveTurn >= 0 ? liveTurn : undefined
@@ -2307,13 +2297,24 @@ export function install(rt) {
         if (next !== saved) {
           const trimmed = trimSavedCalls(next, 64)
           if (typeof rt.setResolvedViews === 'function') {
-            await rt.setResolvedViews(id, trimmed)
+            const persisted = await rt.setResolvedViews(id, trimmed, { rollbackOnError: true })
+            if (!persisted) return 'The view could not be saved; please retry.'
           } else {
             state.resolvedViews ??= {}
             state.resolvedViews[id] = trimmed
             recordedInline = true
           }
         }
+      }
+      if (viewId !== undefined) {
+        rememberViewSnapshot(id, viewId, {
+          id: viewId,
+          title,
+          view,
+          interactive: checked.interactive,
+          revision,
+          ...(resolved.source !== undefined ? { source: resolved.source } : {}),
+        })
       }
       const revisionNote = viewId !== undefined ? viewRevisionNote(viewId, revision) : ''
       const awaitReply = args.await_reply ?? checked.interactive

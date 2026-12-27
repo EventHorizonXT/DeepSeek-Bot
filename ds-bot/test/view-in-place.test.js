@@ -773,15 +773,19 @@ test('read-only secondary host revalidates resolved-views disk stamps and concur
   assert.equal(mergedDisk['@1:old']?.view?.value, 11, 'prior disk snapshot is preserved after transient read error recovery')
   assert.equal(mergedDisk['@2:new']?.view?.value, 22, 'new snapshot is merged alongside recovered disk snapshot')
 
-  // Part D: onRefresh encountering a transient EISDIR preserves existing valid in-memory cache;
+  // Part D: forceReload / read-only refresh encountering a transient EISDIR preserves existing valid in-memory cache;
   //         deleteResolvedViews aborted by ELOCKLOST does not tombstone a still-living session.
   const backupJson = readFileSync(errRvFile, 'utf8')
   unlinkSync(errRvFile)
   mkdirSync(errRvFile, { recursive: true })
+  await errRt.loadResolvedViews('s1', { forceReload: true })
+  assert.equal(errRt.resolvedViewsOf('s1')?.['@1:old']?.view?.value, 11, 'forceReload preserves existing valid cache on transient I/O error')
   await errRt.refresh()
   assert.equal(errRt.resolvedViewsOf('s1')?.['@1:old']?.view?.value, 11, 'onRefresh preserves existing valid cache on transient I/O error')
   rmSync(errRvFile, { recursive: true, force: true })
   writeFileSync(errRvFile, backupJson)
+  await errRt.refresh()
+  assert.equal(errRt.resolvedViewsOf('s1')?.['@1:old']?.view?.value, 11, 'onRefresh clears readErrors once disk recovers')
 
   // Simulate another host taking over state.lock right before deleteResolvedViews runs unlink (ELOCKLOST).
   writeFileSync(join(errHome, 'state.lock'), JSON.stringify({ pid: process.ppid, host: hostname(), token: 'other-owner', since: Date.now() }))
@@ -871,9 +875,96 @@ test('read-only secondary host revalidates resolved-views disk stamps and concur
   writeFileSync(errRvFile, JSON.stringify({ '@1:old': { callId: 'o1', base: 0, step: 1, revision: 20, title: '', view: metric(900), interactive: false } }))
   const roQuery = errRt.queryResolvedViews('s1', { keys: ['@1:old'] })
   const roReload = errRt.loadResolvedViews('s1', { forceReload: true })
-  const [roQueryRes, roReloadRes] = await Promise.all([roQuery, roReload])
+  const roQueryRes = (await Promise.all([roQuery, roReload]))[0]
   assert.equal(roQueryRes.entries['@1:old']?.view?.value, 900, 'read-only queryResolvedViews superseded by forceReload returns fresh v2, never stale v1')
-  assert.equal(roReloadRes?.['@1:old']?.view?.value, 900)
+  assert.equal((await roReload)?.['@1:old']?.view?.value, 900)
+
+  // Part I: disk entries win over deferred legacy state.resolvedViews[sid] on overlapping keys,
+  //         while legacy-only keys remain visible.
+  rmSync(join(errHome, 'state.lock'), { force: true })
+  await errRt.refresh()
+  errRt.state.resolvedViews.s1 = {
+    '@1:old': { callId: 'o1', base: 0, step: 1, revision: 1, title: '', view: metric(1), interactive: false },
+    '@8:legacyOnly': { callId: 'l8', base: 0, step: 1, revision: 1, title: '', view: metric(88), interactive: false },
+  }
+  const mergedPrecedence = errRt.resolvedViewsOf('s1')
+  assert.equal(mergedPrecedence['@1:old']?.view?.value, 900, 'persisted disk snapshot wins over stale legacy state.resolvedViews[sid]')
+  assert.equal(mergedPrecedence['@8:legacyOnly']?.view?.value, 88, 'legacy-only key remains visible until migration completes')
+  delete errRt.state.resolvedViews.s1
+
+  // Part J: show_view refuses and does NOT advance viewSnapshots or keep uncommitted cache when
+  //         setResolvedViews fails (both ELOCKLOST and non-lease EISDIR).
+  const errTool = errRt.teamTools.find(entry => entry.name === 'show_view')
+  errRt.live.set('s1', { texts: [], shown: 0, turn: 10, calls: new Map([['sv1', { name: 'show_view', step: 1, seq: 50, since: 5000 }]]) })
+  assert.match(await errTool.execute({ view_id: 'livecard', view: metric(10) }, { agent: { id: 's1' }, callId: 'sv1' }), /revision: 1/)
+  // Non-lease write failure (directory blocking file replacement): show_view refuses and preserves rev 1.
+  const preFailBackup = readFileSync(errRvFile, 'utf8')
+  unlinkSync(errRvFile)
+  mkdirSync(errRvFile, { recursive: true })
+  errRt.live.set('s1', { texts: [], shown: 0, turn: 10, calls: new Map([['sv2', { name: 'show_view', step: 2, seq: 51, since: 5001 }]]) })
+  const failedShowIo = await errTool.execute({ view_id: 'livecard', base_revision: 1, view: metric(20) }, { agent: { id: 's1' }, callId: 'sv2' })
+  assert.equal(isRefusedViewResult(failedShowIo), true, 'failed persistence returns a refused show_view result')
+  assert.match(failedShowIo, /could not be saved/)
+  assert.equal(errRt.resolvedViewsOf('s1')?.['@10:livecard']?.view, undefined, 'failed show_view rolls back uncommitted in-memory view')
+  // Restore disk file and verify base_revision: 1 is STILL accepted (revision did NOT advance to 2).
+  rmSync(errRvFile, { recursive: true, force: true })
+  writeFileSync(errRvFile, preFailBackup)
+  await errRt.refresh()
+  errRt.live.set('s1', { texts: [], shown: 0, turn: 10, calls: new Map([['sv3', { name: 'show_view', step: 3, seq: 52, since: 5002 }]]) })
+  assert.match(await errTool.execute({ view_id: 'livecard', base_revision: 1, view: metric(30) }, { agent: { id: 's1' }, callId: 'sv3' }), /revision: 2/)
+  assert.equal(errRt.resolvedViewsOf('s1')?.['@10:livecard']?.view?.value, 30)
+
+  // ELOCKLOST write failure in show_view: refuses, rolls back uncommitted cache, and keeps rev 2.
+  writeFileSync(join(errHome, 'state.lock'), JSON.stringify({ pid: process.ppid, host: hostname(), token: 'other-owner-5', since: Date.now() }))
+  errRt.live.set('s1', { texts: [], shown: 0, turn: 10, calls: new Map([['sv4', { name: 'show_view', step: 4, seq: 53, since: 5003 }]]) })
+  const failedShowLock = await errTool.execute({ view_id: 'livecard', base_revision: 2, view: metric(40) }, { agent: { id: 's1' }, callId: 'sv4' })
+  assert.equal(isRefusedViewResult(failedShowLock), true, 'ELOCKLOST show_view returns a refused result')
+  rmSync(join(errHome, 'state.lock'), { force: true })
+  await errRt.refresh()
+  assert.equal(errRt.resolvedViewsOf('s1')?.['@10:livecard']?.view?.value, 30, 'ELOCKLOST show_view keeps committed rev 2')
+  errRt.live.set('s1', { texts: [], shown: 0, turn: 10, calls: new Map([['sv5', { name: 'show_view', step: 5, seq: 54, since: 5004 }]]) })
+  assert.match(await errTool.execute({ view_id: 'livecard', base_revision: 2, view: metric(50) }, { agent: { id: 's1' }, callId: 'sv5' }), /revision: 3/)
+
+  // Part K: setResolvedViews(sid, null) records failedDeletes tombstone when unlink fails with EISDIR;
+  //         deleteResolvedViews on empty pruned task sessions does not bump global revisions.
+  const revBeforePrune = Number(errRt.resolvedViewsRevOf('s1').split(':')[1])
+  await errRt.deleteResolvedViews(['pruned-task-1', 'pruned-task-2', 'pruned-task-3'])
+  assert.equal(errRt.resolvedViewsRevOf('pruned-task-1'), '')
+  await errRt.setResolvedViews('s1', { '@1:old': { callId: 'o1', base: 0, step: 1, revision: 21, title: '', view: metric(901), interactive: false } })
+  const revAfterPrune = Number(errRt.resolvedViewsRevOf('s1').split(':')[1])
+  assert.equal(revAfterPrune, revBeforePrune + 1, 'deleting never-populated pruned sessions does not advance globalRevSeq')
+
+  const preNullBackup = readFileSync(errRvFile, 'utf8')
+  unlinkSync(errRvFile)
+  mkdirSync(errRvFile, { recursive: true })
+  const nullFail = await errRt.setResolvedViews('s1', null)
+  assert.equal(nullFail, false, 'setResolvedViews(sid, null) fails when unlink hits EISDIR')
+  rmSync(errRvFile, { recursive: true, force: true })
+  writeFileSync(errRvFile, preNullBackup)
+  assert.equal(await errRt.loadResolvedViews('s1', { forceReload: true }), undefined, 'failed null unlink tombstones session so stale disk file does not resurrect')
+
+  // Part L: ctx.dispose() drains in-flight setResolvedViews writes in onBeforeLockRelease before stopped=true aborts them.
+  const drainHome = mkdtempSync(join(tmpdir(), 'dsb-resolved-views-drain-'))
+  t.after(() => rmSync(drainHome, { recursive: true, force: true }))
+  writeFileSync(join(drainHome, 'state.json'), JSON.stringify({
+    version: 1,
+    mainBotIds: ['b1'],
+    revision: 1,
+    bots: { b1: { id: 'b1', name: 'Chief', sessionId: 's-drain', createdAt: 1 } },
+    rooms: {},
+    exchanges: [],
+    exchangeTurns: {},
+    questions: {},
+  }))
+  const drainCtx = fakeContext()
+  drainCtx.workspaceRegistry = { get: () => undefined, list: () => [], archiveSession: async () => {} }
+  const drainRt = createRuntime(drainCtx, { home: drainHome, github: false })
+  await drainRt.load()
+  const inflightPersist = drainRt.setResolvedViews('s-drain', { '@1:final': { callId: 'df1', base: 0, step: 1, revision: 1, title: '', view: metric(777), interactive: false } })
+  await drainCtx.dispose()
+  assert.equal(await inflightPersist, true, 'in-flight setResolvedViews commits cleanly during ctx.dispose() before lock release')
+  const drainedFile = join(drainHome, 'resolved-views', resolvedViewsFile('s-drain'))
+  assert.equal(JSON.parse(readFileSync(drainedFile, 'utf8'))['@1:final']?.view?.value, 777)
 })
 
 test('WidgetCell coalesces on-demand resolved-views fetches, refreshes in place without blanking, rejects stale out-of-order replies, and falls back on error', async () => {
