@@ -6,6 +6,9 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
 
   const isTaintedValue = dryHooks && typeof dryHooks.isTaintedValue === 'function' ? dryHooks.isTaintedValue : null
   const makeTainted = dryHooks && typeof dryHooks.makeTainted === 'function' ? dryHooks.makeTainted : null
+  const taintSentinel = dryHooks && typeof dryHooks.taintSentinel === 'string'
+    ? dryHooks.taintSentinel
+    : (makeTainted ? String(makeTainted()) : null)
 
   const _ObjectKeys = Object.keys
   const _ObjectGetPrototypeOf = Object.getPrototypeOf
@@ -947,7 +950,7 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
   }
 
   function serializeSearchParams(st) {
-    if ((st.taintedKeys || st.taintedValues) && makeTainted) return makeTainted()
+    if ((st.taintedKeys || st.taintedValues) && taintSentinel !== null) return taintSentinel
     const out = []
     for (let i = 0; i < st.list.length; i++) {
       out.push(formEncode(st.list[i][0]) + '=' + formEncode(st.list[i][1]))
@@ -1847,8 +1850,16 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
         st.fragment = percentEncodeBytes(raw, keepHashByte)
       }
     }
-    toString() { return this.href }
-    toJSON() { return this.href }
+    toString() {
+      const st = getUrlState(this)
+      if (st.tainted && taintSentinel !== null) return taintSentinel
+      return this.href
+    }
+    toJSON() {
+      const st = getUrlState(this)
+      if (st.tainted && taintSentinel !== null) return taintSentinel
+      return this.href
+    }
     static canParse(input, base) {
       if (isTaintedUrlInput(input) || (base !== undefined && isTaintedUrlInput(base))) {
         return true

@@ -525,6 +525,10 @@ describe('code-mode sandbox host and worker', () => {
     assert.equal(switchCaseUncaught.lateErrors?.length, 1)
     assert.match(switchCaseUncaught.lateErrors[0], /disk full/)
 
+    const emptyLateReject = await start('tools.save({ n: 1 }).then(() => Promise.reject("")); return "ok"')
+    assert.equal(emptyLateReject.lateErrors?.length, 1)
+    assert.ok(emptyLateReject.lateErrors[0].length > 0)
+
     const throwingSpeciesLate = await start(`
       let armed = false
       class BadSpecies extends Promise {

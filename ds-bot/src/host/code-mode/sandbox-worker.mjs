@@ -511,7 +511,7 @@ const BOOTSTRAP_SOURCE = `(function bootstrapSandbox(bridge, config) {
 
   function formatLateReason(reason) {
     try {
-      if (typeof reason === 'string') return clipLateReason(reason)
+      if (typeof reason === 'string') return reason.length > 0 ? clipLateReason(reason) : 'Tool call failed'
       if (reason !== null && typeof reason === 'object') {
         const desc = getOwnPropDesc(reason, 'message')
         if (desc && typeof desc.value === 'string' && desc.value.length > 0) return clipLateReason(desc.value)
@@ -519,7 +519,8 @@ const BOOTSTRAP_SOURCE = `(function bootstrapSandbox(bridge, config) {
         if (typeof msg === 'string' && msg.length > 0) return clipLateReason(msg)
       }
       if (reason === undefined) return 'Tool call failed'
-      return clipLateReason(origString(reason))
+      const text = origString(reason)
+      return text.length > 0 ? clipLateReason(text) : 'Tool call failed'
     } catch {
       return 'Tool call failed'
     }
@@ -1645,6 +1646,26 @@ const DRY_RUN_BOOTSTRAP_SOURCE = `(function bootstrapDryRun(bridge, config) {
       }
       ancestors.add(node)
       try {
+        let toJsonFn
+        try {
+          toJsonFn = node.toJSON
+        } catch {
+          if (pathPrefix) taintedPaths.push(pathPrefix)
+          return TAINT_SENTINEL
+        }
+        if (typeof toJsonFn === 'function') {
+          let converted
+          try {
+            converted = toJsonFn.call(node, '')
+          } catch {
+            if (pathPrefix) taintedPaths.push(pathPrefix)
+            return TAINT_SENTINEL
+          }
+          if (converted !== node) {
+            return walk(converted, pathPrefix, depth + 1)
+          }
+        }
+
         if (Array.isArray(node)) {
           const out = []
           for (let i = 0; i < node.length; i++) {
@@ -1682,7 +1703,7 @@ const DRY_RUN_BOOTSTRAP_SOURCE = `(function bootstrapDryRun(bridge, config) {
     const value = walk(rootValue, '', 0)
     return {
       value,
-      tainted: false,
+      tainted: isTaintedValue(value),
       taintedPaths,
       undefinedPaths,
     }
@@ -1942,7 +1963,7 @@ ${DESCRIBE_TOOL_SOURCE}
     })
   }
 
-  ${GUEST_WEB_APIS_SOURCE}({ isTaintedValue, makeTainted })
+  ${GUEST_WEB_APIS_SOURCE}({ isTaintedValue, makeTainted, taintSentinel: TAINT_SENTINEL })
 })`
 
 function toGuestHandle(ctx, value, budget = null) {
@@ -2679,6 +2700,21 @@ function runEvaluation(quickjs, frame, onDone) {
       parts = encodeCheckedFrame(built.header, built.buffers)
     } catch (err) {
       if (storeOps.length === 0) {
+        if (lateErrors.length > 0) {
+          let retryParts = null
+          for (const trimmed of [[`${lateErrors.length} unhandled rejection(s) omitted to fit IPC frame limit`], []]) {
+            try {
+              const retryBuilt = buildDoneFrame(returnValue, hasReturn, storeOps, storeOpsError, trimmed)
+              retryParts = encodeCheckedFrame(retryBuilt.header, retryBuilt.buffers)
+              break
+            } catch {}
+          }
+          if (retryParts) {
+            writeEncodedParts(retryParts)
+            disposeEval()
+            return
+          }
+        }
         finishWithHostError('program', `Return value exceeds IPC frame limit: ${err instanceof Error ? err.message : String(err)}`)
         return
       }

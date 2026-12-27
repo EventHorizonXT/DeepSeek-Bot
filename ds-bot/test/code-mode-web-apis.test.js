@@ -758,13 +758,35 @@ describe('code-mode guest Web APIs (real sandbox + dry-run parity)', () => {
         }
         await tools.env_check({ env: decodedDyn })
         await tools.env_check({ env: decodedCloned })
+
+        // 6. Passing URL objects directly (static or tainted) serializes via toJSON() in dry-run,
+        // and template/String/JSON coercion of tainted URL & URLSearchParams returns string primitives.
+        const staticUrlObj = new URL('/items', 'https://api.example.com')
+        staticUrlObj.searchParams.set('page', '1')
+        await tools.web_fetch({ url: staticUrlObj })
+
+        const dynUrlObj = new URL('/items', 'https://api.example.com')
+        dynUrlObj.searchParams.set('id', dyn)
+        await tools.web_fetch({ url: dynUrlObj })
+
+        const dynParams = new URLSearchParams({ id: dyn })
+        await tools.web_fetch({ url: 'https://api.example.com/items?' + dynParams })
+        await tools.web_fetch({ url: String(dynUrlObj) })
+        const roundtripped = JSON.parse(JSON.stringify({ url: dynUrlObj }))
+        await tools.web_fetch(roundtripped)
       `,
       bindings: strictBindings,
       toolSchemas: strictSchemas,
     })
     assert.equal(advancedTaintDry.ok, true, JSON.stringify(advancedTaintDry))
     assert.equal(advancedTaintDry.truncated, undefined, JSON.stringify(advancedTaintDry))
-    assert.equal(advancedTaintDry.calls.length, 8)
+    assert.equal(advancedTaintDry.calls.length, 13)
+    assert.equal(advancedTaintDry.calls[8].input.value.url, 'https://api.example.com/items?page=1')
+    assert.equal(advancedTaintDry.calls[8].input.tainted, false)
+    assert.ok(advancedTaintDry.calls[9].input.taintedPaths.includes('url'))
+    assert.ok(advancedTaintDry.calls[10].input.taintedPaths.includes('url'))
+    assert.ok(advancedTaintDry.calls[11].input.taintedPaths.includes('url'))
+    assert.ok(advancedTaintDry.calls[12].input.taintedPaths.includes('url'))
   })
 
   it('end-to-end: primitive false/0/null tool returns stay falsy inside script logic', async () => {
