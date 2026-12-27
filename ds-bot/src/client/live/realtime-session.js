@@ -133,6 +133,7 @@ export function createRealtimeLiveSession({
   let phase = 'idle'
   let muted = false
   let pttHolding = false
+  let pttTurnPending = false
   let suspendedByReadAloud = false
   let startGen = 0
   let pc = null
@@ -187,6 +188,7 @@ export function createRealtimeLiveSession({
   const teardownTransport = () => {
     connected = false
     pttHolding = false
+    pttTurnPending = false
     if (geminiSetupTimer !== null) {
       clearTimeout(geminiSetupTimer)
       geminiSetupTimer = null
@@ -341,6 +343,7 @@ export function createRealtimeLiveSession({
       if (!muted && !suspendedByReadAloud) emitPhase('hearing')
     } else if (msg.type === 'response.created') {
       openAiResponseActive = true
+      pttTurnPending = false
       openAiOutputSilenced = false
     } else if (msg.type === 'conversation.item.input_audio_transcription.completed' && msg.transcript) {
       const text = String(msg.transcript).trim()
@@ -362,13 +365,21 @@ export function createRealtimeLiveSession({
       openAiResponseActive = false
       openAiOutputSilenced = false
       openAiDeltaBuf = ''
-      if (pendingOpenAiWorkPrompt && active && !muted && !suspendedByReadAloud && connected) {
+      if (
+        pendingOpenAiWorkPrompt
+        && !pttHolding
+        && !pttTurnPending
+        && active
+        && !muted
+        && !suspendedByReadAloud
+        && connected
+      ) {
         const nextPrompt = pendingOpenAiWorkPrompt
         pendingOpenAiWorkPrompt = ''
         sendOpenAiWorkPrompt(nextPrompt)
         return
       }
-      if (activeSources.size === 0 && (phase === 'speaking' || phase === 'thinking')) {
+      if (!pttHolding && !pttTurnPending && activeSources.size === 0 && (phase === 'speaking' || phase === 'thinking')) {
         emitPhase(muted ? 'muted' : 'listening')
       }
     } else if (msg.type === 'response.function_call_arguments.done') {
@@ -393,12 +404,32 @@ export function createRealtimeLiveSession({
           }
         })
     } else if (msg.type === 'error') {
+      pttTurnPending = false
       onNote?.(msg.error?.message || 'Realtime connection error')
+      if (!openAiResponseActive && activeSources.size === 0 && phase === 'thinking') {
+        emitPhase(muted ? 'muted' : 'listening')
+      }
     }
   }
 
   const startOpenAiWebSocket = async (ownStart) => {
     const voice = getPrefs?.()?.voice?.openaiRealtimeVoice || 'verse'
+    // Capture microphone BEFORE minting the 30s single-use relay ticket so
+    // macOS/browser permission prompts never expire the ticket or mint unused tickets.
+    const opened = await openLiveAudioCapture({
+      preRollMs: 0,
+      pcmSampleRate: 24000,
+      onPcm16: (pcmBytes) => {
+        if (!active || !connected || muted || suspendedByReadAloud || !ws || ws.readyState !== 1) return
+        if (isPtt() && !pttHolding) return
+        safeSend(ws, { type: 'input_audio_buffer.append', audio: base64Of(pcmBytes) })
+      },
+    })
+    if (!active || ownStart !== startGen) { opened.close(); return }
+    capture = opened
+    if (muted || suspendedByReadAloud || isPtt()) capture.setMuted(true)
+    startLevelMeter()
+
     const ctl = new AbortController()
     sessionCtl = ctl
     let tokenInfo
@@ -416,20 +447,6 @@ export function createRealtimeLiveSession({
     if (!tokenInfo?.relayPath || !tokenInfo?.ticket) {
       throw new Error('OpenAI Realtime WebSocket relay is unavailable')
     }
-
-    const opened = await openLiveAudioCapture({
-      preRollMs: 0,
-      pcmSampleRate: 24000,
-      onPcm16: (pcmBytes) => {
-        if (!active || !connected || muted || suspendedByReadAloud || !ws || ws.readyState !== 1) return
-        if (isPtt() && !pttHolding) return
-        safeSend(ws, { type: 'input_audio_buffer.append', audio: base64Of(pcmBytes) })
-      },
-    })
-    if (!active || ownStart !== startGen) { opened.close(); return }
-    capture = opened
-    if (muted || suspendedByReadAloud || isPtt()) capture.setMuted(true)
-    startLevelMeter()
 
     const url = buildSameOriginWsUrl(tokenInfo.relayPath, tokenInfo.ticket)
     const socket = new WebSocket(url)
@@ -630,6 +647,31 @@ export function createRealtimeLiveSession({
 
   const startGeminiWebSocket = async (ownStart) => {
     const voice = getPrefs?.()?.voice?.geminiRealtimeVoice || 'Aoede'
+    if (isDesktopShell() && hasWsRelay?.() !== true) {
+      throw new Error('Gemini Live WebSocket is blocked by the desktop renderer connection policy')
+    }
+
+    let setupReady = false
+    // Capture microphone BEFORE minting the 30s single-use relay ticket so
+    // permission prompts never expire the ticket or mint unused host tickets.
+    const opened = await openLiveAudioCapture({
+      preRollMs: 0,
+      pcmSampleRate: 16000,
+      onPcm16: (pcmBytes) => {
+        if (!active || !setupReady || muted || suspendedByReadAloud || !ws || ws.readyState !== 1) return
+        if (isPtt() && !pttHolding) return
+        safeSend(ws, {
+          realtimeInput: {
+            mediaChunks: [{ mimeType: 'audio/pcm;rate=16000', data: base64Of(pcmBytes) }],
+          },
+        })
+      },
+    })
+    if (!active || ownStart !== startGen) { opened.close(); return }
+    capture = opened
+    if (muted || suspendedByReadAloud || isPtt()) capture.setMuted(true)
+    startLevelMeter()
+
     const ctl = new AbortController()
     sessionCtl = ctl
     let tokenInfo
@@ -648,25 +690,6 @@ export function createRealtimeLiveSession({
     if (!useHostRelay && isDesktopShell()) {
       throw new Error('Gemini Live WebSocket is blocked by the desktop renderer connection policy')
     }
-
-    let setupReady = false
-    const opened = await openLiveAudioCapture({
-      preRollMs: 0,
-      pcmSampleRate: 16000,
-      onPcm16: (pcmBytes) => {
-        if (!active || !setupReady || muted || suspendedByReadAloud || !ws || ws.readyState !== 1) return
-        if (isPtt() && !pttHolding) return
-        safeSend(ws, {
-          realtimeInput: {
-            mediaChunks: [{ mimeType: 'audio/pcm;rate=16000', data: base64Of(pcmBytes) }],
-          },
-        })
-      },
-    })
-    if (!active || ownStart !== startGen) { opened.close(); return }
-    capture = opened
-    if (muted || suspendedByReadAloud || isPtt()) capture.setMuted(true)
-    startLevelMeter()
 
     const url = useHostRelay
       ? buildSameOriginWsUrl(tokenInfo.relayPath, tokenInfo.ticket)
@@ -703,14 +726,16 @@ export function createRealtimeLiveSession({
           return
         }
         const inText = msg.serverContent?.inputTranscription?.text
-        if (typeof inText === 'string' && inText.trim()) {
-          geminiInputBuf = `${geminiInputBuf}${inText}`.trim()
-          onCaption?.({ role: 'user', text: geminiInputBuf })
+        if (typeof inText === 'string' && inText.length > 0) {
+          geminiInputBuf += inText
+          const cleanIn = geminiInputBuf.trim()
+          if (cleanIn) onCaption?.({ role: 'user', text: cleanIn })
         }
         const outText = msg.serverContent?.outputTranscription?.text
-        if (typeof outText === 'string' && outText.trim()) {
-          geminiOutputBuf = `${geminiOutputBuf}${outText}`.trim()
-          onCaption?.({ role: 'bot', text: geminiOutputBuf })
+        if (typeof outText === 'string' && outText.length > 0) {
+          geminiOutputBuf += outText
+          const cleanOut = geminiOutputBuf.trim()
+          if (cleanOut) onCaption?.({ role: 'bot', text: cleanOut })
         }
         const parts = msg.serverContent?.modelTurn?.parts
         if (Array.isArray(parts)) {
@@ -971,6 +996,7 @@ export function createRealtimeLiveSession({
         safeSend(ws, { realtimeInput: { activityEnd: {} } })
       } else {
         openAiOutputSilenced = false
+        pttTurnPending = true
         sendOpenAiEvent({ type: 'input_audio_buffer.commit' })
         sendOpenAiEvent({ type: 'response.create' })
       }
@@ -980,7 +1006,7 @@ export function createRealtimeLiveSession({
       if (!active || muted || suspendedByReadAloud || !connected || !summary) return
       const prompt = `[Background work update] ${summary}. Briefly report this to the user aloud.`
       if (dc?.readyState === 'open' || (wsKind === 'openai' && ws?.readyState === 1)) {
-        if (openAiResponseActive) {
+        if (openAiResponseActive || pttHolding || pttTurnPending) {
           pendingOpenAiWorkPrompt = pendingOpenAiWorkPrompt
             ? `${pendingOpenAiWorkPrompt} ${summary}`
             : prompt

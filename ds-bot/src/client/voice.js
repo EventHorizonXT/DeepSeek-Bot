@@ -162,6 +162,7 @@ export function LiveVoicePod({
   const latestReplyRef = useRef('')
   // Persist explicit user mute across engine switches and automatic session restarts.
   const userMutedRef = useRef(false)
+  const pttActiveRef = useRef(false)
 
   useEffect(() => {
     setInputMode(voicePrefs.liveInputMode)
@@ -286,6 +287,22 @@ export function LiveVoicePod({
   questionCountRef.current = questionCount
   const prevApprovalsRef = useRef(approvalCount)
   const prevQuestionsRef = useRef(questionCount)
+
+  // Reset per-session transcript, workspace consent, reply memory, and reminder baselines
+  // if `LiveVoicePod` switches to another `sessionId` without unmounting (prevents leaking
+  // a Private Bot's reply or captions into another Bot's Realtime context).
+  const prevSessionIdRef = useRef(sessionId)
+  useEffect(() => {
+    if (prevSessionIdRef.current === sessionId) return
+    prevSessionIdRef.current = sessionId
+    latestReplyRef.current = ''
+    setCaptions([])
+    setAttachWorkspace(false)
+    setNote('')
+    setSetupCatalog(null)
+    prevApprovalsRef.current = approvalCountRef.current
+    prevQuestionsRef.current = questionCountRef.current
+  }, [sessionId])
 
   useEffect(() => {
     if (approvalCount > prevApprovalsRef.current && sessionRef.current) {
@@ -416,6 +433,7 @@ export function LiveVoicePod({
       return undefined
     }
     let live = true
+    pttActiveRef.current = false
     setPttActive(false)
     setMicBlocked(false)
     const writeLevel = (val) => {
@@ -474,6 +492,7 @@ export function LiveVoicePod({
     void session.start()
     return () => {
       live = false
+      pttActiveRef.current = false
       session.stop()
       if (sessionRef.current === session) sessionRef.current = null
       writeLevel(0)
@@ -485,6 +504,22 @@ export function LiveVoicePod({
     phase === 'unsupported' || phase === 'setup' || phase === 'preparing' || phase === 'connecting' || phase === 'muted'
   )
 
+  const activatePtt = () => {
+    if (pttActiveRef.current || !pttReadyRef.current) return false
+    const started = sessionRef.current?.beginPushToTalk?.()
+    if (started === false) return false
+    pttActiveRef.current = true
+    setPttActive(true)
+    return true
+  }
+
+  const releasePtt = () => {
+    if (!pttActiveRef.current) return
+    pttActiveRef.current = false
+    setPttActive(false)
+    sessionRef.current?.endPushToTalk?.()
+  }
+
   // Spacebar Push-to-Talk shortcut when inputMode is 'ptt' and focus is outside editable or interactive controls.
   useEffect(() => {
     if (inputMode !== 'ptt' || typeof window === 'undefined' || typeof window.addEventListener !== 'function') return undefined
@@ -492,23 +527,15 @@ export function LiveVoicePod({
       if (event.code !== 'Space' || event.repeat || event.metaKey || event.ctrlKey || event.altKey) return
       if (!pttReadyRef.current) return
       if (isInteractiveOrEditableTarget(event.target)) return
-      const started = sessionRef.current?.beginPushToTalk?.()
-      if (started === false) return
+      if (!activatePtt()) return
       event.preventDefault()
-      setPttActive(true)
     }
     const onKeyUp = (event) => {
       if (event.code !== 'Space') return
-      setPttActive((was) => {
-        if (was) sessionRef.current?.endPushToTalk?.()
-        return false
-      })
+      releasePtt()
     }
     const onBlur = () => {
-      setPttActive((was) => {
-        if (was) sessionRef.current?.endPushToTalk?.()
-        return false
-      })
+      releasePtt()
     }
     window.addEventListener('keydown', onKeyDown)
     window.addEventListener('keyup', onKeyUp)
@@ -555,10 +582,11 @@ export function LiveVoicePod({
     }
     timer = setTimeout(tick, 800)
     return () => { stopped = true; clearTimeout(timer) }
-  }, [phase, engine, actions, allowDeepseekAsr])
+  }, [phase, engine, actions, allowDeepseekAsr, preferredAsrEngine])
 
   const close = (event) => {
     event?.stopPropagation?.()
+    pttActiveRef.current = false
     sessionRef.current?.stop()
     actions?.closeVoice?.()
   }
@@ -571,6 +599,7 @@ export function LiveVoicePod({
       sessionRef.current?.unmute()
     } else {
       userMutedRef.current = true
+      pttActiveRef.current = false
       setPttActive(false)
       sessionRef.current?.mute()
     }
@@ -579,15 +608,13 @@ export function LiveVoicePod({
   const startPtt = (event) => {
     event.stopPropagation()
     if (blocked || muted) return
-    if (sessionRef.current?.beginPushToTalk?.() === false) return
-    setPttActive(true)
+    if (!activatePtt()) return
+    try { event.currentTarget?.setPointerCapture?.(event.pointerId) } catch {}
   }
 
   const endPtt = (event) => {
     event.stopPropagation()
-    if (!pttActive) return
-    setPttActive(false)
-    sessionRef.current?.endPushToTalk?.()
+    releasePtt()
   }
 
   const toggleAttach = (event) => {

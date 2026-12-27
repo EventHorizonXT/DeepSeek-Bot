@@ -8,7 +8,7 @@ DS Bot previously exposed four separate voice touchpoints (composer dictation, m
 2. **Realtime voice (OpenAI + Gemini) half-wired**:
    - Gemini Live was completely disabled on Desktop because Desktop CSP restricts `connect-src` to `'self' blob:`.
    - OpenAI Realtime still targeted legacy Beta endpoints (`/v1/realtime/sessions`, `gpt-4o-realtime-preview`) and had no WebSocket fallback when corporate/NAT/proxy environments blocked WebRTC ICE.
-   - The Realtime ↔ Main Bot loop was one-way: Realtime could dispatch `send_to_bot`, but main Bot replies, pending questions, and abort control (`stop_current_work`) did not feed back cleanly.
+   - The Realtime ↔ Main Bot loop was one-way: Realtime could dispatch `dispatch_work`, but main Bot replies, pending questions, and abort control (`stop_current_work`) did not feed back cleanly.
 3. **Read-aloud, dictation, and UX defects**:
    - Chromium/Electron `speechSynthesis` silently stalls after ~15 seconds without keepalive/watchdog recovery, and lacked system voice picking & playback rate.
    - Users with an OpenAI API key could not use official OpenAI TTS (`/v1/audio/speech`) or OpenAI ASR (`/v1/audio/transcriptions`).
@@ -29,7 +29,7 @@ Desktop / Web Renderer
       ├── Standard Cascade (VAD or Push-to-Talk, Local/DeepSeek/OpenAI ASR, System/DeepSeek/OpenAI TTS)
       ├── OpenAI Live (GA client_secrets + /v1/realtime/calls WebRTC, auto-fallback to Host WS relay)
       ├── Gemini Live (Desktop + Web via authenticated Host WS relay)
-      └── Closed Bot Feedback Loop (send_to_bot, read_work_status, stop_current_work, watchStream replies, approvals & questions)
+      └── Closed Bot Feedback Loop (dispatch_work, steer_current_work, read_work_status, stop_current_work, watchStream replies, approvals & questions)
 
 Host (`ds-bot/src/host/live-realtime.js` + `channel.js`)
 ├── Static same-origin AudioWorklet route: `GET /api/bot/live-pcm-worklet.js`

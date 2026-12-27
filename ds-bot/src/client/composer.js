@@ -4,7 +4,7 @@ import { ChatsIcon, CheckIcon, ClockIcon, CloseIcon, GoalIcon, MicIcon, Papercli
 import { canSetGoal } from './goal-model.js'
 import { BotMark } from './mark.js'
 import { stepMenuFocus, useLinger, useViewport, viewBottom } from './motion.js'
-import { t } from './i18n.js'
+import { hostText, t } from './i18n.js'
 import { insertComposerNewline, sendsOnEnter } from './enter-key.js'
 import { syncHostAncestors } from './chat-room.js'
 import { emptyAccelQueueKey, enterSteers, steerable } from './enter-steer.js'
@@ -302,7 +302,13 @@ export function ComposerVoice({ sessionId, inputActions, actions, useUi, useRost
       .catch((error) => {
         if (ctl.signal.aborted || !mounted.current) return
         const kind = error?.kind
-        actions.notice?.(kind === 'too-long' ? t('That was too long to recognize') : t("Couldn't reach the speech service"), { tone: 'warn' })
+        const detail = typeof error?.message === 'string' && error.message.trim() !== '' ? error.message.trim() : ''
+        const message = kind === 'too-long'
+          ? t('That was too long to recognize')
+          : ((error?.code === 'bot/unavailable' || error?.code === 'bot/refused' || (mode === 'openai' && detail !== '')) && detail !== ''
+              ? hostText(detail)
+              : t("Couldn't reach the speech service"))
+        actions.notice?.(message, { tone: 'warn' })
       })
       .finally(() => {
         if (hostAbort.current === ctl) hostAbort.current = undefined
@@ -336,8 +342,28 @@ export function ComposerVoice({ sessionId, inputActions, actions, useUi, useRost
     if (asrEngine === 'openai' && typeof actions.transcribeVoice === 'function') {
       const gen = ++hostGen.current
       setHostBusy(true)
-      void openCapture()
+      const precheck = typeof actions.voiceStatus === 'function'
+        ? Promise.resolve(actions.voiceStatus()).catch(() => null)
+        : Promise.resolve(null)
+      void precheck
+        .then((st) => {
+          if (!mounted.current || hostGen.current !== gen) return null
+          if (st?.asr?.openai && st.asr.openai.configured !== true) {
+            actions.notice?.(
+              hostText(st.asr.openai.reason || t('Needs an API key')),
+              {
+                tone: 'warn',
+                ...(typeof actions?.openSettings === 'function'
+                  ? { action: { label: t('Voice settings'), run: openVoiceSettings } }
+                  : {}),
+              },
+            )
+            return null
+          }
+          return openCapture()
+        })
         .then((cap) => {
+          if (!cap) return
           if (!mounted.current || hostGen.current !== gen) { cap.cancel(); return }
           hostMode.current = 'openai'
           hostCatalog.current = null
@@ -356,9 +382,9 @@ export function ComposerVoice({ sessionId, inputActions, actions, useUi, useRost
     }
     const speech = actions.speech?.()
     if (!speech) {
-      // No host recognizer: when the user explicitly chose Local on-device ASR,
-      // never silently route audio to cloud browser SpeechRecognition.
-      if (preferredAsrEngine !== 'local' && browserDictationUsable()) {
+      // Only fall back to the browser's cloud SpeechRecognition in Auto mode;
+      // explicit Local or DeepSeek selections stay strictly on their chosen provider.
+      if (preferredAsrEngine === 'auto' && browserDictationUsable()) {
         dictation.start()
         return
       }
@@ -371,9 +397,8 @@ export function ComposerVoice({ sessionId, inputActions, actions, useUi, useRost
       .then(async ({ catalog, usable }) => {
         if (!mounted.current || hostGen.current !== gen) return
         if (!usable) {
-          // The selected provider is not prepared: when the user explicitly chose
-          // Local on-device ASR, keep audio strictly local and point to setup.
-          if (preferredAsrEngine !== 'local' && browserDictationUsable()) {
+          // Only fall back to browser recognition when Auto is selected.
+          if (preferredAsrEngine === 'auto' && browserDictationUsable()) {
             dictation.start()
             return
           }

@@ -27,15 +27,18 @@ export function selectedSpeechProvider(catalog, options = undefined) {
   const isAuto = catalog?.selection?.mode === 'auto'
   const explicitAuto = options?.preferredEngine === 'auto'
   const candidates = providers.filter(allowed)
+  if (explicitAuto) {
+    // DS Bot explicit Auto mode chooses the best usable recognizer for DS Bot
+    // (local-first when ready, otherwise any ready allowed cloud recognizer)
+    // without requiring mutations to the shared host speech controller.
+    const readyLocal = candidates.find(item => item.id.trim() !== 'deepseek-asr' && isUsable(item))
+    if (readyLocal) return readyLocal
+    const readyAny = candidates.find(isUsable)
+    if (readyAny) return readyAny
+  }
   if (rawId !== '') {
     const exact = providers.find(item => item?.id === rawId)
-    if (exact !== undefined && allowed(exact)) {
-      // In explicit DS Bot Auto mode, don't stay stuck on an unready pinned provider
-      // if another allowed recognizer is already ready to use.
-      if (!explicitAuto || isUsable(exact)) return exact
-      const readyFallback = candidates.find(isUsable)
-      return readyFallback ?? exact
-    }
+    if (exact !== undefined && allowed(exact)) return exact
     if (!isAuto && !explicitAuto && preferredEngine !== 'local') return undefined
   }
   return candidates.find(isUsable) ?? candidates[0]

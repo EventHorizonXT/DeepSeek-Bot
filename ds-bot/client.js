@@ -54110,13 +54110,15 @@ function selectedSpeechProvider(catalog, options = void 0) {
   const isAuto = catalog?.selection?.mode === "auto";
   const explicitAuto = options?.preferredEngine === "auto";
   const candidates = providers.filter(allowed2);
+  if (explicitAuto) {
+    const readyLocal = candidates.find((item) => item.id.trim() !== "deepseek-asr" && isUsable(item));
+    if (readyLocal) return readyLocal;
+    const readyAny = candidates.find(isUsable);
+    if (readyAny) return readyAny;
+  }
   if (rawId !== "") {
     const exact = providers.find((item) => item?.id === rawId);
-    if (exact !== void 0 && allowed2(exact)) {
-      if (!explicitAuto || isUsable(exact)) return exact;
-      const readyFallback = candidates.find(isUsable);
-      return readyFallback ?? exact;
-    }
+    if (exact !== void 0 && allowed2(exact)) return exact;
     if (!isAuto && !explicitAuto && preferredEngine !== "local") return void 0;
   }
   return candidates.find(isUsable) ?? candidates[0];
@@ -110564,6 +110566,56 @@ function resamplePcm(samples, inputRate, targetRate = TARGET_RATE) {
   }
   return out;
 }
+function createPcmResampler(targetRate = TARGET_RATE) {
+  const outRate = Number.isFinite(targetRate) && targetRate > 0 ? targetRate : TARGET_RATE;
+  let lastRate = 0;
+  let phase = 0;
+  let prevSample = 0;
+  let hasPrev = false;
+  return {
+    push(samples, inputRate) {
+      if (!(samples instanceof Float32Array) || samples.length === 0) return new Float32Array(0);
+      if (!Number.isFinite(inputRate) || inputRate <= 0 || inputRate === outRate) {
+        lastRate = inputRate;
+        phase = 0;
+        prevSample = samples[samples.length - 1];
+        hasPrev = true;
+        return samples.slice();
+      }
+      if (lastRate !== inputRate) {
+        lastRate = inputRate;
+        phase = 0;
+        hasPrev = false;
+      }
+      const ratio = inputRate / outRate;
+      const len2 = samples.length;
+      const out = [];
+      let pos = phase;
+      while (pos < len2) {
+        const lo = Math.floor(pos);
+        const frac = pos - lo;
+        if (lo < 0) {
+          const s0 = hasPrev ? prevSample : samples[0];
+          out.push(s0 * (1 - frac) + samples[0] * frac);
+        } else if (lo + 1 < len2) {
+          out.push(samples[lo] * (1 - frac) + samples[lo + 1] * frac);
+        } else {
+          break;
+        }
+        pos += ratio;
+      }
+      phase = pos - len2;
+      prevSample = samples[len2 - 1];
+      hasPrev = true;
+      return Float32Array.from(out);
+    },
+    reset() {
+      phase = 0;
+      prevSample = 0;
+      hasPrev = false;
+    }
+  };
+}
 function downsampleTo16k(samples, inputRate) {
   return resamplePcm(samples, inputRate, TARGET_RATE);
 }
@@ -110756,6 +110808,8 @@ async function openLiveAudioCapture({
   let utteranceSamples = 0;
   const maxUtteranceSamples = Math.max(TARGET_RATE, Math.round(maxUtteranceSeconds * TARGET_RATE));
   const streamRate = Number.isFinite(pcmSampleRate) && pcmSampleRate > 0 ? pcmSampleRate : TARGET_RATE;
+  const resampler16k = createPcmResampler(TARGET_RATE);
+  const resamplerStream = streamRate === TARGET_RATE ? null : createPcmResampler(streamRate);
   const PCM_CHUNK_SAMPLES = Math.max(320, Math.round(streamRate * 0.06));
   let pcmPending = [];
   let pcmPendingSamples = 0;
@@ -110787,9 +110841,9 @@ async function openLiveAudioCapture({
     for (let i = 0; i < raw.length; i += 1) sum += raw[i] * raw[i];
     const rms = Math.sqrt(sum / raw.length);
     currentLevel = Math.min(1, rms * 4);
-    const pcm16k = downsampleTo16k(raw, sampleRate);
+    const pcm16k = resampler16k.push(raw, sampleRate);
     if (typeof onPcm16 === "function") {
-      const pcmOut = streamRate === TARGET_RATE ? pcm16k : resamplePcm(raw, sampleRate, streamRate);
+      const pcmOut = resamplerStream ? resamplerStream.push(raw, sampleRate) : pcm16k;
       if (pcmOut.length > 0) {
         pcmPending.push(pcmOut);
         pcmPendingSamples += pcmOut.length;
@@ -110920,6 +110974,8 @@ async function openLiveAudioCapture({
         utteranceSamples = 0;
         pcmPending = [];
         pcmPendingSamples = 0;
+        resampler16k.reset();
+        resamplerStream?.reset();
         preRoll.clear();
       }
     },
@@ -111596,10 +111652,16 @@ function VoiceSettingsPage({ roster, actions, run: run2, Section: Section2, Row:
       if (!alive.current || ownGen !== micTestGenRef.current) return;
       setMicTesting(false);
       micMeterRef.current?.style?.setProperty("--bt-level", "0");
-      const name = String(error?.name ?? "");
-      if (error?.kind === "blocked" || name === "NotAllowedError" || name === "SecurityError") setMicError(t("Microphone access is blocked"));
-      else if (name === "NotFoundError") setMicError(t("No microphone found"));
-      else setMicError(hostText(error?.message ?? t("Could not access microphone")));
+      const causeName = String(error?.cause?.name ?? error?.name ?? "");
+      if (error?.kind === "blocked" || causeName === "NotAllowedError" || causeName === "SecurityError") {
+        setMicError(t("Microphone access is blocked"));
+      } else if (causeName === "NotFoundError" || causeName === "DevicesNotFoundError") {
+        setMicError(t("No microphone found"));
+      } else if (error?.kind === "failed" || error?.kind === "unavailable" || !error?.message) {
+        setMicError(t("Could not access microphone"));
+      } else {
+        setMicError(hostText(error.message));
+      }
       refreshMicPermission();
     });
   };
@@ -111656,10 +111718,6 @@ function VoiceSettingsPage({ roster, actions, run: run2, Section: Section2, Row:
       const langs = Array.isArray(provider?.languages) ? provider.languages : [];
       return langs.length === 0 || langs.includes("auto") ? "auto" : String(langs[0]);
     };
-    const isProviderReady = (provider) => {
-      const phase = provider?.preparation?.phase;
-      return phase === void 0 || phase === "ready" || phase === "standby" || phase === "waking";
-    };
     try {
       if (engine === "local") {
         const local = (catalog?.providers ?? []).find((p) => p?.id && p.id !== "deepseek-asr");
@@ -111679,14 +111737,6 @@ function VoiceSettingsPage({ roster, actions, run: run2, Section: Section2, Row:
         await Promise.all([refreshCatalog(true, "deepseek"), refreshVoiceStatus()]);
       } else if (engine === "auto") {
         const allowDs = roster?.prefs?.deepseekServices?.asr !== false;
-        const providers = Array.isArray(catalog?.providers) ? catalog.providers : [];
-        const local = providers.find((p) => p?.id && p.id !== "deepseek-asr");
-        const ds = allowDs ? providers.find((p) => p?.id === "deepseek-asr") : void 0;
-        const preferred = local && isProviderReady(local) ? local : ds && isProviderReady(ds) ? ds : local ?? ds;
-        if (speech && preferred && preferred.id !== catalog?.selection?.providerId && typeof speech.configure === "function") {
-          const result = await Promise.resolve(speech.configure({ providerId: preferred.id, language: languageFor(preferred) }));
-          if (result?.ok === false) throw new Error(result?.error?.message ?? t("Could not save. Try again."));
-        }
         await Promise.all([refreshCatalog(allowDs, "auto"), refreshVoiceStatus()]);
       }
     } catch (failure) {
@@ -122121,6 +122171,7 @@ function createRealtimeLiveSession({
   let phase = "idle";
   let muted = false;
   let pttHolding = false;
+  let pttTurnPending = false;
   let suspendedByReadAloud = false;
   let startGen = 0;
   let pc = null;
@@ -122173,6 +122224,7 @@ function createRealtimeLiveSession({
   const teardownTransport = () => {
     connected = false;
     pttHolding = false;
+    pttTurnPending = false;
     if (geminiSetupTimer !== null) {
       clearTimeout(geminiSetupTimer);
       geminiSetupTimer = null;
@@ -122341,6 +122393,7 @@ function createRealtimeLiveSession({
       if (!muted && !suspendedByReadAloud) emitPhase("hearing");
     } else if (msg.type === "response.created") {
       openAiResponseActive = true;
+      pttTurnPending = false;
       openAiOutputSilenced = false;
     } else if (msg.type === "conversation.item.input_audio_transcription.completed" && msg.transcript) {
       const text = String(msg.transcript).trim();
@@ -122362,13 +122415,13 @@ function createRealtimeLiveSession({
       openAiResponseActive = false;
       openAiOutputSilenced = false;
       openAiDeltaBuf = "";
-      if (pendingOpenAiWorkPrompt && active && !muted && !suspendedByReadAloud && connected) {
+      if (pendingOpenAiWorkPrompt && !pttHolding && !pttTurnPending && active && !muted && !suspendedByReadAloud && connected) {
         const nextPrompt = pendingOpenAiWorkPrompt;
         pendingOpenAiWorkPrompt = "";
         sendOpenAiWorkPrompt(nextPrompt);
         return;
       }
-      if (activeSources.size === 0 && (phase === "speaking" || phase === "thinking")) {
+      if (!pttHolding && !pttTurnPending && activeSources.size === 0 && (phase === "speaking" || phase === "thinking")) {
         emitPhase(muted ? "muted" : "listening");
       }
     } else if (msg.type === "response.function_call_arguments.done") {
@@ -122391,11 +122444,31 @@ function createRealtimeLiveSession({
         }
       });
     } else if (msg.type === "error") {
+      pttTurnPending = false;
       onNote?.(msg.error?.message || "Realtime connection error");
+      if (!openAiResponseActive && activeSources.size === 0 && phase === "thinking") {
+        emitPhase(muted ? "muted" : "listening");
+      }
     }
   };
   const startOpenAiWebSocket = async (ownStart) => {
     const voice = getPrefs?.()?.voice?.openaiRealtimeVoice || "verse";
+    const opened = await openLiveAudioCapture({
+      preRollMs: 0,
+      pcmSampleRate: 24e3,
+      onPcm16: (pcmBytes) => {
+        if (!active || !connected || muted || suspendedByReadAloud || !ws || ws.readyState !== 1) return;
+        if (isPtt() && !pttHolding) return;
+        safeSend(ws, { type: "input_audio_buffer.append", audio: base64Of(pcmBytes) });
+      }
+    });
+    if (!active || ownStart !== startGen) {
+      opened.close();
+      return;
+    }
+    capture = opened;
+    if (muted || suspendedByReadAloud || isPtt()) capture.setMuted(true);
+    startLevelMeter();
     const ctl = new AbortController();
     sessionCtl = ctl;
     let tokenInfo;
@@ -122413,22 +122486,6 @@ function createRealtimeLiveSession({
     if (!tokenInfo?.relayPath || !tokenInfo?.ticket) {
       throw new Error("OpenAI Realtime WebSocket relay is unavailable");
     }
-    const opened = await openLiveAudioCapture({
-      preRollMs: 0,
-      pcmSampleRate: 24e3,
-      onPcm16: (pcmBytes) => {
-        if (!active || !connected || muted || suspendedByReadAloud || !ws || ws.readyState !== 1) return;
-        if (isPtt() && !pttHolding) return;
-        safeSend(ws, { type: "input_audio_buffer.append", audio: base64Of(pcmBytes) });
-      }
-    });
-    if (!active || ownStart !== startGen) {
-      opened.close();
-      return;
-    }
-    capture = opened;
-    if (muted || suspendedByReadAloud || isPtt()) capture.setMuted(true);
-    startLevelMeter();
     const url = buildSameOriginWsUrl(tokenInfo.relayPath, tokenInfo.ticket);
     const socket = new WebSocket(url);
     ws = socket;
@@ -122620,22 +122677,7 @@ function createRealtimeLiveSession({
   };
   const startGeminiWebSocket = async (ownStart) => {
     const voice = getPrefs?.()?.voice?.geminiRealtimeVoice || "Aoede";
-    const ctl = new AbortController();
-    sessionCtl = ctl;
-    let tokenInfo;
-    try {
-      tokenInfo = await actions.createRealtimeSession({
-        provider: "gemini",
-        sessionId,
-        voice,
-        ...hasWsRelay?.() === true ? { transport: "ws" } : {}
-      }, ctl.signal);
-    } finally {
-      if (sessionCtl === ctl) sessionCtl = null;
-    }
-    if (!active || ownStart !== startGen) return;
-    const useHostRelay = tokenInfo?.transport === "ws" && Boolean(tokenInfo?.relayPath) && Boolean(tokenInfo?.ticket);
-    if (!useHostRelay && isDesktopShell2()) {
+    if (isDesktopShell2() && hasWsRelay?.() !== true) {
       throw new Error("Gemini Live WebSocket is blocked by the desktop renderer connection policy");
     }
     let setupReady = false;
@@ -122659,6 +122701,24 @@ function createRealtimeLiveSession({
     capture = opened;
     if (muted || suspendedByReadAloud || isPtt()) capture.setMuted(true);
     startLevelMeter();
+    const ctl = new AbortController();
+    sessionCtl = ctl;
+    let tokenInfo;
+    try {
+      tokenInfo = await actions.createRealtimeSession({
+        provider: "gemini",
+        sessionId,
+        voice,
+        ...hasWsRelay?.() === true ? { transport: "ws" } : {}
+      }, ctl.signal);
+    } finally {
+      if (sessionCtl === ctl) sessionCtl = null;
+    }
+    if (!active || ownStart !== startGen) return;
+    const useHostRelay = tokenInfo?.transport === "ws" && Boolean(tokenInfo?.relayPath) && Boolean(tokenInfo?.ticket);
+    if (!useHostRelay && isDesktopShell2()) {
+      throw new Error("Gemini Live WebSocket is blocked by the desktop renderer connection policy");
+    }
     const url = useHostRelay ? buildSameOriginWsUrl(tokenInfo.relayPath, tokenInfo.ticket) : `${tokenInfo.wsUrl || GEMINI_LIVE_WS}?access_token=${encodeURIComponent(tokenInfo.token)}`;
     const socket = new WebSocket(url);
     ws = socket;
@@ -122695,14 +122755,16 @@ function createRealtimeLiveSession({
           return;
         }
         const inText = msg.serverContent?.inputTranscription?.text;
-        if (typeof inText === "string" && inText.trim()) {
-          geminiInputBuf = `${geminiInputBuf}${inText}`.trim();
-          onCaption?.({ role: "user", text: geminiInputBuf });
+        if (typeof inText === "string" && inText.length > 0) {
+          geminiInputBuf += inText;
+          const cleanIn = geminiInputBuf.trim();
+          if (cleanIn) onCaption?.({ role: "user", text: cleanIn });
         }
         const outText = msg.serverContent?.outputTranscription?.text;
-        if (typeof outText === "string" && outText.trim()) {
-          geminiOutputBuf = `${geminiOutputBuf}${outText}`.trim();
-          onCaption?.({ role: "bot", text: geminiOutputBuf });
+        if (typeof outText === "string" && outText.length > 0) {
+          geminiOutputBuf += outText;
+          const cleanOut = geminiOutputBuf.trim();
+          if (cleanOut) onCaption?.({ role: "bot", text: cleanOut });
         }
         const parts = msg.serverContent?.modelTurn?.parts;
         if (Array.isArray(parts)) {
@@ -122958,6 +123020,7 @@ function createRealtimeLiveSession({
         safeSend(ws, { realtimeInput: { activityEnd: {} } });
       } else {
         openAiOutputSilenced = false;
+        pttTurnPending = true;
         sendOpenAiEvent({ type: "input_audio_buffer.commit" });
         sendOpenAiEvent({ type: "response.create" });
       }
@@ -122967,7 +123030,7 @@ function createRealtimeLiveSession({
       if (!active || muted || suspendedByReadAloud || !connected || !summary) return;
       const prompt = `[Background work update] ${summary}. Briefly report this to the user aloud.`;
       if (dc?.readyState === "open" || wsKind === "openai" && ws?.readyState === 1) {
-        if (openAiResponseActive) {
+        if (openAiResponseActive || pttHolding || pttTurnPending) {
           pendingOpenAiWorkPrompt = pendingOpenAiWorkPrompt ? `${pendingOpenAiWorkPrompt} ${summary}` : prompt;
           return;
         }
@@ -123139,6 +123202,7 @@ function LiveVoicePod({
   const userChoseEngineRef = (0, import_react129.useRef)(false);
   const latestReplyRef = (0, import_react129.useRef)("");
   const userMutedRef = (0, import_react129.useRef)(false);
+  const pttActiveRef = (0, import_react129.useRef)(false);
   (0, import_react129.useEffect)(() => {
     setInputMode(voicePrefs.liveInputMode);
   }, [voicePrefs.liveInputMode]);
@@ -123252,6 +123316,18 @@ function LiveVoicePod({
   questionCountRef.current = questionCount;
   const prevApprovalsRef = (0, import_react129.useRef)(approvalCount);
   const prevQuestionsRef = (0, import_react129.useRef)(questionCount);
+  const prevSessionIdRef = (0, import_react129.useRef)(sessionId);
+  (0, import_react129.useEffect)(() => {
+    if (prevSessionIdRef.current === sessionId) return;
+    prevSessionIdRef.current = sessionId;
+    latestReplyRef.current = "";
+    setCaptions([]);
+    setAttachWorkspace(false);
+    setNote("");
+    setSetupCatalog(null);
+    prevApprovalsRef.current = approvalCountRef.current;
+    prevQuestionsRef.current = questionCountRef.current;
+  }, [sessionId]);
   (0, import_react129.useEffect)(() => {
     if (approvalCount > prevApprovalsRef.current && sessionRef.current) {
       sessionRef.current.notifyWorkEvent(t("A tool approval is waiting for your confirmation on screen."));
@@ -123372,6 +123448,7 @@ function LiveVoicePod({
       return void 0;
     }
     let live2 = true;
+    pttActiveRef.current = false;
     setPttActive(false);
     setMicBlocked(false);
     const writeLevel = (val) => {
@@ -123426,6 +123503,7 @@ function LiveVoicePod({
     void session.start();
     return () => {
       live2 = false;
+      pttActiveRef.current = false;
       session.stop();
       if (sessionRef.current === session) sessionRef.current = null;
       writeLevel(0);
@@ -123433,29 +123511,35 @@ function LiveVoicePod({
   }, [sessionId, engine, engineResolved, inputMode, actions]);
   const pttReadyRef = (0, import_react129.useRef)(false);
   pttReadyRef.current = !(phase === "unsupported" || phase === "setup" || phase === "preparing" || phase === "connecting" || phase === "muted");
+  const activatePtt = () => {
+    if (pttActiveRef.current || !pttReadyRef.current) return false;
+    const started = sessionRef.current?.beginPushToTalk?.();
+    if (started === false) return false;
+    pttActiveRef.current = true;
+    setPttActive(true);
+    return true;
+  };
+  const releasePtt = () => {
+    if (!pttActiveRef.current) return;
+    pttActiveRef.current = false;
+    setPttActive(false);
+    sessionRef.current?.endPushToTalk?.();
+  };
   (0, import_react129.useEffect)(() => {
     if (inputMode !== "ptt" || typeof window === "undefined" || typeof window.addEventListener !== "function") return void 0;
     const onKeyDown = (event) => {
       if (event.code !== "Space" || event.repeat || event.metaKey || event.ctrlKey || event.altKey) return;
       if (!pttReadyRef.current) return;
       if (isInteractiveOrEditableTarget(event.target)) return;
-      const started = sessionRef.current?.beginPushToTalk?.();
-      if (started === false) return;
+      if (!activatePtt()) return;
       event.preventDefault();
-      setPttActive(true);
     };
     const onKeyUp = (event) => {
       if (event.code !== "Space") return;
-      setPttActive((was) => {
-        if (was) sessionRef.current?.endPushToTalk?.();
-        return false;
-      });
+      releasePtt();
     };
     const onBlur = () => {
-      setPttActive((was) => {
-        if (was) sessionRef.current?.endPushToTalk?.();
-        return false;
-      });
+      releasePtt();
     };
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("keyup", onKeyUp);
@@ -123506,9 +123590,10 @@ function LiveVoicePod({
       stopped = true;
       clearTimeout(timer3);
     };
-  }, [phase, engine, actions, allowDeepseekAsr]);
+  }, [phase, engine, actions, allowDeepseekAsr, preferredAsrEngine]);
   const close = (event) => {
     event?.stopPropagation?.();
+    pttActiveRef.current = false;
     sessionRef.current?.stop();
     actions?.closeVoice?.();
   };
@@ -123520,6 +123605,7 @@ function LiveVoicePod({
       sessionRef.current?.unmute();
     } else {
       userMutedRef.current = true;
+      pttActiveRef.current = false;
       setPttActive(false);
       sessionRef.current?.mute();
     }
@@ -123527,14 +123613,15 @@ function LiveVoicePod({
   const startPtt = (event) => {
     event.stopPropagation();
     if (blocked || muted) return;
-    if (sessionRef.current?.beginPushToTalk?.() === false) return;
-    setPttActive(true);
+    if (!activatePtt()) return;
+    try {
+      event.currentTarget?.setPointerCapture?.(event.pointerId);
+    } catch {
+    }
   };
   const endPtt = (event) => {
     event.stopPropagation();
-    if (!pttActive) return;
-    setPttActive(false);
-    sessionRef.current?.endPushToTalk?.();
+    releasePtt();
   };
   const toggleAttach = (event) => {
     event.stopPropagation();
@@ -124769,7 +124856,9 @@ function ComposerVoice({ sessionId, inputActions, actions, useUi, useRoster, voi
     }).catch((error) => {
       if (ctl.signal.aborted || !mounted2.current) return;
       const kind = error?.kind;
-      actions.notice?.(kind === "too-long" ? t("That was too long to recognize") : t("Couldn't reach the speech service"), { tone: "warn" });
+      const detail = typeof error?.message === "string" && error.message.trim() !== "" ? error.message.trim() : "";
+      const message = kind === "too-long" ? t("That was too long to recognize") : (error?.code === "bot/unavailable" || error?.code === "bot/refused" || mode === "openai" && detail !== "") && detail !== "" ? hostText(detail) : t("Couldn't reach the speech service");
+      actions.notice?.(message, { tone: "warn" });
     }).finally(() => {
       if (hostAbort.current === ctl) hostAbort.current = void 0;
       if (mounted2.current) setHostBusy(false);
@@ -124806,7 +124895,22 @@ function ComposerVoice({ sessionId, inputActions, actions, useUi, useRoster, voi
     if (asrEngine === "openai" && typeof actions.transcribeVoice === "function") {
       const gen2 = ++hostGen.current;
       setHostBusy(true);
-      void openCapture().then((cap) => {
+      const precheck = typeof actions.voiceStatus === "function" ? Promise.resolve(actions.voiceStatus()).catch(() => null) : Promise.resolve(null);
+      void precheck.then((st2) => {
+        if (!mounted2.current || hostGen.current !== gen2) return null;
+        if (st2?.asr?.openai && st2.asr.openai.configured !== true) {
+          actions.notice?.(
+            hostText(st2.asr.openai.reason || t("Needs an API key")),
+            {
+              tone: "warn",
+              ...typeof actions?.openSettings === "function" ? { action: { label: t("Voice settings"), run: openVoiceSettings } } : {}
+            }
+          );
+          return null;
+        }
+        return openCapture();
+      }).then((cap) => {
+        if (!cap) return;
         if (!mounted2.current || hostGen.current !== gen2) {
           cap.cancel();
           return;
@@ -124830,7 +124934,7 @@ function ComposerVoice({ sessionId, inputActions, actions, useUi, useRoster, voi
     }
     const speech = actions.speech?.();
     if (!speech) {
-      if (preferredAsrEngine !== "local" && browserDictationUsable()) {
+      if (preferredAsrEngine === "auto" && browserDictationUsable()) {
         dictation.start();
         return;
       }
@@ -124842,7 +124946,7 @@ function ComposerVoice({ sessionId, inputActions, actions, useUi, useRoster, voi
     void speechCatalog(speech, { allowDeepseekAsr, preferredEngine: preferredAsrEngine }).then(async ({ catalog, usable }) => {
       if (!mounted2.current || hostGen.current !== gen) return;
       if (!usable) {
-        if (preferredAsrEngine !== "local" && browserDictationUsable()) {
+        if (preferredAsrEngine === "auto" && browserDictationUsable()) {
           dictation.start();
           return;
         }

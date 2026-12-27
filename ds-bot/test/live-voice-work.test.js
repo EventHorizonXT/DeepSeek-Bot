@@ -12,6 +12,7 @@ import {
 } from '../src/client/speech-playback.js'
 import {
   createAdaptiveVad,
+  createPcmResampler,
   createPcmRingBuffer,
   decodePcm16ToFloat32,
   downsampleTo16k,
@@ -3928,4 +3929,258 @@ test('R2 regressions: Cascade OpenAI ASR precheck, continuous browser PTT accumu
     globalThis.requestAnimationFrame = prevRaf
     globalThis.cancelAnimationFrame = prevCaf
   }
+})
+
+test('R3 regressions: WS relay keeps persistent error/close listeners across post-open & aborted dials, OpenAI PTT error & work-queue deferral, mic-before-ticket, Gemini spaces, and phase-continuous resampling', async () => {
+  const { createServer } = await import('node:http')
+  const { EventEmitter } = await import('node:events')
+  const { WebSocket } = await import('ws')
+
+  // 1. Host WS relay: (a) terminating a connecting upstream on client abort emits async 'error'
+  //    without crashing the host; (b) upstream error/close firing synchronously right after 'open'
+  //    rejects client upgrade with HTTP 502 instead of upgrading onto a dead upstream.
+  let upstreamBehavior = 'abort-async-error'
+  let lastUpstream = null
+  class EdgeCaseUpstreamWs extends EventEmitter {
+    constructor() {
+      super()
+      this.readyState = 0
+      lastUpstream = this
+      if (upstreamBehavior === 'post-open-crash') {
+        queueMicrotask(() => {
+          this.readyState = 1
+          this.emit('open')
+          // Immediately error & close in the same turn before handleUpgrade microtask resumes.
+          this.readyState = 3
+          this.emit('error', new Error('coalesced close frame protocol error'))
+          this.emit('close', 1002, Buffer.from('protocol error'))
+        })
+      }
+    }
+    send() {}
+    close(code = 1000) {
+      if (this.readyState === 3) return
+      this.readyState = 3
+      this.emit('close', code, Buffer.from(''))
+    }
+    terminate() {
+      if (this.readyState === 3) return
+      this.readyState = 3
+      // Mimic ws emitting async handshake-abort error on next tick after terminate().
+      queueMicrotask(() => {
+        this.emit('error', new Error('WebSocket was closed before the connection was established'))
+        this.emit('close', 1006, Buffer.from(''))
+      })
+    }
+  }
+
+  const rt = {
+    ctx: {
+      connection: { admit: () => ({ peer: { principal: { kind: 'owner' } } }) },
+      webServer: { registerUpgrade: () => () => {} },
+      get: () => undefined,
+    },
+  }
+  const relay = createLiveRealtimeWsRelay(rt, { loadWsImpl: async () => EdgeCaseUpstreamWs })
+  const server = createServer()
+  server.on('upgrade', (req, socket, head) => { void relay.handleUpgrade(req, socket, head) })
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  const port = server.address().port
+
+  try {
+    // (a) Browser aborts while upstream dial is pending -> async error from terminate() is caught safely.
+    upstreamBehavior = 'abort-async-error'
+    const { ticket: t1 } = relay.mintTicket({ provider: 'openai', model: 'gpt-realtime', secret: 'sk-1' })
+    const fakeSock = new EventEmitter()
+    fakeSock.destroyed = false
+    fakeSock.write = () => {}
+    fakeSock.destroy = () => { fakeSock.destroyed = true; fakeSock.emit('close') }
+    const p1 = relay.handleUpgrade({
+      url: `${LIVE_REALTIME_WS_ROUTE}?ticket=${encodeURIComponent(t1)}`,
+      headers: { host: `127.0.0.1:${port}`, origin: `http://127.0.0.1:${port}` },
+    }, fakeSock, Buffer.alloc(0))
+    await tick()
+    assert.ok(lastUpstream, 'upstream dial started')
+    fakeSock.destroy()
+    await p1
+    await tick()
+
+    // (b) Upstream fires error+close immediately after 'open' -> client gets HTTP 502 cleanly (no crash, no zombie 101).
+    upstreamBehavior = 'post-open-crash'
+    const { ticket: t2 } = relay.mintTicket({ provider: 'openai', model: 'gpt-realtime', secret: 'sk-2' })
+    const status502 = await new Promise((resolve) => {
+      const ws = new WebSocket(`ws://127.0.0.1:${port}${LIVE_REALTIME_WS_ROUTE}?ticket=${encodeURIComponent(t2)}`, {
+        headers: { Origin: `http://127.0.0.1:${port}` },
+      })
+      ws.on('unexpected-response', (_req, res) => resolve(res.statusCode))
+      ws.on('error', () => {})
+    })
+    assert.equal(status502, 502)
+  } finally {
+    relay.dispose()
+    await new Promise(resolve => server.close(resolve))
+  }
+
+  // 2. OpenAI Realtime: getUserMedia happens BEFORE ticket minting; PTT error exits 'thinking';
+  //    queued work announcement waits until user's PTT turn completes; Gemini preserves spaces.
+  const prevNavDesc = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  const prevWin = globalThis.window
+  const prevAudioCtx = globalThis.AudioContext
+  const prevWs = globalThis.WebSocket
+  const prevRaf = globalThis.requestAnimationFrame
+  const prevCaf = globalThis.cancelAnimationFrame
+  const order = []
+  const wsInstances = []
+  const fakeTrack = { enabled: true, stop() {} }
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: {
+      mediaDevices: {
+        getUserMedia: async () => {
+          order.push('getUserMedia')
+          return { getTracks: () => [fakeTrack], getAudioTracks: () => [fakeTrack] }
+        },
+      },
+    },
+  })
+  globalThis.AudioContext = class FakeAudioCtx {
+    constructor() { this.sampleRate = 24000; this.currentTime = 0; this.destination = {} }
+    createMediaStreamSource() { return { connect() {}, disconnect() {} } }
+    createGain() { return { gain: { value: 0 }, connect() {}, disconnect() {} } }
+    createScriptProcessor() { return { connect() {}, disconnect() {}, onaudioprocess: null } }
+    createBuffer(_ch, len) { return { copyToChannel() {}, duration: len / 24000 } }
+    createBufferSource() { return { connect() {}, start() {}, stop() {}, onended: null } }
+    close() { return Promise.resolve() }
+  }
+  globalThis.WebSocket = class FakeWs {
+    constructor(url) {
+      this.url = url
+      this.readyState = 0
+      this.sent = []
+      wsInstances.push(this)
+      queueMicrotask(() => { this.readyState = 1; this.onopen?.() })
+    }
+    send(payload) { this.sent.push(JSON.parse(payload)) }
+    close() { this.readyState = 3; this.onclose?.() }
+  }
+  globalThis.WebSocket.OPEN = 1
+  globalThis.requestAnimationFrame = () => 1
+  globalThis.cancelAnimationFrame = () => {}
+  globalThis.window = { location: { protocol: 'http:', host: '127.0.0.1:4123', origin: 'http://127.0.0.1:4123' } }
+
+  try {
+    const phases = []
+    const session = createRealtimeLiveSession({
+      provider: 'openai',
+      sessionId: 'b1',
+      getTransport: () => 'ws',
+      getInputMode: () => 'ptt',
+      hasWsRelay: () => true,
+      onState: p => phases.push(p),
+      actions: {
+        createRealtimeSession: async () => {
+          order.push('createRealtimeSession')
+          return {
+            provider: 'openai',
+            transport: 'ws',
+            protocol: 'ga',
+            relayPath: LIVE_REALTIME_WS_ROUTE,
+            ticket: 'tkt-order',
+            model: 'gpt-realtime',
+            instructions: 'Hi',
+          }
+        },
+      },
+    })
+    await session.start()
+    assert.deepEqual(order, ['getUserMedia', 'createRealtimeSession'], 'mic must be acquired before minting 30s WS relay ticket')
+
+    const ws = wsInstances[0]
+    // Short PTT tap error must exit stuck 'thinking' phase back to 'listening'.
+    session.beginPushToTalk()
+    session.endPushToTalk()
+    assert.equal(phases.at(-1), 'thinking')
+    ws.onmessage({ data: JSON.stringify({ type: 'error', error: { code: 'input_audio_buffer_commit_empty', message: 'Buffer too small' } }) })
+    await tick()
+    assert.equal(phases.at(-1), 'listening', 'OpenAI error must recover out of thinking')
+
+    // Queued work announcement must NOT interrupt an active PTT hold or pending PTT turn.
+    ws.onmessage({ data: JSON.stringify({ type: 'response.created' }) })
+    await tick()
+    session.notifyWorkEvent('Build succeeded')
+    session.beginPushToTalk()
+    const sentBeforeCancel = ws.sent.length
+    ws.onmessage({ data: JSON.stringify({ type: 'response.cancelled' }) })
+    await tick()
+    assert.equal(
+      ws.sent.slice(sentBeforeCancel).some(m => m.type === 'conversation.item.create'),
+      false,
+      'work announcement must not drain while user holds PTT',
+    )
+    session.endPushToTalk()
+    // User's PTT response starts and finishes -> NOW queued work announcement drains cleanly.
+    ws.onmessage({ data: JSON.stringify({ type: 'response.created' }) })
+    await tick()
+    ws.onmessage({ data: JSON.stringify({ type: 'response.done' }) })
+    await tick()
+    assert.ok(
+      ws.sent.some(m => m.type === 'conversation.item.create' && m.item?.content?.[0]?.text?.includes('Build succeeded')),
+      'queued work announcement drains after user PTT response completes',
+    )
+    session.stop()
+
+    // Gemini Live captions preserve inter-word spaces across incremental chunks.
+    const captions = []
+    const gem = createRealtimeLiveSession({
+      provider: 'gemini',
+      sessionId: 'b1',
+      hasWsRelay: () => true,
+      onCaption: c => captions.push(c),
+      actions: {
+        createRealtimeSession: async () => ({
+          provider: 'gemini',
+          transport: 'ws',
+          relayPath: LIVE_REALTIME_WS_ROUTE,
+          ticket: 'tkt-gem-spaces',
+          model: 'gemini-2.5-flash-native-audio-preview-12-2025',
+          instructions: 'Hi',
+        }),
+      },
+    })
+    await gem.start()
+    const gws = wsInstances[1]
+    gws.onmessage({ data: JSON.stringify({ setupComplete: {} }) })
+    gws.onmessage({ data: JSON.stringify({ serverContent: { outputTranscription: { text: 'Hello ' } } }) })
+    gws.onmessage({ data: JSON.stringify({ serverContent: { outputTranscription: { text: 'world' } } }) })
+    await tick()
+    assert.equal(captions.at(-1)?.text, 'Hello world')
+    gem.stop()
+  } finally {
+    if (prevNavDesc) Object.defineProperty(globalThis, 'navigator', prevNavDesc)
+    globalThis.window = prevWin
+    globalThis.AudioContext = prevAudioCtx
+    globalThis.WebSocket = prevWs
+    globalThis.requestAnimationFrame = prevRaf
+    globalThis.cancelAnimationFrame = prevCaf
+  }
+
+  // 3. Stateful createPcmResampler preserves exact rate without drift across 128-sample AudioWorklet quanta.
+  const resampler = createPcmResampler(16000)
+  let totalOut = 0
+  for (let q = 0; q < 375; q += 1) {
+    const block = new Float32Array(128)
+    for (let i = 0; i < 128; i += 1) block[i] = Math.sin(((q * 128 + i) / 48000) * 2 * Math.PI * 440)
+    totalOut += resampler.push(block, 48000).length
+  }
+  assert.ok(Math.abs(totalOut - 16000) <= 2, `expected ~16000 resampled samples without drift, got ${totalOut}`)
+
+  // 4. Explicit Auto ASR prefers ready local recognizer without mutating host speech selection.
+  const bothReadyCatalog = {
+    selection: { mode: 'explicit', providerId: 'deepseek-asr', language: 'auto' },
+    providers: [
+      { id: 'deepseek-asr' },
+      { id: 'sensevoice-local', preparation: { phase: 'ready' } },
+    ],
+  }
+  assert.equal(selectedSpeechProvider(bothReadyCatalog, { allowDeepseekAsr: true, preferredEngine: 'auto' })?.id, 'sensevoice-local')
 })

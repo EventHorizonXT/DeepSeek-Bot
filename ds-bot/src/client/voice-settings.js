@@ -569,10 +569,16 @@ export function VoiceSettingsPage({ roster, actions, run, Section, Row, Segmente
       if (!alive.current || ownGen !== micTestGenRef.current) return
       setMicTesting(false)
       micMeterRef.current?.style?.setProperty('--bt-level', '0')
-      const name = String(error?.name ?? '')
-      if (error?.kind === 'blocked' || name === 'NotAllowedError' || name === 'SecurityError') setMicError(t('Microphone access is blocked'))
-      else if (name === 'NotFoundError') setMicError(t('No microphone found'))
-      else setMicError(hostText(error?.message ?? t('Could not access microphone')))
+      const causeName = String(error?.cause?.name ?? error?.name ?? '')
+      if (error?.kind === 'blocked' || causeName === 'NotAllowedError' || causeName === 'SecurityError') {
+        setMicError(t('Microphone access is blocked'))
+      } else if (causeName === 'NotFoundError' || causeName === 'DevicesNotFoundError') {
+        setMicError(t('No microphone found'))
+      } else if (error?.kind === 'failed' || error?.kind === 'unavailable' || !error?.message) {
+        setMicError(t('Could not access microphone'))
+      } else {
+        setMicError(hostText(error.message))
+      }
       refreshMicPermission()
     })
   }
@@ -631,10 +637,6 @@ export function VoiceSettingsPage({ roster, actions, run, Section, Row, Segmente
       const langs = Array.isArray(provider?.languages) ? provider.languages : []
       return langs.length === 0 || langs.includes('auto') ? 'auto' : String(langs[0])
     }
-    const isProviderReady = (provider) => {
-      const phase = provider?.preparation?.phase
-      return phase === undefined || phase === 'ready' || phase === 'standby' || phase === 'waking'
-    }
     try {
       if (engine === 'local') {
         const local = (catalog?.providers ?? []).find(p => p?.id && p.id !== 'deepseek-asr')
@@ -653,17 +655,9 @@ export function VoiceSettingsPage({ roster, actions, run, Section, Row, Segmente
         }
         await Promise.all([refreshCatalog(true, 'deepseek'), refreshVoiceStatus()])
       } else if (engine === 'auto') {
+        // Keep Auto scoped to DS Bot's own preference without overwriting the
+        // shared host speech controller's persistent selection.
         const allowDs = roster?.prefs?.deepseekServices?.asr !== false
-        const providers = Array.isArray(catalog?.providers) ? catalog.providers : []
-        const local = providers.find(p => p?.id && p.id !== 'deepseek-asr')
-        const ds = allowDs ? providers.find(p => p?.id === 'deepseek-asr') : undefined
-        const preferred = (local && isProviderReady(local))
-          ? local
-          : ((ds && isProviderReady(ds)) ? ds : (local ?? ds))
-        if (speech && preferred && preferred.id !== catalog?.selection?.providerId && typeof speech.configure === 'function') {
-          const result = await Promise.resolve(speech.configure({ providerId: preferred.id, language: languageFor(preferred) }))
-          if (result?.ok === false) throw new Error(result?.error?.message ?? t('Could not save. Try again.'))
-        }
         await Promise.all([refreshCatalog(allowDs, 'auto'), refreshVoiceStatus()])
       }
     } catch (failure) {

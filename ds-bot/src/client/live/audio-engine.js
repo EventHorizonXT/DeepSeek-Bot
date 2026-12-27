@@ -79,6 +79,63 @@ export function resamplePcm(samples, inputRate, targetRate = TARGET_RATE) {
   return out
 }
 
+// Stateful streaming resampler that carries fractional phase and the boundary
+// sample across small AudioWorklet quanta (128 samples), eliminating sample-rate
+// drift and periodic 375 Hz phase discontinuities on 48 kHz / 44.1 kHz mics.
+export function createPcmResampler(targetRate = TARGET_RATE) {
+  const outRate = Number.isFinite(targetRate) && targetRate > 0 ? targetRate : TARGET_RATE
+  let lastRate = 0
+  let phase = 0
+  let prevSample = 0
+  let hasPrev = false
+
+  return {
+    push(samples, inputRate) {
+      if (!(samples instanceof Float32Array) || samples.length === 0) return new Float32Array(0)
+      if (!Number.isFinite(inputRate) || inputRate <= 0 || inputRate === outRate) {
+        lastRate = inputRate
+        phase = 0
+        prevSample = samples[samples.length - 1]
+        hasPrev = true
+        return samples.slice()
+      }
+      if (lastRate !== inputRate) {
+        lastRate = inputRate
+        phase = 0
+        hasPrev = false
+      }
+      const ratio = inputRate / outRate
+      const len = samples.length
+      const out = []
+      let pos = phase
+      while (pos < len) {
+        const lo = Math.floor(pos)
+        const frac = pos - lo
+        if (lo < 0) {
+          const s0 = hasPrev ? prevSample : samples[0]
+          out.push(s0 * (1 - frac) + samples[0] * frac)
+        } else if (lo + 1 < len) {
+          out.push(samples[lo] * (1 - frac) + samples[lo + 1] * frac)
+        } else {
+          // Defer interpolation across the block edge until the next quantum arrives
+          // so we carry exact phase instead of clamping to the last sample.
+          break
+        }
+        pos += ratio
+      }
+      phase = pos - len
+      prevSample = samples[len - 1]
+      hasPrev = true
+      return Float32Array.from(out)
+    },
+    reset() {
+      phase = 0
+      prevSample = 0
+      hasPrev = false
+    },
+  }
+}
+
 // Linear-interpolation resampler to 16 kHz mono Float32 for ASR and Gemini Live.
 export function downsampleTo16k(samples, inputRate) {
   return resamplePcm(samples, inputRate, TARGET_RATE)
@@ -308,6 +365,8 @@ export async function openLiveAudioCapture({
   let utteranceSamples = 0
   const maxUtteranceSamples = Math.max(TARGET_RATE, Math.round(maxUtteranceSeconds * TARGET_RATE))
   const streamRate = Number.isFinite(pcmSampleRate) && pcmSampleRate > 0 ? pcmSampleRate : TARGET_RATE
+  const resampler16k = createPcmResampler(TARGET_RATE)
+  const resamplerStream = streamRate === TARGET_RATE ? null : createPcmResampler(streamRate)
   // Coalesce PCM into ~60ms frames so Realtime WebSockets send ~17 frames/sec
   // instead of spamming 128-sample AudioWorklet quanta (~375 frames/sec).
   const PCM_CHUNK_SAMPLES = Math.max(320, Math.round(streamRate * 0.06))
@@ -344,9 +403,9 @@ export async function openLiveAudioCapture({
     const rms = Math.sqrt(sum / raw.length)
     currentLevel = Math.min(1, rms * 4)
 
-    const pcm16k = downsampleTo16k(raw, sampleRate)
+    const pcm16k = resampler16k.push(raw, sampleRate)
     if (typeof onPcm16 === 'function') {
-      const pcmOut = streamRate === TARGET_RATE ? pcm16k : resamplePcm(raw, sampleRate, streamRate)
+      const pcmOut = resamplerStream ? resamplerStream.push(raw, sampleRate) : pcm16k
       if (pcmOut.length > 0) {
         pcmPending.push(pcmOut)
         pcmPendingSamples += pcmOut.length
@@ -475,6 +534,8 @@ export async function openLiveAudioCapture({
         utteranceSamples = 0
         pcmPending = []
         pcmPendingSamples = 0
+        resampler16k.reset()
+        resamplerStream?.reset()
         preRoll.clear()
       }
     },

@@ -593,7 +593,8 @@ export function createLiveRealtimeWsRelay(rt, { loadWsImpl = loadWs, signal: hos
           else if (Array.isArray(value)) headers.set(key, value.join(', '))
         }
         const host = req.headers?.host || '127.0.0.1'
-        const probeReq = new Request(`http://${host}${req.url || LIVE_REALTIME_WS_ROUTE}`, { method: 'GET', headers })
+        const proto = serviceOf(ctx, 'webServer')?.protocol === 'https:' ? 'https:' : 'http:'
+        const probeReq = new Request(`${proto}//${host}${req.url || LIVE_REALTIME_WS_ROUTE}`, { method: 'GET', headers })
         const admission = admit(probeReq)
         if (!admission || 'rejection' in admission) {
           const code = admission?.rejection === 403 ? 403 : 401
@@ -684,6 +685,12 @@ export function createLiveRealtimeWsRelay(rt, { loadWsImpl = loadWs, signal: hos
     // cleanly as HTTP 502/504, and early PCM frames never overflow a queue.
     const earlyUpstreamFrames = []
     let clientWsRef = null
+    let upstreamClosed = false
+    let upstreamCloseCode = 1000
+    let upstreamCloseReason = ''
+    let activeCloseBoth = null
+    let settleDial = null
+
     try {
       upstreamWs = new WsCtor(upstreamUrl, {
         headers: upstreamHeaders,
@@ -695,6 +702,31 @@ export function createLiveRealtimeWsRelay(rt, { loadWsImpl = loadWs, signal: hos
       rejectUpgrade(socket, 502, 'Bad Gateway')
       return
     }
+
+    // Attach persistent error and close listeners IMMEDIATELY on construction
+    // and never remove them: ws can emit an async 'error' when terminating a
+    // connecting socket (dial timeout / browser abort) or synchronously in the
+    // microtask gap right after 'open' on coalesced handshake bytes.
+    const onUpstreamError = () => {
+      upstreamClosed = true
+      if (activeCloseBoth) {
+        activeCloseBoth(1011, 'Upstream Realtime socket error')
+      } else {
+        settleDial?.('error')
+      }
+    }
+    const onUpstreamClose = (code, reasonBuf) => {
+      upstreamClosed = true
+      upstreamCloseCode = code || 1000
+      upstreamCloseReason = Buffer.isBuffer(reasonBuf) ? reasonBuf.toString('utf8') : String(reasonBuf ?? '')
+      if (activeCloseBoth) {
+        activeCloseBoth(upstreamCloseCode, upstreamCloseReason)
+      } else {
+        settleDial?.('closed')
+      }
+    }
+    upstreamWs.on?.('error', onUpstreamError)
+    upstreamWs.on?.('close', onUpstreamClose)
 
     const onEarlyUpstreamMessage = (data, isBinary) => {
       if (clientWsRef) {
@@ -708,39 +740,34 @@ export function createLiveRealtimeWsRelay(rt, { loadWsImpl = loadWs, signal: hos
     upstreamWs.on?.('message', onEarlyUpstreamMessage)
 
     const upstreamOpenResult = await new Promise((resolve) => {
+      if (upstreamClosed) { resolve('closed'); return }
       if (upstreamWs.readyState === 1) { resolve('open'); return }
       let settled = false
       const finish = (outcome) => {
         if (settled) return
         settled = true
+        settleDial = null
         clearTimeout(dialTimer)
         upstreamWs.off?.('open', onOpen)
-        upstreamWs.off?.('error', onErr)
-        upstreamWs.off?.('close', onClose)
         socket.off?.('close', onAbort)
         socket.off?.('error', onAbort)
         resolve(outcome)
       }
+      settleDial = finish
       const onOpen = () => finish('open')
-      const onErr = () => finish('error')
-      const onClose = () => finish('closed')
       const onAbort = () => finish('aborted')
       const dialTimer = setTimeout(() => finish('timeout'), RELAY_CONNECT_TIMEOUT_MS)
       dialTimer.unref?.()
       if (typeof upstreamWs.once === 'function') {
         upstreamWs.once('open', onOpen)
-        upstreamWs.once('error', onErr)
-        upstreamWs.once('close', onClose)
       } else {
         upstreamWs.on?.('open', onOpen)
-        upstreamWs.on?.('error', onErr)
-        upstreamWs.on?.('close', onClose)
       }
       socket.once?.('close', onAbort)
       socket.once?.('error', onAbort)
     })
 
-    if (upstreamOpenResult !== 'open' || disposed || hostSignal?.aborted || socket.destroyed) {
+    if (upstreamOpenResult !== 'open' || upstreamClosed || upstreamWs.readyState !== 1 || disposed || hostSignal?.aborted || socket.destroyed) {
       releasePending()
       try { terminateSocket(upstreamWs) } catch {
         try { upstreamWs.terminate?.() } catch {}
@@ -792,6 +819,12 @@ export function createLiveRealtimeWsRelay(rt, { loadWsImpl = loadWs, signal: hos
             try { upstreamWs.close?.() } catch {}
           }
         }
+        activeCloseBoth = closeBoth
+
+        if (upstreamClosed || upstreamWs.readyState !== 1) {
+          closeBoth(upstreamCloseCode || 1011, upstreamCloseReason || 'Upstream Realtime socket closed')
+          return
+        }
 
         while (earlyUpstreamFrames.length > 0 && clientWs.readyState === 1) {
           const frame = earlyUpstreamFrames.shift()
@@ -812,13 +845,6 @@ export function createLiveRealtimeWsRelay(rt, { loadWsImpl = loadWs, signal: hos
           }
         })
 
-        upstreamWs.on?.('close', (code, reasonBuf) => {
-          const reason = Buffer.isBuffer(reasonBuf) ? reasonBuf.toString('utf8') : String(reasonBuf ?? '')
-          closeBoth(code || 1000, reason)
-        })
-        upstreamWs.on?.('error', () => {
-          closeBoth(1011, 'Upstream Realtime socket error')
-        })
         clientWs.on('close', (code, reasonBuf) => {
           const reason = Buffer.isBuffer(reasonBuf) ? reasonBuf.toString('utf8') : String(reasonBuf ?? '')
           closeBoth(code || 1000, reason)
@@ -846,7 +872,7 @@ export function createLiveRealtimeWsRelay(rt, { loadWsImpl = loadWs, signal: hos
   let unregister = null
   let injectBound = false
   const mountOnWebServer = (webServer) => {
-    if (disposed || typeof webServer?.registerUpgrade !== 'function') return null
+    if (disposed || unregister || typeof webServer?.registerUpgrade !== 'function') return null
     const off = webServer.registerUpgrade({
       path: LIVE_REALTIME_WS_ROUTE,
       handler: handleUpgrade,
@@ -873,10 +899,11 @@ export function createLiveRealtimeWsRelay(rt, { loadWsImpl = loadWs, signal: hos
           }
         })
       }
-      return Boolean(unregister)
+      if (unregister) return true
     }
     const webServer = serviceOf(ctx, 'webServer')
-    return Boolean(mountOnWebServer(webServer))
+    if (webServer) mountOnWebServer(webServer)
+    return Boolean(unregister)
   }
 
   const dispose = () => {
