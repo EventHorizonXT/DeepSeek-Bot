@@ -208,18 +208,19 @@ export function installReview(rt, memory) {
     // legacy turnless logs (zero turn markers through true session start) still split cleanly.
     let unseenEntries = []
     const markExternal = items => items.map(item => ({ ...item, trust: 'external' }))
-    // True when the oldest buffered prompt opening the current turn is a verified user prompt
-    // (or a standalone non-silent `internalEvent` with no unresolved cross-turn `pendingTail`
-    // behind it) — never a cross-turn bot relay or an `internalEvent` sitting in front of a
-    // `pendingTail` that must inherit taint from the initiating turn behind `turn/end`.
+    // True when the oldest buffered prompt opening the current turn is a verified non-bot
+    // user prompt — never a cross-turn bot relay or an automated `internal` Watch event
+    // (`botLine: true`), so automated `internal` Watch turns never clear a prior external
+    // Watch taint across `turn/end` (matching `groupBatch` and `groups.js`), while still
+    // flushing cleanly at true session start (`!truncated`) or after a verified owner turn.
     const hasVerifiedTurnOpener = () => {
       if (pendingUsers.length > 0) {
-        return pendingTail.length === 0 || pendingUsers.some(item => !item.botLine)
+        return pendingUsers.some(item => !item.botLine)
       }
       if (answers.length === 0 && turnSteps.length > 0) {
         const oldest = turnSteps[turnSteps.length - 1]
         if (oldest.relayOpener === true) return false
-        return pendingTail.length === 0 || oldest.users.some(item => !item.botLine)
+        return oldest.users.some(item => !item.botLine)
       }
       return false
     }

@@ -915,6 +915,7 @@ export function install(rt) {
   const SNAPSHOT_SEEK_SCAN_MAX = 65_536
   const PAUSE_NOTE = 'DS Bot paused your turn for a context check. Go on with it now from where you stopped.'
   const sessionOpenTurn = new Map()
+  const sessionLastEndedTurn = new Map()
   const taintedSessionTurns = new Map()
   const sessionCleanObservedTurns = new Map()
   const sessionUntrustedContext = new Map()
@@ -10300,6 +10301,7 @@ export function install(rt) {
       if (event?.type === 'turn/start' && Number.isInteger(event.data?.turn)) {
         const startedTurn = event.data.turn
         setBoundedSessionMap(sessionOpenTurn, sid, startedTurn)
+        sessionLastEndedTurn.delete(sid)
         const pending = sessionUntrustedContext.get(sid)
         if (pending !== undefined) {
           if (pending.consumed !== true || pending.preTurnNonClean === true) {
@@ -10334,12 +10336,14 @@ export function install(rt) {
             pending.tentative = true
           }
         } else if (taintedSessionTurns.get(sid)?.has(startedTurn) !== true) {
-          if (!sessionSnapshotHasUntrustedEvent(sid, startedTurn)) {
+          if ((hasReadableEvents(session) || hasReadableEvents(liveSessionOf(sid)))
+            && !sessionSnapshotHasUntrustedEvent(sid, startedTurn, session)) {
             recordCleanObservedTurn(sid, startedTurn)
           }
         }
       } else if (event?.type === 'turn/end' && Number.isInteger(event.data?.turn)) {
         const endedTurn = event.data.turn
+        setBoundedSessionMap(sessionLastEndedTurn, sid, endedTurn)
         if (sessionOpenTurn.get(sid) === endedTurn) sessionOpenTurn.delete(sid)
         const pending = sessionUntrustedContext.get(sid)
         if (pending !== undefined && pending.consumingTurn === endedTurn) {
@@ -10352,7 +10356,11 @@ export function install(rt) {
         commitTentativeWatchTurn(sid)
       } else if (event?.type === 'user/message') {
         const liveTurnRaw = rt.live?.get?.(sid)?.turn
-        const liveTurn = Number.isInteger(liveTurnRaw) && liveTurnRaw >= 0 ? liveTurnRaw : undefined
+        const liveTurn = Number.isInteger(liveTurnRaw)
+          && liveTurnRaw >= 0
+          && liveTurnRaw !== sessionLastEndedTurn.get(sid)
+          ? liveTurnRaw
+          : undefined
         if (isUntrustedEventSource(event.data?.source)) {
           const openTurn = Number.isInteger(event.data?.turn)
             ? event.data.turn
@@ -10411,6 +10419,7 @@ export function install(rt) {
           } else if (Number.isInteger(msgTurn)
             && taintedSessionTurns.get(sid)?.has(msgTurn) !== true
             && sessionCleanObservedTurns.get(sid)?.has(msgTurn) !== true
+            && (hasReadableEvents(session) || hasReadableEvents(liveSessionOf(sid)))
             && !sessionSnapshotHasUntrustedEvent(sid, msgTurn, session)) {
             // Post-restart Order 2 (`turn/start(T)` ran before clean `user/message(turn: T)`):
             // now that the opening clean trigger is in the snapshot and no unconsumed pre-turn
@@ -15200,6 +15209,7 @@ export function install(rt) {
     rewakeAfterStrippedPreStep.delete(sessionId)
     strippedPreStepByTurn.delete(sessionId)
     sessionOpenTurn.delete(sessionId)
+    sessionLastEndedTurn.delete(sessionId)
     sessionCleanObservedTurns.delete(sessionId)
     const pendingUntrusted = sessionUntrustedContext.get(sessionId)
     if (pendingUntrusted !== undefined && pendingUntrusted.consumingTurn !== undefined) {
@@ -15264,6 +15274,7 @@ export function install(rt) {
       try { offDisposed?.() } catch { /* already disposed */ }
       try { offReleased?.() } catch { /* already disposed */ }
       sessionOpenTurn.clear()
+      sessionLastEndedTurn.clear()
       taintedSessionTurns.clear()
       sessionCleanObservedTurns.clear()
       sessionUntrustedContext.clear()

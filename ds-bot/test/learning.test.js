@@ -1948,14 +1948,21 @@ test('partLines preserves external Watch taint across skipped keepAnswers:false 
       { event: { seq: 20, type: 'user/message', data: { source: { kind: 'user' }, content: [{ type: 'text', text: 'Separate owner turn after ended watch' }] } } },
       { event: { seq: 21, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'SEPARATE_OWNER_CLEAN_REPLY' }] } } } },
       { event: { seq: 22, type: 'turn/end', data: { turn: 4, reason: { kind: 'completed' } } } },
-      // 3) External Watch turn followed by an independent internal Watch turn:
-      //    the independent internal Watch turn stays clean!
+      // 3) External Watch turn followed by an automated internal Watch turn (no owner reset):
+      //    the standalone internal Watch inherits external taint; only after a verified owner
+      //    turn resets trust does a subsequent internal Watch stay clean!
       { event: { seq: 23, type: 'user/message', data: { source: { kind: 'bot', form: 'event', role: 'event', trust: 'external_untrusted' }, content: [{ type: 'text', text: 'EXT_WATCH_BEFORE_INTERNAL' }] } } },
       { event: { seq: 24, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'EXT_WATCH_BEFORE_INTERNAL_REPLY' }] } } } },
       { event: { seq: 25, type: 'turn/end', data: { turn: 5, reason: { kind: 'completed' } } } },
-      { event: { seq: 26, type: 'user/message', data: { source: { kind: 'bot', form: 'event', role: 'event', trust: 'internal' }, content: [{ type: 'text', text: 'INTERNAL_RECOVERY_WATCH_EVENT' }] } } },
-      { event: { seq: 27, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'INTERNAL_RECOVERY_WATCH_REPLY' }] } } } },
+      { event: { seq: 26, type: 'user/message', data: { source: { kind: 'bot', form: 'event', role: 'event', trust: 'internal' }, content: [{ type: 'text', text: 'INTERNAL_UNDER_EXT_WATCH_EVENT' }] } } },
+      { event: { seq: 27, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'INTERNAL_UNDER_EXT_WATCH_REPLY' }] } } } },
       { event: { seq: 28, type: 'turn/end', data: { turn: 6, reason: { kind: 'completed' } } } },
+      { event: { seq: 29, type: 'user/message', data: { source: { kind: 'user' }, content: [{ type: 'text', text: 'Owner reset before clean internal Watch' }] } } },
+      { event: { seq: 30, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'OWNER_RESET_CLEAN_ACK' }] } } } },
+      { event: { seq: 31, type: 'turn/end', data: { turn: 7, reason: { kind: 'completed' } } } },
+      { event: { seq: 32, type: 'user/message', data: { source: { kind: 'bot', form: 'event', role: 'event', trust: 'internal' }, content: [{ type: 'text', text: 'INTERNAL_RECOVERY_WATCH_EVENT' }] } } },
+      { event: { seq: 33, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'INTERNAL_RECOVERY_WATCH_REPLY' }] } } } },
+      { event: { seq: 34, type: 'turn/end', data: { turn: 8, reason: { kind: 'completed' } } } },
     ],
   }
   const runtime = await startRuntime({
@@ -1976,8 +1983,10 @@ test('partLines preserves external Watch taint across skipped keepAnswers:false 
   assert.equal(bySeq.get(20)?.external, undefined, 'separate owner prompt stays clean')
   assert.equal(bySeq.get(21)?.external, undefined, 'separate owner reply after ended empty Watch turn stays clean')
   assert.equal(bySeq.get(24)?.external, true, 'external Watch reply stays external')
-  assert.equal(bySeq.get(26)?.external, undefined, 'independent internal Watch after ended external Watch stays clean')
-  assert.equal(bySeq.get(27)?.external, undefined, 'reply to independent internal Watch stays clean')
+  assert.equal(bySeq.get(26)?.external, true, 'standalone internal Watch right after external Watch inherits external taint')
+  assert.equal(bySeq.get(27)?.external, true, 'reply to standalone internal Watch right after external Watch inherits external taint')
+  assert.equal(bySeq.get(32)?.external, undefined, 'internal Watch after verified owner reset stays clean')
+  assert.equal(bySeq.get(33)?.external, undefined, 'reply to internal Watch after verified owner reset stays clean')
 
   await finishTurn(runtime.ctx)
   await runtime.rt.learningRun()
@@ -1988,6 +1997,8 @@ test('partLines preserves external Watch taint across skipped keepAnswers:false 
     assert.match(body, /SEPARATE_OWNER_CLEAN_REPLY/)
     assert.match(body, /INTERNAL_RECOVERY_WATCH_EVENT/)
     assert.match(body, /INTERNAL_RECOVERY_WATCH_REPLY/)
+    assert.doesNotMatch(body, /INTERNAL_UNDER_EXT_WATCH_EVENT/)
+    assert.doesNotMatch(body, /INTERNAL_UNDER_EXT_WATCH_REPLY/)
     assert.doesNotMatch(body, /WATCH_SKIP_LEAK_RELAY/)
     assert.doesNotMatch(body, /WATCH_SKIP_LEAK_SUMMARY/)
     assert.doesNotMatch(body, /EXT_WATCH_BEFORE_INTERNAL_REPLY/)

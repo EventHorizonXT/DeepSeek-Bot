@@ -2189,9 +2189,15 @@ test('DM transcriptLines & groupBatch preserve taint across keepAnswers:false bo
     { seq: 23, type: 'user/message', data: { source: { kind: 'bot', form: 'event', role: 'event', trust: 'external_untrusted' }, content: [{ type: 'text', text: 'DM_EXT_BEFORE_INTERNAL' }] } },
     { seq: 24, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'DM_EXT_BEFORE_INTERNAL_REPLY' }] } } },
     { seq: 25, type: 'turn/end', data: { turn: 5, reason: { kind: 'completed' } } },
-    { seq: 26, type: 'user/message', data: { source: { kind: 'bot', form: 'event', role: 'event', trust: 'internal' }, content: [{ type: 'text', text: 'DM_INTERNAL_RECOVERY_WATCH' }] } },
-    { seq: 27, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'DM_INTERNAL_RECOVERY_REPLY' }] } } },
+    { seq: 26, type: 'user/message', data: { source: { kind: 'bot', form: 'event', role: 'event', trust: 'internal' }, content: [{ type: 'text', text: 'DM_INTERNAL_UNDER_EXT_WATCH' }] } },
+    { seq: 27, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'DM_INTERNAL_UNDER_EXT_REPLY' }] } } },
     { seq: 28, type: 'turn/end', data: { turn: 6, reason: { kind: 'completed' } } },
+    { seq: 29, type: 'user/message', data: { source: { kind: 'user' }, content: [{ type: 'text', text: 'Owner DM reset before clean internal Watch' }] } },
+    { seq: 30, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'DM_OWNER_RESET_ACK' }] } } },
+    { seq: 31, type: 'turn/end', data: { turn: 7, reason: { kind: 'completed' } } },
+    { seq: 32, type: 'user/message', data: { source: { kind: 'bot', form: 'event', role: 'event', trust: 'internal' }, content: [{ type: 'text', text: 'DM_INTERNAL_RECOVERY_WATCH' }] } },
+    { seq: 33, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'DM_INTERNAL_RECOVERY_REPLY' }] } } },
+    { seq: 34, type: 'turn/end', data: { turn: 8, reason: { kind: 'completed' } } },
   ]
   // 2) Group review: an automated internal Watch does NOT reset an active `externalTurn`;
   //    only a verified direct owner post resets `externalTurn`, after which an internal Watch
@@ -2226,8 +2232,10 @@ test('DM transcriptLines & groupBatch preserve taint across keepAnswers:false bo
   assert.equal(requests.length, 1, 'DM review runs for b3')
   const dmPrompt = requests[0].messages[0].content[0].text
   assert.match(dmPrompt, /DM_SEPARATE_OWNER_CLEAN_ANSWER/, 'separate owner turn after ended empty Watch turn stays clean')
-  assert.match(dmPrompt, /DM_INTERNAL_RECOVERY_WATCH/, 'independent internal Watch after ended external Watch stays clean')
-  assert.match(dmPrompt, /DM_INTERNAL_RECOVERY_REPLY/, 'reply to independent internal Watch stays clean')
+  assert.doesNotMatch(dmPrompt, /DM_INTERNAL_UNDER_EXT_WATCH/, 'standalone internal Watch right after external Watch must NOT clear taint')
+  assert.doesNotMatch(dmPrompt, /DM_INTERNAL_UNDER_EXT_REPLY/, 'reply to internal Watch right after external Watch must NOT clear taint')
+  assert.match(dmPrompt, /DM_INTERNAL_RECOVERY_WATCH/, 'internal Watch after verified owner reset stays clean')
+  assert.match(dmPrompt, /DM_INTERNAL_RECOVERY_REPLY/, 'reply to internal Watch after verified owner reset stays clean')
   assert.doesNotMatch(dmPrompt, /DM_WATCH_GOAL_LEAK_RELAY/, 'relay after skipped role=goal behind Watch must be excluded')
   assert.doesNotMatch(dmPrompt, /DM_WATCH_GOAL_LEAK_REPLY/, 'reply after skipped role=goal behind Watch must be excluded')
   assert.doesNotMatch(dmPrompt, /DM_EXT_BEFORE_INTERNAL_REPLY/, 'external Watch reply remains excluded')
@@ -3568,15 +3576,21 @@ test('R12: snapshot mid-turn steer in seeking/earlier stays tainted, clean compl
 
   // P2-1: Clean completed Turn 10 in `sessionCleanObservedTurns` must NOT be spuriously tainted
   // by an idle external Watch arriving later for future Turn 11!
-  emitSessionEvent({ id: 'g3' }, { seq: 100, type: 'turn/start', data: { turn: 10 } })
-  emitSessionEvent({ id: 'g3' }, { seq: 101, type: 'user/message', data: { turn: 10, source: { kind: 'bot', role: 'room', userOriginated: true }, content: [{ type: 'text', text: 'Owner clean Turn 10' }] } })
-  emitSessionEvent({ id: 'g3' }, { seq: 102, type: 'turn/end', data: { turn: 10, reason: { kind: 'completed' } } })
+  const turn10Events = [
+    { seq: 100, type: 'turn/start', data: { turn: 10 } },
+    { seq: 101, type: 'user/message', data: { turn: 10, source: { kind: 'bot', role: 'room', userOriginated: true }, content: [{ type: 'text', text: 'Owner clean Turn 10' }] } },
+    { seq: 102, type: 'turn/end', data: { turn: 10, reason: { kind: 'completed' } } },
+  ]
+  const sG3Clean = { id: 'g3', snapshotEvents: () => turn10Events }
+  for (const ev of turn10Events) emitSessionEvent(sG3Clean, ev)
   // Idle silent external Watch arrives for future Turn 11 while Turn 10's async post still completes.
-  emitSessionEvent({ id: 'g3' }, {
+  const idleWatch11 = {
     seq: 103,
     type: 'user/message',
     data: { source: { kind: 'bot', form: 'event', role: 'event', trust: 'external_untrusted', silent: true, contextId: 'ctx-r12-future-11' }, content: [{ type: 'text', text: 'R12_FUTURE_WATCH_11' }] },
-  })
+  }
+  turn10Events.push(idleWatch11)
+  emitSessionEvent(sG3Clean, idleWatch11)
   rt.live.set('g3', { turn: 10 })
   await rt.postToRoom(room, chief, 'R12_COMPLETED_CLEAN_TURN10_POST', { callerSessionId: 'g3', route: { kind: 'visible' } })
   rt.live.delete('g3')
@@ -4793,5 +4807,132 @@ test('PR4707-R20: unattributed continuation after Watch stays tainted, adopted l
     room.log.find(line => line.text?.includes('R20_API_RPCID_MUST_NOT_CLEAR_TAINT_POST'))?.trust,
     'external_untrusted',
     'external api: rpcId user message without via/imOrigin must not clear Watch taint',
+  )
+})
+
+test('PR4707-R21: turn/start passes session override & skips unreadable sessions, standalone internal Watch inherits external Watch taint, and stale rt.live.turn after turn/end never consumes idle Watch', async t => {
+  const cleanRoom = {
+    ...TEAM.rooms.r1,
+    sessions: { b2: 'g2', b3: 'g3' },
+    seq: 1,
+    log: [{ seq: 1, who: 'User', text: 'R21 baseline' }],
+  }
+  const history = {
+    // Turn 1 external Watch -> Turn 2 standalone internal Watch (no pendingTail, no owner reset):
+    // BOTH memory-review and partLines(trackExternal) must keep Turn 2 tainted until owner reset!
+    m1: [
+      { event: { seq: 1, type: 'turn/start', data: { turn: 1 } } },
+      { event: { seq: 2, type: 'user/message', data: { source: { kind: 'bot', form: 'event', role: 'event', trust: 'external_untrusted' }, content: [{ type: 'text', text: 'R21_EXT_WATCH_T1' }] } } },
+      { event: { seq: 3, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'R21_EXT_WATCH_A1' }] } } } },
+      { event: { seq: 4, type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } } },
+      { event: { seq: 5, type: 'turn/start', data: { turn: 2 } } },
+      { event: { seq: 6, type: 'user/message', data: { source: { kind: 'bot', form: 'event', role: 'event', trust: 'internal' }, content: [{ type: 'text', text: 'R21_STANDALONE_INTERNAL_T2' }] } } },
+      { event: { seq: 7, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'R21_STANDALONE_INTERNAL_A2' }] } } } },
+      { event: { seq: 8, type: 'turn/end', data: { turn: 2, reason: { kind: 'completed' } } } },
+    ],
+    // True-start standalone internal Watch with zero prior external triggers stays clean.
+    b2: [
+      { event: { seq: 1, type: 'turn/start', data: { turn: 1 } } },
+      { event: { seq: 2, type: 'user/message', data: { source: { kind: 'bot', form: 'event', role: 'event', trust: 'internal' }, content: [{ type: 'text', text: 'R21_CLEAN_START_INTERNAL' }] } } },
+      { event: { seq: 3, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'R21_CLEAN_START_INTERNAL_REPLY' }] } } } },
+      { event: { seq: 4, type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } } },
+    ],
+  }
+  const { ctx, rt, call, requests, stop } = start({
+    rooms: { r1: cleanRoom },
+    history,
+    replies: [JSON.stringify({ changes: [] })],
+    config: { memoryReviewDelayMs: 0 },
+  })
+  t.after(stop)
+  const emitSessionEvent = (session, event) => {
+    for (const listener of [...(ctx.listeners.get('session/event') ?? [])]) {
+      listener(session, event)
+    }
+  }
+  ctx.sessions.flush = async () => {}
+
+  await call('state', {})
+  rt.ledger.open('group-r1')
+  rt.ledger.append('group-r1', { event: 'anchor', from: 1 })
+  await rt.ledger.written?.('group-r1')
+  const room = rt.roomOf('r1')
+  const chief = rt.botOf('b3')
+
+  // 1) Standalone internal Watch after external Watch stays tainted in partLines & memory-review
+  const m1Tracked = []
+  for await (const line of rt.partLines('m1', AbortSignal.timeout(5_000), { pages: 10, trackExternal: true })) m1Tracked.push(line)
+  const m1BySeq = new Map(m1Tracked.map(l => [l.seq, l]))
+  assert.equal(m1BySeq.get(6)?.external, true, 'partLines: standalone internal Watch after external Watch inherits external taint')
+  assert.equal(m1BySeq.get(7)?.external, true, 'partLines: reply to standalone internal Watch after external Watch inherits external taint')
+
+  await idleReview(ctx, call, 'm1')
+  assert.equal(requests.length, 0, 'memory-review must not run when only external Watch + follow-up internal Watch exist')
+
+  const b2Tracked = []
+  for await (const line of rt.partLines('b2', AbortSignal.timeout(5_000), { pages: 10, trackExternal: true })) b2Tracked.push(line)
+  const b2BySeq = new Map(b2Tracked.map(l => [l.seq, l]))
+  assert.equal(b2BySeq.get(2)?.external, undefined, 'partLines: clean-start standalone internal Watch stays clean')
+  assert.equal(b2BySeq.get(3)?.external, undefined, 'partLines: reply to clean-start internal Watch stays clean')
+
+  // 2) turn/start with session override when liveSessionOf('g3') is absent: must NOT cache Turn 2 clean!
+  const priorEvents = [
+    { seq: 1, type: 'turn/start', data: { turn: 1 } },
+    { seq: 2, type: 'user/message', data: { turn: 1, source: { kind: 'bot', form: 'event', role: 'event', trust: 'external_untrusted' }, content: [{ type: 'text', text: 'R21_PRIOR_WATCH' }] } },
+    { seq: 3, type: 'turn/end', data: { turn: 1 } },
+    { seq: 4, type: 'turn/start', data: { turn: 2 } },
+  ]
+  const overrideSession = { id: 'g3', snapshotEvents: () => priorEvents }
+  const origGet = ctx.get?.bind(ctx)
+  // Step 2a: liveSessionOf('g3') is absent during turn/start(2), only `session` override has events.
+  ctx.get = () => undefined
+  try {
+    emitSessionEvent(overrideSession, priorEvents[3])
+    // Also test unreadable session (`{ id: 'g2' }` without snapshotEvents): must NOT cache clean!
+    emitSessionEvent({ id: 'g2' }, { seq: 1, type: 'turn/start', data: { turn: 3 } })
+  } finally {
+    ctx.get = origGet
+  }
+  // Step 2b: now wire liveSessionOf('g3') to the same events and post: must stay tainted (NOT short-circuited clean!)
+  ctx.get = name => (name === 'agents'
+    ? new Map([['g3', { id: 'g3', session: overrideSession }]])
+    : origGet?.(name))
+  try {
+    await rt.postToRoom(room, chief, 'R21_TURN_START_OVERRIDE_MUST_TAINT', { callerSessionId: 'g3', route: { kind: 'visible' } })
+    assert.equal(
+      room.log.find(line => line.text?.includes('R21_TURN_START_OVERRIDE_MUST_TAINT'))?.trust,
+      'external_untrusted',
+      'turn/start must scan session override and never cache a Watch-tainted turn as clean',
+    )
+  } finally {
+    ctx.get = origGet
+  }
+
+  // 3) Stale rt.live.turn after turn/end(10) must NOT falsely mark an idle-gap turnless Watch as consumed by Turn 10!
+  const idleEvents = [
+    { seq: 10, type: 'turn/start', data: { turn: 10 } },
+    { seq: 11, type: 'user/message', data: { turn: 10, source: { kind: 'user' }, content: [{ type: 'text', text: 'Clean Turn 10' }] } },
+    { seq: 12, type: 'turn/end', data: { turn: 10 } },
+  ]
+  const idleSession = { id: 'g2', snapshotEvents: () => idleEvents }
+  for (const ev of idleEvents) emitSessionEvent(idleSession, ev)
+  // Simulate turns.js not yet clearing rt.live.get('g2').turn (still 10) when idle Watch arrives:
+  rt.live.set('g2', { texts: [], shown: 0, turn: 10 })
+  const idleWatch = { seq: 13, type: 'user/message', data: { source: { kind: 'bot', role: 'event', trust: 'external_untrusted' }, content: [{ type: 'text', text: 'R21_IDLE_WATCH_AFTER_T10' }] } }
+  idleEvents.push(idleWatch)
+  emitSessionEvent(idleSession, idleWatch)
+  // Now Order-1 clean owner message for Turn 11 arrives BEFORE turn/start(11): because idleWatch
+  // was NOT consumed by ended Turn 10, Turn 11 MUST inherit hard taint!
+  const ownerT11 = { seq: 14, type: 'user/message', data: { turn: 11, source: { kind: 'user' }, content: [{ type: 'text', text: 'Owner Turn 11 coalesced after idle Watch' }] } }
+  const startT11 = { seq: 15, type: 'turn/start', data: { turn: 11 } }
+  idleEvents.push(ownerT11, startT11)
+  emitSessionEvent(idleSession, ownerT11)
+  emitSessionEvent(idleSession, startT11)
+  const writer = rt.botOf('b2')
+  await rt.postToRoom(room, writer, 'R21_STALE_LIVE_TURN_IDLE_WATCH_POST', { callerSessionId: 'g2', route: { kind: 'visible' } })
+  assert.equal(
+    room.log.find(line => line.text?.includes('R21_STALE_LIVE_TURN_IDLE_WATCH_POST'))?.trust,
+    'external_untrusted',
+    'stale rt.live.turn after turn/end must not cause idle-gap Watch to be falsely consumed and cleared on Turn 11',
   )
 })

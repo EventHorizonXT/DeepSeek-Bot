@@ -1298,12 +1298,12 @@ export function install(rt) {
     const hasBuffered = () => unseenEntries.length > 0 || pendingUsers.length > 0 || turnSteps.length > 0 || pendingTail.length > 0 || answers.length > 0
     const hasVerifiedTurnOpener = () => {
       if (pendingUsers.length > 0) {
-        return pendingTail.length === 0 || pendingUsers.some(item => !item.botLine)
+        return pendingUsers.some(item => !item.botLine)
       }
       if (answers.length === 0 && turnSteps.length > 0) {
         const oldest = turnSteps[turnSteps.length - 1]
         if (oldest.relayOpener === true) return false
-        return pendingTail.length === 0 || oldest.users.some(item => !item.botLine)
+        return oldest.users.some(item => !item.botLine)
       }
       return false
     }
