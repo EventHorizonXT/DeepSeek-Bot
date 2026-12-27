@@ -441,6 +441,7 @@ function MarkdownImage({ href, alt, linkHref, p, ink, sessionId, botId }: {
     if (cached !== undefined && Date.now() - cached.at < MD_IMAGE_TTL_MS) return
     if (!sessionId || !href) {
       holdEntry(loadedHoldRef, null)
+      setLoaded(null)
       setFailed(true)
       return
     }
@@ -469,6 +470,7 @@ function MarkdownImage({ href, alt, linkHref, p, ink, sessionId, botId }: {
         }
         if (markdownImageCache.get(cacheKey) === undefined) {
           holdEntry(loadedHoldRef, null)
+          setLoaded(null)
           setFailed(true)
         }
       })

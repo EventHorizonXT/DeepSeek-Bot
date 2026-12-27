@@ -507,7 +507,7 @@ export function collectWorkspaceContext({ ui, roster, sessionId, browserPages, p
       ?? (typeof entry.resolvedRoot === 'string' && entry.resolvedRoot.trim() !== '' ? entry.resolvedRoot.trim() : null)
       ?? resolveWorkDirFor(roster, entrySessionId ?? sessionId, entryBotId ?? targetBotId)
       ?? (typeof bot?.workDir === 'string' && bot.workDir.trim() !== '' ? bot.workDir.trim() : null)
-    const privateLeak = isOtherPrivatePath(entryPath, entryRoot, roster, targetBotId)
+    const privateLeak = entry.virtual === true ? false : isOtherPrivatePath(entryPath, entryRoot, roster, targetBotId)
     return ownerAllowed && !privateLeak
   }
 

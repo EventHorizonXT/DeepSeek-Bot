@@ -373,11 +373,14 @@ export function createCascadeLiveSession({
       if (hadUnsettledAttempt) retireAttempt(priorAttempt, priorCover, priorMeta)
       silencedCoverText = priorCover
       // Preserve an already-armed zero-text silence debt (from an interrupted zero-text
-      // attempt whose phase:'end' already ran before submitSpoken) so its delayed settled
-      // message is still suppressed until settled or proven newer.
+      // attempt whose phase:'end' already ran before submitSpoken), or arm one when a
+      // zero-text attempt ended cleanly right before speech submission without settling.
       if (hadZeroTextSilence && !hadUnsettledAttempt) {
         pendingZeroTextSilence = true
         pendingZeroTextMeta = priorZeroTextMeta
+        expectingSteerUserMessage = true
+      } else if (hadUnsettledAttempt && !priorCover) {
+        armZeroTextSilence(priorAttempt)
         expectingSteerUserMessage = true
       } else {
         clearZeroTextSilence()
@@ -611,7 +614,11 @@ export function createCascadeLiveSession({
         // still retire the attempt by ID.
         if (!recordingUtterance && (data.attemptId === undefined || data.attemptId === activeAttemptId)) {
           if (activeAttemptId !== null && !wasEarlySettled) {
-            lastEndedAttempt = { id: activeAttemptId, meta: activeAttemptMeta, unspoken: endedUnspoken }
+            const endMeta = {
+              turn: Number.isInteger(data.turn) ? data.turn : activeAttemptMeta.turn,
+              step: Number.isInteger(data.step) ? data.step : activeAttemptMeta.step,
+            }
+            lastEndedAttempt = { id: activeAttemptId, meta: endMeta, unspoken: endedUnspoken }
           }
           activeAttemptId = null
           activeAttemptMeta = { turn: null, step: null }
