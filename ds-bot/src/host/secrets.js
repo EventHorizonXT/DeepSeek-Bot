@@ -2524,13 +2524,13 @@ export function install(rt) {
 
   rt.teamTools.push(defineTool({
     name: 'request_secret',
-    description: 'Ask the user for a key, token, or password through a secure card. From a group, the card goes privately to the Inbox; use only vault delivery and never tell the group the key name or purpose. The user types the value into the card; you never see it. Default delivery ("vault") saves it to Secrets and exposes it to your shell; pass rotate=true when a saved key you may already use has expired or needs to be updated. In your own chat, use delivery="ref" for a one-time secret-ref handle (not saved to Secrets) to pass to Bot host tools that consume secret-ref handles (such as save_capability), or delivery="file" for a private 0600 temporary file deleted after 24 hours. Showing a card ends your turn; a note arrives when the user saves or cancels.',
+    description: 'Ask the user for a key, token, or password via a secure card; you never see the value. From a group, it goes privately to Inbox (vault only; never reveal the key name or purpose). Default delivery ("vault") saves to Secrets for shell use; pass rotate=true to replace an authorized saved key. In DM, delivery="ref" gives a one-time handle for Bot tools (e.g. save_capability), and delivery="file" writes a private 0600 temp file (24h TTL). Showing a card ends your turn; a note arrives on save or cancel.',
     parameters: {
       name: { type: 'string', required: true, description: 'Key name in capitals, digits, and underscores, e.g. GITHUB_TOKEN' },
       purpose: { type: 'string', required: true, description: 'One short line for the user: what you need it for' },
       delivery: { type: 'string', enum: ['vault', 'ref', 'file'], description: 'Delivery mode: vault (default), ref (one-time secret-ref handle), or file (private 0600 temporary file)' },
       value: { type: 'string', description: 'Optional, only with delivery="file": save a secret the user already pasted into chat directly to a private 0600 temporary file without showing a card' },
-      rotate: { type: 'boolean', description: 'Optional, only with delivery="vault": when true and you may already use this saved key, show an update card so the user can replace an expired or rotated value instead of reusing the saved one' },
+      rotate: { type: 'boolean', description: 'Optional (vault only): if true and already authorized, show an update card to replace the saved value' },
     },
     output,
     async execute(args, exec) {
