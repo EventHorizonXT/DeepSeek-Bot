@@ -2278,4 +2278,20 @@ test('usageView excludeAgents strips DSH agents from rows, dailyTotals, activeDa
   assert.equal(desktopBrowser.activeDays.includes('2026-12-18'), true)
 })
 
+test('sqliteLedger applies excludeSessions even when sessions filter is also provided', async (t) => {
+  const { ledger } = await openBook(t)
+  const slotMs = 15 * 60_000
+  const slotEarly = Math.floor(Date.parse('2026-12-10T10:00:00Z') / slotMs)
+  const slotMid = Math.floor(Date.parse('2026-12-15T10:00:00Z') / slotMs)
+  const slotLate = Math.floor(Date.parse('2026-12-20T10:00:00Z') / slotMs)
+  ledger.add({ key: 'c1', session: 's-agent', time: slotEarly * slotMs, provider: 'anthropic', model: 'agent-only', kind: 'chat', input: 400, cacheRead: 0, cacheWrite: 0, output: 100, calls: 1 })
+  ledger.add({ key: 'c2', session: 's-bot', time: slotMid * slotMs, provider: 'deepseek', model: 'chat', kind: 'chat', input: 100, cacheRead: 0, cacheWrite: 0, output: 50, calls: 1 })
+  ledger.add({ key: 'c3', session: 's-bot', time: slotLate * slotMs, provider: 'deepseek', model: 'chat', kind: 'chat', input: 200, cacheRead: 0, cacheWrite: 0, output: 50, calls: 1 })
+  const combined = { sessions: new Set(['s-agent', 's-bot']), excludeSessions: new Set(['s-agent']) }
+  assert.equal(ledger.minSlot(combined), slotMid)
+  assert.deepEqual(ledger.modelTotals(combined), [{ provider: 'deepseek', model: 'chat', total: 400 }])
+  assert.deepEqual(ledger.slotTotals(slotEarly, combined), [{ slot: slotMid, total: 150 }, { slot: slotLate, total: 250 }])
+  assert.deepEqual(ledger.activeSlotsBefore(slotLate, combined), [slotMid])
+})
+
 

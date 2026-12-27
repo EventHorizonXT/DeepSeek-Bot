@@ -548,17 +548,22 @@ export function sqliteLedger(DatabaseSync, path) {
         return out
       },
       minSlot(filter) {
-        if (filter?.sessions !== undefined) {
-          if (filter.sessions.size === 0) return null
-          if (filter.sessions.size <= SQL_SESSION_IN_LIMIT) {
-            const list = [...filter.sessions]
+        const sessions = filter?.sessions !== undefined
+          ? (filter.excludeSessions?.size > 0
+            ? new Set([...filter.sessions].filter(id => !filter.excludeSessions.has(id)))
+            : filter.sessions)
+          : undefined
+        if (sessions !== undefined) {
+          if (sessions.size === 0) return null
+          if (sessions.size <= SQL_SESSION_IN_LIMIT) {
+            const list = [...sessions]
             const placeholders = list.map(() => '?').join(',')
             const row = db.prepare(`SELECT MIN(slot) AS minSlot FROM call_slots WHERE session IN (${placeholders})`).get(...list)
             return row?.minSlot === null || row?.minSlot === undefined ? null : Number(row.minSlot)
           }
           let min = null
           for (const row of minSlotBySession.all()) {
-            if (!filter.sessions.has(row.session) || row.minSlot === null || row.minSlot === undefined) continue
+            if (!sessions.has(row.session) || row.minSlot === null || row.minSlot === undefined) continue
             const slot = Number(row.minSlot)
             if (min === null || slot < min) min = slot
           }
@@ -577,17 +582,22 @@ export function sqliteLedger(DatabaseSync, path) {
         return row?.minSlot === null || row?.minSlot === undefined ? null : Number(row.minSlot)
       },
       modelTotals(filter) {
-        if (filter?.sessions !== undefined) {
-          if (filter.sessions.size === 0) return []
-          if (filter.sessions.size <= SQL_SESSION_IN_LIMIT) {
-            const list = [...filter.sessions]
+        const sessions = filter?.sessions !== undefined
+          ? (filter.excludeSessions?.size > 0
+            ? new Set([...filter.sessions].filter(id => !filter.excludeSessions.has(id)))
+            : filter.sessions)
+          : undefined
+        if (sessions !== undefined) {
+          if (sessions.size === 0) return []
+          if (sessions.size <= SQL_SESSION_IN_LIMIT) {
+            const list = [...sessions]
             const placeholders = list.map(() => '?').join(',')
             const stmt = db.prepare(`SELECT provider, model, SUM(input + cache_read + cache_write + output) AS total FROM call_slots WHERE session IN (${placeholders}) GROUP BY provider, model`)
             return stmt.all(...list).map(row => ({ provider: row.provider, model: row.model, total: Number(row.total) || 0 }))
           }
           const totals = new Map()
           for (const row of modelTotalsBySession.all()) {
-            if (!filter.sessions.has(row.session)) continue
+            if (!sessions.has(row.session)) continue
             const key = `${row.provider}\n${row.model}`
             const prev = totals.get(key)
             const total = Number(row.total) || 0
@@ -612,10 +622,15 @@ export function sqliteLedger(DatabaseSync, path) {
       },
       slotTotals(startSlot, filter) {
         const hasModel = filter?.provider !== undefined
-        if (filter?.sessions !== undefined) {
-          if (filter.sessions.size === 0) return []
-          if (filter.sessions.size <= SQL_SESSION_IN_LIMIT) {
-            const list = [...filter.sessions]
+        const sessions = filter?.sessions !== undefined
+          ? (filter.excludeSessions?.size > 0
+            ? new Set([...filter.sessions].filter(id => !filter.excludeSessions.has(id)))
+            : filter.sessions)
+          : undefined
+        if (sessions !== undefined) {
+          if (sessions.size === 0) return []
+          if (sessions.size <= SQL_SESSION_IN_LIMIT) {
+            const list = [...sessions]
             const placeholders = list.map(() => '?').join(',')
             const clauses = [`session IN (${placeholders})`, 'slot >= ?']
             const params = [...list, startSlot]
@@ -626,7 +641,7 @@ export function sqliteLedger(DatabaseSync, path) {
           const bySlot = new Map()
           const rows = hasModel ? slotTotalsBySessionModel.all(filter.provider, filter.model, startSlot) : slotTotalsBySession.all(startSlot)
           for (const row of rows) {
-            if (!filter.sessions.has(row.session)) continue
+            if (!sessions.has(row.session)) continue
             const slot = Number(row.slot)
             bySlot.set(slot, (bySlot.get(slot) ?? 0) + (Number(row.total) || 0))
           }
@@ -649,10 +664,15 @@ export function sqliteLedger(DatabaseSync, path) {
       },
       activeSlotsBefore(endSlot, filter) {
         const hasModel = filter?.provider !== undefined
-        if (filter?.sessions !== undefined) {
-          if (filter.sessions.size === 0) return []
-          if (filter.sessions.size <= SQL_SESSION_IN_LIMIT) {
-            const list = [...filter.sessions]
+        const sessions = filter?.sessions !== undefined
+          ? (filter.excludeSessions?.size > 0
+            ? new Set([...filter.sessions].filter(id => !filter.excludeSessions.has(id)))
+            : filter.sessions)
+          : undefined
+        if (sessions !== undefined) {
+          if (sessions.size === 0) return []
+          if (sessions.size <= SQL_SESSION_IN_LIMIT) {
+            const list = [...sessions]
             const placeholders = list.map(() => '?').join(',')
             const clauses = [`session IN (${placeholders})`, 'slot < ?', '(input + cache_read + cache_write + output) > 0']
             const params = [...list, endSlot]
@@ -663,7 +683,7 @@ export function sqliteLedger(DatabaseSync, path) {
           const slots = new Set()
           const rows = hasModel ? activeSlotsBeforeSessionModel.all(filter.provider, filter.model, endSlot) : activeSlotsBeforeSession.all(endSlot)
           for (const row of rows) {
-            if (filter.sessions.has(row.session)) slots.add(Number(row.slot))
+            if (sessions.has(row.session)) slots.add(Number(row.slot))
           }
           return [...slots]
         }
