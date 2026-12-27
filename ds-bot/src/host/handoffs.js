@@ -2253,8 +2253,12 @@ export function install(rt) {
   }
 
   const workImOrigin = (id) => {
+    if (typeof id === 'string' && id !== '' && transientImOrigins.get(id)?.mixed === true) {
+      return { mixed: true }
+    }
     const work = findDbWork(id)
     if (work === undefined) return undefined
+    if (transientImOrigins.get(work.workId)?.mixed === true) return { mixed: true }
     const apiMeta = work.apiMeta && typeof work.apiMeta === 'object' ? work.apiMeta : undefined
     const meta = work.meta && typeof work.meta === 'object' ? work.meta : undefined
     if (
@@ -2277,6 +2281,9 @@ export function install(rt) {
     const isMixed = imOrigin?.mixed === true
     const cleanOrigin = isMixed ? undefined : normalizeImOrigin(imOrigin)
     if (typeof id !== 'string' || id === '' || (!isMixed && cleanOrigin === undefined)) return
+    // Never downgrade an already-tainted mixed origin back to a concrete IM chat.
+    if (!isMixed && (transientImOrigins.get(id)?.mixed === true || workImOrigin(id)?.mixed === true)) return
+    transientImOrigins.delete(id)
     transientImOrigins.set(id, isMixed ? { mixed: true, at: Date.now() } : { ...cleanOrigin, at: Date.now() })
     if (transientImOrigins.size > TRANSIENT_IM_MAX) {
       transientImOrigins.delete(transientImOrigins.keys().next().value)
@@ -2285,9 +2292,11 @@ export function install(rt) {
 
   function imReplyOrigin(id) {
     if (typeof id !== 'string' || id === '') return undefined
+    const transient = transientImOrigins.get(id)
+    if (transient?.mixed === true) return { mixed: true }
     const fromDb = workImOrigin(id)
     if (fromDb !== undefined) return fromDb
-    return transientImOrigins.get(id)
+    return transient
   }
 
   // Compatibility no-ops for removed heuristic pair-loop counters (replaced by hard-signal `recordWorkProgress`).
@@ -2339,6 +2348,16 @@ export function install(rt) {
     const cleanNext = normalizeImOrigin(nextImOrigin)
     if (existing !== undefined && existing.mixed !== true && !sameImOrigin(existing, cleanNext)) {
       rememberImReplyOrigin(id, { mixed: true })
+      const work = findDbWork(id)
+      if (work !== undefined) {
+        if (work.workId !== id) rememberImReplyOrigin(work.workId, { mixed: true })
+        const db = existingCoordDb()
+        if (db !== null && !db.isClosed?.() && db.readonly !== true && writes() && typeof db.updateApiMeta === 'function') {
+          try {
+            db.updateApiMeta(work.workId, current => ({ ...current, imOrigin: null, imOriginMixed: true }))
+          } catch { /* fail-closed: transientImOrigins already retains { mixed: true } */ }
+        }
+      }
     }
   }
 

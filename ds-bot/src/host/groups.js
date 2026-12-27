@@ -1131,13 +1131,25 @@ export function install(rt) {
   const pendingRoomLedgerRetries = new Map()
   const activeRoomLedgerRecoveries = new Map()
 
-  const hasPendingRoomLedgerWork = (room) => (
-    room !== undefined
-    && (pendingRoomLedgerDispatches(room).length > 0
-      || hasUnpersistedRoomSupersedes(room.id)
+  const hasPendingRoomLedgerWork = (room, { excludeInboxEventSeq, excludeInboxRpcId } = {}) => {
+    if (room === undefined) return false
+    if (hasUnpersistedRoomSupersedes(room.id)
       || failedRoomLedgerHandovers.has(room.id)
-      || pendingColdRoomReconstructions.has(room.id))
-  )
+      || pendingColdRoomReconstructions.has(room.id)) return true
+    const pending = pendingRoomLedgerDispatches(room)
+    if (pending.length === 0) return false
+    const excludeRpc = typeof excludeInboxRpcId === 'string' && excludeInboxRpcId.trim() !== ''
+      ? excludeInboxRpcId.trim()
+      : undefined
+    if (!Number.isInteger(excludeInboxEventSeq) && excludeRpc === undefined) return true
+    const roomSid = rt.sessionOfRoom(room)
+    return pending.some(({ record }) => !(
+      (Number.isInteger(excludeInboxEventSeq)
+        && record?.eventSeq === excludeInboxEventSeq
+        && (record?.eventSession === undefined || record.eventSession === roomSid))
+      || (excludeRpc !== undefined && typeof record?.rpcId === 'string' && record.rpcId.trim() === excludeRpc)
+    ))
+  }
 
   const clearPendingRoomLedgerRetry = (roomId) => {
     const entry = pendingRoomLedgerRetries.get(roomId)
@@ -8787,7 +8799,7 @@ export function install(rt) {
     if (rt.roomActive?.(room.id) === true || runningRound(room.id) !== undefined || finalizing.has(room.id)) return false
     if ((pendingRoomPosts.get(room.id) ?? 0) > 0) return false
     if (hasBlockingRoomInbox(room, { excludeInboxEventSeq, excludeInboxRpcId }) || (laterPosts.get(room.id)?.length ?? 0) > 0) return false
-    if (hasPendingRoomLedgerWork(room) || inFlightRecoveredDispatches.has(room.id)) return false
+    if (hasPendingRoomLedgerWork(room, { excludeInboxEventSeq, excludeInboxRpcId }) || inFlightRecoveredDispatches.has(room.id)) return false
     for (const byRoom of inflightDequeuedPosts.values()) {
       if ((byRoom.get(room.id)?.length ?? 0) > 0) return false
     }
@@ -8841,7 +8853,7 @@ export function install(rt) {
     if ((pendingRoomPosts.get(room.id) ?? 0) > 0) return true
     if ((laterPosts.get(room.id)?.length ?? 0) > 0) return true
     if (hasBlockingRoomInbox(room, { excludeInboxEventSeq, excludeInboxRpcId })) return true
-    if (hasPendingRoomLedgerWork(room) || inFlightRecoveredDispatches.has(room.id)) return true
+    if (hasPendingRoomLedgerWork(room, { excludeInboxEventSeq, excludeInboxRpcId }) || inFlightRecoveredDispatches.has(room.id)) return true
     for (const byRoom of inflightDequeuedPosts.values()) {
       if ((byRoom.get(room.id)?.length ?? 0) > 0) return true
     }

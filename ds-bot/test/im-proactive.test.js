@@ -1087,8 +1087,35 @@ test('P1-05 R2: pre-round Web turn and pre-round tainted proactive turn block ro
   await delay(40)
   assert.equal(s.fake.sent.length, 0, 'pre-round Web turn must never leak to g2 or g1')
 
-  // 2) Pre-round Web turn (`nonImTurn.has(roomSid)`, empty `roomInbox`):
-  //    room-bound g2 IM card answer (`restoreCardRoomOrigin`) must NOT hijack roomSid and must NOT wipe `roomWebRounds`.
+  // 2a) Pre-round Web turn (`nonImTurn.has(roomSid)`, `roomWebRounds` set, empty `roomInbox`):
+  //     clicking g2's card AFTER the Web pre-round starts is rejected at the `canAnswerCard` front door.
+  s.rt.clearImOrigin(roomSid)
+  s.rt.roomInbox.delete('r1')
+  s.rt.state.questions.g_a = {
+    id: 'q-g2-r2-web-gate',
+    question: 'Approve g2 during Web pre-round gate?',
+    options: [{ label: 'Yes' }, { label: 'No' }],
+    imOrigin: { connId: s.conn.id, chatKey: 'g2', senderId: 'u1', binding: 'room:r1' },
+  }
+  await s.rt.save()
+  await delay(25)
+  const webGateAgent = (await s.ctx.sessionController.resolveAgent('g_a')).agent
+  webGateAgent.lastFollowup = undefined
+  s.fake.sent.length = 0
+  s.emitEvent(roomSid, 'turn/start', { turn: 2 })
+  s.emitEvent(roomSid, 'user/message', {
+    source: { kind: 'user' },
+    content: [{ type: 'text', text: 'Private desktop pre-round before card click' }],
+  })
+  s.rt.roomInbox.delete('r1')
+  await s.fake.handlers.onAction({ chat: { key: 'g2', kind: 'group', title: 'Other Ops IM' }, sender: { id: 'u1', name: 'Alice' }, data: 'q:q-g2-r2-web-gate:0', messageId: 1 })
+  assert.equal(webGateAgent.lastFollowup, undefined, 'g2 card click during active pre-round Web turn must be rejected at canAnswerCard gate')
+  assert.equal(s.rt.captureImOrigin(roomSid), undefined, 'rejected g2 card click must not hijack pre-round Web turn')
+  s.emitEvent(roomSid, 'turn/end', { turn: 2, reason: { kind: 'completed' } })
+
+  // 2b) Pre-round Web turn where g2's card answer was queued BEFORE the Web pre-round started,
+  //     then admitted into `g_a` during the Web pre-round (`restoreCardRoomOrigin`, empty `roomInbox`):
+  //     must NOT hijack roomSid and must NOT wipe `roomWebRounds`.
   s.rt.clearImOrigin(roomSid)
   s.rt.roomInbox.delete('r1')
   s.rt.state.questions.g_a = {
@@ -1099,23 +1126,24 @@ test('P1-05 R2: pre-round Web turn and pre-round tainted proactive turn block ro
   }
   await s.rt.save()
   await delay(25)
+  webGateAgent.lastFollowup = undefined
+  await s.fake.handlers.onAction({ chat: { key: 'g2', kind: 'group', title: 'Other Ops IM' }, sender: { id: 'u1', name: 'Alice' }, data: 'q:q-g2-r2-web:0', messageId: 1 })
+  const webCardMsg = webGateAgent.lastFollowup
+  assert.match(String(webCardMsg?.source?.rpcId ?? ''), /^im:/)
   s.fake.sent.length = 0
-  s.emitEvent(roomSid, 'turn/start', { turn: 2 })
+  s.emitEvent(roomSid, 'turn/start', { turn: 20 })
   s.emitEvent(roomSid, 'user/message', {
     source: { kind: 'user' },
-    content: [{ type: 'text', text: 'Private desktop pre-round before card answer' }],
+    content: [{ type: 'text', text: 'Private desktop pre-round before card admission' }],
   })
   s.rt.roomInbox.delete('r1')
-  await s.fake.handlers.onAction({ chat: { key: 'g2', kind: 'group', title: 'Other Ops IM' }, sender: { id: 'u1', name: 'Alice' }, data: 'q:q-g2-r2-web:0', messageId: 1 })
-  const webCardMsg = (await s.ctx.sessionController.resolveAgent('g_a')).agent.lastFollowup
-  assert.match(String(webCardMsg?.source?.rpcId ?? ''), /^im:/)
   s.emitEvent('g_a', 'turn/start', { turn: 3 })
   s.emitEvent('g_a', 'user/message', { source: webCardMsg.source, content: webCardMsg.content })
   assert.equal(s.rt.captureImOrigin(roomSid), undefined, 'g2 card answer must not hijack pre-round Web turn')
   s.rt.logRoom(room, { who: 'Chief', botId: 'a', text: 'Desktop line after g2 card answer must stay off IM.' })
   s.emitEvent('g_a', 'turn/end', { turn: 3, reason: { kind: 'completed' } })
   s.emitEvent('g_b', 'turn/start', { turn: 2 })
-  s.emitEvent(roomSid, 'turn/end', { turn: 2, reason: { kind: 'completed' } })
+  s.emitEvent(roomSid, 'turn/end', { turn: 20, reason: { kind: 'completed' } })
   await delay(25)
   s.emitEvent('g_a', 'turn/start', { turn: 4 })
   s.emitEvent('g_a', 'user/message', {

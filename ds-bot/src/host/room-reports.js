@@ -377,12 +377,15 @@ export function createRoomReports(rt, deps) {
     .some(report => report.botId === botId && report.status === 'tracking' && !Array.isArray(report.ids))
 
   const roomReportImOrigin = (roomId, targetBotId) => {
+    const roomState = roomOrigins.get(roomId)
+    if (roomState?.mixed === true) return undefined
     const active = listActiveReports(roomId).filter(report => rt.botOf(report.botId) !== undefined)
     if (active.length === 0) return undefined
     const first = active[0].imOrigin
     if (first === undefined) return undefined
+    if (roomState?.origin !== undefined && !sameImOrigin(roomState.origin, first)) return undefined
     for (const report of active) {
-      if (!sameImOrigin(report.imOrigin, first)) return undefined
+      if (report.imOriginMixed === true || !sameImOrigin(report.imOrigin, first)) return undefined
     }
     if (targetBotId !== undefined && !active.some(report => !Array.isArray(report.ids) || report.ids.includes(targetBotId))) {
       return undefined
@@ -498,15 +501,26 @@ export function createRoomReports(rt, deps) {
       ? priorState.mixed !== true && sameImOrigin(priorState.origin, origin)
       : sameImOrigin(rt.captureImOrigin?.(rt.sessionOfRoom(room)) ?? roomReportImOrigin(room.id), origin))
     const tainted = origin !== undefined && (existingMixed || !sameAsPrior)
+    let becameMixed = false
     if (origin !== undefined && !tainted) {
       roomOrigins.set(room.id, { origin, mixed: false })
-    } else if (origin === undefined && priorState !== undefined && priorState.mixed !== true && priorState.origin === undefined
-      && !otherReports.some(other => other.imOrigin !== undefined)) {
+    } else if (
+      origin === undefined
+      && (priorState !== undefined
+        ? (priorState.mixed !== true && priorState.origin === undefined)
+        : rt.captureImOrigin?.(rt.sessionOfRoom(room)) === undefined)
+      && !otherReports.some(other => other.imOrigin !== undefined || other.imOriginMixed === true)
+    ) {
       roomOrigins.set(room.id, { origin: undefined, mixed: false })
     } else {
       roomOrigins.set(room.id, { origin: undefined, mixed: true })
+      becameMixed = true
     }
-    taintRoomReportOrigins(room.id, origin, { excludeReportId })
+    if (becameMixed) {
+      taintRoomReportOrigins(room.id, undefined)
+    } else {
+      taintRoomReportOrigins(room.id, origin, { excludeReportId })
+    }
     return { tainted, version: bumpOriginVersion(room.id) }
   }
 
@@ -1141,8 +1155,11 @@ export function createRoomReports(rt, deps) {
     if (roomIdle) {
       clearRoomOriginState(roomId)
     } else {
-      // Preserve `roomWebRounds` and mark `roomOrigins` mixed while live/stopping room work
-      // or settling reports are still winding down so stale IM claims cannot hijack the room.
+      // Preserve `roomWebRounds`, taint all active reports, and mark `roomOrigins` mixed
+      // while live/stopping room work or settling reports are still winding down so stale
+      // IM claims cannot hijack the room or leak into new works/approvals.
+      taintRoomReportOrigins(roomId, undefined)
+      rt.taintRoomImOrigin?.(roomId, undefined)
       roomOrigins.set(roomId, { origin: undefined, mixed: true })
       bumpOriginVersion(roomId)
     }

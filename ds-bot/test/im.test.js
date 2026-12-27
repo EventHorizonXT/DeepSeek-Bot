@@ -17,6 +17,7 @@ import { createRuntime } from '../index.js'
 import { fakeContext } from './fake-ctx.js'
 import { capSentStore } from '../src/host/im/index.js'
 import { adapters } from '../src/host/im/platforms/index.js'
+import { answerSender } from '../src/host/turns.js'
 
 // A platform adapter that records sends/edits and lets the test feed inbound
 // messages, actions and statuses. `fail` makes send throw once per call queued.
@@ -6489,10 +6490,38 @@ test('external post_to_group never leaks into an IM-bound group (idle reset, cro
   await s.flush()
   assert.deepEqual(s.fake.sent, [], 'non-IM desktop task-report opening a turn must not be hijacked by a same-turn IM dispatch return')
 
-  // 5) Answering a historical IM group card on member 'a' while sibling member 'b' is still running late Web work
-  //    must NOT re-arm g1 and leak 'b's late Web reply (restoreCardRoomOrigin guard).
+  // 5a) Clicking a historical IM group card on member 'a' AFTER a Desktop/Web round starts
+  //     (while `roomWebRounds` is active and sibling 'b' runs late Web work) is rejected at `canAnswerCard`.
   for (const w of s.rt.coordDb.listWorks({ roomId: 'r1', activeOnly: true })) s.rt.coordDb.stopWork(w.workId)
   if (dmOpenMsg?.source?.exchangeId) s.rt.roomRelayTaken('r1', dmOpenMsg.source.exchangeId)
+  s.rt.clearImOrigin(roomSid)
+  s.rt.state.questions['grp-r1-a'] = {
+    id: 'q-hist-g1-gate',
+    question: '继续吗（gate）？',
+    options: [{ label: '是' }, { label: '否' }],
+    imOrigin: { connId: one.id, chatKey: 'g1', senderId: 'u1', binding: 'room:r1' },
+  }
+  await s.rt.save()
+  await s.flush()
+  s.agentOf('grp-r1-a').lastFollowup = undefined
+  // Start and end a Desktop/Web relay round while sibling member 'b' keeps running late Web work.
+  s.emitEvent(roomSid, 'turn/start', { turn: 4 })
+  s.emitEvent(roomSid, 'user/message', { source: { kind: 'user' }, content: [{ type: 'text', text: '桌面私密排查' }] })
+  s.emitEvent(roomSid, 'turn/end', { turn: 4, reason: { kind: 'completed' } })
+  s.emitEvent('grp-r1-b', 'turn/start', { turn: 2 })
+  s.fake.sent.length = 0
+  await s.fake.handlers.onAction({ chat: { key: 'g1', kind: 'group', title: 'G' }, sender: { id: 'u1', name: 'U1' }, data: 'q:q-hist-g1-gate:0', messageId: 1 })
+  assert.equal(s.agentOf('grp-r1-a').lastFollowup, undefined, 'clicking historical IM group card while roomWebRounds is active must be rejected at canAnswerCard')
+  s.fake.sent.length = 0
+  s.rt.logRoom(room, { who: 'Writer', botId: 'b', text: '桌面私密排查结论（gate）' })
+  await s.flush()
+  assert.deepEqual(s.fake.sent, [], 'rejected historical IM group card click must not leak sibling late Web reply')
+  s.emitEvent('grp-r1-b', 'turn/end', { turn: 2, reason: { kind: 'completed' } })
+  delete s.rt.state.questions['grp-r1-a']
+
+  // 5b) Answering a historical IM group card queued BEFORE the Desktop/Web round started, then
+  //     admitted on member 'a' while sibling member 'b' is still running late Web work,
+  //     must NOT re-arm g1 and leak 'b's late Web reply (restoreCardRoomOrigin guard).
   s.rt.clearImOrigin(roomSid)
   s.rt.state.questions['grp-r1-a'] = {
     id: 'q-hist-g1',
@@ -6502,23 +6531,22 @@ test('external post_to_group never leaks into an IM-bound group (idle reset, cro
   }
   await s.rt.save()
   await s.flush()
-  // Start and end a Desktop/Web relay round while sibling member 'b' keeps running late Web work.
-  s.emitEvent(roomSid, 'turn/start', { turn: 4 })
-  s.emitEvent(roomSid, 'user/message', { source: { kind: 'user' }, content: [{ type: 'text', text: '桌面私密排查' }] })
-  s.emitEvent(roomSid, 'turn/end', { turn: 4, reason: { kind: 'completed' } })
-  s.emitEvent('grp-r1-b', 'turn/start', { turn: 2 })
-  s.fake.sent.length = 0
-  // User clicks button 0 on the historical g1 card -> member 'a' receives the IM card answer.
-  await s.fake.handlers.onAction({ chat: { key: 'g1', kind: 'group', title: 'G' }, sender: { id: 'u1', name: 'U1' }, data: 'q:q-hist-g1:0', messageId: 1 })
+  s.agentOf('grp-r1-a').lastFollowup = undefined
+  await s.fake.handlers.onAction({ chat: { key: 'g1', kind: 'group', title: 'G' }, sender: { id: 'u1', name: 'U1' }, data: 'q:q-hist-g1:0', messageId: 2 })
   const cardMsg = s.agentOf('grp-r1-a').lastFollowup
   assert.ok(typeof cardMsg?.source?.rpcId === 'string' && cardMsg.source.rpcId.startsWith('im:'))
+  s.emitEvent(roomSid, 'turn/start', { turn: 5 })
+  s.emitEvent(roomSid, 'user/message', { source: { kind: 'user' }, content: [{ type: 'text', text: '桌面私密排查 2' }] })
+  s.emitEvent(roomSid, 'turn/end', { turn: 5, reason: { kind: 'completed' } })
+  s.emitEvent('grp-r1-b', 'turn/start', { turn: 3 })
+  s.fake.sent.length = 0
   s.emitEvent('grp-r1-a', 'turn/start', { turn: 2 })
   s.emitEvent('grp-r1-a', 'user/message', { source: cardMsg.source, content: cardMsg.content })
   s.emitEvent('grp-r1-a', 'turn/end', { turn: 2, reason: { kind: 'completed' } })
   s.rt.logRoom(room, { who: 'Writer', botId: 'b', text: '桌面私密排查结论' })
   await s.flush()
   assert.deepEqual(s.fake.sent, [], 'answering a historical IM group card while sibling late Web work runs must not re-arm g1')
-  s.emitEvent('grp-r1-b', 'turn/end', { turn: 2, reason: { kind: 'completed' } })
+  s.emitEvent('grp-r1-b', 'turn/end', { turn: 3, reason: { kind: 'completed' } })
 })
 
 test('drainRoomInbox classifies drained user messages through the IM origin state machine (cross-chat drop, unknown rpcId drop, IM claim, and Web report taint)', async (t) => {
@@ -9266,4 +9294,331 @@ test('P1-05 R9: post-restart claimOrigin, unset-live restore taint, pendingReset
   s.emitEvent('ga', 'turn/end', { turn: 96, reason: { kind: 'completed' } })
   s.emitEvent(roomSid, 'turn/end', { turn: s.prompts.length, reason: { kind: 'completed' } })
   s.rt.pastOwners.delete('ga-old')
+})
+
+test('P1-05 R10: transient mixed shadows DB origin in handoffs/turns, roomReportImOrigin honors mixed & taints on stop/collision, claimOrigin clears stale roomWebRounds, and cardOrigin blocks active conflicting states', async (t) => {
+  const s = await start()
+  t.after(s.stop)
+  const { one } = await pairedConn(s)
+  one.chats.g1 = { kind: 'group', title: 'Ops IM 1', target: { roomId: 'r1' }, at: 1 }
+  one.chats.g2 = { kind: 'group', title: 'Ops IM 2', target: { roomId: 'r1' }, at: 2 }
+  one.chats['dm-u1'] = { kind: 'direct', title: 'u1', target: { botId: 'a' }, at: 1 }
+  await s.rt.save()
+
+  const room = s.rt.roomOf('r1')
+  const roomSid = s.rt.sessionOfRoom(room)
+  const roomAgent = s.agentOf(roomSid)
+  room.sessions = { ...room.sessions, a: 'ga', b: 'gb' }
+  s.rt.groupOwners.set('ga', { botId: 'a', roomId: 'r1' })
+  s.rt.groupOwners.set('gb', { botId: 'b', roomId: 'r1' })
+  const g1Origin = { connId: one.id, chatKey: 'g1', senderId: 'u1', binding: 'room:r1' }
+  const dmOrigin = { connId: one.id, chatKey: 'dm-u1', senderId: 'u1', binding: 'bot:a' }
+
+  const clearMockRoomQueue = () => {
+    s.rt.roomInbox.delete('r1')
+    if (roomAgent.session.promptEvents) roomAgent.session.promptEvents.length = 0
+  }
+
+  // 1) P1-1: `mergeWorkImOrigin` & `rememberImReplyOrigin(..., { mixed: true })` shadow stale coordDb origin
+  //    in BOTH `workImOrigin` and `imReplyOrigin`, persist mixed into coordDb when writable, refuse downgrade
+  //    in `rememberImReplyOrigin`, and keep `turns.js` `answerSender` fail-closed even on SQLITE_BUSY/readonly!
+  s.rt.coordDb.createWork({
+    workId: 'handoff:ex-r10-writable',
+    botId: 'b',
+    kind: 'task',
+    logicalAddress: 'handoff:a:b:ex-r10-writable',
+    status: 'running',
+    title: 'R10 writable handoff',
+    originKind: 'direct',
+    sessionId: 'b',
+    imOrigin: dmOrigin,
+    meta: { imOrigin: dmOrigin },
+  })
+  s.rt.mergeWorkImOrigin('ex-r10-writable', undefined)
+  assert.equal(s.rt.workImOrigin('ex-r10-writable')?.mixed, true, 'workImOrigin must return mixed after mergeWorkImOrigin')
+  assert.equal(s.rt.workImOrigin('handoff:ex-r10-writable')?.mixed, true, 'workImOrigin by workId must return mixed after mergeWorkImOrigin')
+  assert.equal(s.rt.imReplyOrigin('ex-r10-writable')?.mixed, true, 'imReplyOrigin must return mixed after mergeWorkImOrigin')
+  const persistedWork = s.rt.coordDb.getWork('handoff:ex-r10-writable')
+  assert.equal(persistedWork?.apiMeta?.imOriginMixed, true, 'mergeWorkImOrigin must persist imOriginMixed to coordDb')
+  assert.equal(persistedWork?.apiMeta?.imOrigin, null, 'mergeWorkImOrigin must null imOrigin in coordDb apiMeta')
+  s.rt.coordDb.stopWork('handoff:ex-r10-writable')
+
+  // Simulate SQLITE_BUSY/readonly failure during `mergeWorkImOrigin`: DB row keeps stale `dmOrigin`,
+  // yet transient `{ mixed: true }` MUST shadow `dmOrigin` in `workImOrigin`, `imReplyOrigin`,
+  // `rememberImReplyOrigin`, `answerSender`, AND inbound dispatch-return admission!
+  s.rt.coordDb.createWork({
+    workId: 'handoff:ex-r10-busy',
+    botId: 'b',
+    kind: 'task',
+    logicalAddress: 'handoff:a:b:ex-r10-busy',
+    status: 'running',
+    title: 'R10 busy handoff',
+    originKind: 'direct',
+    sessionId: 'b',
+    imOrigin: dmOrigin,
+    meta: { imOrigin: dmOrigin },
+  })
+  const origUpdateApiMeta = s.rt.coordDb.updateApiMeta
+  s.rt.coordDb.updateApiMeta = () => { throw new Error('SQLITE_BUSY') }
+  try {
+    s.rt.mergeWorkImOrigin('ex-r10-busy', undefined)
+  } finally {
+    s.rt.coordDb.updateApiMeta = origUpdateApiMeta
+  }
+  assert.equal(s.rt.coordDb.getWork('handoff:ex-r10-busy')?.apiMeta?.imOriginMixed, undefined, 'precondition: DB write failed so raw DB still holds dmOrigin')
+  assert.equal(s.rt.workImOrigin('ex-r10-busy')?.mixed, true, 'transient mixed must shadow stale DB origin in workImOrigin')
+  assert.equal(s.rt.workImOrigin('handoff:ex-r10-busy')?.mixed, true, 'transient mixed must shadow stale DB origin by workId')
+  assert.equal(s.rt.imReplyOrigin('ex-r10-busy')?.mixed, true, 'transient mixed must shadow stale DB origin in imReplyOrigin')
+  s.rt.rememberImReplyOrigin('ex-r10-busy', dmOrigin)
+  assert.equal(s.rt.imReplyOrigin('ex-r10-busy')?.mixed, true, 'rememberImReplyOrigin must refuse to downgrade mixed to concrete IM origin')
+  assert.equal(answerSender(s.rt, 'b', { kind: 'bot', role: 'request', exchangeId: 'ex-r10-busy', senderSessionId: 'a' }, 'Mixed handoff result'), true)
+  assert.equal(s.rt.imReplyOrigin('ex-r10-busy')?.mixed, true, 'turns.js answerSender must preserve mixed and never overwrite it with stale DB origin')
+  // Feeding the reply back into Bot `a` must NOT route to dm-u1 even though DB still has stale dmOrigin:
+  s.rt.clearImOrigin('a')
+  s.fake.sent.length = 0
+  s.emitEvent('a', 'turn/start', { turn: 101 })
+  s.emitEvent('a', 'user/message', {
+    source: { kind: 'bot', form: 'relay', role: 'reply', replyTo: 'ex-r10-busy' },
+    content: [{ type: 'text', text: 'Mixed handoff result' }],
+  })
+  s.emitEvent('a', 'assistant/message', { message: { content: [{ type: 'text', text: 'Private mixed summary must stay off DM.' }] } })
+  s.emitEvent('a', 'turn/end', { turn: 101, reason: { kind: 'completed' } })
+  await s.flush()
+  assert.deepEqual(s.fake.sent, [], 'dispatch return for transient-mixed work must never leak to dm-u1')
+  s.rt.coordDb.stopWork('handoff:ex-r10-busy')
+
+  // 2) P1-2: `roomReportImOrigin` honors `roomOrigins` mixed taint, and `stopRoomReports` (non-idle)
+  //    + `applyIncomingOrigin` (Web+IM collision) taint ALL active reports in coordDb!
+  // 2a) `stopRoomWork` -> `stopRoomReports` while member `gb` is still busy:
+  s.rt.clearImOrigin(roomSid)
+  clearMockRoomQueue()
+  s.rt.openRoomReportCall(room, {
+    id: 'rep-r10-stop',
+    botId: 'a',
+    name: 'Chief',
+    status: 'tracking',
+    fromSeq: room.seq + 1,
+    imOrigin: g1Origin,
+  })
+  assert.equal(s.rt.roomReportImOrigin('r1')?.chatKey, 'g1', 'precondition: clean active g1 report returns g1')
+  s.emitEvent('gb', 'turn/start', { turn: 102 })
+  await s.rt.stopRoomWork(room.id)
+  assert.equal(s.rt.roomReportImOrigin('r1'), undefined, 'roomReportImOrigin must return undefined after stopRoomReports on non-idle room')
+  assert.equal(s.rt.coordDb.getWork('room-report:rep-r10-stop')?.apiMeta?.imOriginMixed, true, 'stopRoomReports on non-idle room must taint active reports in coordDb')
+  s.fake.sent.length = 0
+  const stoppedApp = s.fireApprovals(
+    { agent: s.agentOf('gb'), toolName: 'bash', callId: 'r10-stopped-app', reason: 'R10_STOPPED_APPROVAL', signal: new AbortController().signal },
+    () => new Promise(() => {}),
+  )
+  await s.flush()
+  assert.equal(s.fake.sent.some(m => m.text.includes('R10_STOPPED_APPROVAL')), false, 'approval after stopRoomWork on non-idle room must not leak to g1')
+  for (const entry of s.rt.approvalsView()) s.rt.answerApproval(entry.id, 'reject')
+  await stoppedApp
+  s.emitEvent('gb', 'turn/end', { turn: 102, reason: { kind: 'completed' } })
+  s.rt.dropRoomReport('rep-r10-stop')
+
+  // 2b) `applyIncomingOrigin` Web + g1 collision taints ALL active reports (even those whose `imOrigin` matches g1!):
+  s.rt.clearImOrigin(roomSid)
+  clearMockRoomQueue()
+  // Start a Web post while `gb` is busy so roomOrigins holds pure Web (`{ origin: undefined, mixed: false }`):
+  s.emitEvent('gb', 'turn/start', { turn: 103 })
+  await s.rt.postToRoom(room, s.rt.botOf('b'), 'Web work running in r1', { route: { kind: 'visible' } })
+  s.rt.openRoomReportCall(room, {
+    id: 'rep-r10-collide-g1',
+    botId: 'a',
+    name: 'Chief',
+    status: 'tracking',
+    fromSeq: room.seq + 1,
+    imOrigin: g1Origin,
+  })
+  // Trigger `applyIncomingOrigin` via `postToRoom` with `imOrigin: g1Origin` while Web work is active:
+  await s.rt.postToRoom(room, s.rt.botOf('a'), 'Opening g1 post colliding with Web work', {
+    route: { kind: 'visible' },
+    imOrigin: g1Origin,
+  })
+  assert.equal(s.rt.roomReportImOrigin('r1'), undefined, 'roomReportImOrigin must return undefined after Web+g1 collision')
+  assert.equal(s.rt.coordDb.getWork('room-report:rep-r10-collide-g1')?.apiMeta?.imOriginMixed, true, 'applyIncomingOrigin mixed transition must taint active g1 reports too')
+  s.emitEvent('gb', 'turn/end', { turn: 103, reason: { kind: 'completed' } })
+  s.rt.dropRoomReport('rep-r10-collide-g1')
+  await s.rt.stopRoomWork(room.id)
+
+  // 2c) Even when DB writes fail during `taintRoomReportOrigins` (readonly/SQLITE_BUSY), `roomReportImOrigin`
+  //     honors in-memory `roomOrigins` mixed taint and returns undefined!
+  s.rt.clearImOrigin(roomSid)
+  clearMockRoomQueue()
+  s.rt.openRoomReportCall(room, {
+    id: 'rep-r10-ro',
+    botId: 'a',
+    name: 'Chief',
+    status: 'tracking',
+    fromSeq: room.seq + 1,
+    imOrigin: g1Origin,
+  })
+  const origUpdateRo = s.rt.coordDb.updateApiMeta
+  s.rt.coordDb.updateApiMeta = () => { throw new Error('SQLITE_READONLY') }
+  try {
+    assert.equal(s.rt.taintRoomReportOrigins('r1', undefined), true)
+  } finally {
+    s.rt.coordDb.updateApiMeta = origUpdateRo
+  }
+  assert.equal(s.rt.coordDb.getWork('room-report:rep-r10-ro')?.apiMeta?.imOriginMixed, undefined, 'precondition: DB write failed so raw report still holds g1')
+  assert.equal(s.rt.roomReportImOrigin('r1'), undefined, 'roomReportImOrigin must return undefined when roomOrigins is mixed even if DB write failed')
+  s.rt.dropRoomReport('rep-r10-ro')
+
+  // 3) P1-3: Stale `roomWebRounds` left after a finished Web round does NOT cause `claimOrigin`
+  //    to drop a fresh IM group turn once `hasActiveWebWork` finds the room idle!
+  s.rt.clearImOrigin(roomSid)
+  clearMockRoomQueue()
+  // Leave a stale `roomWebRounds` marker on an otherwise idle room (no live round, no active member work):
+  s.rt.taintRoomImOrigin('r1', undefined)
+  await gm(s, 'u1', 'Fresh g1 message after finished Web round')
+  const freshG1Req = s.prompts.at(-1).requestId
+  // Even with the fresh incoming message sitting in `roomInbox` matching `rpcId`, `hasActiveWebWork` excludes it:
+  s.rt.roomInbox.set('r1', [{ who: 'User', text: 'Fresh g1 message after finished Web round', rpcId: freshG1Req }])
+  s.emitEvent(roomSid, 'turn/start', { turn: 104 })
+  s.emitEvent(roomSid, 'user/message', { source: { kind: 'user', rpcId: freshG1Req }, content: [{ type: 'text', text: 'Fresh g1 message after finished Web round' }] })
+  assert.equal(s.rt.captureImOrigin(roomSid)?.chatKey, 'g1', 'fresh IM turn must claim g1 when stale roomWebRounds has no active Web work')
+  s.fake.sent.length = 0
+  s.rt.logRoom(room, { who: 'Writer', botId: 'b', text: 'Reply to fresh g1 turn after finished Web round.' })
+  await s.flush()
+  assert.ok(s.fake.sent.some(m => m.chat.key === 'g1' && m.text.includes('Reply to fresh g1 turn')), 'reply must deliver to g1')
+  s.emitEvent(roomSid, 'turn/end', { turn: 104, reason: { kind: 'completed' } })
+  clearMockRoomQueue()
+
+  // Contrast: when `roomWebRounds` IS backed by real active Web work (`gb` running), `claimOrigin` STILL blocks!
+  s.rt.clearImOrigin(roomSid)
+  s.rt.taintRoomImOrigin('r1', undefined)
+  s.emitEvent('gb', 'turn/start', { turn: 105 })
+  await gm(s, 'u1', 'g1 arrives while Web member gb still runs')
+  const blockedG1Req = s.prompts.at(-1).requestId
+  s.emitEvent(roomSid, 'turn/start', { turn: 105 })
+  s.emitEvent(roomSid, 'user/message', { source: { kind: 'user', rpcId: blockedG1Req }, content: [{ type: 'text', text: 'g1 arrives while Web member gb still runs' }] })
+  assert.equal(s.rt.captureImOrigin(roomSid), undefined, 'active Web member under roomWebRounds must still block fresh g1 claimOrigin')
+  s.emitEvent(roomSid, 'turn/end', { turn: 105, reason: { kind: 'completed' } })
+  s.emitEvent('gb', 'turn/end', { turn: 105, reason: { kind: 'completed' } })
+  clearMockRoomQueue()
+
+  // 4) P1-4: Group member `cardOrigin` / `canAnswerCard` blocks persisted `card.imOrigin = g1`
+  //    under active `roomWebRounds`, `proactiveTurns`, `nonImTurn`, `nonImInput`, `apiOrigins`,
+  //    member `mixed`, and conflicting live `origins.get(roomSid) = g2` — then recovers once idle!
+  const cardCases = [
+    [
+      'roomWebRounds',
+      () => { s.rt.taintRoomImOrigin('r1', undefined) },
+      () => {},
+    ],
+    [
+      'proactiveTurns on roomSid',
+      () => {
+        s.emitEvent(roomSid, 'turn/start', { turn: 110 })
+        s.emitEvent(roomSid, 'user/message', { source: { kind: 'schedule', id: 'sch-r10-card' }, content: [{ type: 'text', text: '[SCHEDULE REMINDER]\nCard block test' }] })
+      },
+      () => { s.emitEvent(roomSid, 'turn/end', { turn: 110, reason: { kind: 'completed' } }) },
+    ],
+    [
+      'nonImTurn on roomSid',
+      () => {
+        s.emitEvent(roomSid, 'turn/start', { turn: 111 })
+        s.emitEvent(roomSid, 'user/message', { source: { kind: 'user' }, content: [{ type: 'text', text: 'Web turn on roomSid' }] })
+      },
+      () => { s.emitEvent(roomSid, 'turn/end', { turn: 111, reason: { kind: 'completed' } }) },
+    ],
+    [
+      'nonImTurn/nonImInput on member ga',
+      () => {
+        s.emitEvent('ga', 'turn/start', { turn: 112 })
+        s.emitEvent('ga', 'user/message', { source: { kind: 'user' }, content: [{ type: 'text', text: 'Direct Desktop message on ga' }] })
+        // Isolate member-level nonImTurn/nonImInput by clearing roomSid taint.
+        s.rt.clearImOrigin(roomSid)
+      },
+      () => { s.emitEvent('ga', 'turn/end', { turn: 112, reason: { kind: 'completed' } }) },
+    ],
+    [
+      'apiOrigins on roomSid',
+      () => {
+        s.emitEvent(roomSid, 'turn/start', { turn: 113 })
+        s.emitEvent(roomSid, 'user/message', { source: { kind: 'user', rpcId: 'api:r10-card-run' }, content: [{ type: 'text', text: 'API run on roomSid' }] })
+      },
+      () => { s.emitEvent(roomSid, 'turn/end', { turn: 113, reason: { kind: 'completed' } }) },
+    ],
+    [
+      'apiOrigins on member ga',
+      () => {
+        s.emitEvent('ga', 'turn/start', { turn: 114 })
+        s.emitEvent('ga', 'user/message', { source: { kind: 'user', rpcId: 'api:r10-ga-run' }, content: [{ type: 'text', text: 'API run on ga' }] })
+        s.rt.clearImOrigin(roomSid)
+      },
+      () => { s.emitEvent('ga', 'turn/end', { turn: 114, reason: { kind: 'completed' } }) },
+    ],
+    [
+      'member mixed on ga',
+      () => {
+        s.emitEvent('ga', 'turn/start', { turn: 115 })
+        s.emitEvent('ga', 'user/message', { source: { kind: 'user', rpcId: 'im:fake:unknown-r10-mixed' }, content: [{ type: 'text', text: 'Unknown IM rpcId on ga' }] })
+        s.rt.clearImOrigin(roomSid)
+      },
+      () => { s.emitEvent('ga', 'turn/end', { turn: 115, reason: { kind: 'completed' } }) },
+    ],
+    [
+      'live origins.get(roomSid) = g2',
+      async () => {
+        await gm(s, 'u1', 'g2 owns room now', { chat: { key: 'g2', kind: 'group', title: 'Ops IM 2' } })
+        s.imTurn('r1')
+        assert.equal(s.rt.captureImOrigin(roomSid)?.chatKey, 'g2')
+      },
+      () => { s.emitEvent(roomSid, 'turn/end', { turn: s.prompts.length, reason: { kind: 'completed' } }) },
+    ],
+  ]
+
+  for (const [idx, [label, enterConflict, cleanupConflict]] of cardCases.entries()) {
+    s.rt.clearImOrigin(roomSid)
+    s.rt.clearImOrigin('ga')
+    clearMockRoomQueue()
+    const qId = `q-r10-card-${idx}`
+    const cardRecord = { id: qId, question: `Approve ${label}?`, options: [{ label: 'Yes' }], imOrigin: g1Origin }
+    s.rt.state.questions.ga = cardRecord
+    await s.rt.save()
+    await waitFor(() => s.fake.sent.some(m => m.chat.key === 'g1' && m.text.includes(`Approve ${label}?`)))
+    s.agentOf('ga').lastFollowup = undefined
+    await enterConflict()
+    // Ensure the persisted card record stays present if the member session's `turn/start` cleared it,
+    // so `canAnswerCard` -> `cardOrigin` is what genuinely rejects the button click.
+    s.rt.state.questions.ga = cardRecord
+    s.fake.sent.length = 0
+    // Existing delivered g1 card MUST NOT be answerable during the conflicting state:
+    await s.fake.handlers.onAction({
+      chat: { key: 'g1', kind: 'group', title: 'Ops IM 1' },
+      sender: { id: 'u1', name: 'User u1' },
+      data: `q:${qId}:0`,
+      messageId: 200 + idx,
+    })
+    assert.equal(s.agentOf('ga').lastFollowup, undefined, `canAnswerCard must block g1 card during ${label}`)
+    assert.equal(s.rt.state.questions.ga?.id, qId, `blocked g1 card must stay open during ${label}`)
+    // A brand-new g1 card written during the conflicting state MUST NOT be dispatched to g1:
+    const newQId = `q-r10-new-${idx}`
+    s.rt.state.questions.ga = { id: newQId, question: `Blocked dispatch ${label}?`, options: [{ label: 'Yes' }], imOrigin: g1Origin }
+    await s.rt.save()
+    await s.flush()
+    assert.equal(s.fake.sent.some(m => m.text.includes(`Blocked dispatch ${label}?`)), false, `cardOrigin must withhold g1 card dispatch during ${label}`)
+    cleanupConflict()
+    delete s.rt.state.questions.ga
+    clearMockRoomQueue()
+  }
+
+  // Positive control: once idle, g1 can receive and answer `q-r10-clean` normally!
+  s.rt.clearImOrigin(roomSid)
+  s.rt.clearImOrigin('ga')
+  clearMockRoomQueue()
+  s.rt.state.questions.ga = { id: 'q-r10-clean', question: 'Approve clean g1?', options: [{ label: 'Yes' }], imOrigin: g1Origin }
+  await s.rt.save()
+  await waitFor(() => s.fake.sent.some(m => m.chat.key === 'g1' && m.text.includes('Approve clean g1?')))
+  s.agentOf('ga').lastFollowup = undefined
+  await s.fake.handlers.onAction({
+    chat: { key: 'g1', kind: 'group', title: 'Ops IM 1' },
+    sender: { id: 'u1', name: 'User u1' },
+    data: 'q:q-r10-clean:0',
+    messageId: 300,
+  })
+  assert.match(String(s.agentOf('ga').lastFollowup?.source?.rpcId ?? ''), /^im:/, 'idle room must still allow legitimate g1 card answer')
+  assert.equal(s.rt.state.questions.ga, undefined, 'answered clean g1 question card must close')
 })

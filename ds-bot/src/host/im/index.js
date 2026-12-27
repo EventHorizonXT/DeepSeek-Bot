@@ -1889,17 +1889,21 @@ export function install(rt) {
     const claimedRoom = rt.roomOf(sessionId)
     if (claimedRoom !== undefined) {
       const taintedOther = taintCoordForRoom(claimedRoom.id, nextOrigin)
-      const inMemoryBlocked = proactiveTurns.has(sessionId)
-        || nonImTurn.has(sessionId)
-        || roomWebRounds.has(claimedRoom.id)
-      const persistedBlocked = previous === undefined
+      const turnBlocked = proactiveTurns.has(sessionId) || nonImTurn.has(sessionId)
+      const persistedBlocked = !taintedOther
+        && !turnBlocked
+        && previous === undefined
         && !skipRoomActiveCheck
         && hasActiveWebWork(claimedRoom, excludeSessionId ?? sessionId, nextOrigin, {
           excludeWorkIds,
           excludeInboxEventSeq,
           excludeInboxRpcId,
         })
-      if (taintedOther || inMemoryBlocked || persistedBlocked) {
+      // Re-read `roomWebRounds` AFTER `hasActiveWebWork` so a stale marker from a finished
+      // Web round that `hasActiveWebWork` just cleared does not falsely drop a fresh IM turn,
+      // while `skipRoomActiveCheck` / `previous !== undefined` / active Web work still blocks.
+      const webRoundBlocked = roomWebRounds.has(claimedRoom.id)
+      if (taintedOther || turnBlocked || persistedBlocked || webRoundBlocked) {
         markWithheldOrigin(sessionId, 'turn origin was dropped or mixed', platformOfOrigin(connId))
         dropOrigin(sessionId)
         return
@@ -2154,14 +2158,41 @@ export function install(rt) {
   }
   rt.roomHasImOrigin = roomId => originOf(rt.roomOf(roomId)?.sessionId ?? roomId) !== undefined
   const cardOrigin = (sessionId, card) => {
+    if (card === undefined || card === null) return undefined
     const owner = rt.groupOwners.get(sessionId)
     if (owner === undefined) {
-      if (mixed.has(sessionId)) return undefined
-      return card.imOrigin === undefined ? originOf(sessionId) : originFromSaved(card.imOrigin)
+      const room = rt.roomOf(sessionId)
+      if (
+        mixed.has(sessionId)
+        || apiOrigins.has(sessionId)
+        || nonImTurn.has(sessionId)
+        || proactiveTurns.has(sessionId)
+        || (room !== undefined && (roomWebRounds.has(room.id) || nonImInput.has(sessionId)))
+      ) return undefined
+      if (card.imOrigin === undefined) return originOf(sessionId)
+      const live = origins.get(sessionId)
+      if (live !== undefined && !sameImChat(live, card.imOrigin)) return undefined
+      return originFromSaved(card.imOrigin)
     }
     const roomSid = rt.roomOf(owner.roomId)?.sessionId ?? owner.roomId
-    if (mixed.has(roomSid)) return undefined
-    return originFromSaved(card.imOrigin)
+    if (
+      mixed.has(roomSid)
+      || mixed.has(sessionId)
+      || apiOrigins.has(roomSid)
+      || apiOrigins.has(sessionId)
+      || nonImTurn.has(roomSid)
+      || nonImTurn.has(sessionId)
+      || nonImInput.has(roomSid)
+      || nonImInput.has(sessionId)
+      || proactiveTurns.has(roomSid)
+      || proactiveTurns.has(sessionId)
+      || roomWebRounds.has(owner.roomId)
+    ) return undefined
+    const saved = card.imOrigin
+    if (saved === undefined || saved.binding !== `room:${owner.roomId}`) return undefined
+    const live = origins.get(roomSid)
+    if (live !== undefined && !sameImChat(live, saved)) return undefined
+    return originFromSaved(saved)
   }
   const canAnswerCard = (sessionId, card, conn, chat) => {
     if (!rt.groupOwners.has(sessionId) && card.imOrigin === undefined) return true
@@ -4336,6 +4367,9 @@ export function install(rt) {
             return liveOrigin?.conn.id === conn.id && liveOrigin.chatKey === chatKey
           }
           return !mixed.has(found.sessionId)
+            && !apiOrigins.has(found.sessionId)
+            && !nonImTurn.has(found.sessionId)
+            && !proactiveTurns.has(found.sessionId)
         }
         if (cardKey.startsWith('v:')) {
           const found = viewById(cardKey.slice(2))
@@ -4346,6 +4380,9 @@ export function install(rt) {
             return liveOrigin?.conn.id === conn.id && liveOrigin.chatKey === chatKey
           }
           return !mixed.has(found.sessionId)
+            && !apiOrigins.has(found.sessionId)
+            && !nonImTurn.has(found.sessionId)
+            && !proactiveTurns.has(found.sessionId)
         }
         if (cardKey.startsWith('s:')) {
           const secretId = cardKey.slice(2)
@@ -6667,10 +6704,11 @@ export function install(rt) {
           // (`calls`/`works`) first with pairing, binding and anti-mix checks. Non-IM
           // dispatch returns joining an IM turn drop origin, and IM dispatch returns
           // joining a non-IM turn never hijack it.
-          const coordSaved = coordImOriginOfCall(source.replyTo, source.coordCallId)
+          const replySaved = rt.imReplyOrigin?.(source.replyTo)
+          const coordSaved = replySaved?.mixed === true ? { mixed: true } : coordImOriginOfCall(source.replyTo, source.coordCallId)
           const saved = coordSaved !== undefined
             ? coordSaved
-            : (rt.imReplyOrigin?.(source.replyTo) ?? normalizeCoordImOrigin(imOrigin))
+            : (replySaved ?? normalizeCoordImOrigin(imOrigin))
           const owner = rt.groupOwners.get(session.id)
           restoreSavedOrigin(session.id, saved, { roomId: owner?.roomId, requireBinding: true, dropWhenUnsaved: true })
         } else if (typeof rpcId === 'string' && rpcId.startsWith('im:')) {
