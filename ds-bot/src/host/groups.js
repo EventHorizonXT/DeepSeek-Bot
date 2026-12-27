@@ -1225,31 +1225,50 @@ export function install(rt) {
   }
   // Cap concurrent cold session reads across distinct sessions so large-history restarts
   // never stampede the Node event loop into simultaneous timeouts, start each read's
-  // deadline only after acquiring a permit, and let same-session callers bypass the queue
-  // so they immediately coalesce onto `dsh-adapter.js`'s `inFlightColdObservations`.
+  // deadline only after acquiring a permit, and let same-session callers share the active
+  // session's permit when `sessionQuery.observeSession` coalesces via `inFlightColdObservations`.
   const withColdRoomEvidenceRead = async (work, { priority = false, sessionId } = {}) => {
     const key = typeof sessionId === 'string' && sessionId !== '' ? sessionId : ''
-    if (key !== '' && activeColdRoomSessionIds.has(key)) {
+    const canCoalesce = key !== '' && typeof serviceOf(ctx, 'sessionQuery')?.observeSession === 'function'
+    let lease = canCoalesce ? activeColdRoomSessionIds.get(key) : undefined
+    if (lease !== undefined) {
       if (disposed || disposeController.signal.aborted) {
         throw Object.assign(new Error('session observation was aborted'), {
           code: 'SESSION_QUERY_ABORTED',
           cause: disposeController.signal.reason,
         })
       }
-      return await work(createRoomEvidenceSignal())
+      lease.count += 1
+    } else {
+      await acquireColdRoomReadPermit({ priority })
+      if (canCoalesce) {
+        const existing = activeColdRoomSessionIds.get(key)
+        if (existing !== undefined) {
+          // Another caller acquired the same session's lease while we waited for a permit;
+          // attach to its lease and release our redundant permit immediately.
+          existing.count += 1
+          lease = existing
+          releaseColdRoomReadPermit()
+        } else {
+          lease = { count: 1, released: false }
+          activeColdRoomSessionIds.set(key, lease)
+        }
+      }
     }
-    await acquireColdRoomReadPermit({ priority })
-    if (key !== '') activeColdRoomSessionIds.set(key, (activeColdRoomSessionIds.get(key) ?? 0) + 1)
     try {
       const signal = createRoomEvidenceSignal()
       return await work(signal)
     } finally {
-      if (key !== '') {
-        const remaining = (activeColdRoomSessionIds.get(key) ?? 1) - 1
-        if (remaining <= 0) activeColdRoomSessionIds.delete(key)
-        else activeColdRoomSessionIds.set(key, remaining)
+      if (lease !== undefined) {
+        lease.count -= 1
+        if (lease.count <= 0 && !lease.released) {
+          lease.released = true
+          if (activeColdRoomSessionIds.get(key) === lease) activeColdRoomSessionIds.delete(key)
+          releaseColdRoomReadPermit()
+        }
+      } else {
+        releaseColdRoomReadPermit()
       }
-      releaseColdRoomReadPermit()
     }
   }
   const pendingRoomLedgerRetries = new Map()
@@ -7103,15 +7122,31 @@ export function install(rt) {
     for (const requests of Object.values(rt.state?.secretRequests ?? {})) {
       if (!Array.isArray(requests)) continue
       for (const request of requests) {
-        if (typeof request?.roomId === 'string' && request.roomId !== '') urgentRoomIds.add(request.roomId)
+        if (
+          (request?.status === 'pending' || (request?.answerPending === true && !request?.answerDelivered))
+          && typeof request.roomId === 'string'
+          && request.roomId !== ''
+        ) {
+          urgentRoomIds.add(request.roomId)
+        }
       }
     }
+    // Probe only already-cached/in-memory urgency signals so classifying cold rooms never
+    // triggers synchronous `rt.ledger.records()` disk reads before startup yields.
+    const hasCachedPendingLedgerWork = (room) => (
+      hasUnpersistedRoomSupersedes(room.id)
+      || failedRoomLedgerHandovers.has(room.id)
+      || pendingColdRoomReconstructions.has(room.id)
+      || (typeof rt.ledger?.isCached === 'function'
+        && rt.ledger.isCached(bookOf(room.id))
+        && pendingRoomLedgerDispatches(room).length > 0)
+    )
     const urgentRooms = []
     const idleColdRooms = []
     for (const room of rooms) {
       const roomSid = rt.sessionOfRoom(room)
       const hasLiveAgent = typeof roomSid === 'string' && roomSid !== '' && liveAgents?.get?.(roomSid) !== undefined
-      if (hasLiveAgent || urgentRoomIds.has(room.id) || hasPendingRoomLedgerWork(room)) urgentRooms.push(room)
+      if (hasLiveAgent || urgentRoomIds.has(room.id) || hasCachedPendingLedgerWork(room)) urgentRooms.push(room)
       else idleColdRooms.push(room)
     }
     const recoverRoom = async (room) => {
@@ -7274,7 +7309,9 @@ export function install(rt) {
       ]).finally(() => { clearTimeout(timer) })
       if (outcome === 'budget') {
         void pending.catch((error) => {
-          if (!disposed) rt.warn?.('ds-bot: background cold room recovery for %s failed: %s', room.id, error?.message ?? error)
+          if (disposed || rt.readOnly?.() !== undefined || rt.roomOf(room.id) !== room) return
+          rt.warn?.('ds-bot: background cold room recovery for %s failed: %s', room.id, error?.message ?? error)
+          schedulePendingRoomLedgerRetry(room.id)
         })
         for (let j = i + 1; j < idleColdRooms.length; j += 1) schedulePendingRoomLedgerRetry(idleColdRooms[j].id)
         return

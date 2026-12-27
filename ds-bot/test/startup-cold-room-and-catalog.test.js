@@ -806,9 +806,23 @@ test('settleRoomBatches reconciles urgent rooms before slow idle rooms and bound
     roomCount: 4,
     config: { startupIdleRoomSweepBudgetMs: 60, roomEvidenceTimeoutMs: 5_000 },
   })
-  // Mark room 4 as urgent via a pending secret request; rooms 1-3 are slow idle cold rooms.
+  // Mark room 4 as urgent via a pending secret request; room 1 only has a settled
+  // historical secret request (must stay idle, not urgent).
   rt.state.secretRequests = {
-    'bot-1': [{ id: 'sr-1', roomId: roomIds[3], status: 'pending' }],
+    'bot-1': [
+      { id: 'sr-settled', roomId: roomIds[0], status: 'answered', answerDelivered: true },
+      { id: 'sr-1', roomId: roomIds[3], status: 'pending' },
+    ],
+  }
+  // Ensure classification never triggers synchronous `rt.ledger.records()` on uncached cold books.
+  const origIsCached = rt.ledger?.isCached?.bind(rt.ledger)
+  const origRecords = rt.ledger?.records?.bind(rt.ledger)
+  let syncColdLedgerReads = 0
+  if (rt.ledger && origIsCached && origRecords) {
+    rt.ledger.records = (book) => {
+      if (!origIsCached(book)) syncColdLedgerReads += 1
+      return origRecords(book)
+    }
   }
   const slowGate = deferred()
   let slowAborted = false
@@ -844,6 +858,7 @@ test('settleRoomBatches reconciles urgent rooms before slow idle rooms and bound
 
   assert.equal(readOrder[0], roomIds[3], 'urgent room must be recovered before slow idle rooms')
   assert.equal(secretRecoveryRanAt, 1, 'saved group secret/work reconciliation must run right after urgent rooms, before idle sweep')
+  assert.equal(syncColdLedgerReads, 0, 'startup room classification must not synchronously open uncached cold ledger books')
   assert.ok(elapsed < 500, `settleRoomBatches must return after startupIdleRoomSweepBudgetMs, took ${elapsed}ms`)
   assert.equal(slowAborted, false, 'handing off an in-flight idle room past startup budget must NOT abort its cold read')
 
@@ -856,24 +871,31 @@ test('settleRoomBatches reconciles urgent rooms before slow idle rooms and bound
   assert.equal(slowFinished, true, 'handed-off idle cold room read must finish warming in background')
 })
 
-test('same-session interactive stopRoomWork bypasses cross-room permit queue to coalesce with active cold read', async (t) => {
+test('same-session interactive stopRoomWork shares the active cold-read permit until every joined caller settles', async (t) => {
   const { rt, roomIds } = makeColdRoomHarness(t, {
     roomCount: 2,
     config: { coldRoomEvidenceConcurrency: 1, roomEvidenceTimeoutMs: 5_000 },
   })
-  const activeGate = deferred()
+  const firstGate = deferred()
+  const secondGate = deferred()
   const firstEntered = deferred()
   const secondEnteredSameSession = deferred()
   let room0Reads = 0
+  let room1Entered = false
 
   rt.readSessionEvidence = async (sid) => {
     if (sid === roomIds[0]) {
       room0Reads += 1
-      if (room0Reads === 1) firstEntered.resolve()
-      if (room0Reads === 2) secondEnteredSameSession.resolve()
-      await activeGate.promise
+      if (room0Reads === 1) {
+        firstEntered.resolve()
+        await firstGate.promise
+      } else if (room0Reads === 2) {
+        secondEnteredSameSession.resolve()
+        await secondGate.promise
+      }
       return { status: 'ok', events: [], persisted: true, source: 'persisted' }
     }
+    room1Entered = true
     return { status: 'ok', events: [], persisted: true, source: 'persisted' }
   }
 
@@ -881,9 +903,11 @@ test('same-session interactive stopRoomWork bypasses cross-room permit queue to 
   const recovery = rt.recoverPendingRoomLedgerDispatches(roomIds[0])
   await firstEntered.promise
 
+  // Queue another distinct room (room 1) behind the single permit.
+  const room1Recovery = rt.recoverPendingRoomLedgerDispatches(roomIds[1])
+
   // While room 0 holds the only permit, an interactive stopRoomWork on the SAME room
-  // must enter readSessionEvidence immediately (allowing dsh-adapter inFlightColdObservations
-  // coalescing) instead of deadlocking or queueing behind room 0's own permit.
+  // must enter readSessionEvidence immediately (coalescing via sessionQuery.observeSession).
   const stopPromise = rt.stopRoomWork(roomIds[0])
   await Promise.race([
     secondEnteredSameSession.promise,
@@ -892,7 +916,16 @@ test('same-session interactive stopRoomWork bypasses cross-room permit queue to 
     }),
   ])
 
-  activeGate.resolve()
-  await Promise.all([recovery, stopPromise])
+  // Even after the original permit holder (recovery) settles first, the shared permit must
+  // stay held until the joined stopRoomWork also settles, so room 1 cannot exceed cap=1.
+  firstGate.resolve()
+  await recovery
+  await delay(30)
+  assert.equal(room1Entered, false, 'shared session permit must not release to another room while joined stopRoomWork is still active')
+
+  // Once the joined stopRoomWork finishes, the permit releases and room 1 proceeds.
+  secondGate.resolve()
+  await Promise.all([stopPromise, room1Recovery])
   assert.equal(room0Reads, 2)
+  assert.equal(room1Entered, true)
 })
