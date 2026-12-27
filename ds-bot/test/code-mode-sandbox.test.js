@@ -517,7 +517,7 @@ describe('code-mode sandbox host and worker', () => {
     const asyncGenCaught = await start('async function* gen() { yield await tools.save({ n: 13 }) }; gen().next().catch(() => {}); return "ok"')
     assert.equal(asyncGenCaught.lateErrors, undefined)
 
-    const staticBlockUncaught = await start('class C { static { async function bg() { await tools.save({ n: 13 }) } bg() } }; return "ok"')
+    const staticBlockUncaught = await start('class C { static /* { */ { async function bg() { await tools.save({ n: 13 }) } bg() } }; return "ok"')
     assert.equal(staticBlockUncaught.lateErrors?.length, 1)
     assert.match(staticBlockUncaught.lateErrors[0], /disk full/)
 

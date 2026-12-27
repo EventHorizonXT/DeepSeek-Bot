@@ -85,8 +85,24 @@ function directiveEndOffset(statements, fallbackStart) {
   return offset
 }
 
+function findOpenBraceOffset(acorn, code, from, to) {
+  const slice = code.slice(from, to)
+  try {
+    for (const token of acorn.tokenizer(slice, { ecmaVersion: 'latest' })) {
+      if (token.type?.label === '{') {
+        return from + token.end
+      }
+    }
+  } catch {
+    return -1
+  }
+  return -1
+}
+
 // Wrap async functions/methods in the host process (keeping sandbox-worker.mjs free of acorn
 // and --permission allowlist expansion) without adding newlines so QuickJS line numbers stay exact.
+// Trade-off: recursive self-calls inside named async function expressions and sloppy-mode
+// parameter-to-arguments aliasing inside async methods remain unwrapped/outer-bound.
 export function instrumentAsyncFunctions(code) {
   if (typeof code !== 'string' || !/\basync\b/.test(code)) {
     return { code, trackFnName: null }
@@ -146,9 +162,9 @@ export function instrumentAsyncFunctions(code) {
       return
     }
     if (node.type === 'StaticBlock') {
-      const braceIdx = code.indexOf('{', node.start)
-      if (braceIdx !== -1 && braceIdx < node.end) {
-        walkStatements(node.body, braceIdx + 1)
+      const bodyStart = findOpenBraceOffset(acorn, code, node.start, node.end)
+      if (bodyStart >= 0) {
+        walkStatements(node.body, bodyStart)
       } else {
         for (const stmt of node.body ?? []) walk(stmt, node)
       }

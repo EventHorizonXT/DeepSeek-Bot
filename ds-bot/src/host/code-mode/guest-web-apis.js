@@ -45,6 +45,27 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
   if (typeof BigInt64Array === 'function') INTRINSIC_TYPED_ARRAYS.BigInt64Array = BigInt64Array
   if (typeof BigUint64Array === 'function') INTRINSIC_TYPED_ARRAYS.BigUint64Array = BigUint64Array
   const taintedBufferRanges = isTaintedValue ? new WeakMap() : null
+  const spState = new WeakMap()
+  const urlState = new WeakMap()
+
+  function isTaintedInput(v) {
+    if (!isTaintedValue) return false
+    if (isTaintedValue(v)) return true
+    if (v !== null && typeof v === 'object') {
+      const uSt = urlState.get(v)
+      if (uSt && uSt.tainted) return true
+      const sSt = spState.get(v)
+      if (sSt && (sSt.taintedKeys || sSt.taintedValues)) return true
+    }
+    return false
+  }
+
+  function coerceDryString(v) {
+    if (isTaintedInput(v)) return { tainted: true, value: '' }
+    const s = String(v)
+    if (isTaintedValue && isTaintedValue(s)) return { tainted: true, value: '' }
+    return { tainted: false, value: s }
+  }
 
   function markTaintedBufferRange(buf, start, end) {
     if (!taintedBufferRanges || !buf) return
@@ -207,8 +228,9 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
     if (arguments.length === 0) {
       throw new TypeError("Failed to execute 'btoa': 1 argument required, but only 0 present.")
     }
-    if (isTaintedValue && isTaintedValue(data)) return makeTainted()
-    const str = String(data)
+    const coerced = coerceDryString(data)
+    if (coerced.tainted) return makeTainted()
+    const str = coerced.value
     const len = str.length
     const out = []
     for (let i = 0; i < len; i += 3) {
@@ -238,8 +260,9 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
     if (arguments.length === 0) {
       throw new TypeError("Failed to execute 'atob': 1 argument required, but only 0 present.")
     }
-    if (isTaintedValue && isTaintedValue(data)) return makeTainted()
-    let str = String(data).replace(/[\t\n\f\r ]+/g, '')
+    const coerced = coerceDryString(data)
+    if (coerced.tainted) return makeTainted()
+    let str = coerced.value.replace(/[\t\n\f\r ]+/g, '')
     if (str.length % 4 === 0) {
       if (str.endsWith('==')) str = str.slice(0, -2)
       else if (str.endsWith('=')) str = str.slice(0, -1)
@@ -272,11 +295,15 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
       return 'utf-8'
     }
     encode(input = '') {
-      if (isTaintedValue && isTaintedValue(input)) return makeTainted()
-      return encodeUtf8Bytes(input === undefined ? '' : String(input))
+      if (input === undefined) return encodeUtf8Bytes('')
+      const coerced = coerceDryString(input)
+      if (coerced.tainted) return makeTainted()
+      return encodeUtf8Bytes(coerced.value)
     }
     encodeInto(source = '', destination) {
-      if (isTaintedValue && (isTaintedValue(source) || isTaintedValue(destination))) {
+      const destTainted = isTaintedInput(destination)
+      const coerced = source === undefined ? { tainted: false, value: '' } : coerceDryString(source)
+      if (coerced.tainted || destTainted) {
         if (taintedBufferRanges && destination instanceof Uint8Array && destination.buffer) {
           markTaintedBufferRange(destination.buffer, destination.byteOffset, destination.byteOffset + destination.byteLength)
         }
@@ -285,7 +312,7 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
       if (!(destination instanceof Uint8Array)) {
         throw new TypeError('The "destination" argument must be an instance of Uint8Array.')
       }
-      const str = source === undefined ? '' : String(source)
+      const str = coerced.value
       const maxOut = destination.length
       let read = 0
       let written = 0
@@ -584,7 +611,7 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
   }
 
   function punycodeAdapt(delta, numPoints, firstTime) {
-    let d = firstTime ? Math.floor(delta / 700) : (delta >> 1)
+    let d = firstTime ? Math.floor(delta / 700) : Math.floor(delta / 2)
     d += Math.floor(d / numPoints)
     let k = 0
     while (d > 455) {
@@ -934,9 +961,6 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
     return list
   }
 
-  const spState = new WeakMap()
-  const urlState = new WeakMap()
-
   function getSpState(self) {
     const st = spState.get(self)
     if (!st) throw new TypeError('Illegal invocation')
@@ -979,23 +1003,22 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
       }
       spState.set(this, st)
       if (init === undefined || init === null || init === '') return
-      if (isTaintedValue && isTaintedValue(init)) {
-        st.taintedKeys = true
-        st.taintedValues = true
-        return
-      }
-      if (typeof init === 'string') {
-        st.list = parseQueryPairs(init)
-      } else if (spState.has(init)) {
+      if (spState.has(init)) {
         const src = spState.get(init)
         st.taintedKeys = src.taintedKeys
         st.taintedValues = src.taintedValues
         for (let i = 0; i < src.list.length; i++) {
           st.list.push([src.list[i][0], src.list[i][1]])
         }
+      } else if (isTaintedInput(init)) {
+        st.taintedKeys = true
+        st.taintedValues = true
+        return
+      } else if (typeof init === 'string') {
+        st.list = parseQueryPairs(init)
       } else if (typeof init === 'object' && typeof init[_SymbolIterator] === 'function') {
         for (const pair of init) {
-          if (isTaintedValue && isTaintedValue(pair)) {
+          if (isTaintedInput(pair)) {
             st.taintedKeys = true
             st.taintedValues = true
             continue
@@ -1007,18 +1030,18 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
           if (items.length !== 2) {
             throw new TypeError('URLSearchParams iterable entry must have exactly 2 elements.')
           }
-          const keyTainted = Boolean(isTaintedValue && isTaintedValue(items[0]))
-          const valTainted = Boolean(isTaintedValue && isTaintedValue(items[1]))
-          if (keyTainted) {
+          const kCoerced = coerceDryString(items[0])
+          if (kCoerced.tainted) {
             st.taintedKeys = true
             st.taintedValues = true
             continue
           }
-          if (valTainted) {
+          const vCoerced = coerceDryString(items[1])
+          if (vCoerced.tainted) {
             st.taintedValues = true
-            st.list.push([toUSVString(items[0]), makeTainted()])
+            st.list.push([toUSVString(kCoerced.value), makeTainted()])
           } else {
-            st.list.push([toUSVString(items[0]), toUSVString(items[1])])
+            st.list.push([toUSVString(kCoerced.value), toUSVString(vCoerced.value)])
           }
         }
       } else if (typeof init === 'object') {
@@ -1027,22 +1050,29 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
         for (let i = 0; i < keys.length; i++) {
           const k = keys[i]
           const val = init[k]
-          if (isTaintedValue && isTaintedValue(k)) {
+          if (isTaintedInput(k)) {
             st.taintedKeys = true
             st.taintedValues = true
             continue
           }
           const normKey = toUSVString(k)
-          if (isTaintedValue && isTaintedValue(val)) {
+          const vCoerced = coerceDryString(val)
+          if (vCoerced.tainted) {
             st.taintedValues = true
             dedup.set(normKey, makeTainted())
           } else {
-            dedup.set(normKey, toUSVString(val))
+            dedup.set(normKey, toUSVString(vCoerced.value))
           }
         }
         dedup.forEach((v, k) => { st.list.push([k, v]) })
       } else {
-        st.list = parseQueryPairs(String(init))
+        const coerced = coerceDryString(init)
+        if (coerced.tainted) {
+          st.taintedKeys = true
+          st.taintedValues = true
+          return
+        }
+        st.list = parseQueryPairs(coerced.value)
       }
     }
     get size() {
@@ -1052,33 +1082,38 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
     append(name, value) {
       const st = getSpState(this)
       if (arguments.length < 2) throw new TypeError("Failed to execute 'append' on 'URLSearchParams': 2 arguments required.")
-      if (isTaintedValue && isTaintedValue(name)) {
+      const kCoerced = coerceDryString(name)
+      if (kCoerced.tainted) {
         st.taintedKeys = true
         st.taintedValues = true
         syncSpToUrl(st)
         return
       }
-      if (isTaintedValue && isTaintedValue(value)) {
+      const vCoerced = coerceDryString(value)
+      if (vCoerced.tainted) {
         st.taintedValues = true
-        st.list.push([toUSVString(name), makeTainted()])
+        st.list.push([toUSVString(kCoerced.value), makeTainted()])
         syncSpToUrl(st)
         return
       }
-      st.list.push([toUSVString(name), toUSVString(value)])
+      st.list.push([toUSVString(kCoerced.value), toUSVString(vCoerced.value)])
       syncSpToUrl(st)
     }
     delete(name, value) {
       const st = getSpState(this)
       if (arguments.length < 1) throw new TypeError("Failed to execute 'delete' on 'URLSearchParams': 1 argument required.")
-      if (isTaintedValue && isTaintedValue(name)) {
+      const kCoerced = coerceDryString(name)
+      if (kCoerced.tainted) {
         st.list = []
         st.taintedKeys = true
         st.taintedValues = true
         syncSpToUrl(st)
         return
       }
-      const k = toUSVString(name)
-      if (value !== undefined && isTaintedValue && isTaintedValue(value)) {
+      const k = toUSVString(kCoerced.value)
+      const hasVal = value !== undefined
+      const vCoerced = hasVal ? coerceDryString(value) : { tainted: false, value: '' }
+      if (hasVal && vCoerced.tainted) {
         const hadKey = st.list.some(entry => entry[0] === k)
         if (!hadKey) {
           syncSpToUrl(st)
@@ -1090,8 +1125,7 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
         syncSpToUrl(st)
         return
       }
-      const hasVal = value !== undefined
-      const v = hasVal ? toUSVString(value) : ''
+      const v = hasVal ? toUSVString(vCoerced.value) : ''
       const next = []
       for (let i = 0; i < st.list.length; i++) {
         const entry = st.list[i]
@@ -1104,8 +1138,9 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
     get(name) {
       const st = getSpState(this)
       if (arguments.length < 1) throw new TypeError("Failed to execute 'get' on 'URLSearchParams': 1 argument required.")
-      if (isTaintedValue && isTaintedValue(name)) return makeTainted()
-      const k = toUSVString(name)
+      const kCoerced = coerceDryString(name)
+      if (kCoerced.tainted) return makeTainted()
+      const k = toUSVString(kCoerced.value)
       for (let i = 0; i < st.list.length; i++) {
         if (st.list[i][0] === k) return st.list[i][1]
       }
@@ -1114,8 +1149,9 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
     getAll(name) {
       const st = getSpState(this)
       if (arguments.length < 1) throw new TypeError("Failed to execute 'getAll' on 'URLSearchParams': 1 argument required.")
-      if (isTaintedValue && isTaintedValue(name)) return [makeTainted()]
-      const k = toUSVString(name)
+      const kCoerced = coerceDryString(name)
+      if (kCoerced.tainted) return [makeTainted()]
+      const k = toUSVString(kCoerced.value)
       const out = []
       for (let i = 0; i < st.list.length; i++) {
         if (st.list[i][0] === k) out.push(st.list[i][1])
@@ -1126,11 +1162,13 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
     has(name, value) {
       const st = getSpState(this)
       if (arguments.length < 1) throw new TypeError("Failed to execute 'has' on 'URLSearchParams': 1 argument required.")
-      if (isTaintedValue && isTaintedValue(name)) return true
-      const k = toUSVString(name)
+      const kCoerced = coerceDryString(name)
+      if (kCoerced.tainted) return true
+      const k = toUSVString(kCoerced.value)
       const hasVal = value !== undefined
-      const valTainted = hasVal && Boolean(isTaintedValue && isTaintedValue(value))
-      const v = hasVal && !valTainted ? toUSVString(value) : ''
+      const vCoerced = hasVal ? coerceDryString(value) : { tainted: false, value: '' }
+      const valTainted = hasVal && vCoerced.tainted
+      const v = hasVal && !valTainted ? toUSVString(vCoerced.value) : ''
       for (let i = 0; i < st.list.length; i++) {
         if (st.list[i][0] === k) {
           if (!hasVal || valTainted) return true
@@ -1143,7 +1181,8 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
     set(name, value) {
       const st = getSpState(this)
       if (arguments.length < 2) throw new TypeError("Failed to execute 'set' on 'URLSearchParams': 2 arguments required.")
-      if (isTaintedValue && isTaintedValue(name)) {
+      const kCoerced = coerceDryString(name)
+      if (kCoerced.tainted) {
         st.taintedKeys = true
         st.taintedValues = true
         // A dynamic key may overwrite any existing entry's value at runtime.
@@ -1153,10 +1192,10 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
         syncSpToUrl(st)
         return
       }
-      const k = toUSVString(name)
-      const valTainted = Boolean(isTaintedValue && isTaintedValue(value))
-      if (valTainted) st.taintedValues = true
-      const v = valTainted ? makeTainted() : toUSVString(value)
+      const k = toUSVString(kCoerced.value)
+      const vCoerced = coerceDryString(value)
+      if (vCoerced.tainted) st.taintedValues = true
+      const v = vCoerced.tainted ? makeTainted() : toUSVString(vCoerced.value)
       let replaced = false
       const next = []
       for (let i = 0; i < st.list.length; i++) {
@@ -1548,7 +1587,7 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
   }
 
   function isTaintedUrlInput(v) {
-    return Boolean((isTaintedValue && isTaintedValue(v)) || (urlState.get(v)?.tainted))
+    return isTaintedInput(v)
   }
 
   function applyUrlRecord(st, rec) {
@@ -1597,9 +1636,17 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
       }
       let baseRecord = null
       if (base !== undefined) {
-        baseRecord = urlState.has(base) ? urlStateToRecord(urlState.get(base)) : parseUrlRecord(base, null, true, false)
+        if (urlState.has(base)) {
+          baseRecord = urlStateToRecord(urlState.get(base))
+        } else {
+          const baseCoerced = coerceDryString(base)
+          if (baseCoerced.tainted) return makeTainted()
+          baseRecord = parseUrlRecord(baseCoerced.value, null, true, false)
+        }
       }
-      const rec = parseUrlRecord(input, baseRecord, true, false)
+      const inCoerced = coerceDryString(input)
+      if (inCoerced.tainted) return makeTainted()
+      const rec = parseUrlRecord(inCoerced.value, baseRecord, true, false)
       const st = {
         tainted: false,
         protocol: '',
@@ -1640,7 +1687,8 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
     }
     set href(val) {
       const st = getUrlState(this)
-      if (isTaintedUrlInput(val)) {
+      const coerced = coerceDryString(val)
+      if (coerced.tainted) {
         st.tainted = true
         const spSt = st.searchParams ? spState.get(st.searchParams) : null
         if (spSt) {
@@ -1650,7 +1698,7 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
         }
         return
       }
-      const rec = parseUrlRecord(val, null, true, false)
+      const rec = parseUrlRecord(coerced.value, null, true, false)
       st.tainted = false
       applyUrlRecord(st, rec)
     }
@@ -1675,11 +1723,12 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
     }
     set protocol(val) {
       const st = getUrlState(this)
-      if (isTaintedValue && isTaintedValue(val)) {
+      const coerced = coerceDryString(val)
+      if (coerced.tainted) {
         st.tainted = true
         return
       }
-      const str = String(val)
+      const str = coerced.value
       const colonIdx = str.indexOf(':')
       const raw = (colonIdx === -1 ? str : str.slice(0, colonIdx)).toLowerCase()
       if (!SCHEME_RE.test(raw)) return
@@ -1697,12 +1746,13 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
     }
     set username(val) {
       const st = getUrlState(this)
-      if (isTaintedValue && isTaintedValue(val)) {
+      const coerced = coerceDryString(val)
+      if (coerced.tainted) {
         st.tainted = true
         return
       }
       if (!st.hasAuthority || st.protocol === 'file:') return
-      st.username = percentEncodeBytes(String(val), keepUserinfoByte)
+      st.username = percentEncodeBytes(coerced.value, keepUserinfoByte)
     }
     get password() {
       const st = getUrlState(this)
@@ -1710,12 +1760,13 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
     }
     set password(val) {
       const st = getUrlState(this)
-      if (isTaintedValue && isTaintedValue(val)) {
+      const coerced = coerceDryString(val)
+      if (coerced.tainted) {
         st.tainted = true
         return
       }
       if (!st.hasAuthority || st.protocol === 'file:') return
-      st.password = percentEncodeBytes(String(val), keepUserinfoByte)
+      st.password = percentEncodeBytes(coerced.value, keepUserinfoByte)
     }
     get host() {
       const st = getUrlState(this)
@@ -1724,12 +1775,15 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
     }
     set host(val) {
       const st = getUrlState(this)
-      if (isTaintedValue && isTaintedValue(val)) {
+      const coerced = coerceDryString(val)
+      if (coerced.tainted) {
         st.tainted = true
         return
       }
       if (!st.hasAuthority) return
-      const str = String(val)
+      const delimRe = isSpecialProtocol(st.protocol) ? /[/?#\\]/ : /[/?#]/
+      const delimIdx = coerced.value.search(delimRe)
+      const str = delimIdx === -1 ? coerced.value : coerced.value.slice(0, delimIdx)
       if (str.includes('@')) return
       try {
         const auth = parseAuthority(str, st.protocol)
@@ -1745,12 +1799,13 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
     }
     set hostname(val) {
       const st = getUrlState(this)
-      if (isTaintedValue && isTaintedValue(val)) {
+      const coerced = coerceDryString(val)
+      if (coerced.tainted) {
         st.tainted = true
         return
       }
       if (!st.hasAuthority) return
-      const str = String(val)
+      const str = coerced.value
       if (str.includes('@') || (!str.startsWith('[') && str.includes(':'))) return
       try {
         const auth = parseAuthority(str, st.protocol)
@@ -1765,12 +1820,13 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
     }
     set port(val) {
       const st = getUrlState(this)
-      if (isTaintedValue && isTaintedValue(val)) {
+      const coerced = coerceDryString(val)
+      if (coerced.tainted) {
         st.tainted = true
         return
       }
       if (!st.hasAuthority || st.protocol === 'file:') return
-      const str = String(val).trim()
+      const str = coerced.value.trim()
       if (str === '') {
         st.port = ''
         return
@@ -1788,12 +1844,13 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
     }
     set pathname(val) {
       const st = getUrlState(this)
-      if (isTaintedValue && isTaintedValue(val)) {
+      const coerced = coerceDryString(val)
+      if (coerced.tainted) {
         st.tainted = true
         return
       }
       if (st.hasOpaquePath) return
-      const str = String(val)
+      const str = coerced.value
       const special = isSpecialProtocol(st.protocol)
       const isFile = st.protocol === 'file:'
       st.pathname = normalizePathSegments(special ? str.replace(/\\/g, '/') : str, true, isFile)
@@ -1805,7 +1862,19 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
     }
     set search(val) {
       const st = getUrlState(this)
-      if (isTaintedValue && isTaintedValue(val)) {
+      const srcSpSt = val !== null && typeof val === 'object' ? spState.get(val) : null
+      if (srcSpSt && (srcSpSt.taintedKeys || srcSpSt.taintedValues)) {
+        st.tainted = true
+        const spSt = st.searchParams ? spState.get(st.searchParams) : null
+        if (spSt) {
+          spSt.list = srcSpSt.list.map(entry => [entry[0], entry[1]])
+          spSt.taintedKeys = srcSpSt.taintedKeys
+          spSt.taintedValues = srcSpSt.taintedValues
+        }
+        return
+      }
+      const coerced = coerceDryString(val)
+      if (coerced.tainted) {
         st.tainted = true
         const spSt = st.searchParams ? spState.get(st.searchParams) : null
         if (spSt) {
@@ -1815,7 +1884,7 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
         }
         return
       }
-      const str = String(val)
+      const str = coerced.value
       if (str === '') {
         st.query = null
       } else {
@@ -1838,11 +1907,12 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
     }
     set hash(val) {
       const st = getUrlState(this)
-      if (isTaintedValue && isTaintedValue(val)) {
+      const coerced = coerceDryString(val)
+      if (coerced.tainted) {
         st.tainted = true
         return
       }
-      const str = String(val)
+      const str = coerced.value
       if (str === '') {
         st.fragment = null
       } else {

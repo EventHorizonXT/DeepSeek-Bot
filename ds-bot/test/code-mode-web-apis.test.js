@@ -144,6 +144,8 @@ describe('code-mode guest Web APIs (real sandbox + dry-run parity)', () => {
       const ipv6KeptPort = hostPort.href
       hostPort.host = 'mirror.example:9000'
       const hostNewPort = hostPort.href
+      hostPort.host = 'other.example:8080/ignored?x=1#y'
+      const hostDelimTruncated = hostPort.href
       hostPort.host = 'mirror.example:443'
       const hostDefaultPort = hostPort.href
 
@@ -236,6 +238,7 @@ describe('code-mode guest Web APIs (real sandbox + dry-run parity)', () => {
         hostTrailingColonKeptPort,
         ipv6KeptPort,
         hostNewPort,
+        hostDelimTruncated,
         hostDefaultPort,
         emptyMarkers: { href: emptyMarkers.href, search: emptyMarkers.search, hash: emptyMarkers.hash },
         emptyMarkerRel: emptyMarkerRel.href,
@@ -358,6 +361,7 @@ describe('code-mode guest Web APIs (real sandbox + dry-run parity)', () => {
       hostTrailingColonKeptPort: 'https://mirror.example:8443/data',
       ipv6KeptPort: 'https://[::1]:8443/data',
       hostNewPort: 'https://mirror.example:9000/data',
+      hostDelimTruncated: 'https://other.example:8080/data',
       hostDefaultPort: 'https://mirror.example/data',
       emptyMarkers: { href: nativeEmptyMarkers.href, search: nativeEmptyMarkers.search, hash: nativeEmptyMarkers.hash },
       emptyMarkerRel: 'https://example.org/a?#next',
@@ -774,13 +778,28 @@ describe('code-mode guest Web APIs (real sandbox + dry-run parity)', () => {
         await tools.web_fetch({ url: String(dynUrlObj) })
         const roundtripped = JSON.parse(JSON.stringify({ url: dynUrlObj }))
         await tools.web_fetch(roundtripped)
+
+        // 7. Passing tainted URL/URLSearchParams into setters, mutators, btoa, atob, encodeInto preserves taint
+        const spFromDyn = new URLSearchParams({ env: dyn })
+        const uFromSp = new URL('https://api.example.com')
+        uFromSp.search = spFromDyn
+        await tools.env_check({ env: uFromSp.searchParams.get('env') })
+
+        const spFromUrl = new URLSearchParams()
+        spFromUrl.set('redirect', dynUrlObj)
+        await tools.env_check({ env: spFromUrl.toString() })
+        await tools.env_check({ env: btoa(dynUrlObj) })
+        await tools.env_check({ env: atob(dynUrlObj) })
+        const dst2 = new Uint8Array(32)
+        const { written: w2 } = new TextEncoder().encodeInto(dynUrlObj, dst2)
+        await tools.env_check({ env: new TextDecoder().decode(dst2.subarray(0, w2)) })
       `,
       bindings: strictBindings,
       toolSchemas: strictSchemas,
     })
     assert.equal(advancedTaintDry.ok, true, JSON.stringify(advancedTaintDry))
     assert.equal(advancedTaintDry.truncated, undefined, JSON.stringify(advancedTaintDry))
-    assert.equal(advancedTaintDry.calls.length, 13)
+    assert.equal(advancedTaintDry.calls.length, 18)
     assert.equal(advancedTaintDry.calls[8].input.value.url, 'https://api.example.com/items?page=1')
     assert.equal(advancedTaintDry.calls[8].input.tainted, false)
     assert.ok(advancedTaintDry.calls[9].input.taintedPaths.includes('url'))
