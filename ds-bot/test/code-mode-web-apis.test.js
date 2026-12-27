@@ -91,19 +91,36 @@ describe('code-mode guest Web APIs (real sandbox + dry-run parity)', () => {
         try { new URL(s); return 'ok' } catch (e) { return e.name }
       })
 
-      // Protocol setter truncates at first ':'
+      // Protocol setter truncates at first ':' and rejects invalid file: transitions
       const protoTrail = new URL('http://x.com/a')
       protoTrail.protocol = 'https:foo'
+      const protoCredToFile = new URL('http://user:pass@example.com/')
+      protoCredToFile.protocol = 'file:///tmp/x'
+      const protoPortToFile = new URL('http://example.com:8080/')
+      protoPortToFile.protocol = 'file:///tmp/x'
+      const protoEmptyFileToHttp = new URL('file:///tmp/x')
+      protoEmptyFileToHttp.protocol = 'http:'
 
-      // URLSearchParams USVString surrogate normalization and sort parity
+      // Opaque-path URLs ignore pathname assignment; same-scheme relative file: URLs resolve against base
+      const mailtoMut = new URL('mailto:a@b.com')
+      mailtoMut.pathname = 'c@d.com'
+      const fileRelSame = new URL('file:foo', 'file:///a/b')
+      const fileRelSlash = new URL('file:/foo', 'file:///C:/a/b')
+      const fileRelDrive = new URL('file:C:/foo', 'file:///D:/a/b')
+      const fileRelHost = new URL('file:foo', 'file://host/a/b')
+
+      // URLSearchParams USVString surrogate normalization, record dedupe, and sort parity
       const spLone = new URLSearchParams()
       spLone.append('\uD800', '1')
       spLone.append('\uE000', '2')
       spLone.sort()
+      const spRecordDedup = new URLSearchParams({ '\uD800': 'first', '\uFFFD': 'last' })
       const spLoneRes = {
         str: spLone.toString(),
         getFffd: spLone.get('\uFFFD'),
         getLone: spLone.get('\uD800'),
+        recordDedup: [...spRecordDedup],
+        recordGet: spRecordDedup.get('\uFFFD'),
       }
 
       // Setting URL.host without a port (or trailing ':') preserves existing non-default port; explicit non-empty port updates/clears it
@@ -134,10 +151,11 @@ describe('code-mode guest Web APIs (real sandbox + dry-run parity)', () => {
       const winRootRel = new URL('/d/e', 'file:///C:/a/f')
       const winPipe = new URL('file:///C|/a/../b')
 
-      // IDNA / Punycode + fullwidth NFKC + percent-decoded special hostnames + non-special % host
+      // IDNA / Punycode + fullwidth NFKC + combining NFC + percent-decoded special hostnames + non-special % host
       const idna = new URL('https://bücher.example/path')
       const idnaFullwidth = new URL('https://ｅｘａｍｐｌｅ.com/a')
       const idnaSharpS = new URL('https://straße.example/a')
+      const idnaCombining = new URL('https://İ̱.example/')
       const pctHost = new URL('https://%65xample.com/ok')
       const customPctHost = new URL('custom://foo%20bar/baz')
 
@@ -191,6 +209,14 @@ describe('code-mode guest Web APIs (real sandbox + dry-run parity)', () => {
         ipv6Cases,
         ipv6Rejects,
         protoTrail: protoTrail.href,
+        protoCredToFile: protoCredToFile.href,
+        protoPortToFile: protoPortToFile.href,
+        protoEmptyFileToHttp: protoEmptyFileToHttp.href,
+        mailtoMut: mailtoMut.href,
+        fileRelSame: fileRelSame.href,
+        fileRelSlash: fileRelSlash.href,
+        fileRelDrive: fileRelDrive.href,
+        fileRelHost: fileRelHost.href,
         spLoneRes,
         hostKeptPort,
         hostTrailingColonKeptPort,
@@ -207,6 +233,7 @@ describe('code-mode guest Web APIs (real sandbox + dry-run parity)', () => {
         idnaHost: idna.hostname,
         idnaFullwidth: idnaFullwidth.hostname,
         idnaSharpS: idnaSharpS.hostname,
+        idnaCombining: idnaCombining.hostname,
         pctHost: pctHost.hostname,
         customPctHost: customPctHost.href,
       }
@@ -221,6 +248,7 @@ describe('code-mode guest Web APIs (real sandbox + dry-run parity)', () => {
     const nativeIdna = new URL('https://bücher.example/path')
     const nativeIdnaFw = new URL('https://ｅｘａｍｐｌｅ.com/a')
     const nativeIdnaSharp = new URL('https://straße.example/a')
+    const nativeIdnaCombining = new URL('https://İ̱.example/')
     const nativePctHost = new URL('https://%65xample.com/ok')
     const nativeCustomPct = new URL('custom://foo%20bar/baz')
     assert.deepEqual(res.returnValue, {
@@ -290,10 +318,20 @@ describe('code-mode guest Web APIs (real sandbox + dry-run parity)', () => {
       ],
       ipv6Rejects: ['TypeError', 'TypeError', 'TypeError'],
       protoTrail: 'https://x.com/a',
+      protoCredToFile: 'http://user:pass@example.com/',
+      protoPortToFile: 'http://example.com:8080/',
+      protoEmptyFileToHttp: 'file:///tmp/x',
+      mailtoMut: 'mailto:a@b.com',
+      fileRelSame: 'file:///a/foo',
+      fileRelSlash: 'file:///C:/foo',
+      fileRelDrive: 'file:///C:/foo',
+      fileRelHost: 'file://host/a/foo',
       spLoneRes: {
         str: '%EE%80%80=2&%EF%BF%BD=1',
         getFffd: '1',
         getLone: '1',
+        recordDedup: [['\uFFFD', 'last']],
+        recordGet: 'last',
       },
       hostKeptPort: 'https://mirror.example:8443/data',
       hostTrailingColonKeptPort: 'https://mirror.example:8443/data',
@@ -310,6 +348,7 @@ describe('code-mode guest Web APIs (real sandbox + dry-run parity)', () => {
       idnaHost: nativeIdna.hostname,
       idnaFullwidth: nativeIdnaFw.hostname,
       idnaSharpS: nativeIdnaSharp.hostname,
+      idnaCombining: nativeIdnaCombining.hostname,
       pctHost: nativePctHost.hostname,
       customPctHost: nativeCustomPct.href,
     })
@@ -323,9 +362,10 @@ describe('code-mode guest Web APIs (real sandbox + dry-run parity)', () => {
       const bytes = enc.encode(sample)
       const roundtrip = dec.decode(bytes)
 
-      // encodeInto stops before splitting a 4-byte emoji
+      // encodeInto stops before splitting a 4-byte emoji, and defaults undefined source to ''
       const buf = new Uint8Array(5)
       const into = enc.encodeInto('ab🚀', buf)
+      const intoUndef = enc.encodeInto(undefined, new Uint8Array(16))
 
       // Streaming UTF-8 split across 4-byte emoji boundary
       const streamDec = new TextDecoder()
@@ -374,6 +414,7 @@ describe('code-mode guest Web APIs (real sandbox + dry-run parity)', () => {
         byteLen: bytes.length,
         roundtrip,
         into,
+        intoUndef,
         intoHead: Array.from(buf.subarray(0, into.written)),
         streamed: s1 + s2,
         bom1,
@@ -400,6 +441,7 @@ describe('code-mode guest Web APIs (real sandbox + dry-run parity)', () => {
       byteLen: 18,
       roundtrip: 'Hello 你好 🚀!',
       into: { read: 2, written: 2 },
+      intoUndef: { read: 0, written: 0 },
       intoHead: [97, 98],
       streamed: '🚀',
       bom1: 'a',
@@ -459,6 +501,17 @@ describe('code-mode guest Web APIs (real sandbox + dry-run parity)', () => {
       agg.errors.push(agg)
       const clonedAgg = structuredClone(agg)
 
+      // Subclassed TypedArray and tampered .constructor clone to intrinsic Uint8Array
+      class MyU8 extends Uint8Array { constructor(a) { super(a) } }
+      const subU8 = new MyU8([7, 8, 9])
+      subU8.constructor = function Evil() { throw new Error('should not be called') }
+      const clonedSubU8 = structuredClone(subU8)
+
+      // Boxed BigInt clones cleanly; boxed Symbol throws DataCloneError
+      const boxedBi = structuredClone(Object(42n))
+      let boxedSymErr = ''
+      try { structuredClone(Object(Symbol('x'))) } catch (e) { boxedSymErr = e.name }
+
       let fnErrName = ''
       try { structuredClone({ fn: () => {} }) } catch (e) { fnErrName = e.name }
 
@@ -489,6 +542,9 @@ describe('code-mode guest Web APIs (real sandbox + dry-run parity)', () => {
         transferOk: Array.from(tClone).join(',') === '1,2,3,4' && tArr.buffer.detached === true,
         errOk: clonedErr instanceof TypeError && clonedErr.message === 'bad input' && clonedErr.cause?.code === 400,
         aggOk: clonedAgg instanceof AggregateError && clonedAgg.errors[0] instanceof RangeError && clonedAgg.errors[1] === clonedAgg,
+        subU8Ok: Object.getPrototypeOf(clonedSubU8) === Uint8Array.prototype && Array.from(clonedSubU8).join(',') === '7,8,9',
+        boxedBiOk: typeof boxedBi === 'object' && boxedBi instanceof BigInt && boxedBi.valueOf() === 42n,
+        boxedSymErr,
         fnErrName,
         nonCloneableErrs,
         enumerableCheck,
@@ -508,6 +564,9 @@ describe('code-mode guest Web APIs (real sandbox + dry-run parity)', () => {
       transferOk: true,
       errOk: true,
       aggOk: true,
+      subU8Ok: true,
+      boxedBiOk: true,
+      boxedSymErr: 'DataCloneError',
       fnErrName: 'DataCloneError',
       nonCloneableErrs: ['DataCloneError', 'DataCloneError', 'DataCloneError', 'DataCloneError'],
       enumerableCheck: [],
@@ -657,13 +716,25 @@ describe('code-mode guest Web APIs (real sandbox + dry-run parity)', () => {
         if (spKnown.has('page', dyn)) {
           await tools.web_fetch({ url: 12345 })
         }
+
+        // 4. delete(absentKey, taintedValue) does NOT inject a phantom tainted entry
+        spKnown.delete('page', dyn)
+        if ([...spKnown].length !== 1) {
+          await tools.web_fetch({ url: 12345 })
+        }
+
+        // 5. encodeInto(tainted, dst) taints dst.buffer so TextDecoder.decode(subarray) stays tainted
+        const dst = new Uint8Array(16)
+        const { written } = new TextEncoder().encodeInto(dyn, dst)
+        const decodedDyn = new TextDecoder().decode(dst.subarray(0, written))
+        await tools.env_check({ env: decodedDyn })
       `,
       bindings: strictBindings,
       toolSchemas: strictSchemas,
     })
     assert.equal(advancedTaintDry.ok, true, JSON.stringify(advancedTaintDry))
     assert.equal(advancedTaintDry.truncated, undefined, JSON.stringify(advancedTaintDry))
-    assert.equal(advancedTaintDry.calls.length, 6)
+    assert.equal(advancedTaintDry.calls.length, 7)
   })
 
   it('end-to-end: primitive false/0/null tool returns stay falsy inside script logic', async () => {

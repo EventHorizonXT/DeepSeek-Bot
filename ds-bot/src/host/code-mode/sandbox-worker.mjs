@@ -1,4 +1,3 @@
-import * as acorn from 'acorn'
 import { newQuickJSWASMModuleFromVariant } from 'quickjs-emscripten-core'
 import variant from '@jitl/quickjs-ng-wasmfile-release-sync'
 import {
@@ -215,202 +214,7 @@ function formatConsoleValue(item) {
   }
 }
 
-function findAsyncKeywordSpan(code, from, to) {
-  const slice = code.slice(from, to)
-  try {
-    for (const token of acorn.tokenizer(slice, { ecmaVersion: 'latest' })) {
-      if (token.type?.label === 'name' && token.value === 'async') {
-        return { start: from + token.start, end: from + token.end }
-      }
-    }
-  } catch {
-    // Ignore incomplete slices; QuickJS reports syntax errors directly.
-  }
-  return null
-}
-
-function findParamsCloseOffset(code, from, to) {
-  const slice = code.slice(from, to)
-  let lastEnd = -1
-  try {
-    for (const token of acorn.tokenizer(slice, { ecmaVersion: 'latest' })) {
-      if (token.type?.label === ')') {
-        lastEnd = from + token.end
-      }
-    }
-  } catch {
-    return -1
-  }
-  return lastEnd
-}
-
-function hasUseStrictDirective(statements) {
-  if (!Array.isArray(statements)) return false
-  for (const stmt of statements) {
-    if (stmt && stmt.type === 'ExpressionStatement' && typeof stmt.directive === 'string') {
-      if (stmt.directive === 'use strict') return true
-      continue
-    }
-    break
-  }
-  return false
-}
-
-function expectedParamCount(params) {
-  if (!Array.isArray(params)) return 0
-  let count = 0
-  for (const p of params) {
-    if (!p || p.type === 'AssignmentPattern' || p.type === 'RestElement') break
-    count += 1
-  }
-  return count
-}
-
-function directiveEndOffset(statements, fallbackStart) {
-  let offset = fallbackStart
-  for (const stmt of statements) {
-    if (stmt && stmt.type === 'ExpressionStatement' && typeof stmt.directive === 'string') {
-      offset = stmt.end
-      continue
-    }
-    break
-  }
-  return offset
-}
-
-// Wrap async functions/methods without adding newlines so QuickJS stack line numbers stay exact
-// and every async-returned Promise is registered with the guest rejection tracker.
-function instrumentAsyncFunctions(code) {
-  if (typeof code !== 'string' || !/\basync\b/.test(code)) {
-    return { code, trackFnName: null }
-  }
-  let ast
-  try {
-    ast = acorn.parse(code, {
-      ecmaVersion: 'latest',
-      sourceType: 'script',
-      allowAwaitOutsideFunction: true,
-      allowReturnOutsideFunction: true,
-    })
-  } catch {
-    return { code, trackFnName: null }
-  }
-
-  let trackFnName = '__t'
-  while (code.includes(trackFnName)) trackFnName += '_'
-  let paramPrefix = '__p'
-  while (code.includes(paramPrefix)) paramPrefix += '_'
-
-  const edits = []
-  let hasAsync = false
-
-  function walkStatements(statements, containerStart) {
-    if (!Array.isArray(statements) || statements.length === 0) return
-    const declAsyncByName = new Map()
-    for (const stmt of statements) {
-      if (stmt && stmt.type === 'FunctionDeclaration' && stmt.id?.name) {
-        declAsyncByName.set(stmt.id.name, Boolean(stmt.async && !stmt.generator))
-      }
-    }
-    const hoistedNames = []
-    for (const [name, isAsync] of declAsyncByName) {
-      if (isAsync) hoistedNames.push(name)
-    }
-    if (hoistedNames.length > 0) {
-      hasAsync = true
-      const insertAt = directiveEndOffset(statements, containerStart)
-      const prefix = insertAt > containerStart && code[insertAt - 1] !== ';' ? ';' : ''
-      const assigns = hoistedNames.map(n => `${n}=${trackFnName}(${n});`).join('')
-      edits.push({ pos: insertAt, delLen: 0, text: prefix + assigns, order: 0 })
-    }
-    for (const stmt of statements) walk(stmt, null)
-  }
-
-  function walk(node, parent) {
-    if (!node || typeof node !== 'object') return
-
-    if (node.type === 'Program') {
-      walkStatements(node.body, 0)
-      return
-    }
-    if (node.type === 'BlockStatement') {
-      walkStatements(node.body, node.start + 1)
-      return
-    }
-    if (node.type === 'SwitchCase') {
-      if (node.test) walk(node.test, node)
-      if (Array.isArray(node.consequent) && node.consequent.length > 0) {
-        walkStatements(node.consequent, node.consequent[0].start)
-      }
-      return
-    }
-
-    const isAsyncMethod =
-      (node.type === 'MethodDefinition' && node.kind === 'method' && node.value?.async && !node.value?.generator) ||
-      (node.type === 'Property' && node.method === true && node.value?.async && !node.value?.generator)
-
-    if (isAsyncMethod) {
-      const span = findAsyncKeywordSpan(code, node.start, node.key.start)
-      const paramsClose = node.value?.body?.type === 'BlockStatement'
-        ? findParamsCloseOffset(code, node.value.start, node.value.body.start)
-        : -1
-      if (span && paramsClose >= 0) {
-        hasAsync = true
-        const strictPrefix = hasUseStrictDirective(node.value.body.body) ? "'use strict';" : ''
-        const paramCount = expectedParamCount(node.value.params)
-        const outerParams = paramCount > 0
-          ? Array.from({ length: paramCount }, (_, i) => `${paramPrefix}${i}`).join(',')
-          : ''
-        edits.push({ pos: span.start, delLen: span.end - span.start, text: ' '.repeat(span.end - span.start), order: 0 })
-        edits.push({ pos: node.value.start, delLen: 0, text: `(${outerParams}){${strictPrefix}return ${trackFnName}(async`, order: 1 })
-        edits.push({ pos: paramsClose, delLen: 0, text: '=>', order: 1 })
-        edits.push({ pos: node.value.body.end, delLen: 0, text: ',arguments)}', order: 0 })
-      }
-      if (node.computed) walk(node.key, node)
-      if (node.value) {
-        for (const p of node.value.params ?? []) walk(p, node.value)
-        walk(node.value.body, node.value)
-      }
-      return
-    }
-
-    const isWrappedExpr =
-      (node.type === 'ArrowFunctionExpression' || node.type === 'FunctionExpression') &&
-      node.async &&
-      !node.generator &&
-      !(parent && (parent.type === 'MethodDefinition' || (parent.type === 'Property' && parent.method === true)) && parent.value === node)
-
-    if (isWrappedExpr) {
-      hasAsync = true
-      edits.push({ pos: node.start, delLen: 0, text: `${trackFnName}(`, order: 2 })
-      edits.push({ pos: node.end, delLen: 0, text: ')', order: -1 })
-    }
-
-    for (const key of Object.keys(node)) {
-      if (key === 'type' || key === 'start' || key === 'end' || key === 'loc') continue
-      const child = node[key]
-      if (Array.isArray(child)) {
-        for (const item of child) {
-          if (item && typeof item.type === 'string') walk(item, node)
-        }
-      } else if (child && typeof child.type === 'string') {
-        walk(child, node)
-      }
-    }
-  }
-
-  walk(ast, null)
-  if (!hasAsync || edits.length === 0) {
-    return { code, trackFnName: null }
-  }
-
-  edits.sort((a, b) => (b.pos - a.pos) || (b.order - a.order))
-  let out = code
-  for (const e of edits) {
-    out = out.slice(0, e.pos) + e.text + out.slice(e.pos + e.delLen)
-  }
-  return { code: out, trackFnName }
-}
+const SAFE_TRACK_FN_NAME_RE = /^[A-Za-z_$][A-Za-z0-9_$]*$/
 
 // searchTools() over ALL_TOOLS, for scripts and for their dry run: the dry run checks the
 // arguments of whichever tool a script picks from the matches, so both must rank alike.
@@ -771,6 +575,9 @@ const BOOTSTRAP_SOURCE = `(function bootstrapSandbox(bridge, config) {
   // Setting constructor to WrappedPromise ensures 'await p' inside async functions invokes
   // Promise.prototype.then (marking the awaited promise handled while the enclosing async
   // function's tracked promise owns the final outcome), while Promise.resolve(p) === p holds.
+  // Trade-off (QuickJS-ng WASM does not export JS_SetHostPromiseRejectionTracker): each
+  // 'await' takes the foreign-constructor resolution tick and dynamic eval()/new Function()
+  // async wrappers bypass host-side AST instrumentation.
   defineProp(OrigPromise.prototype, 'constructor', {
     value: WrappedPromise,
     writable: true,
@@ -3327,10 +3134,13 @@ function runEvaluation(quickjs, frame, onDone) {
       finishWithHostError('interrupted', 'Execution cancelled')
       return
     }
-    const { code: instrumentedCode, trackFnName } = instrumentAsyncFunctions(String(frame.code ?? ''))
+    const codeText = String(frame.code ?? '')
+    const trackFnName = typeof frame.trackFnName === 'string' && SAFE_TRACK_FN_NAME_RE.test(frame.trackFnName)
+      ? frame.trackFnName
+      : null
     let evalRes
     if (trackFnName) {
-      const factorySource = `((${trackFnName}) => (async () => {\n${instrumentedCode}\n})())`
+      const factorySource = `((${trackFnName}) => (async () => {\n${codeText}\n})())`
       const factoryRes = withStepCpuBudget(() => ctx.evalCode(factorySource, scriptOrigin))
       if (factoryRes.error) {
         evalRes = factoryRes
@@ -3342,7 +3152,7 @@ function runEvaluation(quickjs, frame, onDone) {
         }
       }
     } else {
-      const wrapped = `(async () => {\n${instrumentedCode}\n})()`
+      const wrapped = `(async () => {\n${codeText}\n})()`
       evalRes = withStepCpuBudget(() => ctx.evalCode(wrapped, scriptOrigin))
     }
     if (evalRes.error) {

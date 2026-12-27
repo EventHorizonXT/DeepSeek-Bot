@@ -9,6 +9,7 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
 
   const _ObjectKeys = Object.keys
   const _ObjectGetPrototypeOf = Object.getPrototypeOf
+  const _ObjectGetOwnPropertyDescriptor = Object.getOwnPropertyDescriptor
   const _ObjectCreate = Object.create
   const _ObjectDefineProperty = Object.defineProperty
   const _ArrayIsArray = Array.isArray
@@ -18,8 +19,29 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
   const _MapPrototype = Map.prototype
   const _SetPrototype = Set.prototype
   const _DatePrototype = Date.prototype
+  const _BigIntValueOf = typeof BigInt === 'function' ? BigInt.prototype.valueOf : null
+  const _SymbolValueOf = Symbol.prototype.valueOf
   const _SymbolIterator = Symbol.iterator
   const _SymbolToStringTag = Symbol.toStringTag
+  const _TypedArrayProto = _ObjectGetPrototypeOf(Uint8Array.prototype)
+  const _TypedArrayNameGetter = _TypedArrayProto
+    ? (_ObjectGetOwnPropertyDescriptor(_TypedArrayProto, _SymbolToStringTag)?.get ?? null)
+    : null
+  const INTRINSIC_TYPED_ARRAYS = {
+    Int8Array,
+    Uint8Array,
+    Uint8ClampedArray,
+    Int16Array,
+    Uint16Array,
+    Int32Array,
+    Uint32Array,
+    Float32Array,
+    Float64Array,
+  }
+  if (typeof Float16Array === 'function') INTRINSIC_TYPED_ARRAYS.Float16Array = Float16Array
+  if (typeof BigInt64Array === 'function') INTRINSIC_TYPED_ARRAYS.BigInt64Array = BigInt64Array
+  if (typeof BigUint64Array === 'function') INTRINSIC_TYPED_ARRAYS.BigUint64Array = BigUint64Array
+  const taintedBuffers = isTaintedValue ? new WeakSet() : null
 
   function makeDomError(name, message) {
     const err = new Error(message)
@@ -213,14 +235,17 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
       if (isTaintedValue && isTaintedValue(input)) return makeTainted()
       return encodeUtf8Bytes(input === undefined ? '' : String(input))
     }
-    encodeInto(source, destination) {
+    encodeInto(source = '', destination) {
       if (isTaintedValue && (isTaintedValue(source) || isTaintedValue(destination))) {
+        if (taintedBuffers && destination instanceof Uint8Array && destination.buffer) {
+          taintedBuffers.add(destination.buffer)
+        }
         return { read: makeTainted(), written: makeTainted() }
       }
       if (!(destination instanceof Uint8Array)) {
         throw new TypeError('The "destination" argument must be an instance of Uint8Array.')
       }
-      const str = String(source)
+      const str = source === undefined ? '' : String(source)
       const maxOut = destination.length
       let read = 0
       let written = 0
@@ -415,6 +440,10 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
     }
     decode(input, options) {
       if (isTaintedValue && isTaintedValue(input)) return makeTainted()
+      if (taintedBuffers && input !== null && typeof input === 'object') {
+        const buf = input instanceof ArrayBuffer ? input : (_ArrayBufferIsView(input) ? input.buffer : null)
+        if (buf && taintedBuffers.has(buf)) return makeTainted()
+      }
       const stream = Boolean(options && typeof options === 'object' && options.stream)
       const bytes = toByteView(input)
       if (this._encoding === 'windows-1252') {
@@ -748,7 +777,7 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
     }
     const normalized = ASCII_ONLY_RE.test(decoded)
       ? decoded.toLowerCase()
-      : decoded.normalize('NFKC').toLowerCase()
+      : decoded.normalize('NFKC').toLowerCase().normalize('NFC')
     if (normalized.length === 0 || FORBIDDEN_DOMAIN_RE.test(normalized)) {
       throw new TypeError('Invalid URL')
     }
@@ -902,6 +931,7 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
         }
       } else if (typeof init === 'object') {
         const keys = _ObjectKeys(init)
+        const dedup = new Map()
         for (let i = 0; i < keys.length; i++) {
           const k = keys[i]
           const val = init[k]
@@ -910,13 +940,15 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
             this._taintedValues = true
             continue
           }
+          const normKey = toUSVString(k)
           if (isTaintedValue && isTaintedValue(val)) {
             this._taintedValues = true
-            this._list.push([toUSVString(k), makeTainted()])
+            dedup.set(normKey, makeTainted())
           } else {
-            this._list.push([toUSVString(k), toUSVString(val)])
+            dedup.set(normKey, toUSVString(val))
           }
         }
+        dedup.forEach((v, k) => { this._list.push([k, v]) })
       } else {
         this._list = parseQueryPairs(String(init))
       }
@@ -962,6 +994,11 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
       }
       const k = toUSVString(name)
       if (value !== undefined && isTaintedValue && isTaintedValue(value)) {
+        const hadKey = this._list.some(entry => entry[0] === k)
+        if (!hadKey) {
+          this._syncUrl()
+          return
+        }
         this._list = this._list.filter(entry => entry[0] !== k)
         this._taintedKeys = true
         this._taintedValues = true
@@ -1305,6 +1342,14 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
             hostname = auth.hostname === 'localhost' ? '' : auth.hostname
             pathname = normalizePathSegments(pathPart, true, true)
           }
+        } else if (baseRecord && baseRecord.protocol === 'file:') {
+          const firstSeg = rest.split('/')[0]
+          if (WIN_DRIVE_SEG_RE.test(firstSeg)) {
+            pathname = normalizePathSegments('/' + rest, true, true)
+          } else {
+            const relSuffix = (rawQuery !== null ? '?' + rawQuery : '') + (rawHash !== null ? '#' + rawHash : '')
+            return parseUrlRecord(rest + relSuffix, baseRecord, false, true)
+          }
         } else {
           pathname = normalizePathSegments(rest || '/', true, true)
         }
@@ -1516,6 +1561,8 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
       if (!SCHEME_RE.test(raw)) return
       const next = raw + ':'
       if (isSpecialProtocol(this._protocol) !== isSpecialProtocol(next)) return
+      if (next === 'file:' && (this._username || this._password || this._port)) return
+      if (this._protocol === 'file:' && next !== 'file:' && this._hostname === '') return
       this._protocol = next
       if (SPECIAL_PORTS[next] && this._port === SPECIAL_PORTS[next]) this._port = ''
       if (next === 'file:') this._port = ''
@@ -1599,11 +1646,8 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
         this._tainted = true
         return
       }
+      if (!this._hasAuthority) return
       const str = String(val)
-      if (!this._hasAuthority) {
-        this._pathname = percentEncodeBytes(str, b => b > 0x1f && b < 0x7f)
-        return
-      }
       const special = isSpecialProtocol(this._protocol)
       const isFile = this._protocol === 'file:'
       this._pathname = normalizePathSegments(special ? str.replace(/\\/g, '/') : str, true, isFile)
@@ -1746,6 +1790,23 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
       seen.set(val, copy)
       return copy
     }
+    if (_BigIntValueOf && val instanceof BigInt) {
+      try {
+        const copy = Object(_BigIntValueOf.call(val))
+        seen.set(val, copy)
+        return copy
+      } catch {}
+    }
+    if (val instanceof Symbol) {
+      let isBoxedSymbol = false
+      try {
+        _SymbolValueOf.call(val)
+        isBoxedSymbol = true
+      } catch {}
+      if (isBoxedSymbol) {
+        throw makeDomError('DataCloneError', 'Symbol wrapper cannot be cloned.')
+      }
+    }
     if (val instanceof ArrayBuffer) {
       return cloneArrayBuffer(val, seen)
     }
@@ -1755,7 +1816,10 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
       if (val instanceof DataView) {
         copy = new DataView(clonedBuf, val.byteOffset, val.byteLength)
       } else {
-        const Ctor = val.constructor
+        const tag = _TypedArrayNameGetter ? _TypedArrayNameGetter.call(val) : null
+        const Ctor = (tag && Object.hasOwn(INTRINSIC_TYPED_ARRAYS, tag))
+          ? INTRINSIC_TYPED_ARRAYS[tag]
+          : Uint8Array
         copy = new Ctor(clonedBuf, val.byteOffset, val.length)
       }
       seen.set(val, copy)
