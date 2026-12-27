@@ -3,7 +3,7 @@
 // Without any of them a local run may skip. CI must not: a skipped test there still reports green.
 import { existsSync } from 'node:fs'
 import { chromium } from 'playwright-core'
-import { resolveBrowserLaunch } from '../../../ds-bot/src/host/browser/executable.js'
+import { resolveBrowserLaunchCandidates } from '../../../ds-bot/src/host/browser/executable.js'
 
 export const NO_TEST_BROWSER = 'No Chromium for the browser tests. Run "npx playwright-core install --only-shell chromium" in app/.'
 
@@ -21,9 +21,21 @@ export async function launchTestBrowser({
   launch = options => chromium.launch(options),
 } = {}) {
   const executablePath = env.BROWSER_EXECUTABLE_PATH?.trim()
-  const found = resolveBrowserLaunch({ executablePath, playwrightExecutablePath: chromium.executablePath(), env, exists })
-  const linuxRootArgs = process.platform === 'linux' && process.getuid?.() === 0 ? { args: ['--no-sandbox'] } : {}
-  if (found.ok) return launch({ headless: true, executablePath: found.executablePath, ...linuxRootArgs })
+  const found = resolveBrowserLaunchCandidates({ executablePath, playwrightExecutablePath: chromium.executablePath(), env, exists })
+  const linuxRootArgs = process.platform === 'linux' && process.getuid?.() === 0
+    ? { args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'] }
+    : {}
+  if (found.ok) {
+    let firstError = null
+    for (const candidate of found.candidates) {
+      try {
+        return await launch({ headless: true, executablePath: candidate.executablePath, ...linuxRootArgs })
+      } catch (err) {
+        firstError ??= err
+      }
+    }
+    throw firstError
+  }
   if (executablePath) throw new Error(`BROWSER_EXECUTABLE_PATH does not exist: ${executablePath}`)
   if (isCiEnvironment(env) || env.DSB_REQUIRE_BROWSER === '1') throw new Error(NO_TEST_BROWSER)
   return null

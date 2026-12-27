@@ -23,9 +23,36 @@ test('a missing browser skips locally and fails in CI', async () => {
   await assert.rejects(launchTestBrowser({ env: { BROWSER_EXECUTABLE_PATH: '/none' }, exists: none, launch }), /does not exist: \/none/)
 })
 
-test('a browser that is present but cannot start fails everywhere', async () => {
+test('a browser that is present but cannot start fails everywhere, and falls back across unpinned candidates', async () => {
   const crash = async () => { throw new Error('Target page, context or browser has been closed') }
   await assert.rejects(launchTestBrowser({ env: {}, exists: () => true, launch: crash }), /has been closed/)
+
+  const full = chromium.executablePath()
+  const shell = path => path.includes('chromium_headless_shell-')
+  const attempted = []
+  const fallbackLaunch = async (options) => {
+    attempted.push(options.executablePath)
+    if (options.executablePath === undefined) throw new Error('headless shell failed to boot')
+    return options
+  }
+  const env = { ...process.env, CI: 'true', BROWSER_EXECUTABLE_PATH: '' }
+  const launched = await launchTestBrowser({ env, exists: path => shell(path) || path === full, launch: fallbackLaunch })
+  assert.equal(launched.executablePath, full)
+  assert.deepEqual(attempted, [undefined, full])
+
+  const pinnedAttempts = []
+  await assert.rejects(
+    launchTestBrowser({
+      env: { ...env, BROWSER_EXECUTABLE_PATH: '/custom/chrome' },
+      exists: () => true,
+      launch: async (options) => {
+        pinnedAttempts.push(options.executablePath)
+        throw new Error('pinned browser failed')
+      },
+    }),
+    /pinned browser failed/,
+  )
+  assert.deepEqual(pinnedAttempts, ['/custom/chrome'])
 })
 
 test('the headless shell comes first, then full Playwright Chromium, then an installed browser', async () => {
@@ -77,6 +104,10 @@ test('run-tests.mjs rejects positional file selectors and shared file reporter d
   assert.equal(sharedRerunSpace.status, 2)
   assert.match(sharedRerunSpace.stderr, /--test-rerun-failures/u)
 
+  const sharedCoverage = run(['--experimental-test-coverage', '--test-coverage-lines=80'])
+  assert.equal(sharedCoverage.status, 2)
+  assert.match(sharedCoverage.stderr, /--experimental-test-coverage/u)
+
   const missingVal = run(['--unit-only', '--test-name-pattern'])
   assert.equal(missingVal.status, 2)
   assert.match(missingVal.stderr, /requires a value/u)
@@ -86,13 +117,21 @@ test('run-tests.mjs rejects positional file selectors and shared file reporter d
   assert.match(bothModes.stderr, /Cannot pass both/u)
 })
 
-test('parseRunTestsArgs allows Node coverage/experimental test flags and single-batch rerun/reporter state', () => {
+test('parseRunTestsArgs allows single-batch coverage/rerun/reporter flags and non-conflicting experimental flags', () => {
   assert.deepEqual(
-    parseRunTestsArgs(['--experimental-test-coverage', '--test-coverage-lines=80']),
+    parseRunTestsArgs(['--unit-only', '--experimental-test-coverage', '--test-coverage-lines=80']),
     {
       browserOnly: false,
-      unitOnly: false,
+      unitOnly: true,
       passThroughArgs: ['--experimental-test-coverage', '--test-coverage-lines=80'],
+    },
+  )
+  assert.deepEqual(
+    parseRunTestsArgs(['--browser-only', '--experimental-test-coverage']),
+    {
+      browserOnly: true,
+      unitOnly: false,
+      passThroughArgs: ['--experimental-test-coverage'],
     },
   )
   assert.deepEqual(
@@ -131,6 +170,14 @@ test('buildBrowserBatchArgs keeps browser suites serialized in two-batch runs un
     ['--test-concurrency=1', '--test-reporter=spec'],
   )
   assert.deepEqual(
+    buildBrowserBatchArgs(['--test-name-pattern', '--test-concurrency', '--test-reporter=spec'], false),
+    ['--test-concurrency=1', '--test-name-pattern', '--test-concurrency', '--test-reporter=spec'],
+  )
+  assert.deepEqual(
+    buildBrowserBatchArgs(['--test-skip-pattern', '--test-concurrency=2', '--test-concurrency', '4'], false),
+    ['--test-concurrency=1', '--test-skip-pattern', '--test-concurrency=2'],
+  )
+  assert.deepEqual(
     buildBrowserBatchArgs(['--test-concurrency=2', '--test-name-pattern=scroll'], true),
     ['--test-concurrency=2', '--test-name-pattern=scroll'],
   )
@@ -138,6 +185,18 @@ test('buildBrowserBatchArgs keeps browser suites serialized in two-batch runs un
     buildBrowserBatchArgs(['--test-name-pattern=scroll'], true),
     ['--test-concurrency=1', '--test-name-pattern=scroll'],
   )
+})
+
+test('app/package.json wires npm test and test:browser through app/scripts/run-tests.mjs and scripts/run-node-tests.mjs', () => {
+  const appPkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
+  const appRunner = readFileSync(new URL('../scripts/run-tests.mjs', import.meta.url), 'utf8')
+  assert.equal(appPkg.scripts.test, 'node scripts/run-tests.mjs')
+  assert.equal(appPkg.scripts['test:browser'], 'node scripts/run-tests.mjs --browser-only')
+  assert.match(appRunner, /from ['"]\.\.\/\.\.\/scripts\/run-node-tests\.mjs['"]/u)
+  assert.match(appRunner, /--import.*reset-env\.mjs/u)
+  assert.match(appRunner, /--test-timeout=120000/u)
+  assert.match(appRunner, /--test-force-exit/u)
+  assert.match(appRunner, /--test-concurrency=1/u)
 })
 
 test('classifyTestFiles separates desktop browser suites (including transitive helper imports) from unit suites', () => {

@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { runInNewContext } from 'node:vm'
 import { build } from 'esbuild'
 import { chromium } from 'playwright-core'
-import { resolveBrowserLaunch } from '../../src/host/browser/executable.js'
+import { resolveBrowserLaunchCandidates } from '../../src/host/browser/executable.js'
 
 const pluginDir = fileURLToPath(new URL('../..', import.meta.url))
 const bundle = async (contents, format) => (await build({
@@ -21,16 +21,26 @@ const { SHELL_CSS, botOwnCss } = styles.exports
 const moduleScript = await bundle("import { pageTransition } from './src/client/page-transition.js'; window.pageTransition = pageTransition", 'iife')
 
 const browserExecutablePath = process.env.BROWSER_EXECUTABLE_PATH?.trim() || ''
-const linuxRootLaunchArgs = process.platform === 'linux' && process.getuid?.() === 0 ? { args: ['--no-sandbox'] } : {}
+const linuxRootLaunchArgs = process.platform === 'linux' && process.getuid?.() === 0
+  ? { args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'] }
+  : {}
 
 async function launchBrowser() {
-  const found = resolveBrowserLaunch({
+  const found = resolveBrowserLaunchCandidates({
     executablePath: browserExecutablePath || undefined,
     playwrightExecutablePath: chromium.executablePath(),
     env: process.env,
   })
   if (found.ok) {
-    return chromium.launch({ headless: true, executablePath: found.executablePath, ...linuxRootLaunchArgs })
+    let firstError = null
+    for (const candidate of found.candidates) {
+      try {
+        return await chromium.launch({ headless: true, executablePath: candidate.executablePath, ...linuxRootLaunchArgs })
+      } catch (err) {
+        firstError ??= err
+      }
+    }
+    throw firstError
   }
   if (browserExecutablePath) {
     throw new Error(`BROWSER_EXECUTABLE_PATH does not exist: ${browserExecutablePath}`)

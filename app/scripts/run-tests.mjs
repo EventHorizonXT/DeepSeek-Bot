@@ -42,6 +42,7 @@ export function parseRunTestsArgs(rawArgs) {
   const passThroughArgs = []
   let hasFileReporterDest = false
   let hasRerunFailures = false
+  let hasCoverage = false
   for (let i = 0; i < rawArgs.length; i += 1) {
     const arg = rawArgs[i]
     if (arg === '--browser-only') {
@@ -59,6 +60,7 @@ export function parseRunTestsArgs(rawArgs) {
       throw new Error(`Unsupported argument "${arg}".\nUsage: node scripts/run-tests.mjs [--unit-only | --browser-only] [--test-* flags]\nRun a single file directly with: node --import ./test/reset-env.mjs --test <file>`)
     }
     if (flagName === '--test-rerun-failures') hasRerunFailures = true
+    if (flagName === '--experimental-test-coverage' || flagName.startsWith('--test-coverage-')) hasCoverage = true
     if (eqIdx === -1 && TEST_VALUE_FLAGS.has(flagName)) {
       if (i + 1 >= rawArgs.length) {
         throw new Error(`Option "${arg}" requires a value`)
@@ -85,6 +87,9 @@ export function parseRunTestsArgs(rawArgs) {
   }
   if (hasRerunFailures && !browserOnly && !unitOnly) {
     throw new Error('Cannot share --test-rerun-failures across both unit and browser batches; pass --unit-only or --browser-only with separate state files')
+  }
+  if (hasCoverage && !browserOnly && !unitOnly) {
+    throw new Error('Cannot combine --experimental-test-coverage / --test-coverage-* across both unit and browser batches; pass --unit-only or --browser-only')
   }
   return { browserOnly, unitOnly, passThroughArgs }
 }
@@ -158,6 +163,10 @@ export function buildBrowserBatchArgs(passThroughArgs, browserOnly = false) {
       continue
     }
     stripped.push(arg)
+    if (eqIdx === -1 && TEST_VALUE_FLAGS.has(flagName) && i + 1 < passThroughArgs.length) {
+      stripped.push(passThroughArgs[i + 1])
+      i += 1
+    }
   }
   return ['--test-concurrency=1', ...stripped]
 }
