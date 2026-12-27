@@ -581,13 +581,15 @@ export function watchReleases({ current, arch, fetch = globalThis.fetch, ask, op
   }
   let rollbackCache = { at: 0, locale: '', versions: [], pages: new Map() }
   let rollbackInFlight = null
+  let rollbackListGen = 0
   const listVersions = async ({ fresh = false, locale: explicitLocale } = {}) => {
     const resolvedLocale = resolveNotesLocale(explicitLocale ?? locale) ?? ''
     if (!fresh && rollbackCache.at > 0 && rollbackCache.locale === resolvedLocale
       && Date.now() - rollbackCache.at < ROLLBACK_CACHE_TTL_MS) {
       return { supported: true, canInstall: false, versions: rollbackCache.versions }
     }
-    if (rollbackInFlight !== null && rollbackInFlight.locale === resolvedLocale) return rollbackInFlight.promise
+    if (!fresh && rollbackInFlight !== null && rollbackInFlight.locale === resolvedLocale) return rollbackInFlight.promise
+    const gen = ++rollbackListGen
     const entry = { locale: resolvedLocale, promise: null }
     const task = (async () => {
       const releases = await fetchGitHubReleasesPages({ current, feed, fetch })
@@ -614,7 +616,9 @@ export function watchReleases({ current, arch, fetch = globalThis.fetch, ask, op
         })
       }
       const versions = [...byVersion.values()].sort((a, b) => compareVersionDesc(a.version, b.version))
-      rollbackCache = { at: Date.now(), locale: resolvedLocale, versions, pages }
+      if (gen === rollbackListGen) {
+        rollbackCache = { at: Date.now(), locale: resolvedLocale, versions, pages }
+      }
       return { supported: true, canInstall: false, versions }
     })().finally(() => {
       if (rollbackInFlight === entry) rollbackInFlight = null
@@ -628,10 +632,11 @@ export function watchReleases({ current, arch, fetch = globalThis.fetch, ask, op
     if (!clean || !isRollbackEligible(clean, current)) {
       throw new Error(`DS Bot: rollback target must be older than ${current}`)
     }
-    if (!rollbackCache.pages.has(clean)) {
-      await listVersions({ fresh: true })
+    let page = rollbackCache.pages.get(clean)
+    if (!page) {
+      const res = await listVersions({ fresh: true })
+      page = res.versions.find(entry => entry.version === clean)?.page ?? rollbackCache.pages.get(clean)
     }
-    const page = rollbackCache.pages.get(clean)
     if (!page || !isHttpsPage(page)) {
       throw new Error(`DS Bot: version ${clean} is not available for download`)
     }
@@ -1194,7 +1199,9 @@ export function watchUpdates({ updater, current, beforeInstall, onBeforeRollback
       if (!restoreReadyUpdate()) set({ phase: 'idle' })
       return
     }
-    recoverFailedDownload(holder.state())
+    const currentState = holder.state()
+    if (currentState.phase !== 'checking' && currentState.phase !== 'downloading') return
+    recoverFailedDownload(currentState)
   }
   const updaterListeners = [
     ['checking-for-update', onCheckingForUpdate],

@@ -950,8 +950,7 @@ export function createUpdateController({
       const hasRollback = typeof ownAppUpdates.listVersions === 'function' && typeof ownAppUpdates.rollback === 'function'
       const takeOwn = (ownApp) => {
         if (stopped || !ownApp) return
-        const nextOwn = ownApp.canRollback === undefined ? { ...ownApp, canRollback: hasRollback } : ownApp
-        update.set(previous => ({ ...previous, ownApp: nextOwn }))
+        update.set(previous => ({ ...previous, ownApp, ownAppCanRollback: hasRollback }))
       }
       void Promise.resolve(ownAppUpdates.state()).then(takeOwn, () => {})
       unsubscribeOwn = ownAppUpdates.subscribe(takeOwn)

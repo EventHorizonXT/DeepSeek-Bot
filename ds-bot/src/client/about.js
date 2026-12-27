@@ -135,7 +135,7 @@ export function VersionRollbackDialog({
     const seq = ++reqSeqRef.current
     setLoading(true)
     setError('')
-    void Promise.resolve(loadVersions({ fresh })).then(
+    void Promise.resolve().then(() => loadVersions({ fresh })).then(
       (res) => {
         if (seq !== reqSeqRef.current) return
         const list = Array.isArray(res?.versions) ? res.versions : []
@@ -180,10 +180,10 @@ export function VersionRollbackDialog({
   useScrollFade(listRef, { axis: 'y', active: open && !loading && visible.length > 0, syncKey: `${tab}:${visible.length}` })
 
   const handlePick = (item) => {
-    if (submitting) return
+    if (submitting || confirmItem !== null) return
     if (item.canInstall === false) {
       setSubmitting(true)
-      void Promise.resolve(onSelectVersion(item)).then(
+      void Promise.resolve().then(() => onSelectVersion(item)).then(
         () => {
           setSubmitting(false)
           onClose()
@@ -199,10 +199,10 @@ export function VersionRollbackDialog({
   }
 
   const handleConfirm = () => {
-    if (!activeConfirm || submitting) return
-    const target = activeConfirm
+    if (!confirmItem || submitting) return
+    const target = confirmItem
     setSubmitting(true)
-    void Promise.resolve(onSelectVersion(target)).then(
+    void Promise.resolve().then(() => onSelectVersion(target)).then(
       () => {
         setSubmitting(false)
         setConfirmItem(null)
@@ -233,7 +233,8 @@ export function VersionRollbackDialog({
         ? h(Choice, {
             label: t('Update channel'),
             value: tab,
-            options: [['stable', 'Stable'], ['alpha', 'Alpha']],
+            options: [['stable', t('Stable')], ['alpha', t('Alpha')]],
+            translate: false,
             pick: setTab,
             className: 'bt-rb-seg',
           })
@@ -291,14 +292,14 @@ export function VersionRollbackDialog({
               key: 'cancel',
               type: 'button',
               className: 'bt-soft bt-soft-sm',
-              disabled: submitting,
+              disabled: submitting || confirmItem === null,
               onClick: () => setConfirmItem(null),
             }, t('Cancel')),
             h('button', {
               key: 'go',
               type: 'button',
               className: 'bt-fb-primary',
-              disabled: submitting,
+              disabled: submitting || confirmItem === null,
               'aria-busy': submitting || undefined,
               onClick: handleConfirm,
             }, t('Roll back')),
@@ -404,6 +405,7 @@ export function AboutPage({ useUpdate, actions, run, Section, Row, Switch = null
           phase === 'installing' ? (isPluginRollback ? t('Rolling back…') : t('Updating…')) : phase === 'failed' ? t('Try again') : t('Update'))
       : h('button', { ref: botBtnStable.ref, type: 'button', className: 'bt-soft bt-soft-sm', style: botBtnStable.style, disabled: checking || update.enabled === false, 'aria-busy': checking || undefined, onClick: () => { botBtnStable.capture(); check() } }, checking ? t('Checking…') : t('Check for updates'))
   const canRollbackDesktop = ownRow !== null
+    && update.ownAppCanRollback !== false
     && update.ownApp?.canRollback !== false
     && typeof actions.listOwnAppVersions === 'function'
     && typeof actions.rollbackOwnApp === 'function'

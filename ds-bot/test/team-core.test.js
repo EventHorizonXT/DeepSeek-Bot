@@ -392,7 +392,8 @@ test('team-core update controller merges plugin, DSH, and ownApp updates without
   try {
     await new Promise(resolve => setTimeout(resolve, 10))
     assert.equal(store.update.getSnapshot().latest, '0.4.3')
-    assert.equal(store.update.getSnapshot().ownApp.version, '0.4.2')
+    assert.deepEqual(store.update.getSnapshot().ownApp, { phase: 'idle', version: '0.4.2' })
+    assert.equal(store.update.getSnapshot().ownAppCanRollback, false)
 
     const countBefore = calls.filter(([n]) => n === 'update-check').length
     await ctrl.actions.checkUpdate()

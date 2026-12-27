@@ -42337,8 +42337,7 @@ function createUpdateController({
       const hasRollback = typeof ownAppUpdates.listVersions === "function" && typeof ownAppUpdates.rollback === "function";
       const takeOwn = (ownApp) => {
         if (stopped || !ownApp) return;
-        const nextOwn = ownApp.canRollback === void 0 ? { ...ownApp, canRollback: hasRollback } : ownApp;
-        update.set((previous) => ({ ...previous, ownApp: nextOwn }));
+        update.set((previous) => ({ ...previous, ownApp, ownAppCanRollback: hasRollback }));
       };
       void Promise.resolve(ownAppUpdates.state()).then(takeOwn, () => {
       });
@@ -89359,9 +89358,9 @@ function UpdateButton({ useUpdate, actions }) {
   };
   const isRollback = phase !== "idle" && update?.action === "rollback";
   const botTargetVersion = phase === "idle" ? update?.latest : update?.installed ?? update?.targetVersion ?? update?.latest;
-  const label = phase === "installing" ? isRollback ? t("Rolling back DS Bot…") : t("Updating DS Bot…") : dshPhase === "installing" ? t("Updating DSH…") : phase === "installed" ? t("DS Bot {version} is installed. Restart DSH to use it.", { version: botTargetVersion }) : phase === "updated" ? t("DS Bot {version} is installed.", { version: botTargetVersion }) : dshPhase === "installed" ? t("Restart DSH to start using DSH {version}.", { version: dsh.installed ?? dsh.verified }) : update?.available ? t("DS Bot {version} is available", { version: update.latest }) : t("DSH {version} is available", { version: dsh?.verified });
   const message = error || (phase === "failed" ? update.error : "");
   const dshMessage = dshError || (dshPhase === "failed" ? dsh?.error : "");
+  const label = phase === "installing" ? isRollback ? t("Rolling back DS Bot…") : t("Updating DS Bot…") : dshPhase === "installing" ? t("Updating DSH…") : phase === "installed" ? t("DS Bot {version} is installed. Restart DSH to use it.", { version: botTargetVersion }) : phase === "updated" ? t("DS Bot {version} is installed.", { version: botTargetVersion }) : dshPhase === "installed" ? t("Restart DSH to start using DSH {version}.", { version: dsh.installed ?? dsh.verified }) : phase === "failed" ? isRollback ? botTargetVersion ? t("Could not roll back to {version}.", { version: botTargetVersion }) : t("Could not roll back.") : message ? t("The update did not finish: {reason}", { reason: hostText(message) }) : t("DS Bot update") : dshPhase === "failed" ? dshMessage ? t("The update did not finish: {reason}", { reason: hostText(dshMessage) }) : t("DSH update") : update?.available ? t("DS Bot {version} is available", { version: update.latest }) : dsh?.verified ? t("DSH {version} is available", { version: dsh.verified }) : t("DS Bot update");
   const dshText = dshPhase === "installed" ? t("Restart DSH to start using DSH {version}.", { version: dsh.installed ?? dsh.verified }) : dsh?.available === false && dsh?.blockedBy ? t("Update DS Bot {version} first.", { version: dsh.blockedBy }) : t("You have {version}.", { version: dsh?.current });
   return (0, import_react76.createElement)(
     import_react76.Fragment,
@@ -91723,7 +91722,7 @@ function VersionRollbackDialog({
     const seq = ++reqSeqRef.current;
     setLoading(true);
     setError("");
-    void Promise.resolve(loadVersions({ fresh })).then(
+    void Promise.resolve().then(() => loadVersions({ fresh })).then(
       (res) => {
         if (seq !== reqSeqRef.current) return;
         const list = Array.isArray(res?.versions) ? res.versions : [];
@@ -91762,10 +91761,10 @@ function VersionRollbackDialog({
   }, [versions, tab]);
   useScrollFade(listRef, { axis: "y", active: open && !loading && visible.length > 0, syncKey: `${tab}:${visible.length}` });
   const handlePick = (item) => {
-    if (submitting) return;
+    if (submitting || confirmItem !== null) return;
     if (item.canInstall === false) {
       setSubmitting(true);
-      void Promise.resolve(onSelectVersion(item)).then(
+      void Promise.resolve().then(() => onSelectVersion(item)).then(
         () => {
           setSubmitting(false);
           onClose();
@@ -91780,10 +91779,10 @@ function VersionRollbackDialog({
     setConfirmItem(item);
   };
   const handleConfirm = () => {
-    if (!activeConfirm || submitting) return;
-    const target = activeConfirm;
+    if (!confirmItem || submitting) return;
+    const target = confirmItem;
     setSubmitting(true);
-    void Promise.resolve(onSelectVersion(target)).then(
+    void Promise.resolve().then(() => onSelectVersion(target)).then(
       () => {
         setSubmitting(false);
         setConfirmItem(null);
@@ -91818,7 +91817,8 @@ function VersionRollbackDialog({
         hasStable && hasAlpha ? (0, import_react81.createElement)(Choice, {
           label: t("Update channel"),
           value: tab,
-          options: [["stable", "Stable"], ["alpha", "Alpha"]],
+          options: [["stable", t("Stable")], ["alpha", t("Alpha")]],
+          translate: false,
           pick: setTab,
           className: "bt-rb-seg"
         }) : null
@@ -91888,14 +91888,14 @@ function VersionRollbackDialog({
             key: "cancel",
             type: "button",
             className: "bt-soft bt-soft-sm",
-            disabled: submitting,
+            disabled: submitting || confirmItem === null,
             onClick: () => setConfirmItem(null)
           }, t("Cancel")),
           (0, import_react81.createElement)("button", {
             key: "go",
             type: "button",
             className: "bt-fb-primary",
-            disabled: submitting,
+            disabled: submitting || confirmItem === null,
             "aria-busy": submitting || void 0,
             onClick: handleConfirm
           }, t("Roll back"))
@@ -91997,7 +91997,7 @@ function AboutPage({ useUpdate, actions, run: run2, Section: Section2, Row: Row4
     botBtnStable.capture();
     check();
   } }, checking ? t("Checking…") : t("Check for updates"));
-  const canRollbackDesktop = ownRow !== null && update.ownApp?.canRollback !== false && typeof actions.listOwnAppVersions === "function" && typeof actions.rollbackOwnApp === "function";
+  const canRollbackDesktop = ownRow !== null && update.ownAppCanRollback !== false && update.ownApp?.canRollback !== false && typeof actions.listOwnAppVersions === "function" && typeof actions.rollbackOwnApp === "function";
   const canRollbackPlugin = ownRow === null && (update.source === "registry" || update.source === "git") && typeof actions.listUpdateVersions === "function" && typeof actions.rollbackUpdate === "function";
   const showRollbackRow = canRollbackDesktop || canRollbackPlugin;
   const rollbackBusy = ownRow !== null ? update.ownApp?.phase === "downloading" || update.ownApp?.phase === "checking" : phase === "installing" || checking;

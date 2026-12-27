@@ -1749,15 +1749,19 @@ function UpdateButton({ useUpdate, actions }) {
   }
   const isRollback = phase !== 'idle' && update?.action === 'rollback'
   const botTargetVersion = phase === 'idle' ? update?.latest : (update?.installed ?? update?.targetVersion ?? update?.latest)
+  const message = error || (phase === 'failed' ? update.error : '')
+  const dshMessage = dshError || (dshPhase === 'failed' ? dsh?.error : '')
   const label = phase === 'installing' ? (isRollback ? t('Rolling back DS Bot…') : t('Updating DS Bot…'))
     : dshPhase === 'installing' ? t('Updating DSH…')
       : phase === 'installed' ? t('DS Bot {version} is installed. Restart DSH to use it.', { version: botTargetVersion })
         : phase === 'updated' ? t('DS Bot {version} is installed.', { version: botTargetVersion })
-        : dshPhase === 'installed' ? t('Restart DSH to start using DSH {version}.', { version: dsh.installed ?? dsh.verified })
-          : update?.available ? t('DS Bot {version} is available', { version: update.latest })
-            : t('DSH {version} is available', { version: dsh?.verified })
-  const message = error || (phase === 'failed' ? update.error : '')
-  const dshMessage = dshError || (dshPhase === 'failed' ? dsh?.error : '')
+          : dshPhase === 'installed' ? t('Restart DSH to start using DSH {version}.', { version: dsh.installed ?? dsh.verified })
+            : phase === 'failed' ? (isRollback
+                ? (botTargetVersion ? t('Could not roll back to {version}.', { version: botTargetVersion }) : t('Could not roll back.'))
+                : (message ? t('The update did not finish: {reason}', { reason: hostText(message) }) : t('DS Bot update')))
+              : dshPhase === 'failed' ? (dshMessage ? t('The update did not finish: {reason}', { reason: hostText(dshMessage) }) : t('DSH update'))
+                : update?.available ? t('DS Bot {version} is available', { version: update.latest })
+                  : dsh?.verified ? t('DSH {version} is available', { version: dsh.verified }) : t('DS Bot update')
   const dshText = dshPhase === 'installed'
     ? t('Restart DSH to start using DSH {version}.', { version: dsh.installed ?? dsh.verified })
     : dsh?.available === false && dsh?.blockedBy

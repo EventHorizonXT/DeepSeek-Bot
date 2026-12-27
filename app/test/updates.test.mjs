@@ -3107,4 +3107,83 @@ describe('version rollback', () => {
     assert.equal(updater.autoInstallOnAppQuit, false)
     updates.stop()
   })
+
+  test('watchReleases.listVersions({ fresh: true }) bypasses in-flight request and ignores stale overlapping locale writes', async () => {
+    const deferred = []
+    const fetchStub = async () => new Promise((resolve) => {
+      deferred.push((releases) => resolve({ ok: true, status: 200, json: async () => releases }))
+    })
+    const release = (version, body) => ({
+      tag_name: `v${version}`,
+      draft: false,
+      prerelease: false,
+      published_at: '2026-04-01T00:00:00Z',
+      html_url: `https://github.com/Fei-Craft/DS-Bot/releases/tag/v${version}`,
+      body,
+      assets: [{ name: `DS-Bot-${version}-mac-arm64.zip` }],
+    })
+    const watcher = watchReleases({
+      current: '0.5.0',
+      arch: 'arm64',
+      autoUpdate: false,
+      fetch: fetchStub,
+      locale: 'en',
+      log: quietLog(),
+    })
+
+    // 1. Start an initial fetch, then explicitly request { fresh: true } while it is still in flight.
+    const first = watcher.listVersions({ fresh: false, locale: 'en' })
+    const second = watcher.listVersions({ fresh: true, locale: 'en' })
+    assert.equal(deferred.length, 2, 'fresh: true must not coalesce onto an already in-flight fetch')
+
+    // 2. Newer request (gen 2) finishes first with fresh data; slower older request (gen 1) finishes second.
+    deferred[1]([release('0.4.15', '- Fresh release notes')])
+    const freshRes = await second
+    assert.equal(freshRes.versions[0].version, '0.4.15')
+    assert.equal(freshRes.versions[0].summary, '• Fresh release notes')
+
+    deferred[0]([release('0.4.14', '- Stale older notes')])
+    await first
+
+    // Cached entry must stay on gen 2 (0.4.15), not be overwritten by the slower gen 1 response.
+    const cached = await watcher.listVersions({ fresh: false, locale: 'en' })
+    assert.equal(deferred.length, 2, 'cached fresh result must be reused without extra fetch')
+    assert.equal(cached.versions[0].version, '0.4.15')
+    assert.equal(cached.versions[0].summary, '• Fresh release notes')
+    watcher.stop()
+  })
+
+  test('late update-cancelled after cancelRollback leaves idle state instead of flipping to failed', async () => {
+    const updater = new FakeUpdater()
+    let rejectDownload
+    updater.downloadRollback = async (_version, token) => {
+      await new Promise((_resolve, reject) => {
+        rejectDownload = reject
+        token?.onCancel?.(() => reject(Object.assign(new Error('cancelled'), { name: 'AbortError' })))
+      })
+    }
+    const updates = watchUpdates({
+      updater,
+      current: '0.4.15',
+      autoUpdate: false,
+      beforeInstall: async () => {},
+      log: quietLog(),
+    })
+
+    updates.rollback('0.4.14')
+    await Promise.resolve()
+    assert.equal(updates.state().phase, 'downloading')
+    assert.equal(updates.state().action, 'rollback')
+
+    // User cancels rollback -> download settles and cancelling clears back to null; phase is 'idle'.
+    updates.cancelRollback()
+    assert.equal(updates.state().phase, 'idle')
+    await sleep(10)
+
+    // Underlying updater emits a late async 'update-cancelled' after promise teardown.
+    updater.emit('update-cancelled', { version: '0.4.14' })
+    assert.equal(updates.state().phase, 'idle', 'late update-cancelled must not flip idle to failed')
+    assert.ok(typeof rejectDownload === 'function')
+    updates.stop()
+  })
 })

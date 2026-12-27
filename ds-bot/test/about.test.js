@@ -212,7 +212,7 @@ test('ownAppRow and AboutPage handle version rollback states and visibility', ()
   assert.equal(find(desktopTree, n => (n.props?.label === 'Roll back version' ? [n] : [])).length, 1)
 
   const legacyShellTree = AboutPage({
-    useUpdate: s => s({ source: 'app', current: '0.4.15', ownApp: { phase: 'current', autoUpdate: true, channel: 'stable', canRollback: false } }),
+    useUpdate: s => s({ source: 'app', current: '0.4.15', ownAppCanRollback: false, ownApp: { phase: 'current', autoUpdate: true, channel: 'stable' } }),
     actions: desktopActions, run: p => p, Section: 'section', Row: 'row', Switch: 'switch',
   })
   assert.equal(find(legacyShellTree, n => (n.props?.label === 'Roll back version' ? [n] : [])).length, 0)
@@ -294,4 +294,137 @@ test('ownAppRow and AboutPage handle version rollback states and visibility', ()
   assert.deepEqual(failedRollbackNoTarget.calls, ['checkUpdate'])
 
   assert.equal(typeof VersionRollbackDialog, 'function')
+})
+
+test('VersionRollbackDialog catches synchronous loadVersions errors and ignores confirm clicks during closing animation', async () => {
+  const states = []
+  const refs = []
+  const effects = []
+  let stateCursor = 0
+  let refCursor = 0
+  let effectCursor = 0
+  const statefulReact = {
+    createContext: (initial) => { const ctx = { value: initial }; ctx.Provider = ({ value, children }) => { ctx.value = value; return children }; return ctx },
+    useContext: ctx => ctx.value,
+    useMemo: make => make(),
+    useCallback: fn => fn,
+    useId: () => 'dv-id',
+    useSyncExternalStore: (_sub, getSnapshot) => getSnapshot(),
+    createElement: (type, props, ...children) => ({ type, props: props ?? {}, children: children.flat(Infinity) }),
+    Fragment: 'fragment',
+    useState: (initial) => {
+      const idx = stateCursor++
+      if (!(idx in states)) states[idx] = typeof initial === 'function' ? initial() : initial
+      const set = (next) => { states[idx] = typeof next === 'function' ? next(states[idx]) : next }
+      return [states[idx], set]
+    },
+    useRef: (initial) => {
+      const idx = refCursor++
+      if (!(idx in refs)) refs[idx] = { current: initial }
+      return refs[idx]
+    },
+    useEffect: (fn, deps) => {
+      const idx = effectCursor++
+      const prev = effects[idx]
+      const changed = !prev || !deps || deps.length !== prev.deps?.length || deps.some((d, i) => !Object.is(d, prev.deps[i]))
+      if (changed) {
+        prev?.cleanup?.()
+        const cleanup = fn()
+        effects[idx] = { deps, cleanup: typeof cleanup === 'function' ? cleanup : null }
+      }
+    },
+    useLayoutEffect: () => {},
+  }
+  const statefulMod = { exports: {} }
+  const timers = []
+  runInNewContext(bundle.outputFiles[0].text, {
+    module: statefulMod,
+    exports: statefulMod.exports,
+    URL,
+    URLSearchParams,
+    setTimeout: (fn, ms) => { const handle = { fn, ms, cleared: false }; timers.push(handle); return handle },
+    clearTimeout: (handle) => { if (handle) handle.cleared = true },
+    require: name => (name === 'react' ? statefulReact : {}),
+  })
+  const StatefulDialog = statefulMod.exports.VersionRollbackDialog
+  const render = (props) => {
+    stateCursor = 0
+    refCursor = 0
+    effectCursor = 0
+    return StatefulDialog(props)
+  }
+  const find = (node, pick) => (Array.isArray(node) ? node.flatMap(one => find(one, pick))
+    : node && typeof node === 'object' ? [...pick(node), ...find(node.children, pick)] : [])
+  const textOf = node => (Array.isArray(node) ? node.map(textOf).join('')
+    : node && typeof node === 'object' ? textOf(node.children) : String(node ?? ''))
+
+  // 1. Synchronous throw in loadVersions enters inline error state instead of throwing uncaught.
+  const syncProps = {
+    open: true,
+    current: '0.5.0',
+    isDesktop: true,
+    loadVersions: () => { throw new Error('boom') },
+    onSelectVersion: async () => {},
+    onClose: () => {},
+  }
+  assert.doesNotThrow(() => render(syncProps))
+  await new Promise(resolve => setImmediate(resolve))
+  const errorTree = render(syncProps)
+  const alerts = find(errorTree, n => (n.props?.error ? [n.props.error] : []))
+  assert.deepEqual(Array.from(alerts), ['Could not load previous versions.'])
+
+  // Reset hook slots for interactive confirm linger scenario.
+  states.length = 0
+  refs.length = 0
+  effects.length = 0
+  const selected = []
+  const listProps = {
+    open: true,
+    current: '0.5.0',
+    isDesktop: true,
+    loadVersions: async () => ({
+      supported: true,
+      canInstall: true,
+      versions: [
+        { version: '0.4.15', prerelease: false, canInstall: true },
+        { version: '0.4.16-alpha.1', prerelease: true, canInstall: true },
+      ],
+    }),
+    onSelectVersion: async (item) => { selected.push(item.version) },
+    onClose: () => {},
+  }
+  render(listProps)
+  await new Promise(resolve => setImmediate(resolve))
+  const loadedTree = render(listProps)
+
+  // Choice options pass pre-translated labels with translate: false to avoid double translation.
+  const [choiceNode] = find(loadedTree, n => (Array.isArray(n.props?.options) && n.props?.className === 'bt-rb-seg' ? [n] : []))
+  assert.ok(choiceNode, 'Stable/Alpha Choice control should render when both channels exist')
+  assert.equal(choiceNode.props.translate, false)
+  assert.deepEqual(Array.from(choiceNode.props.options, opt => Array.from(opt)), [['stable', 'Stable'], ['alpha', 'Alpha']])
+
+  // Pick 0.4.15 -> opens confirm dialog -> click Cancel -> enters 160ms closing linger.
+  const [pickBtn] = find(loadedTree, n => (n.type === 'button' && textOf(n) === 'Roll back' ? [n] : []))
+  assert.ok(pickBtn)
+  pickBtn.props.onClick()
+  const confirmTree = render(listProps)
+  const confirmDialog = confirmTree[1]
+  assert.equal(confirmDialog?.props?.open, true)
+  const [cancelBtn, goBtn] = confirmDialog.props.footer
+  assert.equal(cancelBtn.props.disabled, false)
+  assert.equal(goBtn.props.disabled, false)
+
+  // Cancel sets confirmItem = null while useLinger keeps confirm dialog mounted for 160ms exit fade.
+  cancelBtn.props.onClick()
+  const closingTree = render(listProps)
+  const closingDialog = closingTree[1]
+  assert.equal(closingDialog?.props?.open, false)
+  assert.equal(closingDialog?.props?.leaving, true)
+  const [closingCancel, closingGo] = closingDialog.props.footer
+  assert.equal(closingCancel.props.disabled, true, 'Cancel button must be disabled during closing animation')
+  assert.equal(closingGo.props.disabled, true, 'Roll back button must be disabled during closing animation')
+  // Even if onClick is invoked programmatically during closing animation, handleConfirm must ignore it.
+  closingGo.props.onClick()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(selected, [], 'cancelled rollback must not start during 160ms closing linger')
 })
