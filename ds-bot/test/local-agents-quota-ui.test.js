@@ -919,3 +919,15 @@ test('invalidateUnsupportedQuota fences an in-flight warmClientQuotas response e
   assert.equal(singleRouteCalls, 1, 'opening after cold invalidation must trigger a fresh per-route fetch')
   harness.unmount()
 })
+
+test('a reading that is not a number never hides the real quota of a row', async () => {
+  const code = await loadClientBundle("export { QuotaGlance } from './src/client/quota-strip.js'")
+  const harness = makeStatefulReact()
+  const mod = { exports: {} }
+  new Function('module', 'exports', 'require', code)(mod, mod.exports, () => harness.React)
+  const tree = harness.render(harness.React.createElement(mod.exports.QuotaGlance, { result: {
+    status: 'ok', groups: [{ label: null, windows: [{ window: '5h', remainingFraction: NaN }, { window: 'weekly', remainingFraction: 0.4 }] }],
+  } }))
+  assert.equal(tree.props['aria-label'], 'Weekly · 40%')
+  harness.unmount()
+})

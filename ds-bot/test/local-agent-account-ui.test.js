@@ -1055,3 +1055,78 @@ test('a row menu that loses its last item closes instead of opening again later'
   items = kept
   assert.equal(menuTrigger(draw(), 'Mine').props['aria-expanded'], false)
 })
+
+test('after a first sign-in, focus moves to the row menu once the menu exists', async (t) => {
+  const { harness, AccountRow } = await load()
+  installFetch(t, async (endpoint) => {
+    if (endpoint === 'local-agent-login-begin') return { flow: 'code', url: 'https://claude.ai/oauth/authorize', expiresAt: Date.now() + 60_000, acceptsCode: true, state: 'waiting' }
+    if (endpoint === 'local-agent-login-submit') return { flow: 'code', url: 'https://claude.ai/oauth/authorize', acceptsCode: true, state: 'complete' }
+    throw new Error(`unexpected endpoint ${endpoint}`)
+  })
+  const beforeDocument = globalThis.document
+  globalThis.document = menuDocument()
+  t.after(() => { globalThis.document = beforeDocument; harness.unmount() })
+  let account = {
+    route: 'local-claude-code', isGlobal: true, title: 'Global', name: 'Claude Code', version: '2.0.0',
+    signIn: 'claude', signedIn: false, available: true, canLogin: true, canLogout: true,
+  }
+  const focused = []
+  const attach = (tree) => {
+    const row = find(tree, node => node.props?.className?.includes?.('bt-la-actions'))
+    if (!row) return
+    const menu = find(row, node => node.type === 'button' && node.props.className?.includes('bt-la-more'))
+    const pick = (node, name) => (node ? { focus: () => focused.push(name) } : null)
+    row.props.ref.current = { querySelector: sel => (sel === 'button.bt-la-more' ? pick(menu, 'menu') : pick(find(row, node => node.type === 'button'), 'button')) }
+  }
+  const render = () => harness.render(harness.React.createElement(AccountRow, { account, onChanged() {} }), attach)
+  buttonByText(render(), 'Sign in').props.onClick()
+  render()
+  await flush()
+  find(render(), node => node.type === 'input').props.onChange({ target: { value: 'code' } })
+  buttonByText(render(), 'Submit code').props.onClick()
+  await flush(8)
+  render(); render()
+  assert.deepEqual(focused, ['button'], 'no menu yet, so Sign in holds the focus')
+  account = { ...account, signedIn: true }
+  render()
+  assert.deepEqual(focused, ['button', 'menu'])
+  account = { ...account, signedIn: false }
+  render()
+  account = { ...account, signedIn: true }
+  render()
+  assert.equal(focused.length, 2, 'a later refresh leaves the focus alone')
+})
+
+test('a form left open does not come back after the page was read-only or its CLI lost named accounts', async (t) => {
+  const { harness, LocalAgentsPage } = await loadPage()
+  const before = [globalThis.window, globalThis.document]
+  globalThis.window = menuWindow()
+  globalThis.document = menuDocument()
+  t.after(() => { [globalThis.window, globalThis.document] = before; harness.unmount() })
+  let namedAccounts = true
+  installControllableFetch(t, async (endpoint) => {
+    if (endpoint === 'local-agent-accounts') return { accounts: [{ route: 'local-grok-cli', baseRoute: 'local-grok-cli', loginState: 'signed-out', capabilities: { loginFlows: ['device'], logout: true, namedAccounts } }] }
+    return { available: true, detected: [{ route: 'local-grok-cli', name: 'Grok CLI', version: '1.0.0', path: '/bin/grok', signIn: 'grok login', signedIn: false, supportsProfiles: true }], profiles: [], custom: [] }
+  })
+  let readOnly = false
+  const draw = () => harness.render(harness.React.createElement(LocalAgentsPage, { run: promise => promise.then(() => true, () => false), readOnly }), attachMenus)
+  const forms = () => findAll(draw(), node => node.props?.className?.includes?.('bt-la-form')).length
+  draw()
+  await flush(8)
+
+  buttonByText(draw(), 'Add agent').props.onClick()
+  assert.equal(forms(), 1)
+  readOnly = true
+  draw(); draw()
+  readOnly = false
+  assert.equal(forms(), 0)
+
+  chooseMenu(draw, 'Grok CLI', 'Add account')
+  assert.equal(forms(), 1)
+  const refresh = async () => { find(draw(), node => node.props?.['aria-label'] === 'Refresh').props.onClick(); await flush(8); draw(); draw() }
+  namedAccounts = false
+  await refresh()
+  namedAccounts = true
+  await refresh()
+  assert.equal(forms(), 0)
+})

@@ -193,10 +193,18 @@ export function LocalAgentsPage({ run, readOnly = false }) {
     return task
   }
   useEffect(() => { void load('local-agents') }, [])
-  // A question left open does not come back when the page can be edited again.
-  useEffect(() => { if (readOnly) setAsk(null) }, [readOnly])
+  // A question or form left open does not come back when the page can be edited again.
+  useEffect(() => {
+    if (!readOnly) return
+    setAsk(null)
+    setEditing(null)
+  }, [readOnly])
 
   const groups = useMemo(() => (view && view.available !== false ? accountGroups(view, accounts) : []), [view, accounts])
+  useEffect(() => {
+    if (!editing?.startsWith('add:')) return
+    if (!groups.some(group => group.canAdd && editing === `add:${group.agent.route}`)) setEditing(null)
+  }, [editing, groups])
   // Prefetch quotas for every signed-in quota-capable account as soon as Models → Local agents
   // loads, so every row shows what is left without waiting for a cold CLI probe.
   const { quotaRoutes, initialQuotas } = useMemo(() => {

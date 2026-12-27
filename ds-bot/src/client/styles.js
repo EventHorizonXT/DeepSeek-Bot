@@ -1079,7 +1079,7 @@ button.bt-set-row:hover .bt-collapse-chevron{color:var(--bt-ink-2)}
 .bt-la-code-input{font-family:var(--bt-mono)}
 .bt-set-card .bt-la-login{display:flex;flex-direction:column;gap:10px;padding:4px 16px 16px 60px}
 .bt-set-card .bt-la-form{padding:4px 16px 16px 60px}
-.bt-set-card>.bt-la-form{padding-top:14px}
+.bt-set-card>.bt-la-form,.bt-la-group>.bt-la-form:first-child{padding-top:14px}
 .bt-la-login>.bt-error{padding:0}
 .bt-la-login:focus{outline:none}
 .bt-la-login-line{font-size:13px;line-height:18px;color:var(--bt-ink)}

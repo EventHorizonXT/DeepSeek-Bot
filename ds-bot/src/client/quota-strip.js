@@ -330,7 +330,7 @@ export function QuotaGlance({ result, loading = false }) {
   let least = null
   for (const group of result?.status === 'ok' ? result.groups ?? [] : []) {
     for (const entry of group.windows ?? []) {
-      if (entry.disabled === true || typeof entry.remainingFraction !== 'number') continue
+      if (entry.disabled === true || !Number.isFinite(entry.remainingFraction)) continue
       if (least === null || entry.remainingFraction < least.entry.remainingFraction) least = { entry, group }
     }
   }

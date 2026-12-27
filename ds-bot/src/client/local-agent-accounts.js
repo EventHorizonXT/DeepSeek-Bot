@@ -441,9 +441,10 @@ export function RowMenu({ label, items, disabled = false }) {
 export function AccountRow({ account, readOnly = false, nested = false, quota = null, onAdd, onEdit, onRemove, onLogout, onChanged, onLoginOpenChange }) {
   const [open, setOpen] = useState(false)
   // Focus goes back to the row when the panel closes: to its menu, as Sign in goes away once
-  // the account is signed in.
+  // the account is signed in. A row without a menu gets one only then, so focus follows later.
   const actionsRef = useRef(null)
   const wasOpen = useRef(false)
+  const followFocus = useRef(false)
   const onLoginOpenRef = useRef(onLoginOpenChange)
   onLoginOpenRef.current = onLoginOpenChange
   const effectiveOpen = open && !readOnly
@@ -452,6 +453,12 @@ export function AccountRow({ account, readOnly = false, nested = false, quota = 
     if (wasOpen.current !== effectiveOpen) onLoginOpenRef.current?.(effectiveOpen)
     wasOpen.current = effectiveOpen
   }, [effectiveOpen, readOnly])
+  useEffect(() => {
+    if (account.signedIn !== true || !followFocus.current) return
+    followFocus.current = false
+    const active = globalThis.document?.activeElement
+    if (active == null || active === globalThis.document.body) actionsRef.current?.querySelector?.('button.bt-la-more')?.focus()
+  }, [account.signedIn])
   useEffect(() => () => { if (wasOpen.current) onLoginOpenRef.current?.(false) }, [])
   const { copy, message } = useCopySignIn(account.signIn)
   const version = shortVersion(account.version)
@@ -501,6 +508,6 @@ export function AccountRow({ account, readOnly = false, nested = false, quota = 
   const close = () => setOpen(false)
   return [
     row,
-    h(LoginPanel, { key: 'login', account, replacing: signedIn, onClose: close, onDone: () => { close(); onChanged?.() } }),
+    h(LoginPanel, { key: 'login', account, replacing: signedIn, onClose: close, onDone: () => { followFocus.current = !signedIn; close(); onChanged?.() } }),
   ]
 }
