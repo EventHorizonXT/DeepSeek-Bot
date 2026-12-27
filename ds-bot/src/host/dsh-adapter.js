@@ -467,7 +467,8 @@ export function install(rt) {
     queueMicrotask(() => {
       if (disposed || rt.readOnly?.() !== undefined) return
       for (const message of batch.messages) {
-        const userInput = message.source.kind === 'user'
+        const isCoordWork = message.source?.coordWorkId !== undefined
+        const userInput = !isCoordWork && message.source?.kind === 'user'
         const active = activeClaims.get(session.id)
         if (!userInput && (!BLOCKING_CODES.has(failure.code) || !infoMatchesClaim(message.source, active)
           || !sourceClaimsDeliveryKey(message.source, active.deliveryKey))) continue

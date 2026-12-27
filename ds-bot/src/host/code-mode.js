@@ -1528,12 +1528,6 @@ export class CodeModeRegistry extends NativeToolRegistry {
   }
 
   #finalizeApprovalDisposal() {
-    this._disposePrompt?.()
-    this._disposePrompt = undefined
-    this._disposeAddedTools?.()
-    this._disposeAddedTools = undefined
-    this._disposeResult?.()
-    this._disposeResult = undefined
     this._disposeApproval?.()
     this._disposeApproval = undefined
     this._disposeLocalApproval?.()
@@ -1554,6 +1548,12 @@ export class CodeModeRegistry extends NativeToolRegistry {
 
   dispose() {
     this._disposed = true
+    this._disposePrompt?.()
+    this._disposePrompt = undefined
+    this._disposeAddedTools?.()
+    this._disposeAddedTools = undefined
+    this._disposeResult?.()
+    this._disposeResult = undefined
     this._disposeAgentDisposed?.()
     this._disposeAgentDisposed = undefined
     // If active runs survive a hot mode switch (because the session's ScriptRunManager is

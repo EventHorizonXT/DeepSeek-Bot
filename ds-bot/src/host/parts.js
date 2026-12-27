@@ -3088,7 +3088,8 @@ export function install(rt) {
             })
           } catch (idleErr) {
             if (idleAbort?.signal.aborted || idleErr?.code === 'busy' || idleErr?.code === 'cancelled'
-              || /busy|maintenance/i.test(String(idleErr?.message ?? ''))) {
+              || idleErr?.name === 'AbortError'
+              || /already has active work/i.test(String(idleErr?.message ?? ''))) {
               return undefined
             }
             throw idleErr

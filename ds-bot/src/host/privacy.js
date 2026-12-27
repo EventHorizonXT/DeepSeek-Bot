@@ -6741,7 +6741,8 @@ export function install(rt) {
       if (isPrivate(self)) {
         const resolvedPolicy = ctx.get?.('sandboxPolicy')?.resolve?.({ session: exec.agent?.session })
         const extraRoots = Array.isArray(resolvedPolicy?.additionalWritableRoots) ? resolvedPolicy.additionalWritableRoots : []
-        if (extraRoots.length > 0 && (args.sandbox_permissions ?? resolvedPolicy?.mode) === 'workspace-write') {
+        const effectiveMode = args.sandbox_permissions ?? resolvedPolicy?.mode
+        if (extraRoots.length > 0 && effectiveMode === 'workspace-write') {
           const own = await spellings(rt.botOf(self).workDir, memo)
           const outsideRoots = []
           for (const extraRoot of extraRoots) {
@@ -6756,7 +6757,7 @@ export function install(rt) {
             await approve(exec, {
               en: `Let ${botName} run ${summary} while its sandbox also allows writing outside its own folder (${outsideRoots.join(', ')})?`,
               zh: `允许 ${botName} 在沙箱同时开放自身目录外写权限（${outsideRoots.join('、')}）的情况下运行 ${summary} 吗？`,
-            }, { cwd: base, sandboxMode: resolvedPolicy.mode, additionalWritableRoots: outsideRoots }, { allowFullAccess: true })
+            }, { cwd: base, sandboxMode: effectiveMode, additionalWritableRoots: outsideRoots }, { allowFullAccess: true })
           }
         }
       }
