@@ -407,6 +407,15 @@ export function install(rt) {
     })
   }
 
+  // What a mount was started with, to tell whether a newer credential was saved since.
+  const credentialKey = id => JSON.stringify(credentialOf(id) ?? null)
+  // The state between a finished sign-in and its loaded tools.
+  const loading = (id) => {
+    const mount = mounts.get(id)
+    const loaded = mount?.fiber !== undefined && mount.connecting !== true && mount.credential === credentialKey(id)
+    return loaded ? undefined : { state: 'connecting', owner: 'mount' }
+  }
+
   async function mountOne(id) {
     if (isCatalogCapabilityCollision(id)) {
       await unmount(id, { invalidate: true })
@@ -416,13 +425,14 @@ export function install(rt) {
     if (mounts.get(id)?.fp === fp) return
     await unmount(id)
     statuses.set(id, { state: 'connecting', owner: 'mount' })
+    const credential = credentialKey(id)
     try {
       const plugin = await loadMcpPlugin()
       if (stopped || isCatalogCapabilityCollision(id)) return
       const config = { ...(await configFor(id)), failOnStartupError: true }
       if (stopped || isCatalogCapabilityCollision(id)) return
       const fiber = ctx.plugin(plugin, config)
-      const mount = { fp, fiber, connecting: true }
+      const mount = { fp, fiber, credential, connecting: true }
       mounts.set(id, mount)
       await fiber.await()
       if (stopped || mounts.get(id) !== mount) return
@@ -433,7 +443,7 @@ export function install(rt) {
       await unmount(id)
       if (stopped || !hasCredential(id)) return
       const message = plainReason(entryFor(id), error)
-      mounts.set(id, { fp, error: message })
+      mounts.set(id, { fp, credential, error: message })
       if (statuses.get(id)?.state !== 'needs-sign-in') {
         statuses.set(id, { state: 'error', error: message, owner: 'mount' })
       }
@@ -676,16 +686,16 @@ export function install(rt) {
     await restartMount(id)
   })
 
-  // After a new credential was saved. Saving it already starts a connector that had no
-  // mount; one that failed or was refused with the old credential has to start over.
-  // `before` is its mount from before the save.
+  // After a credential was saved. Saving one already starts the connector, so a mount that
+  // began with this credential stays; one from before it starts over. `before` is the mount
+  // from before the save: the same credential sent again retries what had failed.
   const startWithCredential = (id, before) => enqueue(async () => {
     if (stopped) return
     await resolveConnectorSecrets(id)
-    if (before !== undefined && mounts.get(id) === before && connectorState(id).state !== 'ready') {
-      statuses.delete(id)
-      await restartMount(id)
-    } else if (hasCredential(id)) await mountOne(id)
+    const mount = mounts.get(id)
+    const running = mount?.fiber !== undefined && mount.connecting !== true
+    if (mount?.credential !== credentialKey(id) || (mount === before && !running)) return void await restartMount(id)
+    if (statuses.get(id) !== undefined) statuses.delete(id)
   })
 
   function remount(id, shouldRetry) {
@@ -1107,6 +1117,7 @@ export function install(rt) {
         issuer: typeof pending.discovery.metadata?.issuer === 'string' ? pending.discovery.metadata.issuer : undefined,
         tokenEndpointOrigin: oauth.tokenEndpointOrigin(pending.discovery.authorizationServerUrl, pending.discovery.metadata),
       } : undefined)
+      const before = mounts.get(id)
       const committed = await finishTokens(id, entry, tokens, {
         oauth: oauthPin,
         client: pending.pendingClient,
@@ -1116,8 +1127,8 @@ export function install(rt) {
       if (!committed) return
       // Stays "connecting" until the tools are loaded: an open window is told at once, and
       // would see the state from before this sign-in for a moment.
-      await endPending(id, { state: 'connecting', owner: 'mount' }, pending, { response: result.response })
-      await startOne(id)
+      await endPending(id, loading(id), pending, { response: result.response })
+      await startWithCredential(id, before)
     } catch (error) {
       const said = plainReason(entryFor(id), error)
       rt.warn('ds-bot: connector %s sign-in failed: %s', id, reason(error))
@@ -1136,13 +1147,14 @@ export function install(rt) {
       try {
         const step = await oauth.devicePoll(clientId, current.device, { endpoints: rt.config.github?.endpoints })
         if (step.state === 'done') {
+          const before = mounts.get(id)
           const committed = await finishTokens(id, entry, { access_token: step.token }, {
             canCommit: () => !stopped && pendings.get(id) === current,
             onCommitStart: () => { current.committing = true },
           })
           if (!committed) { await endPending(id, undefined, current); return }
-          await endPending(id, { state: 'connecting', owner: 'mount' }, current)
-          await startOne(id)
+          await endPending(id, loading(id), current)
+          await startWithCredential(id, before)
           return
         }
         if (step.state === 'error') { await endPending(id, { state: 'error', error: reason(step.error), owner: 'sign-in' }, current); return }

@@ -79565,6 +79565,7 @@ function CliPanel({ connector, actions, run: run2, onCliConnect, readOnly, busy 
   const connectOAuth = () => {
     if (busy || !oauthReady) return;
     const win = reserveWindow();
+    const epoch = epochOf(connector.id);
     const payload = {
       mode: "oauth",
       clientId: clientId.trim(),
@@ -79575,7 +79576,7 @@ function CliPanel({ connector, actions, run: run2, onCliConnect, readOnly, busy 
       actions.connectorConnect(connector.id, payload),
       (view) => {
         setClientSecret("");
-        openSignIn(win, connector.id, view);
+        openSignIn(win, connector.id, view, () => epochOf(connector.id) === epoch);
       },
       () => win.close()
     );
@@ -80296,7 +80297,8 @@ function mailboxOf(mail) {
     name: t("Mailbox"),
     category: "work",
     about: t("QQ, 163, 126, Gmail, iCloud, and other IMAP mail"),
-    state: accounts.length > 0 ? "ready" : pending.length > 0 ? "connecting" : "off",
+    state: accounts.length > 0 ? "ready" : pending.length > 0 || mail?.finishing ? "connecting" : "off",
+    ...accounts.length === 0 && mail?.error ? { error: mail.error } : {},
     account: accounts.length === 1 ? accounts[0].address : accounts.length > 1 ? t("{count} accounts", { count: accounts.length }) : null,
     ...accounts.length === 0 && pending.length > 0 ? { pending: { kind: "browser", url: pending.at(-1).url } } : {}
   };
@@ -80358,7 +80360,7 @@ function useConnect({ apps, mail = null, actions, readOnly = false, onUseLocal =
     seq.current += 1;
     const form = app2.pending ? null : formOf(app2);
     const quiet2 = rows2 && !app2.pending && form === null && !["oauth", "cli"].includes(app2.auth?.kind) && app2.state === "off";
-    const saved = form === "token" && app2.state === "error" && app2.auth.kind === "key";
+    const saved = form === "token" && app2.state === "error" && (app2.auth.kind === "key" || app2.readOnly !== void 0);
     setLive({ id: app2.id, key: seq.current, form, quiet: quiet2, retrying: saved, busy: false, error: null });
     if (app2.pending || app2.state === "needs-client" || form !== null && !saved || app2.cli?.setup) return;
     go(app2);
@@ -80367,7 +80369,7 @@ function useConnect({ apps, mail = null, actions, readOnly = false, onUseLocal =
     const current2 = live2.current;
     if (current2 === null) return;
     const app2 = apps.find((entry) => entry.id === current2.id);
-    if (cancel || current2.busy && current2.form === null && !app2?.pending && app2?.state !== "ready") {
+    if (cancel || current2.busy && (current2.form === null || current2.form === "cli") && !app2?.pending && app2?.state !== "ready") {
       cancelSignInEpoch(current2.id);
       void Promise.resolve(actions.connectorCancel?.(current2.id)).catch(() => {
       });
@@ -80412,7 +80414,7 @@ function ConnectSteps({ flow, app, leaving, mail, actions, run: run2, onStart, o
   const [pasting, setPasting] = (0, import_react64.useState)(false);
   const body = (0, import_react64.useRef)(null);
   const step = connectStep(app, flow);
-  const error = flow.error ?? (["stopped", "token", "cli"].includes(step) ? app.error ?? null : null);
+  const error = flow.error ?? (["stopped", "token", "cli", "mail"].includes(step) ? app.error ?? null : null);
   useMorph(body, `${step}:${pasting}:${xMode}:${error !== null}`);
   useAutoOpenCliSignIn(app, app.auth?.kind === "cli");
   (0, import_react64.useEffect)(() => {

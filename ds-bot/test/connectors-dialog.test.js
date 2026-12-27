@@ -142,3 +142,16 @@ test('a key that was refused stays in its field', async (t) => {
   assert.ok(field() === before)
   assert.equal(ui.step(), 'token')
 })
+
+test('the mailbox waits while Google finishes, and says when it did not', async (t) => {
+  const ui = mount(t)
+  const draw = mail => ui.draw(h(ui.ConnectorsPage, { roster: { connectors: { connectors: [], mail: { accounts: [], google: true, ...mail } } }, actions: {} }))
+  await draw({})
+  await ui.click('Connect Mailbox')
+  assert.equal(ui.step(), 'mail')
+  await draw({ finishing: true })
+  assert.equal(ui.step(), 'busy')
+  await draw({ error: 'Could not connect' })
+  assert.equal(ui.step(), 'mail')
+  assert.equal(ui.$('.bt-cx-error').textContent, 'Could not connect')
+})

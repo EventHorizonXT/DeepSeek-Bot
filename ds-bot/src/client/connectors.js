@@ -358,6 +358,7 @@ function CliPanel({ connector, actions, run, onCliConnect, readOnly, busy = fals
   const connectOAuth = () => {
     if (busy || !oauthReady) return
     const win = reserveWindow()
+    const epoch = epochOf(connector.id)
     const payload = {
       mode: 'oauth',
       clientId: clientId.trim(),
@@ -366,7 +367,7 @@ function CliPanel({ connector, actions, run, onCliConnect, readOnly, busy = fals
     }
     void run(
       actions.connectorConnect(connector.id, payload),
-      (view) => { setClientSecret(''); openSignIn(win, connector.id, view) },
+      (view) => { setClientSecret(''); openSignIn(win, connector.id, view, () => epochOf(connector.id) === epoch) },
       () => win.close(),
     )
   }
@@ -905,7 +906,8 @@ export function mailboxOf(mail) {
   const pending = mail?.pending ?? []
   return {
     id: 'mail', name: t('Mailbox'), category: 'work', about: t('QQ, 163, 126, Gmail, iCloud, and other IMAP mail'),
-    state: accounts.length > 0 ? 'ready' : pending.length > 0 ? 'connecting' : 'off',
+    state: accounts.length > 0 ? 'ready' : pending.length > 0 || mail?.finishing ? 'connecting' : 'off',
+    ...(accounts.length === 0 && mail?.error ? { error: mail.error } : {}),
     account: accounts.length === 1 ? accounts[0].address : accounts.length > 1 ? t('{count} accounts', { count: accounts.length }) : null,
     ...(accounts.length === 0 && pending.length > 0 ? { pending: { kind: 'browser', url: pending.at(-1).url } } : {}),
   }
@@ -974,7 +976,7 @@ export function useConnect({ apps, mail = null, actions, readOnly = false, onUse
     // Nothing to ask and nowhere to go: the row itself shows it.
     const quiet = rows && !app.pending && form === null && !['oauth', 'cli'].includes(app.auth?.kind) && app.state === 'off'
     // A saved key may be fine and the server was away: try it before asking for another.
-    const saved = form === 'token' && app.state === 'error' && app.auth.kind === 'key'
+    const saved = form === 'token' && app.state === 'error' && (app.auth.kind === 'key' || app.readOnly !== undefined)
     setLive({ id: app.id, key: seq.current, form, quiet, retrying: saved, busy: false, error: null })
     // The client form belongs to the attempt that is already waiting; a new one would
     // change the redirect address the user may have registered.
@@ -986,7 +988,7 @@ export function useConnect({ apps, mail = null, actions, readOnly = false, onUse
     if (current === null) return
     const app = apps.find(entry => entry.id === current.id)
     // Closed before the sign-in page was ready: nothing is waiting for an answer yet.
-    if (cancel || (current.busy && current.form === null && !app?.pending && app?.state !== 'ready')) {
+    if (cancel || (current.busy && (current.form === null || current.form === 'cli') && !app?.pending && app?.state !== 'ready')) {
       cancelSignInEpoch(current.id)
       void Promise.resolve(actions.connectorCancel?.(current.id)).catch(() => {})
     }
@@ -1029,7 +1031,7 @@ function ConnectSteps({ flow, app, leaving, mail, actions, run, onStart, onForm,
   const [pasting, setPasting] = useState(false)
   const body = useRef(null)
   const step = connectStep(app, flow)
-  const error = flow.error ?? (['stopped', 'token', 'cli'].includes(step) ? app.error ?? null : null)
+  const error = flow.error ?? (['stopped', 'token', 'cli', 'mail'].includes(step) ? app.error ?? null : null)
   useMorph(body, `${step}:${pasting}:${xMode}:${error !== null}`)
   useAutoOpenCliSignIn(app, app.auth?.kind === 'cli')
   useEffect(() => {

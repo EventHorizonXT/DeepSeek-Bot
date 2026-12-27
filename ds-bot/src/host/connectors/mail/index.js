@@ -1581,6 +1581,8 @@ export function install(rt, host) {
   const SIGN_IN_TIMEOUT_MS = 10 * 60_000
   const notifyConnectors = () => (rt.notifyLive ?? rt.bumpLive)?.('connectors')
   const googlePendings = createTrackedMap(notifyConnectors)
+  // Back from Google: 'finishing' while the account is being saved, 'failed' if it was not.
+  const googleResult = createTrackedMap(notifyConnectors)
   const activeGoogleListeners = new Set()
   const closeGoogleListener = (listener, { immediate = false, response } = {}) => {
     if (!listener) return
@@ -1623,6 +1625,7 @@ export function install(rt, host) {
     }
     dropGooglePending(address)
     const pending = { discovery, address: address || undefined, key: address }
+    googleResult.delete('state')
     googlePendings.set(address, pending)
     let listener
     try {
@@ -1695,6 +1698,16 @@ export function install(rt, host) {
     return mailView()
   }
   async function googleCode(body, { response } = {}) {
+    try {
+      await saveGoogleAccount(body, response)
+      googleResult.delete('state')
+      return mailView()
+    } catch (error) {
+      if (googleResult.get('state') === 'finishing') googleResult.set('state', 'failed')
+      throw error
+    }
+  }
+  async function saveGoogleAccount(body, response) {
     if (rt.readOnly?.() !== undefined) throw new Error(rt.readOnly())
     const address = String(body.address ?? '').toLowerCase()
     const pending = googlePendings.get(address) ?? [...googlePendings.values()][0]
@@ -1705,6 +1718,7 @@ export function install(rt, host) {
     if (!code) throw new Error('The address has no code')
     const given = url?.searchParams.get('state')
     if (given !== null && pending.state !== undefined && given !== pending.state) throw new Error('The sign-in answer is not for this attempt')
+    googleResult.set('state', 'finishing')
     googlePendings.delete(pending.key ?? pending.address)
     if (pending.timer !== undefined) clearTimeout(pending.timer)
     closeGoogleListener(pending.listener, { response })
@@ -1738,7 +1752,6 @@ export function install(rt, host) {
       }
     })
     syncTools()
-    return mailView()
   }
   async function googleEmail(token) {
     const response = await (rt.config.mail?.fetch ?? fetch)('https://openidconnect.googleapis.com/v1/userinfo', {
@@ -1764,6 +1777,7 @@ export function install(rt, host) {
     allowedRecipients: state.connectors?.mail?.allowedRecipients ?? [],
     noDraftFor: state.connectors?.mail?.noDraftFor ?? [],
     offFor: state.connectors?.mail?.offFor ?? [],
+    ...(googleResult.get('state') === 'finishing' ? { finishing: true } : googleResult.get('state') === 'failed' ? { error: 'Could not connect' } : {}),
     ...(googlePendings.size > 0 ? { pending: [...googlePendings.values()].map(p => ({ kind: 'browser', url: p.url, address: p.address })) } : {}),
   })
 

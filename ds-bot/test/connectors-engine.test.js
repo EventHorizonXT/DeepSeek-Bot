@@ -2549,6 +2549,17 @@ test('Google loopback catches a rejected sign-in callback instead of an unhandle
   await fetch(callback) // No code: googleCode rejects.
   await new Promise(resolve => setImmediate(resolve))
   assert.ok((await rt.diagnostics.entries()).some(row => /mail Google sign-in failed/.test(row.text)))
+
+  // Google said yes, but the token request fails: the mailbox says so instead of going blank.
+  const url = new URL(view.pending[0].url)
+  await fetch(`${callback}?code=C&state=${url.searchParams.get('state')}`)
+  let mail
+  for (let i = 0; i < 200 && !mail?.error; i++) {
+    mail = (await rt.connectorsView()).mail
+    await new Promise(resolve => setTimeout(resolve, 5))
+  }
+  assert.equal(mail.error, 'Could not connect')
+  assert.equal(mail.pending, undefined)
 })
 
 test('Google sign-in retries get a fresh URL and a success clears the pending row', async (t) => {
