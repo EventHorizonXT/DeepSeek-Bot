@@ -32,7 +32,7 @@ const https = (url, what) => {
 }
 
 // Probes the MCP server and resolves the authorization server and its metadata.
-export async function discover(serverUrl, { fetch: request = fetch, originFallback = true } = {}) {
+export async function discover(serverUrl, { fetch: request = fetch, originFallback = true, probe: probed } = {}) {
   const {
     discoverOAuthProtectedResourceMetadata,
     extractWWWAuthenticateParams,
@@ -41,7 +41,7 @@ export async function discover(serverUrl, { fetch: request = fetch, originFallba
   https(serverUrl, 'Connector')
   let challenge = {}
   try {
-    const probe = await send(serverUrl, { method: 'POST', headers: { Accept: 'application/json, text/event-stream', 'Content-Type': 'application/json' }, body: '{}' })
+    const probe = probed ?? await send(serverUrl, { method: 'POST', headers: { Accept: 'application/json, text/event-stream', 'Content-Type': 'application/json' }, body: '{}' })
     if (probe.status === 401 || probe.status === 403) challenge = extractWWWAuthenticateParams(probe)
   } catch { /* discovery below still tries the well-known paths */ }
   let resourceMetadata
@@ -64,13 +64,16 @@ export async function discover(serverUrl, { fetch: request = fetch, originFallba
 
 // Whether an address the user typed asks for a browser sign-in: it refuses an
 // anonymous request and says where to sign in. An unreachable one says neither.
+// A server may reject the empty request before it asks who is calling; then only its
+// own resource document counts, not whatever else its origin publishes.
 export async function wantsSignIn(serverUrl, { fetch: request = fetch } = {}) {
   if (!/^https:\/\//i.test(String(serverUrl))) return false
   try {
     const probe = await timed(request)(serverUrl, { method: 'POST', headers: { Accept: 'application/json, text/event-stream', 'Content-Type': 'application/json' }, body: '{}' })
     await probe.body?.cancel()
-    if (probe.status !== 401) return false
-    return (await discover(serverUrl, { fetch: request })).metadata !== undefined
+    if (probe.status < 400) return false
+    const found = await discover(serverUrl, { fetch: request, probe })
+    return found.metadata !== undefined && (probe.status === 401 || probe.status === 403 || found.resourceMetadata !== undefined)
   } catch {
     return false
   }

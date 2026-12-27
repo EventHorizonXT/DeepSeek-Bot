@@ -194,7 +194,8 @@ export function install(rt) {
     if (detail === undefined) return message
     const status = Number(detail.match(/\bHTTP (\d{3})\b/)?.[1])
     if (status >= 500) return unreachable
-    if (entry.auth.kind === 'key') return `${entry.name} did not accept the connection. Check the key and try again.`
+    const refused = status === 401 || status === 403
+    if (entry.auth.kind === 'key' || (entry.custom?.url !== undefined && refused)) return `${entry.name} did not accept the connection. Check the key and try again.`
     if (entry.custom?.url !== undefined && (status >= 400 || /^(?:Error POSTing|Version negotiation probe failed)/.test(detail))) return 'No MCP server answered at this address. Check it and try again.'
     return detail
   }
@@ -672,6 +673,18 @@ export function install(rt) {
     await restartMount(id)
   })
 
+  // After a new credential was saved. Saving it already starts a connector that had no
+  // mount; one that failed or was refused with the old credential has to start over.
+  // `before` is its mount from before the save.
+  const startWithCredential = (id, before) => enqueue(async () => {
+    if (stopped) return
+    await resolveConnectorSecrets(id)
+    if (before !== undefined && mounts.get(id) === before && connectorState(id).state !== 'ready') {
+      statuses.delete(id)
+      await restartMount(id)
+    } else if (hasCredential(id)) await mountOne(id)
+  })
+
   function remount(id, shouldRetry) {
     return enqueue(async () => {
       if (stopped || !shouldRetry() || !hasCredential(id)) return
@@ -1098,7 +1111,9 @@ export function install(rt) {
         onCommitStart: () => { pending.committing = true },
       })
       if (!committed) return
-      await endPending(id, undefined, pending, { response: result.response })
+      // Stays "connecting" until the tools are loaded: an open window is told at once, and
+      // would see the state from before this sign-in for a moment.
+      await endPending(id, { state: 'connecting', owner: 'mount' }, pending, { response: result.response })
       await startOne(id)
     } catch (error) {
       const said = plainReason(entryFor(id), error)
@@ -1118,8 +1133,8 @@ export function install(rt) {
       try {
         const step = await oauth.devicePoll(clientId, current.device, { endpoints: rt.config.github?.endpoints })
         if (step.state === 'done') {
-          await endPending(id)
-          await finishTokens(id, entry, { access_token: step.token })
+          await endPending(id, { state: 'connecting', owner: 'mount' })
+          if (!await finishTokens(id, entry, { access_token: step.token })) { statuses.delete(id); return }
           await startOne(id)
           return
         }
@@ -1768,9 +1783,10 @@ export function install(rt) {
         await xApi.connect(body)
         return connectorsView()
       }
+      const before = mounts.get(entry.id)
       if (entry.auth.kind === 'none') {
         await saveState(entry.id, { connectedAt: Date.now() })
-        await sync()
+        await startWithCredential(entry.id, before)
         return connectorsView()
       }
       if (entry.auth.kind === 'key') {
@@ -1783,7 +1799,7 @@ export function install(rt) {
         if (rawKey === '') throw new Error('Paste a key first')
         await writeSecret(keySecretOf(entry.id), rawKey, `${entry.name} connector`)
         await saveState(entry.id, { connectedAt: Date.now() })
-        await sync()
+        await startWithCredential(entry.id, before)
         return connectorsView()
       }
       const tokenRef = typeof body.secretRef === 'string' ? body.secretRef.trim() : typeof body.tokenRef === 'string' ? body.tokenRef.trim() : ''
@@ -1814,7 +1830,7 @@ export function install(rt) {
           }
           await saveState(entry.id, { account, ...(entry.id === 'github' ? { login: account } : {}), connectedAt: Date.now(), oauth: undefined, tokenExpiresAt: undefined })
         })
-        await sync()
+        await startWithCredential(entry.id, before)
         return connectorsView()
       }
       if (entry.id === 'github' && (entry.auth.client?.id ?? '') === '') throw new Error('Paste a token first')
@@ -1828,6 +1844,16 @@ export function install(rt) {
       const entry = known(body.id)
       if (entry.id === 'x') {
         await xApi.retry()
+        return connectorsView()
+      }
+      // The sign-in may not have been found when the address was added: the server was away.
+      const { url, headers, oauth: signsIn } = entry.custom ?? {}
+      if (connectorState(entry.id).state === 'error' && url !== undefined && !signsIn && Object.keys(headers ?? {}).length === 0 && rt.readOnly() === undefined && await oauth.wantsSignIn(url)) {
+        const custom = state.connectors?.[entry.id]?.custom
+        if (custom?.url !== url) throw new Error('No such connector')
+        await unmount(entry.id, { invalidate: true })
+        await saveState(entry.id, { custom: { ...custom, oauth: true } })
+        await beginSignIn(entry.id)
         return connectorsView()
       }
       statuses.delete(entry.id)

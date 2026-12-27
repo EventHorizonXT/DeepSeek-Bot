@@ -55,7 +55,7 @@ function setup({ fail = false, github = { api: 'https://gh.test' } } = {}) {
     const mount = { config, disposed: false }
     mounts.push(mount)
     return {
-      await: async () => { if (fail) throw new Error(`refused ${config.headers.Authorization}`) },
+      await: async () => { if (typeof fail === 'function' ? fail() : fail) throw new Error(`refused ${config.headers.Authorization}`) },
       dispose: () => { mount.disposed = true },
     }
   }
@@ -205,6 +205,40 @@ test('connecting one server leaves the ones already running alone', async (t) =>
   assert.deepEqual(mounts.map(mount => [mount.config.serverName, mount.disposed === true]), [['one', false], ['two', false]])
   await call(ctx, 'connector-retry', { id: 'two' })
   assert.deepEqual(mounts.map(mount => [mount.config.serverName, mount.disposed === true]), [['one', false], ['two', true], ['two', false]])
+})
+
+test('a new key replaces one that was refused and connects at once', async (t) => {
+  let down = true
+  const { ctx, home, mounts } = setup({ fail: () => down })
+  t.after(async () => { await ctx.dispose(); rmSync(home, { recursive: true, force: true, maxRetries: 5 }) })
+  const connect = async key => (await call(ctx, 'connector-connect', { id: 'amap', key })).value.connectors.find(row => row.id === 'amap').state
+  assert.equal(await connect('wrong-key'), 'error')
+  down = false
+  assert.equal(await connect('right-key'), 'ready')
+  assert.equal(mounts.length, 2)
+})
+
+test('a device sign-in reads as connecting from the approval until its tools are loaded', async (t) => {
+  const realFetch = globalThis.fetch
+  t.after(() => { globalThis.fetch = realFetch })
+  globalThis.fetch = async (url) => {
+    url = String(url?.url ?? url)
+    if (url.endsWith('/device')) return answer(200, { device_code: 'DC', user_code: 'ABCD-1234', verification_uri: 'https://gh.test/login', interval: 0.02, expires_in: 600 })
+    if (url.endsWith('/token')) return answer(200, { access_token: fresh() })
+    await new Promise(resolve => setTimeout(resolve, 40))
+    return answer(200, { login: 'octo' })
+  }
+  const { ctx, home, rt } = setup({ github: { clientId: 'client', api: 'https://gh.test', endpoints: { deviceCode: 'https://gh.test/device', accessToken: 'https://gh.test/token' } } })
+  t.after(async () => { await ctx.dispose(); rmSync(home, { recursive: true, force: true, maxRetries: 5 }) })
+  await call(ctx, 'state', {})
+  const seen = []
+  const stateNow = async () => (await rt.connectorsView()).connectors.find(row => row.id === 'github').state
+  await call(ctx, 'connector-connect', { id: 'github' })
+  for (let i = 0; i < 2000 && seen.at(-1) !== 'ready'; i++) {
+    seen.push(await stateNow())
+    await new Promise(resolve => setTimeout(resolve, 1))
+  }
+  assert.deepEqual([...new Set(seen)], ['connecting', 'ready'])
 })
 
 test('retrying the mailbox never starts an MCP server', async (t) => {

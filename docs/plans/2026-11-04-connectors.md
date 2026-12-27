@@ -40,7 +40,7 @@ OAuth 登录的顺序是定的：目录里写的客户端 → CIMD → DCR → �
 
 ## 导入与自定义
 
-自己加的远程服务器只要填地址，名字从域名猜。界面传 `oauth: 'auto'`，宿主用一次匿名请求问服务器（`wantsSignIn`：回 401 且公布了登录元数据），需要登录就存成 `custom.oauth` 并直接进入登录；接口仍接受 `oauth: true`。这样的条目：`entryFor` 把它当成带 `remote.url` 的 `oauth` 条目，凭据、挂载、401 刷新和行内状态直接复用目录 OAuth 的那一套；不需要登录的、以及以前加的自定义条目仍是 `custom`，照旧带固定 header 连。命令型自定义服务器没有可以授权的地址，不登录。服务器不发布 OAuth 元数据时不走浏览器（显示 client 表单，或干脆用固定 header / 密钥）。`custom` 条目过去总被算作「已连接」，现在和目录条目一样按 auth 种类判断（`none` 看有没有保存过，其余看有没有令牌），「只读」开关和连接状态由此才准。
+自己加的远程服务器只要填地址，名字从域名猜。界面传 `oauth: 'auto'`，宿主用一次匿名请求问服务器（`wantsSignIn`：回 401/403 且公布了登录元数据，或地址自己的资源文档指明登录处），需要登录就存成 `custom.oauth` 并直接进入登录；添加时服务器没响应、没认出来的，出错后点「Try again」会再问一次；接口仍接受 `oauth: true`。这样的条目：`entryFor` 把它当成带 `remote.url` 的 `oauth` 条目，凭据、挂载、401 刷新和行内状态直接复用目录 OAuth 的那一套；不需要登录的、以及以前加的自定义条目仍是 `custom`，照旧带固定 header 连。命令型自定义服务器没有可以授权的地址，不登录。服务器不发布 OAuth 元数据时不走浏览器（显示 client 表单，或干脆用固定 header / 密钥）。`custom` 条目过去总被算作「已连接」，现在和目录条目一样按 auth 种类判断（`none` 看有没有保存过，其余看有没有令牌），「只读」开关和连接状态由此才准。
 
 `connector-import-scan` 只读扫 Claude Desktop、Cursor、VS Code 的 MCP 配置（不改源文件），返回名称和 env 名；`connector-import` 把 env 值移进 DS Bot 密钥（`CONNECTOR_<ID>_<ENV>`），配置里留 `$DSH_SECRET_` 引用。自定义 id 从名字派生，唯一、≤32 字符、不占目录 id；能力名校验同样拒绝连接器 id。
 

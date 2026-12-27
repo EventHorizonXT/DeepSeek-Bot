@@ -1818,11 +1818,11 @@ test('an expired remote MCP session transparently re-initializes in the gateway 
   assert.equal(unregisterCount, 0, 'registered MCP tools must stay intact across upstream session expiry')
   // The very next call transparently re-initializes upstream to /target-2 and succeeds.
   assert.equal((await probe('target')).content[0].text, '/target-2')
-  assert.equal((await probe('other')).content[0].text, '/other-2')
+  assert.equal((await probe('other')).content[0].text, '/other-1', 'adding a server leaves the running one in its session')
   assert.equal(rt.connectorsInternals.mounts.get('other'), otherMount)
   assert.equal(unregisterCount, 0)
-  assert.deepEqual([...sessions], [['/other', 2], ['/target', 2]])
-  assert.deepEqual(calls, ['/target-1', '/target-1', '/target-1', '/target-2', '/other-2'])
+  assert.deepEqual([...sessions], [['/other', 1], ['/target', 2]])
+  assert.deepEqual(calls, ['/target-1', '/target-1', '/target-1', '/target-2', '/other-1'])
   // A stale client session id that does not match the active gateway session is forwarded as-is
   // and must not trigger a spurious re-init or remount.
   const gateway = rt.connectorsInternals.gateways.gw
@@ -1991,6 +1991,9 @@ test('a fresh Bot retry restarts a failed replacement instead of joining a stale
   const before = count()
   const refresh = rt.connectorEndpoint('connector-retry', { id: 'target' })
   await new Promise(resolve => setImmediate(resolve))
+  // Holds the queue between the failed replacement and the retry that is already waiting.
+  const tail = rt.connectorEndpoint('connector-retry', { id: 'tail' })
+  await new Promise(resolve => setImmediate(resolve))
   const stale = ask('target')
   await new Promise(resolve => setImmediate(resolve))
   gate.resolve()
@@ -2000,7 +2003,7 @@ test('a fresh Bot retry restarts a failed replacement instead of joining a stale
   const fresh = ask('target')
   await new Promise(resolve => setImmediate(resolve))
   tailGate.resolve()
-  await Promise.all([other, refresh, stale])
+  await Promise.all([other, refresh, tail, stale])
   assert.equal(await fresh, 'Target reconnected.')
   assert.equal(count(), before + 2)
 })

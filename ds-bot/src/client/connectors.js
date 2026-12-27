@@ -1,7 +1,7 @@
 // Settings → Connectors: connected rows, a catalog with search and categories,
 // an Add menu, and the mailbox. One row component draws the mark, name, status
 // and the expanding panels (browser sign-in, device code, key/token, client).
-import { createElement as h, Fragment, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { createElement as h, Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { Switch, SwitchRow } from './bot-settings.js'
 import { Segmented, SPRING_SHAPE, useLinger, useMorph } from './motion.js'
 import { openPage, reserveWindow } from './open-window.js'
@@ -536,7 +536,7 @@ export function ConnectorRow({ connector, actions, readOnly = false, onUseLocal 
     actionsNode = [
       waiting
         ? pending || installingCli ? h('button', { key: 'go', type: 'button', className: 'bt-send bt-soft-sm', disabled: locked, onClick: () => onConnect() }, t('Continue')) : null
-        : h('button', { key: 'go', type: 'button', className: 'bt-send bt-soft-sm', disabled: locked, onClick: () => onConnect() }, connector.state === 'needs-sign-in' ? t('Sign in again') : connector.state === 'error' ? t('Try again') : t('Connect')),
+        : h('button', { key: 'go', type: 'button', className: 'bt-send bt-soft-sm', disabled: locked, onClick: () => onConnect() }, connector.state === 'needs-sign-in' ? t('Sign in again') : connector.state === 'needs-client' ? t('Continue') : connector.state === 'error' ? t('Try again') : t('Connect')),
       // Nothing is saved for an app that has never been connected, so there is nothing to disconnect.
       waiting && (pending || installingCli || neverConnected)
         ? h('button', { key: 'end', type: 'button', className: 'bt-soft bt-soft-sm', disabled: locked, onClick: () => { cancelSignInEpoch(connector.id); void run(actions.connectorCancel(connector.id)) } }, t('Cancel'))
@@ -914,7 +914,7 @@ function formOf(app) {
   if (app.id === 'mail') return 'mail'
   if (isAllowlisted(app)) return 'allowlist'
   if (auth.kind === 'key' || (auth.kind === 'oauth' && auth.token && !auth.client?.id)) return 'token'
-  if (auth.kind === 'cli' && (app.state === 'off' || app.mode === 'api' || app.mode === 'oauth')) return 'cli'
+  if (auth.kind === 'cli') return 'cli'
   return null
 }
 
@@ -927,6 +927,8 @@ export function useConnect({ apps, mail = null, actions, readOnly = false, onUse
   const seq = useRef(0)
   const live = useRef(null)
   const setLive = (next) => { live.current = next; setFlow(next) }
+  // A sign-in page must not open for a view that is gone.
+  useEffect(() => () => { live.current = null }, [])
   const patch = (key, next) => { if (live.current?.key === key) setLive({ ...live.current, ...next }) }
   const run = (task, after, failed) => {
     const key = live.current?.key
@@ -947,7 +949,11 @@ export function useConnect({ apps, mail = null, actions, readOnly = false, onUse
     if (auth.kind === 'cli') return signIn(app, { mode: 'cli' })
     // A row with no credential has nothing to retry with: it signs in again.
     if (auth.kind === 'oauth' && (app.state !== 'error' || app.readOnly === undefined)) return signIn(app)
-    if (app.state === 'error') return void run(actions.connectorRetry(app.id))
+    // Trying again can find that the server wants a sign-in after all.
+    if (app.state === 'error') return void run(actions.connectorRetry(app.id), (view) => {
+      const page = view?.connectors?.find(entry => entry.id === app.id)?.pending
+      if (page?.kind === 'browser') openPage(page.url)
+    })
     return void run(actions.connectorConnect(app.id, {}))
   }
   const start = (app) => {
@@ -959,15 +965,17 @@ export function useConnect({ apps, mail = null, actions, readOnly = false, onUse
     setLive({ id: app.id, key: seq.current, form, quiet, busy: false, error: null })
     // A saved key may be fine and the server was away: try it before asking for another.
     const saved = form === 'token' && app.state === 'error' && app.auth.kind === 'key'
-    if (app.pending || (form !== null && !saved) || app.cli?.setup) return
+    // The client form belongs to the attempt that is already waiting; a new one would
+    // change the redirect address the user may have registered.
+    if (app.pending || app.state === 'needs-client' || (form !== null && !saved) || app.cli?.setup) return
     go(app)
   }
-  const close = () => {
+  const close = (cancel = false) => {
     const current = live.current
     if (current === null) return
     const app = apps.find(entry => entry.id === current.id)
     // Closed before the sign-in page was ready: nothing is waiting for an answer yet.
-    if (current.busy && current.form === null && !app?.pending && app?.state !== 'ready') {
+    if (cancel || (current.busy && current.form === null && !app?.pending && app?.state !== 'ready')) {
       cancelSignInEpoch(current.id)
       void Promise.resolve(actions.connectorCancel?.(current.id)).catch(() => {})
     }
@@ -980,15 +988,18 @@ export function useConnect({ apps, mail = null, actions, readOnly = false, onUse
     app, mail, actions, run,
     onStart: () => app && go(app),
     onForm: form => patch(live.current?.key, { form, error: null }),
-    onClose: close,
+    onClose: () => close(),
+    onCancel: () => close(true),
     onUseLocal: onUseLocal ? (local) => { setLive(null); onUseLocal(local) } : null,
   })
-  return { start, dialog, busyId: flow?.busy ? flow.id : null }
+  return { start, dialog, open: flow !== null, busyId: flow?.busy ? flow.id : null }
 }
 
-function ConnectDialog({ flow, app, mail, actions, run, onStart, onForm, onClose, onUseLocal }) {
-  const [shown, leaving] = useLinger(flow === null ? null : { flow, app }, 160)
-  return shown ? h(ConnectSteps, { key: shown.flow.key, ...shown, leaving, mail, actions, run, onStart, onForm, onClose, onUseLocal }) : null
+function ConnectDialog({ flow, app, mail, actions, run, onStart, onForm, onClose, onCancel, onUseLocal }) {
+  // One object per change: useLinger stores what it is given and renders again for a new one.
+  const current = useMemo(() => flow === null ? null : { flow, app }, [flow, app])
+  const [shown, leaving] = useLinger(current, 160)
+  return shown ? h(ConnectSteps, { key: shown.flow.key, ...shown, leaving, mail, actions, run, onStart, onForm, onClose, onCancel, onUseLocal }) : null
 }
 
 function connectStep(app, flow) {
@@ -1000,12 +1011,12 @@ function connectStep(app, flow) {
   return 'stopped'
 }
 
-function ConnectSteps({ flow, app, leaving, mail, actions, run, onStart, onForm, onClose, onUseLocal }) {
+function ConnectSteps({ flow, app, leaving, mail, actions, run, onStart, onForm, onClose, onCancel, onUseLocal }) {
   const [xMode, setXMode] = useState(app.mode === 'api' || app.mode === 'oauth' ? 'api' : 'cli')
   const [pasting, setPasting] = useState(false)
   const body = useRef(null)
   const step = connectStep(app, flow)
-  const error = flow.error ?? (['stopped', 'token'].includes(step) ? app.error ?? null : null)
+  const error = flow.error ?? (['stopped', 'token', 'cli'].includes(step) ? app.error ?? null : null)
   useMorph(body, `${step}:${pasting}:${xMode}:${error !== null}`)
   useAutoOpenCliSignIn(app, app.auth?.kind === 'cli')
   useEffect(() => {
@@ -1013,9 +1024,8 @@ function ConnectSteps({ flow, app, leaving, mail, actions, run, onStart, onForm,
     const timer = setTimeout(onClose, DONE_MS)
     return () => clearTimeout(timer)
   }, [step, leaving])
-  const cancel = () => { cancelSignInEpoch(app.id); void run(actions.connectorCancel(app.id)); onClose() }
   const quiet = (label, onClick) => h('button', { type: 'button', className: 'bt-cx-link', onClick }, label)
-  const wide = (label, onClick, primary = false) => h('button', { type: 'button', className: primary ? 'bt-send bt-cx-wide' : 'bt-soft bt-cx-wide', onClick }, label)
+  const wide = (label, onClick, primary = false) => h('button', { key: 'main', type: 'button', className: primary ? 'bt-send bt-cx-wide' : 'bt-soft bt-cx-wide', onClick }, label)
   const waiting = step === 'busy' || step === 'browser' || step === 'device'
   const line = {
     done: app.account ?? null,
@@ -1034,12 +1044,12 @@ function ConnectSteps({ flow, app, leaving, mail, actions, run, onStart, onForm,
       wide(t('Open again'), () => openPage(app.pending.url)),
       own ? h('div', { key: 'links', className: 'bt-cx-links' },
         pasting ? null : quiet(t('Did not come back here?'), () => setPasting(true)),
-        quiet(t('Cancel'), cancel)) : null,
+        quiet(t('Cancel'), onCancel)) : null,
     ]
   } else if (step === 'device') {
     content = h(DeviceCode, { app, links: [
       usesToken ? quiet(t('Use a token instead'), () => { cancelSignInEpoch(app.id); void run(actions.connectorCancel(app.id), () => onForm('token')) }) : null,
-      quiet(t('Cancel'), cancel),
+      quiet(t('Cancel'), onCancel),
     ], wide })
   } else if (step === 'stopped') {
     content = [
@@ -1047,7 +1057,7 @@ function ConnectSteps({ flow, app, leaving, mail, actions, run, onStart, onForm,
       usesToken ? h('div', { key: 'links', className: 'bt-cx-links' }, quiet(t('Use a token instead'), () => onForm('token'))) : null,
     ]
   } else if (step === 'busy' && app.cli?.setup) {
-    content = h('div', { className: 'bt-cx-links' }, quiet(t('Cancel'), cancel))
+    content = h('div', { className: 'bt-cx-links' }, quiet(t('Cancel'), onCancel))
   } else if (step === 'client') content = h(ClientPanel, { connector: app, actions, run })
   else if (step === 'token') content = h(TokenPanel, { connector: app, actions, run, busy: flow.busy })
   else if (step === 'allowlist') content = h(AllowlistPanel, { connector: app, onUseLocal })
@@ -1150,11 +1160,12 @@ function SettledConnector({ bot, request }) {
 }
 
 // Outlives the card's change from pending to settled, so the dialog can say it is done.
-function ConnectorRequest({ sessionId, bot, request, roster, actions, inline = false, hidden = false }) {
+function ConnectorRequest({ sessionId, bot, request, roster, actions, inline = false, hidden = false, onOpen = null }) {
   const mail = roster?.connectors?.mail ?? null
   const apps = [mailboxOf(mail), ...(roster?.connectors?.connectors ?? []).filter(entry => entry.id !== 'mail')]
-  const { start, dialog } = useConnect({ apps, mail, actions, readOnly: Boolean(roster?.readOnly) })
+  const { start, dialog, open } = useConnect({ apps, mail, actions, readOnly: Boolean(roster?.readOnly) })
   const app = apps.find(entry => entry.id === request.connectorId)
+  useEffect(() => { onOpen?.(open) }, [open])
   const card = hidden ? h(CellEmpty) : h('div', { className: 'bt-q-inline' }, request.status === 'pending'
     ? h(ConnectorCard, { sessionId, bot, request, actions, inline, onConnect: app ? () => start(app) : null })
     : h(SettledConnector, { bot, request }))
@@ -1181,12 +1192,19 @@ export function ConnectorTail({ ctx }) {
   const roster = use.roster(value => value)
   const shown = use.cards(state => state[sessionId]) ?? NONE
   const held = use.heldCards(state => state[sessionId]) ?? NONE
+  // The request whose dialog is open stays until the dialog has said it is done.
+  const [openId, setOpenId] = useState(null)
+  const [keptId] = useLinger(openId, 200)
   const bot = roster.byId?.[sessionId]
   if (!bot || currentPart(bot) !== sessionId) return null
   const drawn = entry => entry.callId && entry.sessionId === sessionId && shown[entry.callId] > 0 && !(held[heldCardKey('connector', entry.id)] > 0)
-  const waiting = (roster.connectorRequests?.[bot.id] ?? []).filter(entry => entry.status === 'pending' && !drawn(entry))
-  if (waiting.length === 0) return null
-  return waiting.map(request => h(ConnectorRequest, { key: request.id, sessionId, bot, request, roster, actions }))
+  const waiting = entry => entry.status === 'pending' && !drawn(entry)
+  const requests = (roster.connectorRequests?.[bot.id] ?? []).filter(entry => waiting(entry) || entry.id === keptId)
+  if (requests.length === 0) return null
+  return requests.map(request => h(ConnectorRequest, {
+    key: request.id, sessionId, bot, request, roster, actions, hidden: !waiting(request),
+    onOpen: open => setOpenId(id => open ? request.id : id === request.id ? null : id),
+  }))
 }
 
 const RULE_LABELS = {

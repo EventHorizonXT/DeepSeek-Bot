@@ -1,0 +1,106 @@
+// The connect dialog under real React: effects, state and timers run as in the app.
+import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
+import { dirname, join } from 'node:path'
+import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
+
+const PLUGIN = dirname(dirname(fileURLToPath(import.meta.url)))
+const { JSDOM } = createRequire(join(process.env.DSH_HARNESS ?? join(PLUGIN, 'dev', 'harness'), 'package.json'))('jsdom')
+function requireReactPkg(specifier) {
+  for (const anchor of [join(PLUGIN, 'package.json'), join(PLUGIN, '..', 'app', 'package.json')]) {
+    try { return createRequire(anchor)(specifier) } catch { /* try next */ }
+  }
+  throw new Error(`Could not resolve ${specifier} from ds-bot or app node_modules`)
+}
+const { build } = requireReactPkg('esbuild')
+const React = requireReactPkg('react')
+const ReactDOM = requireReactPkg('react-dom')
+const { createRoot } = requireReactPkg('react-dom/client')
+const { act, createElement: h } = React
+
+const { outputFiles } = await build({
+  stdin: { contents: "export { ConnectorTail } from './src/client/connectors.js'\nexport { ConnectorsPage } from './src/client/connectors-page.js'", resolveDir: PLUGIN },
+  bundle: true, format: 'cjs', platform: 'browser', write: false, logLevel: 'silent',
+  external: ['react', 'react-dom', '@deepseek-ai/*'],
+})
+
+function mount(t) {
+  const dom = new JSDOM('<!doctype html><body><div id="root"></div></body>', { url: 'http://127.0.0.1/' })
+  const { window } = dom
+  window.matchMedia = () => ({ matches: true, addEventListener() {}, removeEventListener() {} })
+  window.open = () => ({ close() {}, closed: false, location: {}, document: { write() {}, close() {} } })
+  const globals = { window, document: window.document, HTMLElement: window.HTMLElement, Node: window.Node, MutationObserver: window.MutationObserver, getComputedStyle: window.getComputedStyle.bind(window), requestAnimationFrame: fn => setTimeout(fn, 0), cancelAnimationFrame: clearTimeout, IS_REACT_ACT_ENVIRONMENT: true }
+  const before = Object.fromEntries(Object.keys(globals).map(key => [key, globalThis[key]]))
+  Object.assign(globalThis, globals)
+  const module = { exports: {} }
+  new Function('module', 'exports', 'require', outputFiles[0].text)(module, module.exports, id => id === 'react' ? React : id === 'react-dom' ? ReactDOM : {})
+  const root = createRoot(window.document.getElementById('root'))
+  t.after(async () => {
+    await act(async () => root.unmount())
+    Object.assign(globalThis, before)
+    window.close()
+  })
+  const $ = selector => window.document.querySelector(selector)
+  const button = label => [...window.document.querySelectorAll('button')].find(node => (node.getAttribute('aria-label') ?? node.textContent) === label)
+  return { ...module.exports, $, button, draw: node => act(async () => root.render(node)), click: label => act(async () => { button(label).click() }), step: () => $('.bt-cx-body')?.dataset.step ?? null }
+}
+
+const wait = ms => act(async () => { await new Promise(resolve => setTimeout(resolve, ms)) })
+const acme = { id: 'acme', name: 'Acme', category: 'custom', about: '', auth: { kind: 'oauth' }, custom: true, offFor: [], tools: 0, state: 'off' }
+
+test('an open dialog rests until something changes', async (t) => {
+  const ui = mount(t)
+  let reads = 0
+  // Every render of the dialog reads the app's state; a loop would read it without end.
+  const app = { ...acme, get state() { if (++reads > 2000) throw new Error('the dialog keeps rendering'); return 'connecting' }, pending: { kind: 'browser', url: 'https://acme.test/login' } }
+  const roster = { connectors: { connectors: [app], mail: { accounts: [] } } }
+  await ui.draw(h(ui.ConnectorsPage, { roster, actions: {} }))
+  await ui.click('Continue')
+  assert.equal(ui.step(), 'browser')
+  await wait(30)
+  const settled = reads
+  await wait(80)
+  assert.equal(reads, settled)
+})
+
+test('Continue on a server that needs a client ID reopens its form without a new sign-in', async (t) => {
+  const ui = mount(t)
+  const calls = []
+  const roster = { connectors: { connectors: [{ ...acme, state: 'needs-client', redirectUri: 'http://127.0.0.1:4100/callback' }], mail: { accounts: [] } } }
+  await ui.draw(h(ui.ConnectorsPage, { roster, actions: { connectorConnect: id => { calls.push(id); return Promise.resolve({ connectors: [] }) } } }))
+  await ui.click('Continue')
+  assert.equal(ui.step(), 'client')
+  assert.deepEqual(calls, [])
+})
+
+test('an expired X sign-in still offers the other way to connect', async (t) => {
+  const ui = mount(t)
+  const calls = []
+  const x = { id: 'x', name: 'X', category: 'search', about: '', auth: { kind: 'cli' }, mode: 'cli', cli: {}, state: 'needs-sign-in', offFor: [], tools: 0 }
+  await ui.draw(h(ui.ConnectorsPage, { roster: { connectors: { connectors: [x], mail: { accounts: [] } } }, actions: { connectorConnect: (id, body) => { calls.push([id, body]); return Promise.resolve({ connectors: [] }) } } }))
+  await ui.click('Sign in again')
+  assert.equal(ui.step(), 'cli')
+  assert.match(ui.$('.bt-cx').textContent, /X Platform API/)
+  assert.deepEqual(calls, [])
+})
+
+test('a request above the input keeps its dialog until it has said it is connected', async (t) => {
+  const ui = mount(t)
+  const bot = { id: 'b1', name: 'Chief', sessionId: 's1' }
+  const pending = { ...acme, state: 'connecting', pending: { kind: 'browser', url: 'https://acme.test/login' } }
+  const draw = (app, status) => {
+    const roster = { byId: { s1: bot }, connectors: { connectors: [app], mail: { accounts: [] } }, connectorRequests: { b1: [{ id: 'r1', connectorId: 'acme', name: 'Acme', purpose: '', status, sessionId: 's1' }] } }
+    return ui.draw(h(ui.ConnectorTail, { ctx: { sessionId: 's1', actions: {}, use: { roster: pick => pick(roster), cards: pick => pick({}), heldCards: pick => pick({}) } } }))
+  }
+  await draw(pending, 'pending')
+  await ui.click('Connect')
+  assert.equal(ui.step(), 'browser')
+  await draw({ ...acme, state: 'ready' }, 'connected')
+  assert.equal(ui.step(), 'done')
+  await wait(1500)
+  await wait(100)
+  await wait(300)
+  assert.equal(ui.$('.bt-cx')?.outerHTML ?? null, null)
+  assert.equal(ui.$('.bt-connector-card')?.outerHTML ?? null, null, 'nothing is left above the input')
+})

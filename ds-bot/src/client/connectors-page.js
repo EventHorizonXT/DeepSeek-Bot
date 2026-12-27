@@ -264,7 +264,9 @@ export function ConnectorsPage({ roster, actions, route = null, routeStateRef = 
     apps, mail, actions, readOnly, onUseLocal: ({ name, url }) => enterView({ kind: 'custom', name, url }),
   })
   useEffect(() => {
-    const id = routed || only !== null ? null : routeStateRef?.current?.connect
+    const next = routed || only !== null ? null : routeStateRef?.current?.connect
+    // Someone who left the page meanwhile does not get a sign-in later.
+    const id = next && Date.now() - next.at < 10_000 ? next.id : null
     const app = id ? apps.find(entry => entry.id === id) : undefined
     if (!app) return
     routeStateRef.current.connect = null
@@ -313,7 +315,7 @@ export function ConnectorsPage({ roster, actions, route = null, routeStateRef = 
           const added = view?.connectors?.find(app => app.id === view.created)
           if (added?.auth?.kind !== 'oauth') return
           // The page behind a routed form is another instance, which starts it once it is drawn.
-          if (routed && routeStateRef?.current) routeStateRef.current.connect = added.id
+          if (routed && routeStateRef?.current) routeStateRef.current.connect = { id: added.id, at: Date.now() }
           else connect(added)
         },
         readOnly,

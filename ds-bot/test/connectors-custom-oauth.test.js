@@ -186,6 +186,37 @@ test('an address added with oauth auto signs in only when its server asks for it
   assert.equal(await kindOf('Open', 'https://open.test/mcp'), 'custom')
 })
 
+test('a sign-in that could not be found when the server was added is found by Try again', async (t) => {
+  const real = globalThis.fetch
+  let away = true
+  globalThis.fetch = async (url, init) => {
+    url = String(url?.url ?? url)
+    if (url.startsWith('http://127.0.0.1:')) return real(url, init)
+    if (away) throw new Error('unreachable')
+    if (url.includes('oauth-protected-resource')) return url.includes('strict.test') ? json({ resource: 'https://strict.test/mcp', authorization_servers: ['https://as.test'] }) : new Response('', { status: 404 })
+    if (url.includes('oauth-authorization-server')) return json(AS)
+    // One server says who may come in, the other complains about the empty request first.
+    return new Response('', { status: url.includes('strict.test') ? 400 : url.includes('plain.test') ? 400 : 403 })
+  }
+  t.after(() => { globalThis.fetch = real })
+  const home = teamHome()
+  const ctx = fakeContext()
+  const rt = createRuntime(ctx, { home, github: false })
+  t.after(async () => { await ctx.dispose(); rmSync(home, { recursive: true, force: true }) })
+  await rt.load()
+  const added = await rt.connectorEndpoint('connector-add', { name: 'Later', url: 'https://later.test/mcp', oauth: 'auto' })
+  const rowIn = view => view.connectors.find(row => row.id === added.created)
+  assert.equal(rowIn(added).auth.kind, 'custom')
+  away = false
+  assert.equal(await oauth.wantsSignIn('https://later.test/mcp'), true, 'a 403 is a refusal too')
+  assert.equal(await oauth.wantsSignIn('https://strict.test/mcp'), true)
+  assert.equal(await oauth.wantsSignIn('https://plain.test/mcp'), false, 'a bad request alone is no sign-in')
+  const row = rowIn(await rt.connectorEndpoint('connector-retry', { id: added.created }))
+  assert.equal(row.auth.kind, 'oauth')
+  assert.equal(row.pending.kind, 'browser')
+  await rt.connectorEndpoint('connector-cancel', { id: added.created })
+})
+
 test('an open window hears about a connector change at once', async (t) => {
   const home = teamHome()
   const ctx = fakeContext()
