@@ -199,8 +199,17 @@ export function workerJournal(db, transaction) {
       // Edits submitted before a question are not its answer. Publish the
       // question and let amend() deliver the edits with the eventual reply.
       if (w.edits?.length && ['completed', 'reported', 'partial'].includes(report.status)) return advance(w)
-      if (w.status === 'starting' && report.status === 'failed' && (w.runCount === 1 || w.restoreBrief)) w.restoreBrief = true
-      else delete w.restoreBrief
+      if (w.status === 'starting' && report.status === 'failed') {
+        // The first brief is retained separately. A later attempt may also
+        // contain a context-only prefix followed by the actual pending edits.
+        const offset = w.runCount === 1 ? w.original?.input?.length ?? 0 : w.restoreBrief ? 1 : 0
+        const unsent = w.input?.slice(offset)
+        if (unsent?.length) {
+          w.unapplied = [...w.unapplied ?? [], ...unsent]
+          report = { ...report, gap: 'Follow-up not dispatched. Inspect the Worker history before retrying.' }
+        }
+        if (w.runCount === 1) w.restoreBrief = true
+      } else delete w.restoreBrief
       w.status = report.status
       if (anchor) {
         w.resultTurn = anchor.turn

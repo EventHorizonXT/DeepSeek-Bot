@@ -49,7 +49,7 @@ export function workerRoute(bot, config = {}, args = {}) {
     model, profile: profile?.id,
     effort: profile?.effort ?? (model === config.defaultModel ? config.defaultEffort : undefined)
       ?? (model === primary ? bot.effort : undefined),
-    agentPreset: profile?.agentPreset ?? config.defaultPreset,
+    agentPreset: profile?.agentPreset ?? (model === config.defaultModel ? config.defaultPreset : undefined),
   }
 }
 

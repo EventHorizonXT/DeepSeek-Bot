@@ -1351,7 +1351,9 @@ export function install(rt) {
       'You cannot see the value. Never print, echo, or log it, and never ask the user to paste it into the chat. Carry on with what you needed it for.',
     ].join(' ')
   }
+  const routerVaultNotice = 'Group vault commands require Direct mode. Do not pass keys or vault references to Workers.'
   const groupKeyReady = (lead, { botId, roomId, name } = {}) => {
+    if (rt.botOf(botId)?.workMode === 'router') return `${lead} ${routerVaultNotice}`
     if (botId !== undefined && roomId !== undefined && name !== undefined
       && canUse(secrets.get(name), botId)
       && shellSecretEnvStatus(botId, { group: true }) === 'available') {
@@ -2574,6 +2576,7 @@ export function install(rt) {
         if (!canUse(secrets.get(secret.name), self)) return 'you may not use it; ask with request_secret'
         if (envStatus !== 'available') return `you may use it, but ${shellEnvUnavailableGuidance(envStatus)}`
         if (group) {
+          if (rt.isRouterPrimarySession?.(exec.agent?.id)) return routerVaultNotice
           if (groupRoomId === undefined) return `you may use it in your own chat or a foreground group session via ${VAULT_SHELL_TOOL}`
           const refKey = issueGroupSecretRef(self, groupRoomId, secret.name)
           if (refKey === undefined) return 'you may use it in your own chat'

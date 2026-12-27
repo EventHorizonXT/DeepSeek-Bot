@@ -1712,6 +1712,11 @@ test('group list_secrets issues opaque refs usable in vault_shell while keeping 
   }
 
   // 1) list_secrets through tools/execute masks raw names/purposes/values and returns an opaque ref for authorized secrets only.
+  rt.botOf('b2').workMode = 'router'
+  const routerList = await runViaPipeline(listTool, {}, 'g-b2')
+  assert.match(routerList.value, /require Direct mode/)
+  assert.doesNotMatch(routerList.value, /vault_shell|DSH_SECRET_0REF_|FORGEJO_TOKEN/)
+  delete rt.botOf('b2').workMode
   const listed = await runViaPipeline(listTool, {}, 'g-b2')
   const listText = listed.value
   for (const forbidden of [name, purpose, value, `DSH_SECRET_${name}`, adminName, adminPurpose, adminValue]) {

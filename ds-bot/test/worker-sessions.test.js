@@ -43,7 +43,10 @@ function runtime(ctx, db, patch = {}) {
 
 test('team profiles and the Bot override select only configured executors', () => {
   const coding = { id: 'coding', model: 'local-test/default' }
-  const config = normalizeWorkerConfig({ defaultModel: 'team/default', profiles: [coding] })
+  const config = normalizeWorkerConfig({ defaultModel: 'team/default', defaultPreset: 'team-preset', profiles: [coding] })
+  assert.equal(workerRoute({ model: bot.model }, config).agentPreset, 'team-preset')
+  assert.equal(workerRoute(bot, config).agentPreset, undefined)
+  assert.equal(workerRoute(bot, config, { profile: coding.id }).agentPreset, undefined)
   assert.equal(workerRoute({ model: bot.model }, config).model, config.defaultModel)
   assert.equal(workerRoute(bot, config).model, bot.workerModel)
   assert.equal(workerRoute(bot, config, { profile: coding.id }).model, coding.model)
@@ -500,6 +503,7 @@ test('a receipt on a clean part is pinned to the first visible turn even after h
       state.exchangeTurns.fresh.push(turn)
       end(turn)
       assert.equal(anchor(), null, 'stay at the tail during a hidden exchange')
+      assert.equal(db.workers.get(worker.id).resultTurn, turn, 'keep tracking the provisional anchor without a restart')
       if (turn === 2) await rt.recoverWorkers()
     }
     start(4)
@@ -1493,6 +1497,24 @@ for (const status of ['stopped', 'needs_verification']) test(`a fresh session ge
     await ctx.fiber.dispose()
     db.close()
   }
+})
+
+test('a queued follow-up that fails before dispatch stays inspectable but does not replay', async t => {
+  const db = openCoordinationDb({ path: ':memory:' })
+  const ctx = new Context()
+  t.after(async () => { await ctx.fiber.dispose(); db.close() })
+  const first = begin(db, 'task', 'ws')
+  db.workers.amend(first, 'add details', 'edit-1')
+  const queued = db.workers.settle(first, done, assert.fail)
+  const starting = db.workers.change(queued, ['queued'], { status: 'starting' })
+  db.workers.amend(starting, 'and references', 'edit-2')
+  const failed = db.workers.settle(starting, { status: 'failed', summary: 'Model offline' }, () => {})
+  const rt = runtime(ctx, db, { readSessionEvidence: async () => ({ status: 'ok', events: [] }) })
+  assert.deepEqual((await rt.inspectWorker(bot.id, failed.id)).map(line => line.text), [
+    'Not executed: add details', 'Not executed: and references',
+  ])
+  assert.match(failed.report.gap, /not dispatched/)
+  assert.deepEqual(db.workers.amend(failed, 'new request', 'retry').worker.input, ['new request'])
 })
 
 test('failed and uncertain runs keep abandoned edits inspectable but never execute them on a later follow-up', async () => {
