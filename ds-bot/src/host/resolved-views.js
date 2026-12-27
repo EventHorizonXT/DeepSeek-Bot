@@ -285,7 +285,7 @@ export function install(rt) {
   // never served as settled revisions and deleted files cannot resurrect, preserves valid
   // cache on transient I/O errors, flushes unpersisted dirty writes upon disk recovery, and
   // revalidates disk stamps when running as a read-only secondary host.
-  async function loadResolvedViews(sessionId, { forceReload = false, _retried = false } = {}) {
+  async function loadResolvedViews(sessionId, { forceReload = false, throwOnError = false, _retried = false } = {}) {
     const sid = sessionIdOf(sessionId)
     if (sid === undefined) return undefined
     if (failedDeletes.has(sid)) return inlineOf(sid)
@@ -296,7 +296,13 @@ export function install(rt) {
     }
     const curSeq = opSeq.get(sid) ?? 0
     const existing = inFlightReads.get(sid)
-    if (!forceReload && existing !== undefined && existing.seq === curSeq) return existing.job
+    if (!forceReload && existing !== undefined && existing.seq === curSeq) {
+      const value = await existing.job
+      if (throwOnError && readErrors.has(sid)) {
+        throw Object.assign(new Error('Resolved views could not be read from disk'), { code: 'bot/io' })
+      }
+      return value
+    }
     const readToken = ++nextReadToken
     latestReadToken.set(sid, readToken)
     activeReadCount.set(sid, (activeReadCount.get(sid) ?? 0) + 1)
@@ -467,7 +473,13 @@ export function install(rt) {
       cleanupSeq(sid)
     })
     inFlightReads.set(sid, { job, seq: curSeq, token: readToken })
-    return job
+    if (!throwOnError) return job
+    return job.then((value) => {
+      if (readErrors.has(sid)) {
+        throw Object.assign(new Error('Resolved views could not be read from disk'), { code: 'bot/io' })
+      }
+      return value
+    })
   }
 
   async function persistFile(sid, data, lease, { durableDir = false } = {}) {
@@ -532,6 +544,7 @@ export function install(rt) {
     const sid = sessionIdOf(sessionId)
     if (sid === undefined) return Promise.resolve(false)
     if (dir !== undefined && (!accepting || stopped || rt.readOnly?.() !== undefined)) return Promise.resolve(false)
+    if (rollbackOnError && readErrors.has(sid)) return Promise.resolve(false)
     const clean = sanitizeMap(next) ?? null
     const seq = (opSeq.get(sid) ?? 0) + 1
     opSeq.set(sid, seq)
@@ -543,6 +556,8 @@ export function install(rt) {
     const prevFailedDelete = failedDeletes.has(sid)
     const prevNeedsReload = needsReload.has(sid)
     const prevPresent = present.has(sid)
+    const hadSupersededLegacy = supersededLegacy.has(sid)
+    const prevSupersededLegacy = supersededLegacy.get(sid)
     failedDeletes.delete(sid)
     needsReload.delete(sid)
     const prevNorm = isPlainObject(prevCached) ? prevCached : null
@@ -565,7 +580,8 @@ export function install(rt) {
       else cache.delete(sid)
       if (prevStamp !== undefined) diskStamps.set(sid, prevStamp)
       else diskStamps.delete(sid)
-      if (supersededLegacy.get(sid) === legacyRef) supersededLegacy.delete(sid)
+      if (hadSupersededLegacy) supersededLegacy.set(sid, prevSupersededLegacy)
+      else if (supersededLegacy.get(sid) === legacyRef) supersededLegacy.delete(sid)
       if (prevDirty) dirtySnapshots.add(sid)
       else dirtySnapshots.delete(sid)
       if (prevFailedDelete) failedDeletes.add(sid)
@@ -738,6 +754,7 @@ export function install(rt) {
       await queueOp(sid, async () => {
         if (stopped || rt.readOnly?.() !== undefined) return
         if (!isPlainObject(state.resolvedViews) || !Object.hasOwn(state.resolvedViews, sid)) return
+        if (failedDeletes.has(sid) || supersededLegacy.get(sid) === state.resolvedViews[sid]) return
         const legacy = sanitizeMap(state.resolvedViews[sid])
         if (legacy === undefined) {
           delete state.resolvedViews[sid]
@@ -751,7 +768,8 @@ export function install(rt) {
           return
         }
         if (stopped || rt.readOnly?.() !== undefined || (opSeq.get(sid) ?? 0) !== seqAtStart
-          || !isPlainObject(state.resolvedViews) || !Object.hasOwn(state.resolvedViews, sid)) return
+          || !isPlainObject(state.resolvedViews) || !Object.hasOwn(state.resolvedViews, sid)
+          || failedDeletes.has(sid) || supersededLegacy.get(sid) === state.resolvedViews[sid]) return
         // Disk entries written by newer versions win over stale legacy state.json keys,
         // and any unpersisted in-memory dirty snapshot wins over both.
         const dirtyMem = dirtySnapshots.has(sid) && isPlainObject(cache.get(sid)) ? cache.get(sid) : null

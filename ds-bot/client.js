@@ -58083,24 +58083,25 @@ function scheduleFetch(sessionId, fetcher, { keys = [], prefixes = [], doneToken
             if (!tracker.failed && tracker.pendingBatches === 0) noteDoneToken(bucket, token);
           }
           const serverRev = Number.isInteger(result?.rev) && result.rev >= 0 ? result.rev : 0;
-          if (serverRev > bucket.rev) bucket.rev = serverRev;
           const records = result?.entries !== null && typeof result?.entries === "object" && !Array.isArray(result.entries) ? result.entries : {};
+          const effectiveRev = serverRev === 0 && serverEpoch !== "" && serverEpoch === pending.hostEpoch && pending.hostSeq > 0 && Object.keys(records).length === 0 ? pending.hostSeq : serverRev;
+          if (effectiveRev > bucket.rev) bucket.rev = effectiveRev;
           const batchKeySet = new Set(batchKeys);
           for (const key of batchKeys) {
             bucket.failed.delete(key);
             const entry = Object.hasOwn(records, key) ? records[key] : null;
-            setEntry2(bucket, key, entry, serverRev);
+            setEntry2(bucket, key, entry, effectiveRev);
           }
           for (const prefix of batchPrefixes) {
             bucket.failed.delete(`p:${prefix}`);
             const existingPrefix = bucket.prefixes.get(prefix);
-            if (existingPrefix !== void 0 && serverRev < existingPrefix.rev) continue;
+            if (existingPrefix !== void 0 && effectiveRev < existingPrefix.rev) continue;
             for (const [entryKey2, entryRecord] of bucket.entries) {
-              if (!entryKey2.startsWith("@") && entryKey2.startsWith(prefix) && (entryRecord.rev < 0 || entryRecord.rev < serverRev && !Object.hasOwn(records, entryKey2))) {
+              if (!entryKey2.startsWith("@") && entryKey2.startsWith(prefix) && (entryRecord.rev < 0 || entryRecord.rev < effectiveRev && !Object.hasOwn(records, entryKey2))) {
                 bucket.entries.delete(entryKey2);
               }
             }
-            setPrefix(bucket, prefix, serverRev);
+            setPrefix(bucket, prefix, effectiveRev);
           }
           for (const key of Object.keys(records)) {
             if (batchKeySet.has(key)) continue;
@@ -58111,18 +58112,18 @@ function scheduleFetch(sessionId, fetcher, { keys = [], prefixes = [], doneToken
                 if (!key.startsWith(prefix)) continue;
                 matchedPrefix = true;
                 const existingPrefix = bucket.prefixes.get(prefix);
-                if (existingPrefix !== void 0 && existingPrefix.rev > serverRev) {
+                if (existingPrefix !== void 0 && existingPrefix.rev > effectiveRev) {
                   stalePrefix = true;
                   break;
                 }
               }
               if (!matchedPrefix || stalePrefix) continue;
             }
-            setEntry2(bucket, key, records[key], serverRev);
+            setEntry2(bucket, key, records[key], effectiveRev);
           }
         }).catch(() => {
           if (sessions2.get(sessionId) !== bucket || bucket.clearGen !== dispatchedClearGen) return;
-          const epochStale = dispatchedEpoch !== "" ? bucket.retiredEpochs.has(dispatchedEpoch) || bucket.epoch !== null && bucket.epoch !== dispatchedEpoch : bucket.epoch !== null;
+          const epochStale = dispatchedEpoch !== "" ? bucket.retiredEpochs.has(dispatchedEpoch) || bucket.epoch !== null && bucket.epoch !== dispatchedEpoch : bucket.retiredEpochs.size > 0;
           if (epochStale) return;
           const retryAfter = Date.now() + FAILED_RETRY_COOLDOWN_MS;
           for (const token of tokens) {

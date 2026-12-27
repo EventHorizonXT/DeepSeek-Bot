@@ -1171,6 +1171,57 @@ test('read-only secondary host revalidates resolved-views disk stamps and concur
   const secondTry = await serTool.execute({ ...draftJson, view_id: 'issueCard' }, { agent: { id: 's-ser' }, callId: 'iss2' })
   assert.equal(isRefusedViewResult(secondTry), false, 'retry succeeds because failed show_view did not consume one-shot report_issue draft')
   assert.match(secondTry, /The view is on screen/)
+
+  // Part R: transient read error in show_view's loadResolvedViews refuses instead of computing
+  //         placeView/keepViewApart against unverified undefined state and clobbering @turn:viewId on disk.
+  const clobHome = mkdtempSync(join(tmpdir(), 'dsb-resolved-views-clobber-'))
+  t.after(() => rmSync(clobHome, { recursive: true, force: true }))
+  writeFileSync(join(clobHome, 'state.json'), JSON.stringify({
+    version: 1,
+    mainBotIds: ['b1'],
+    revision: 1,
+    bots: { b1: { id: 'b1', name: 'Chief', sessionId: 's-clob', createdAt: 1 } },
+    rooms: {},
+    exchanges: [],
+    exchangeTurns: {},
+    questions: {},
+  }))
+  const clobFile = join(clobHome, 'resolved-views', resolvedViewsFile('s-clob'))
+  // Startup hits EISDIR so s-clob is uncached with readErrors active.
+  mkdirSync(clobFile, { recursive: true })
+  const clobCtx = fakeContext()
+  clobCtx.workspaceRegistry = { get: () => undefined, list: () => [], archiveSession: async () => {} }
+  const clobRt = createRuntime(clobCtx, { home: clobHome, github: false })
+  t.after(async () => { await clobCtx.dispose() })
+  await clobRt.load()
+  const clobTool = clobRt.teamTools.find(entry => entry.name === 'show_view')
+  clobRt.live.set('s-clob', {
+    texts: [], shown: 0, turn: 1,
+    calls: new Map([
+      ['c3', { name: 'show_view', step: 3, seq: 3, since: 1003 }],
+      ['c4', { name: 'show_view', step: 4, seq: 4, since: 1004 }],
+    ]),
+  })
+  // Even if disk recovers right before setResolvedViews, show_view must fail cleanly on loadResolvedViews error!
+  const refusedClob = await clobTool.execute({ view_id: 'report', view: metric(999) }, { agent: { id: 's-clob' }, callId: 'c3' })
+  assert.equal(isRefusedViewResult(refusedClob), true, 'show_view refuses when loadResolvedViews encounters transient read error')
+  assert.match(refusedClob, /could not be saved/)
+  // Direct rollbackOnError write while readErrors is active also refuses immediately.
+  assert.equal(await clobRt.setResolvedViews('s-clob', { '@1:report': { callId: 'c3', base: 0, step: 3, revision: 1 } }, { rollbackOnError: true }), false)
+  // Restore real disk history with original c1 + apart c2, then retry show_view -> must preserve c1 and apart c2!
+  rmSync(clobFile, { recursive: true, force: true })
+  writeFileSync(clobFile, JSON.stringify({
+    '@1:report': {
+      callId: 'c1', base: 0, step: 1, revision: 1, title: '', view: metric(10), interactive: false,
+      apart: [{ callId: 'c2', base: 1, step: 2, callTime: 1002, revision: 2 }],
+    },
+  }))
+  const retryOk = await clobTool.execute({ view_id: 'report', view: metric(77) }, { agent: { id: 's-clob' }, callId: 'c4' })
+  assert.match(retryOk, /The view is on screen/)
+  const afterClob = JSON.parse(readFileSync(clobFile, 'utf8'))
+  assert.equal(afterClob['@1:report']?.callId, 'c1', 'original drawing callId c1 is preserved after transient read error recovery')
+  assert.deepEqual(afterClob['@1:report']?.apart, [{ callId: 'c2', base: 1, step: 2, callTime: 1002, revision: 2 }], 'kept-apart c2 record is preserved')
+  assert.equal(afterClob['@1:report']?.view?.value, 77, 'retry updates @1:report cleanly once disk is readable')
 })
 
 test('WidgetCell coalesces on-demand resolved-views fetches, refreshes in place without blanking, rejects stale out-of-order replies, and falls back on error', async () => {

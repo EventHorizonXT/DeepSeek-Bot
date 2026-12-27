@@ -95,9 +95,9 @@ export function install(rt) {
     },
   }))
 
-  rt.claimIssueDraft = (sessionId, id, { title, view }, { consume = true } = {}) => {
+  rt.claimIssueDraft = (sessionId, id, { title, view }, { consume = true, checkExpiry = true } = {}) => {
     const draft = drafts.get(sessionId)
-    if (draft === undefined || draft.id !== id || draft.expiresAt <= Date.now()
+    if (draft === undefined || draft.id !== id || (checkExpiry && draft.expiresAt <= Date.now())
       || draft.payload.title !== title || !isDeepStrictEqual(draft.view, view)) return undefined
     if (consume) drafts.delete(sessionId)
     return draft.payload

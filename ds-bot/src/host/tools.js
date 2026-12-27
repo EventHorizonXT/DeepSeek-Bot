@@ -2305,7 +2305,13 @@ export function install(rt) {
         const placeable = viewId !== undefined && Boolean(exec.callId) && Number.isInteger(turn)
         const inPlace = placeable && !checked.interactive
         const needsStore = placeable || (baseRevision !== undefined && exec.callId)
-        if (needsStore) await rt.loadResolvedViews?.(id)
+        if (needsStore) {
+          try {
+            await rt.loadResolvedViews?.(id, { throwOnError: true })
+          } catch {
+            return { early: 'The view could not be saved; please retry.' }
+          }
+        }
         const existingSaved = needsStore ? (typeof rt.resolvedViewsOf === 'function' ? rt.resolvedViewsOf(id) : rt.own(state.resolvedViews, id)) : undefined
         const redrawn = inPlace && isDrawn(rt.own(existingSaved, placedViewKey(turn, viewId)))
         let recordedInline = false
@@ -2331,7 +2337,7 @@ export function install(rt) {
         }
         const issueDraft = args.report_issue === undefined
           ? undefined
-          : rt.claimIssueDraft?.(id, args.report_issue, checked)
+          : rt.claimIssueDraft?.(id, args.report_issue, checked, { checkExpiry: false })
         if (args.report_issue !== undefined && issueDraft === undefined) return { early: 'This draft changed or expired. Call prepare_ds_bot_issue again and use its exact arguments.' }
         if (viewId !== undefined) {
           rememberViewSnapshot(id, viewId, {

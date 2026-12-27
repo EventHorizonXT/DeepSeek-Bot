@@ -339,28 +339,35 @@ function scheduleFetch(sessionId, fetcher, { keys = [], prefixes = [], doneToken
               if (!tracker.failed && tracker.pendingBatches === 0) noteDoneToken(bucket, token)
             }
             const serverRev = Number.isInteger(result?.rev) && result.rev >= 0 ? result.rev : 0
-            if (serverRev > bucket.rev) bucket.rev = serverRev
             const records = result?.entries !== null && typeof result?.entries === 'object' && !Array.isArray(result.entries)
               ? result.entries
               : {}
+            // If the session was just deleted on the host before the next `/api/bot/state` poll,
+            // the host returns `{ epoch, rev: 0, entries: {} }` for the unknown session; stamp
+            // negative cache entries at `pending.hostSeq` so the client does not re-fetch in a loop.
+            const effectiveRev = (serverRev === 0 && serverEpoch !== '' && serverEpoch === pending.hostEpoch
+              && pending.hostSeq > 0 && Object.keys(records).length === 0)
+              ? pending.hostSeq
+              : serverRev
+            if (effectiveRev > bucket.rev) bucket.rev = effectiveRev
             const batchKeySet = new Set(batchKeys)
             for (const key of batchKeys) {
               bucket.failed.delete(key)
               const entry = Object.hasOwn(records, key) ? records[key] : null
-              setEntry(bucket, key, entry, serverRev)
+              setEntry(bucket, key, entry, effectiveRev)
             }
             for (const prefix of batchPrefixes) {
               bucket.failed.delete(`p:${prefix}`)
               const existingPrefix = bucket.prefixes.get(prefix)
-              if (existingPrefix !== undefined && serverRev < existingPrefix.rev) continue
+              if (existingPrefix !== undefined && effectiveRev < existingPrefix.rev) continue
               // Drop pre-restart placeholder entries and older server-trimmed entries under this prefix.
               for (const [entryKey, entryRecord] of bucket.entries) {
                 if (!entryKey.startsWith('@') && entryKey.startsWith(prefix)
-                  && (entryRecord.rev < 0 || (entryRecord.rev < serverRev && !Object.hasOwn(records, entryKey)))) {
+                  && (entryRecord.rev < 0 || (entryRecord.rev < effectiveRev && !Object.hasOwn(records, entryKey)))) {
                   bucket.entries.delete(entryKey)
                 }
               }
-              setPrefix(bucket, prefix, serverRev)
+              setPrefix(bucket, prefix, effectiveRev)
             }
             for (const key of Object.keys(records)) {
               if (batchKeySet.has(key)) continue
@@ -371,21 +378,21 @@ function scheduleFetch(sessionId, fetcher, { keys = [], prefixes = [], doneToken
                   if (!key.startsWith(prefix)) continue
                   matchedPrefix = true
                   const existingPrefix = bucket.prefixes.get(prefix)
-                  if (existingPrefix !== undefined && existingPrefix.rev > serverRev) {
+                  if (existingPrefix !== undefined && existingPrefix.rev > effectiveRev) {
                     stalePrefix = true
                     break
                   }
                 }
                 if (!matchedPrefix || stalePrefix) continue
               }
-              setEntry(bucket, key, records[key], serverRev)
+              setEntry(bucket, key, records[key], effectiveRev)
             }
           })
           .catch(() => {
             if (sessions.get(sessionId) !== bucket || bucket.clearGen !== dispatchedClearGen) return
             const epochStale = dispatchedEpoch !== ''
               ? (bucket.retiredEpochs.has(dispatchedEpoch) || (bucket.epoch !== null && bucket.epoch !== dispatchedEpoch))
-              : bucket.epoch !== null
+              : bucket.retiredEpochs.size > 0
             if (epochStale) return
             const retryAfter = Date.now() + FAILED_RETRY_COOLDOWN_MS
             for (const token of tokens) {
