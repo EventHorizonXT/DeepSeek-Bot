@@ -28,9 +28,8 @@ export function plainSpeakableText(text) {
   let s = stripLiveVoiceHeader(stripHeader(text))
   // Complete fenced code blocks
   s = s.replace(/```[\s\S]*?```/g, ' ')
-  // Unclosed trailing fence (mid-stream)
-  const openFence = s.indexOf('```')
-  if (openFence !== -1) s = s.slice(0, openFence)
+  // Unclosed trailing fence (mid-stream; line-start only so inline code containing ``` is preserved)
+  s = s.replace(/(?:^|\r?\n)[ \t]*```[\s\S]*$/, '')
   // Protect inline code spans before stripping Markdown tables/images/links so prose
   // explaining syntax like ``Use `![alt]` to add an image.`` is never truncated.
   const codeSpans = []

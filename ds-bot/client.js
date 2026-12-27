@@ -53258,8 +53258,7 @@ function plainSpeakableText(text) {
   if (typeof text !== "string" || text === "") return "";
   let s = stripLiveVoiceHeader(stripHeader(text));
   s = s.replace(/```[\s\S]*?```/g, " ");
-  const openFence = s.indexOf("```");
-  if (openFence !== -1) s = s.slice(0, openFence);
+  s = s.replace(/(?:^|\r?\n)[ \t]*```[\s\S]*$/, "");
   const codeSpans = [];
   s = s.replace(/(`+)([^`\r\n]+?)\1/g, (_, _ticks, inner) => {
     const idx = codeSpans.push(inner) - 1;
@@ -122680,7 +122679,9 @@ function createCascadeLiveSession({
           activeAttemptMeta = { turn: null, step: null };
           splitter.reset();
         } else {
-          remaining = splitter.flush(text);
+          const settledPrefix = earlySettledEnd > 0 && sameEarlySeq ? priorSpoken.slice(0, earlySettledEnd).trim() : "";
+          const flushInput = settledPrefix ? `${settledPrefix} ${text}` : text;
+          remaining = splitter.flush(flushInput);
           if (wasStreamInFlight && (itemAttemptId === null || activeAttemptId === null || itemAttemptId === activeAttemptId)) {
             streamInFlight = true;
             lastStreamRaw = prevStreamRaw;

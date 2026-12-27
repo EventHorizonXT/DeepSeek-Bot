@@ -1259,7 +1259,13 @@ export function createCascadeLiveSession({
           activeAttemptMeta = { turn: null, step: null }
           splitter.reset()
         } else {
-          remaining = splitter.flush(text)
+          // When flushing a subsequent block of an early-settled multi-block message before
+          // phase:'end', preserve the cumulative baseline instead of replacing it with only
+          // the new block so subsequent cumulative stream chunks or SSE replays never replay
+          // Block 0.
+          const settledPrefix = earlySettledEnd > 0 && sameEarlySeq ? priorSpoken.slice(0, earlySettledEnd).trim() : ''
+          const flushInput = settledPrefix ? `${settledPrefix} ${text}` : text
+          remaining = splitter.flush(flushInput)
           if (wasStreamInFlight && (itemAttemptId === null || activeAttemptId === null || itemAttemptId === activeAttemptId)) {
             // Settled assistant/message arrived before phase:'end' with a held-back trailing
             // sentence (e.g. period without trailing space): enqueue the flushed tail while

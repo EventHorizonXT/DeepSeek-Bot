@@ -994,7 +994,7 @@ export function createTeam({ onPluginsChange } = {}) {
         if (typeof content !== 'string' || content.trim() === '') return
         const label = typeof title === 'string' && title.trim() !== '' ? title.trim() : t('Plan')
         const rawId = typeof id === 'string' && id.trim() !== '' ? id.trim() : label
-        const tabId = `preview:doc:${rawId}`
+        const baseTabId = `preview:doc:${rawId}`
         const uiSnap = ui.getSnapshot()
         const shownSid = shown.getSnapshot?.()
         const detailsSid = typeof uiSnap?.details === 'string' && uiSnap.details !== '' ? uiSnap.details : null
@@ -1004,6 +1004,16 @@ export function createTeam({ onPluginsChange } = {}) {
         const ownerBot = ownerSessionId && rosterSnap
           ? (rosterSnap.byId?.[ownerSessionId] ?? (rosterSnap.bots ?? []).find(item => item?.id === ownerSessionId || item?.sessionId === ownerSessionId || (Array.isArray(item?.parts) && item.parts.includes(ownerSessionId))))
           : null
+        const ownerBotId = ownerBot?.id ?? null
+        const currentPanel = uiSnap?.rightPanel ?? null
+        const occupying = currentPanel?.previews?.[baseTabId] ?? null
+        const occupiedByOther = occupying !== null && (
+          (occupying.sessionId ?? null) !== ownerSessionId
+          || (occupying.botId ?? null) !== ownerBotId
+        )
+        const tabId = occupiedByOther
+          ? `preview:doc:${ownerSessionId ?? ''}|${ownerBotId ?? ''}:${rawId}`
+          : baseTabId
         openWorkspaceTab(tabId, (prev) => {
           const nextPreviews = {
             ...prev.previews,
@@ -1014,7 +1024,7 @@ export function createTeam({ onPluginsChange } = {}) {
               kind: 'markdown',
               text: content,
               sessionId: ownerSessionId ?? prev.sessionId ?? null,
-              botId: ownerBot?.id ?? null,
+              botId: ownerBotId,
             },
           }
           return syncActivePreviewFields({ ...prev, previews: nextPreviews })
