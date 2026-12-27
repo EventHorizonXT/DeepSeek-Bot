@@ -115512,6 +115512,8 @@ var ID_MAX = 200;
 var NAME_MAX = 160;
 var NOTE_MAX = 240;
 var TEXT_VALUE_MAX = 200;
+var PRESETS_MAX = 32;
+var PRESET_ID_MAX = 64;
 var INTENT_KINDS = ["switch", "choice", "number", "color", "text", "model", "open"];
 var HEX6 = /^#[0-9a-f]{6}$/i;
 var clip4 = (value, max) => String(value ?? "").replace(/\s+/g, " ").trim().slice(0, max);
@@ -115532,7 +115534,7 @@ function cleanSpec(raw) {
   }
   if (raw.nullable === true) spec.nullable = true;
   if (raw.kind === "color" && Array.isArray(raw.presets)) {
-    const presets = raw.presets.filter((id) => typeof id === "string" && id !== "");
+    const presets = [...new Set(raw.presets.slice(0, PRESETS_MAX).filter((id) => typeof id === "string" && id !== "" && id.length <= PRESET_ID_MAX))];
     if (presets.length > 0) spec.presets = presets;
   }
   if (isScalar3(raw.value)) spec.value = typeof raw.value === "string" ? raw.value.slice(0, TEXT_VALUE_MAX) : raw.value;

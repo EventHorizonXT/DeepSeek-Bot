@@ -11,6 +11,8 @@ const ID_MAX = 200
 const NAME_MAX = 160
 const NOTE_MAX = 240
 const TEXT_VALUE_MAX = 200
+const PRESETS_MAX = 32
+const PRESET_ID_MAX = 64
 // `open` is a place to go: it has no value of its own.
 export const INTENT_KINDS = ['switch', 'choice', 'number', 'color', 'text', 'model', 'open']
 const HEX = /^#[0-9a-f]{6}$/i
@@ -40,7 +42,7 @@ export function cleanSpec(raw) {
   }
   if (raw.nullable === true) spec.nullable = true
   if (raw.kind === 'color' && Array.isArray(raw.presets)) {
-    const presets = raw.presets.filter(id => typeof id === 'string' && id !== '')
+    const presets = [...new Set(raw.presets.slice(0, PRESETS_MAX).filter(id => typeof id === 'string' && id !== '' && id.length <= PRESET_ID_MAX))]
     if (presets.length > 0) spec.presets = presets
   }
   if (isScalar(raw.value)) spec.value = typeof raw.value === 'string' ? raw.value.slice(0, TEXT_VALUE_MAX) : raw.value
