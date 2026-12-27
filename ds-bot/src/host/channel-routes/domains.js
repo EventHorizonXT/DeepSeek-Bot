@@ -219,6 +219,23 @@ export function updateRoutes(rt, ch) {
       readOnly: true,
       handler: () => rt.updateStart(),
     },
+    'update-versions': {
+      readOnly: true,
+      handler: async ({ body, remote }) => {
+        if (remote) throw ch.fail('Version rollback is only available on this computer', 'bot/refused')
+        return await rt.updateVersions({ fresh: body.fresh === true })
+      },
+    },
+    'update-rollback': {
+      readOnly: true,
+      handler: async ({ body, remote }) => {
+        if (remote) throw ch.fail('Version rollback is only available on this computer', 'bot/refused')
+        if (typeof body.version !== 'string' || body.version.trim() === '') {
+          throw ch.fail('Version is required', 'bot/invalid')
+        }
+        return await rt.updateRollback(body.version)
+      },
+    },
     'release-notes-claim': {
       handler: async ({ body, remote }) => {
         if (remote) throw ch.fail('Release notes can only be claimed on this computer', 'bot/refused')

@@ -1617,4 +1617,83 @@ describe('updater-channel-provider', () => {
       }
     }
   })
+
+  test('GitHub provider lists rollback versions across pagination and resolves pinned older tag while keeping background checks monotonic', async (t) => {
+    const { port } = await startFixtureServer(t, (url, _req, res) => {
+      if (url.pathname === '/repos/Fei-Craft/DS-Bot/releases' && url.searchParams.get('page') === '2') {
+        res.writeHead(200, { 'content-type': 'application/json' })
+        res.end(JSON.stringify([
+          { tag_name: 'v0.4.14', draft: false, prerelease: false, published_at: '2026-12-19T00:00:00Z', html_url: 'https://github.com/Fei-Craft/DS-Bot/releases/tag/v0.4.14', assets: [{ name: 'latest.yml' }] },
+        ]))
+        return
+      }
+      if (url.pathname === '/repos/Fei-Craft/DS-Bot/releases') {
+        res.writeHead(200, { 'content-type': 'application/json' })
+        res.end(JSON.stringify(Array.from({ length: 100 }, (_, i) => ({
+          tag_name: `v0.4.16-alpha.${102 - i}`,
+          draft: false,
+          prerelease: true,
+          published_at: '2026-12-25T00:00:00Z',
+          html_url: `https://github.com/Fei-Craft/DS-Bot/releases/tag/v0.4.16-alpha.${102 - i}`,
+          assets: [{ name: 'alpha.yml' }],
+        }))))
+        return
+      }
+      if (url.pathname === '/repos/Fei-Craft/DS-Bot/releases/latest') {
+        res.writeHead(200, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({
+          tag_name: 'v0.4.15',
+          draft: false,
+          prerelease: false,
+          published_at: '2026-12-20T00:00:00Z',
+          html_url: 'https://github.com/Fei-Craft/DS-Bot/releases/tag/v0.4.15',
+          assets: [{ name: 'latest.yml' }],
+        }))
+        return
+      }
+      if (url.pathname === '/Fei-Craft/DS-Bot/releases/download/v0.4.15/latest.yml') {
+        res.writeHead(200, { 'content-type': 'text/yaml' })
+        res.end(makeYml({ version: '0.4.15', file: 'DS-Bot-0.4.15-win-x64.exe' }))
+        return
+      }
+      res.writeHead(404)
+      res.end('not found')
+    })
+
+    const updater = createGitHubConfigUpdater(t, { version: '0.4.16-alpha.102', port })
+    let downloadedTag = null
+    updater.downloadUpdate = async () => {
+      downloadedTag = updater.updateInfoAndProvider?.info?.tag ?? null
+      updater.emit('update-downloaded', { version: updater.updateInfoAndProvider?.info?.version })
+      return ['C:\\fake\\DS-Bot-0.4.15-win-x64.exe']
+    }
+    const watcher = watchUpdates({
+      updater,
+      current: '0.4.16-alpha.102',
+      channel: 'stable',
+      autoUpdate: false,
+      beforeInstall: async () => {},
+      log: quietLog(),
+    })
+    t.after(watcher.stop)
+
+    const listed = await watcher.listVersions()
+    assert.equal(listed.supported, true)
+    assert.equal(listed.canInstall, true)
+    assert.ok(listed.versions.some(v => v.version === '0.4.15' && v.prerelease === false))
+    assert.ok(listed.versions.some(v => v.version === '0.4.14' && v.prerelease === false))
+    assert.equal(listed.versions.some(v => v.version === '0.4.16-alpha.102'), false)
+
+    watcher.rollback('0.4.15')
+    for (let i = 0; i < 60 && watcher.state().phase === 'downloading'; i += 1) {
+      await new Promise(resolve => setTimeout(resolve, 10))
+    }
+    assert.equal(watcher.state().phase, 'downloaded')
+    assert.equal(watcher.state().action, 'rollback')
+    assert.equal(watcher.state().version, '0.4.15')
+    assert.equal(watcher.state().autoInstall, false)
+    assert.equal(downloadedTag, 'v0.4.15')
+    assert.equal(updater.allowDowngrade, false, 'allowDowngrade must reset to false after pinned rollback check')
+    assert.equal(updater.autoInstallOnAppQuit, false, 'rollback must never arm quit-install')
+  })
 })

@@ -92,6 +92,8 @@ const IPC = {
   appUpdateInstall: 'ds-bot:app-update-install', appUpdateOpen: 'ds-bot:app-update-open',
   appUpdateDownload: 'ds-bot:app-update-download', appUpdateAuto: 'ds-bot:app-update-auto',
   appUpdateChannel: 'ds-bot:app-update-channel',
+  appUpdateVersions: 'ds-bot:app-update-versions', appUpdateRollback: 'ds-bot:app-update-rollback',
+  appUpdateCancelRollback: 'ds-bot:app-update-cancel-rollback',
   appUpdateChanged: 'ds-bot:app-update-changed',
   idleSeconds: 'ds-bot:idle-seconds', computer: 'ds-bot:computer', computerAction: 'ds-bot:computer-action', computerCursor: 'ds-bot:computer-cursor',
   notify: 'ds-bot:notify', notifyStatus: 'ds-bot:notify-status', badge: 'ds-bot:badge',
@@ -160,7 +162,7 @@ const preferredSystemLanguage = () => pickPreferredLanguageTag(
 let BotBrowserGuests, partitionOf, BotViews, isBotId, formatDiagnosticViews, probeSource, importFromBrowser, launchBrowserForDebug, listSources, SAFARI_FULL_DISK_ACCESS_URL, safariContainerLibrary, applyCookies, applyImportToTargets, seedOriginsInPartition, CookieImports, parseCookieFile
 let downloadSaver, chooseLocations, defaultPlaces, lang, pickerLabels, pickRoot, programFolder, saveLocations, teamIn, teamsAt, tx, HostProcess
 let copySessions, findTeam, importTeam, restoreSessions, teamInUse, teamSizes, userDshHome, copyData, copyReason, moveProblem, BUNDLES, CHECK_PROFILE, INSTALL_ANCHOR, PROFILE, RETIRED_BUNDLES, ImportFlow
-let watchReleases, watchUpdates, relaunchOptionsForApp, RELEASE_PAGE, createMacUpdater, resolveMacAppBundle, readUpdatePrefs, writeAutoUpdate, writeUpdateChannel, normalizeUpdateChannel, getDshRuntimeVersion, electronUpdater
+let watchReleases, watchUpdates, relaunchOptionsForApp, RELEASE_PAGE, createMacUpdater, resolveMacAppBundle, defaultUpdateChannel, readUpdatePrefs, writeAutoUpdate, writeUpdateChannel, writeUpdatePrefs, normalizeUpdateChannel, getDshRuntimeVersion, electronUpdater
 
 let mainWindow
 let mainReady = false
@@ -843,7 +845,7 @@ async function loadModules() {
   ;({ BUNDLES, CHECK_PROFILE, INSTALL_ANCHOR, PROFILE, RETIRED_BUNDLES } = profile)
   ;({ watchReleases, watchUpdates, relaunchOptionsForApp, RELEASE_PAGE } = updatesModule)
   ;({ createMacUpdater, resolveMacAppBundle } = macUpdaterModule)
-  ;({ readUpdatePrefs, writeAutoUpdate, writeUpdateChannel, normalizeUpdateChannel } = updatePrefsModule)
+  ;({ defaultUpdateChannel, readUpdatePrefs, writeAutoUpdate, writeUpdateChannel, writeUpdatePrefs, normalizeUpdateChannel } = updatePrefsModule)
   ;({ getDshRuntimeVersion } = boot)
   electronUpdater = updater.default
   browserGuests = new BotBrowserGuests({
@@ -1763,6 +1765,33 @@ function handleIpc() {
     downloadPrompt.clear()
     return updates.setChannel(normalized)
   })
+  ipcMain.handle(IPC.appUpdateVersions, async (event, options) => {
+    assertWindow(event)
+    if (typeof updates?.listVersions !== 'function') {
+      return { supported: false, canInstall: false, versions: [] }
+    }
+    return await updates.listVersions({ fresh: options?.fresh === true })
+  })
+  ipcMain.handle(IPC.appUpdateRollback, async (event, version) => {
+    assertWindow(event)
+    if (typeof version !== 'string' || version.trim() === '') {
+      throw new Error('DS Bot: rollback version must be a non-empty string')
+    }
+    if (updates === undefined) return null
+    restartPrompt.clear()
+    downloadPrompt.clear()
+    if (typeof updates.rollback === 'function') {
+      return updates.rollback(version)
+    }
+    if (typeof updates.openVersion === 'function') {
+      return await updates.openVersion(version)
+    }
+    throw new Error('DS Bot: version rollback is not available for this install')
+  })
+  ipcMain.handle(IPC.appUpdateCancelRollback, (event) => {
+    assertWindow(event)
+    return updates?.cancelRollback?.() ?? null
+  })
   ipcMain.handle(IPC.proxyGet, (event) => {
     assertWindow(event)
     return currentProxyPrefs()
@@ -2215,6 +2244,18 @@ function startUpdates() {
     writeUpdateHandoffMarker(app.getPath('userData'), { reason: 'update' })
     return stopHost()
   }
+  // Persist autoUpdate=false and the target version's channel right before swapping the binary
+  // so even historical DS Bot releases (which only read update-prefs.json) do not immediately
+  // re-download and reinstall the version the user just rolled back from.
+  const beforeRollbackInstall = (targetVersion) => {
+    const file = updatePrefsFile()
+    const previous = readUpdatePrefs(file, currentVersion)
+    const targetChannel = defaultUpdateChannel(targetVersion)
+    writeUpdatePrefs(file, { autoUpdate: false, channel: targetChannel })
+    return () => {
+      try { writeUpdatePrefs(file, previous) } catch { /* ignore restore failure */ }
+    }
+  }
   const abortInstallUpdate = () => {
     if (shell.isSessionEnding()) {
       updates?.disarmQuitInstall?.()
@@ -2244,6 +2285,7 @@ function startUpdates() {
       return watchUpdates({
         updater: macUpdater, current: currentVersion, channel, feed, autoUpdate, locale: updateLocale, ask: throwaway ? undefined : (version, info) => restartPrompt.prompt(version, info),
         beforeInstall: beforeInstallUpdate,
+        onBeforeRollbackInstall: beforeRollbackInstall,
         onInstallAborted: abortInstallUpdate,
         shouldInstallOnQuit,
       })
@@ -2281,6 +2323,7 @@ function startUpdates() {
       updater: electronUpdater.autoUpdater, current: currentVersion, channel, feed, autoUpdate, locale: updateLocale, ask: throwaway ? undefined : (version, info) => restartPrompt.prompt(version, info),
       createCancellationToken: typeof electronUpdater?.CancellationToken === 'function' ? () => new electronUpdater.CancellationToken() : undefined,
       beforeInstall: beforeInstallUpdate,
+      onBeforeRollbackInstall: beforeRollbackInstall,
       onInstallAborted: abortInstallUpdate,
       shouldInstallOnQuit,
     })

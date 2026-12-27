@@ -2,7 +2,18 @@ import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import { describe, test } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { isEligibleUpdate, isNewer, relaunchOptionsForApp, watchReleases, watchUpdates } from '../src/updates.mjs'
+import {
+  compareVersionDesc,
+  isEligibleUpdate,
+  isNewer,
+  isRollbackEligible,
+  isSameVersion,
+  LATEST_RELEASE_API_URL,
+  relaunchOptionsForApp,
+  RELEASES_URL,
+  watchReleases,
+  watchUpdates,
+} from '../src/updates.mjs'
 
 // electron-updater's AppUpdater, as far as the app uses it. `found` makes the answer of a
 // check that finds a version, with the download that autoDownload starts.
@@ -2696,5 +2707,199 @@ describe('update channels and anti-rollback', () => {
     assert.equal(gatedUpdates.state().autoInstall, false)
     allowQuitInstall = true
     gatedUpdates.stop()
+  })
+})
+
+describe('version rollback', () => {
+  test('isRollbackEligible allows strictly older SemVer versions and rejects same/newer/invalid', () => {
+    assert.equal(isRollbackEligible('0.4.14', '0.4.15'), true)
+    assert.equal(isRollbackEligible('0.4.15', '0.4.16-alpha.3'), true)
+    assert.equal(isRollbackEligible('0.4.16-alpha.2', '0.4.16-alpha.3'), true)
+    assert.equal(isRollbackEligible('0.4.15-alpha.1', '0.4.15'), true)
+    assert.equal(isRollbackEligible('0.4.15', '0.4.15'), false)
+    assert.equal(isRollbackEligible('0.4.16', '0.4.15'), false)
+    assert.equal(isRollbackEligible('0.4.16', '0.4.16-alpha.3'), false)
+    assert.equal(isRollbackEligible('not-a-version', '0.4.15'), false)
+    assert.equal(isSameVersion('v0.4.15', '0.4.15'), true)
+    assert.equal(compareVersionDesc('0.4.15', '0.4.14'), -1)
+    assert.equal(compareVersionDesc('0.4.14', '0.4.15'), 1)
+  })
+
+  test('watchReleases lists eligible older versions with pagination fallback and opens verified release pages', async () => {
+    const opened = []
+    const fetchedUrls = []
+    const page1 = Array.from({ length: 100 }, (_, i) => ({
+      tag_name: `v0.4.16-alpha.${105 - i}`,
+      draft: false,
+      prerelease: true,
+      published_at: '2026-12-25T00:00:00Z',
+      html_url: `https://github.com/Fei-Craft/DS-Bot/releases/tag/v0.4.16-alpha.${105 - i}`,
+      assets: [{ name: `DS-Bot-0.4.16-alpha.${105 - i}-mac-arm64.zip` }],
+    }))
+    const latestStable = {
+      tag_name: 'v0.4.15',
+      draft: false,
+      prerelease: false,
+      published_at: '2026-12-20T00:00:00Z',
+      html_url: 'https://github.com/Fei-Craft/DS-Bot/releases/tag/v0.4.15',
+      body: '## Highlights\n- Fixed startup timing.',
+      assets: [{ name: 'DS-Bot-0.4.15-mac-arm64.zip' }],
+    }
+    const page2 = [
+      {
+        tag_name: 'v0.4.14',
+        draft: false,
+        prerelease: false,
+        published_at: '2026-12-19T00:00:00Z',
+        html_url: 'https://github.com/Fei-Craft/DS-Bot/releases/tag/v0.4.14',
+        assets: [{ name: 'DS-Bot-0.4.14-mac-arm64.zip' }],
+      },
+      {
+        tag_name: 'v0.4.13',
+        draft: true,
+        prerelease: false,
+        html_url: 'https://github.com/Fei-Craft/DS-Bot/releases/tag/v0.4.13',
+        assets: [{ name: 'DS-Bot-0.4.13-mac-arm64.zip' }],
+      },
+      {
+        tag_name: 'v0.4.12',
+        draft: false,
+        prerelease: false,
+        html_url: 'http://insecure.example/v0.4.12',
+        assets: [{ name: 'DS-Bot-0.4.12-mac-arm64.zip' }],
+      },
+    ]
+    const fakeFetch = async (url) => {
+      fetchedUrls.push(url)
+      if (url === RELEASES_URL) return { ok: true, status: 200, json: async () => page1 }
+      if (url === LATEST_RELEASE_API_URL) return { ok: true, status: 200, json: async () => latestStable }
+      if (url === `${RELEASES_URL}&page=2`) return { ok: true, status: 200, json: async () => page2 }
+      return { ok: false, status: 404, json: async () => ({}) }
+    }
+    const watcher = watchReleases({
+      current: '0.4.16-alpha.102',
+      arch: 'arm64',
+      fetch: fakeFetch,
+      open: url => opened.push(url),
+      autoUpdate: false,
+      log: quietLog(),
+    })
+    const res = await watcher.listVersions()
+    assert.equal(res.supported, true)
+    assert.equal(res.canInstall, false)
+    assert.ok(fetchedUrls.includes(LATEST_RELEASE_API_URL), 'must query /releases/latest on full alpha page')
+    assert.ok(fetchedUrls.includes(`${RELEASES_URL}&page=2`), 'must query page=2 when page 1 lacks stable older releases')
+    assert.equal(res.versions[0].version, '0.4.16-alpha.101')
+    assert.ok(res.versions.some(v => v.version === '0.4.15' && v.prerelease === false))
+    assert.ok(res.versions.some(v => v.version === '0.4.14' && v.prerelease === false))
+    assert.equal(res.versions.some(v => v.version === '0.4.16-alpha.102'), false)
+    assert.equal(res.versions.some(v => v.version === '0.4.16-alpha.105'), false)
+    assert.equal(res.versions.some(v => v.version === '0.4.13'), false, 'drafts excluded')
+    assert.equal(res.versions.some(v => v.version === '0.4.12'), false, 'non-HTTPS html_url excluded')
+
+    await watcher.openVersion('0.4.15')
+    assert.deepEqual(opened, ['https://github.com/Fei-Craft/DS-Bot/releases/tag/v0.4.15'])
+    await assert.rejects(() => watcher.openVersion('0.4.16-alpha.102'), /older/u)
+    await assert.rejects(() => watcher.openVersion('0.4.16-alpha.105'), /older/u)
+    watcher.stop()
+  })
+
+  test('watchUpdates rollback downloads without arming quit-install, persists prefs on install, restores on abort, and supports cancel', async () => {
+    const updater = new FakeUpdater()
+    let discarded = 0
+    let stagedRollback = null
+    updater.getStagedRollbackVersion = () => stagedRollback
+    updater.discardRollback = () => { discarded += 1; stagedRollback = null }
+    updater.listVersions = async () => ({
+      supported: true,
+      canInstall: true,
+      versions: [{ version: '0.4.14', tag: 'v0.4.14', prerelease: false, canInstall: true }],
+    })
+    let resolveDownload
+    updater.downloadRollback = async (version, token) => {
+      updater.emit('download-progress', { percent: 45.7, transferred: 45 * 1024 * 1024, total: 100 * 1024 * 1024 })
+      await new Promise((resolve, reject) => {
+        resolveDownload = resolve
+        token?.onCancel?.(() => reject(Object.assign(new Error('cancelled'), { name: 'AbortError' })))
+      })
+      if (token?.cancelled) return []
+      stagedRollback = version
+      updater.emit('update-downloaded', { version, isRollback: true })
+      return ['/tmp/staged']
+    }
+
+    let asked = 0
+    const prefsEvents = []
+    let failBeforeInstall = false
+    let quitInstalled = 0
+    updater.quitAndInstall = () => { quitInstalled += 1 }
+    const updates = watchUpdates({
+      updater,
+      current: '0.4.15',
+      autoUpdate: true,
+      beforeInstall: async () => {
+        if (failBeforeInstall) throw new Error('stop host failed')
+      },
+      onBeforeRollbackInstall: (version) => {
+        prefsEvents.push(['commit', version])
+        return () => { prefsEvents.push(['undo', version]) }
+      },
+      ask: async () => { asked += 1; return true },
+      log: quietLog(),
+    })
+
+    // Rejects same or newer targets.
+    assert.throws(() => updates.rollback('0.4.15'), /older/u)
+    assert.throws(() => updates.rollback('0.4.16'), /older/u)
+
+    // Start rollback -> streams progress, never arms autoInstallOnAppQuit.
+    updates.rollback('0.4.14')
+    await Promise.resolve()
+    assert.equal(updates.state().phase, 'downloading')
+    assert.equal(updates.state().action, 'rollback')
+    assert.equal(updates.state().version, '0.4.14')
+    assert.equal(updates.state().percent, 45)
+    assert.equal(updater.autoInstallOnAppQuit, false)
+
+    // Toggling autoUpdate during rollback must not cancel rollback or arm quit-install.
+    updates.setAutoUpdate(false)
+    assert.equal(updates.state().phase, 'downloading')
+    assert.equal(updates.state().action, 'rollback')
+    updates.setAutoUpdate(true)
+    assert.equal(updater.autoInstallOnAppQuit, false)
+
+    // Finish rollback download -> ready, autoInstall=false, never triggers ask().
+    resolveDownload()
+    await new Promise(resolve => setTimeout(resolve, 10))
+    assert.equal(updates.state().phase, 'downloaded')
+    assert.equal(updates.state().action, 'rollback')
+    assert.equal(updates.state().version, '0.4.14')
+    assert.equal(updates.state().autoInstall, false)
+    assert.equal(updater.autoInstallOnAppQuit, false)
+    assert.equal(asked, 0)
+
+    // If beforeInstall fails, onBeforeRollbackInstall's undo restores prefs.
+    failBeforeInstall = true
+    await assert.rejects(() => updates.install(), /stop host failed/u)
+    assert.deepEqual(prefsEvents, [['commit', '0.4.14'], ['undo', '0.4.14']])
+    assert.equal(quitInstalled, 0)
+
+    // Cancelling staged rollback discards it cleanly and restores idle.
+    updates.cancelRollback()
+    assert.equal(discarded, 2)
+    assert.equal(updates.state().phase, 'idle')
+    assert.equal(await updates.install(), false)
+
+    // Re-download and succeed on install.
+    failBeforeInstall = false
+    updates.rollback('0.4.14')
+    await Promise.resolve()
+    resolveDownload()
+    await new Promise(resolve => setTimeout(resolve, 10))
+    assert.equal(await updates.install(), true)
+    assert.deepEqual(prefsEvents, [['commit', '0.4.14'], ['undo', '0.4.14'], ['commit', '0.4.14']])
+    assert.equal(quitInstalled, 1)
+    assert.equal(updater.allowDowngrade, false, 'allowDowngrade must remain false')
+    updates.stop()
   })
 })

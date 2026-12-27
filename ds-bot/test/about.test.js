@@ -31,7 +31,7 @@ runInNewContext(bundle.outputFiles[0].text, {
     return {}
   },
 })
-const { AboutPage, ownAppRow } = module.exports
+const { AboutPage, VersionRollbackDialog, ownAppRow } = module.exports
 
 // The DS Bot row in Settings → About, with the row's hint and its buttons' text, class
 // and clicks. `update` is the value the update source holds.
@@ -173,4 +173,70 @@ test('inlineFeedback hides the redundant Report a problem link row', () => {
   const inline = AboutPage({ useUpdate: s => s({}), actions, run: p => p, Section: 'section', Row: 'row', inlineFeedback: true })
   assert.equal(find(standalone, n => (n.props?.label === 'Report a problem' ? [n] : [])).length, 1)
   assert.equal(find(inline, n => (n.props?.label === 'Report a problem' ? [n] : [])).length, 0)
+})
+
+test('ownAppRow and AboutPage handle version rollback states and visibility', () => {
+  const dlNoPct = ownAppRow({ phase: 'downloading', version: '0.4.14', action: 'rollback' })
+  assert.equal(dlNoPct.hint, 'Downloading 0.4.14…')
+  assert.equal(dlNoPct.button, 'cancel-rollback')
+
+  const dlWithPct = ownAppRow({ phase: 'downloading', version: '0.4.14', action: 'rollback', percent: 62 })
+  assert.equal(dlWithPct.hint, 'Downloading 0.4.14… 62%')
+  assert.equal(dlWithPct.button, 'cancel-rollback')
+
+  const ready = ownAppRow({ phase: 'downloaded', version: '0.4.14', action: 'rollback', autoInstall: false })
+  assert.equal(ready.hint, '0.4.14 is ready')
+  assert.equal(ready.button, 'restart-rollback')
+
+  const failed = ownAppRow({ phase: 'failed', version: '0.4.14', action: 'rollback' })
+  assert.equal(failed.hint, 'Could not roll back to 0.4.14.')
+  assert.equal(failed.button, 'check')
+
+  const readyView = page({ source: 'app', current: '0.4.15', ownApp: { phase: 'downloaded', version: '0.4.14', action: 'rollback', autoInstall: false } })
+  assert.deepEqual(readyView.buttons.map(b => b.text), ['Cancel', 'Restart to roll back'])
+  readyView.buttons[0].click()
+  readyView.buttons[1].click()
+  assert.deepEqual(readyView.calls, ['cancelOwnAppRollback', 'installOwnApp'])
+
+  const find = (node, pick) => (Array.isArray(node) ? node.flatMap(one => find(one, pick))
+    : node && typeof node === 'object' ? [...pick(node), ...find(node.children, pick)] : [])
+  const desktopActions = {
+    repoStars: async () => null,
+    listOwnAppVersions: async () => ({ supported: true, canInstall: true, versions: [] }),
+    rollbackOwnApp: async () => {},
+  }
+  const desktopTree = AboutPage({
+    useUpdate: s => s({ source: 'app', current: '0.4.15', ownApp: { phase: 'current', autoUpdate: true, channel: 'stable' } }),
+    actions: desktopActions, run: p => p, Section: 'section', Row: 'row', Switch: 'switch',
+  })
+  assert.equal(find(desktopTree, n => (n.props?.label === 'Roll back version' ? [n] : [])).length, 1)
+
+  const legacyShellTree = AboutPage({
+    useUpdate: s => s({ source: 'app', current: '0.4.15', ownApp: { phase: 'current', autoUpdate: true, channel: 'stable', canRollback: false } }),
+    actions: desktopActions, run: p => p, Section: 'section', Row: 'row', Switch: 'switch',
+  })
+  assert.equal(find(legacyShellTree, n => (n.props?.label === 'Roll back version' ? [n] : [])).length, 0)
+
+  const pluginActions = {
+    repoStars: async () => null,
+    listUpdateVersions: async () => ({ supported: true, canInstall: true, versions: [] }),
+    rollbackUpdate: async () => {},
+  }
+  const registryTree = AboutPage({
+    useUpdate: s => s({ source: 'registry', current: '0.4.15', phase: 'idle' }),
+    actions: pluginActions, run: p => p, Section: 'section', Row: 'row',
+  })
+  assert.equal(find(registryTree, n => (n.props?.label === 'Roll back version' ? [n] : [])).length, 1)
+
+  const pathTree = AboutPage({
+    useUpdate: s => s({ source: 'path', current: '0.4.15', phase: 'idle' }),
+    actions: pluginActions, run: p => p, Section: 'section', Row: 'row',
+  })
+  assert.equal(find(pathTree, n => (n.props?.label === 'Roll back version' ? [n] : [])).length, 0)
+
+  const rollbackPlugin = page({ source: 'registry', current: '0.4.15', phase: 'installing', action: 'rollback', targetVersion: '0.4.14' })
+  assert.equal(rollbackPlugin.hint, 'Rolling back DS Bot…')
+  assert.equal(rollbackPlugin.buttons[0].text, 'Rolling back…')
+
+  assert.equal(typeof VersionRollbackDialog, 'function')
 })

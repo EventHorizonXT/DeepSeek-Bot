@@ -3,7 +3,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, test } from 'node:test'
-import { cleanVersion, defaultUpdateChannel, IN_PLACE_IDLE_TIMEOUT_MS, install, isEligiblePluginUpdate, newer, ROLLBACK_REPAIR_TIMEOUT_MS, sourceOf } from '../src/host/update.js'
+import { cleanVersion, defaultUpdateChannel, IN_PLACE_IDLE_TIMEOUT_MS, install, isEligiblePluginRollback, isEligiblePluginUpdate, newer, ROLLBACK_REPAIR_TIMEOUT_MS, sourceOf } from '../src/host/update.js'
 
 const PKG = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
 const flush = async () => { for (let index = 0; index < 14; index += 1) await Promise.resolve() }
@@ -1597,4 +1597,103 @@ test('plugin update channel supports alpha dist-tag and allows same-core stable 
     'https://api.github.com/repos/Fei-Craft/DS-Bot/releases?per_page=100',
     'https://api.github.com/repos/Fei-Craft/DS-Bot/releases/latest',
   ])
+})
+
+test('plugin version rollback lists older versions from registry/git and installs selected older version transactionally', async () => {
+  assert.equal(isEligiblePluginRollback('0.4.14', '0.4.15'), true)
+  assert.equal(isEligiblePluginRollback('0.4.15', '0.4.15'), false)
+  assert.equal(isEligiblePluginRollback('0.4.16', '0.4.15'), false)
+  assert.equal(isEligiblePluginRollback('0.4.15', '0.4.16-alpha.2'), true)
+  assert.equal(isEligiblePluginRollback('0.4.16', '0.4.16-alpha.2'), false)
+
+  // Path installs do not support rollback.
+  const { rt: pathRt } = start({ source: 'file:../ds-bot' })
+  assert.deepEqual(await pathRt.updateVersions(), { supported: false, canInstall: false, versions: [] })
+
+  // Registry source lists older versions sorted newest-first with timestamps and installs selected version.
+  const dir = mkdtempSync(join(tmpdir(), 'ds-bot-plugin-rollback-'))
+  const home = mkdtempSync(join(tmpdir(), 'ds-bot-plugin-rollback-home-'))
+  try {
+    mkdirSync(join(dir, 'node_modules', PKG.name), { recursive: true })
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({ dependencies: { [PKG.name]: `^${PKG.version}` } }))
+    writeFileSync(join(dir, 'node_modules', PKG.name, 'package.json'), JSON.stringify({ name: PKG.name, version: PKG.version, main: 'index.js' }))
+    writeFileSync(join(dir, 'node_modules', PKG.name, 'index.js'), 'export default {}\n')
+
+    const ranCommands = []
+    const { rt, installs } = start({
+      source: `^${PKG.version}`,
+      profileDir: dir,
+      home,
+      result: { application: 'failed', error: { code: 'already-installed' } },
+      runPluginCommand: async (_ctx, args) => {
+        ranCommands.push(args)
+        writeFileSync(join(dir, 'node_modules', PKG.name, 'package.json'), JSON.stringify({ name: PKG.name, version: '0.4.0', main: 'index.js' }))
+        return { exitCode: 0, output: '' }
+      },
+      answers: {
+        'https://registry.npmjs.org/ds-bot': {
+          versions: {
+            '0.3.9': {},
+            '0.4.0': {},
+            '0.4.1-alpha.1': {},
+            [PKG.version]: {},
+            '9.9.9': {},
+          },
+          time: {
+            '0.3.9': '2026-11-01T00:00:00.000Z',
+            '0.4.0': '2026-11-10T00:00:00.000Z',
+            '0.4.1-alpha.1': '2026-11-12T00:00:00.000Z',
+          },
+        },
+      },
+    })
+
+    const listed = await rt.updateVersions({ fresh: true })
+    assert.equal(listed.supported, true)
+    assert.equal(listed.canInstall, true)
+    assert.deepEqual(listed.versions.map(v => v.version), ['0.4.1-alpha.1', '0.4.0', '0.3.9'])
+    assert.equal(listed.versions[1].publishedAt, '2026-11-10T00:00:00.000Z')
+    assert.equal(listed.versions[0].prerelease, true)
+    assert.equal(listed.versions[1].prerelease, false)
+
+    await assert.rejects(() => rt.updateRollback(PKG.version), /older/u)
+    await assert.rejects(() => rt.updateRollback('9.9.9'), /older/u)
+    await assert.rejects(() => rt.updateRollback('0.1.0'), /not available/u)
+
+    const started = await rt.updateRollback('0.4.0')
+    assert.equal(started.phase, 'installing')
+    assert.equal(started.action, 'rollback')
+    assert.equal(started.targetVersion, '0.4.0')
+
+    await settle(rt)
+    const done = rt.updateView()
+    assert.equal(done.phase, 'installed')
+    assert.equal(done.action, 'rollback')
+    assert.equal(done.installed, '0.4.0')
+    assert.equal(installs[0][0], 'ds-bot@0.4.0')
+    assert.equal(ranCommands[0][0], 'add')
+    assert.equal(ranCommands[0][1], 'ds-bot@0.4.0')
+    assert.ok(ranCommands[0].includes('--save-exact'))
+    const marker = JSON.parse(readFileSync(join(home, 'update.json'), 'utf8'))
+    assert.equal(marker.to, '0.4.0')
+    assert.equal(marker.action, 'rollback')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+    rmSync(home, { recursive: true, force: true })
+  }
+
+  // GitHub tag source lists older non-draft releases.
+  const { rt: gitRt } = start({
+    source: 'github:Fei-Craft/DS-Bot#v0.4.10&path:/ds-bot',
+    answers: {
+      'https://api.github.com/repos/Fei-Craft/DS-Bot/releases?per_page=100': [
+        { tag_name: 'v9.0.0', draft: false, prerelease: false, html_url: 'https://github.com/Fei-Craft/DS-Bot/releases/tag/v9.0.0' },
+        { tag_name: 'v0.4.1', draft: false, prerelease: false, published_at: '2026-11-15T00:00:00Z', html_url: 'https://github.com/Fei-Craft/DS-Bot/releases/tag/v0.4.1' },
+        { tag_name: 'v0.4.0', draft: true, prerelease: false, html_url: 'https://github.com/Fei-Craft/DS-Bot/releases/tag/v0.4.0' },
+      ],
+    },
+  })
+  const gitListed = await gitRt.updateVersions({ fresh: true })
+  assert.equal(gitListed.supported, true)
+  assert.deepEqual(gitListed.versions.map(v => v.version), ['0.4.1'])
 })
