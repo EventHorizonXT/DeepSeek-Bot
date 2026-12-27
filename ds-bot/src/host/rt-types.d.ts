@@ -814,6 +814,8 @@ export interface HostRuntime {
   hasActiveSessionClaim: any
   /** @owner src/host/dsh-adapter.js */
   hasActiveWorkClaim: any
+  /** @owner src/host/im/index.js */
+  hasCleanProactiveRoomReport: any
   /** @owner src/host/turns.js */
   hasDispatchedSessions: any
   /** @owner src/host/coordination-db.js */

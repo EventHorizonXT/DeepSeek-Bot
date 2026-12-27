@@ -9092,7 +9092,11 @@ export function install(rt) {
           ?? (lastMsg?.kind === 'ask' ? 'ask_back' : lastMsg?.kind === 'answer' ? 'answer' : lastMsg?.kind === 'result' ? 'reply' : 'request')
         const resolvedRoomId = msgPayload.roomId ?? msgPayload.workMeta?.roomId ?? work.roomId
         const workApiMeta = work.apiMeta && typeof work.apiMeta === 'object' ? work.apiMeta : undefined
-        const workOriginMixed = workApiMeta?.imOriginMixed === true || workApiMeta?.imOrigin?.mixed === true
+        const workOriginMixed = workApiMeta?.imOriginMixed === true
+          || workApiMeta?.imOrigin?.mixed === true
+          || work.meta?.imOriginMixed === true
+          || work.meta?.imOrigin?.mixed === true
+          || work.imOrigin?.mixed === true
         const workOriginExplicitNull = workApiMeta !== undefined && Object.hasOwn(workApiMeta, 'imOrigin') && workApiMeta.imOrigin === null
         const workOriginAuthoritative = workOriginMixed
           ? { mixed: true }

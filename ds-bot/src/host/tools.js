@@ -310,8 +310,20 @@ export function install(rt) {
   const callerImOrigin = (exec) => {
     const sessionId = exec.agent?.id
     if (sessionId === undefined) return undefined
-    const taskOrigin = rt.taskBySession?.(sessionId)?.task?.imOrigin
-    if (taskOrigin !== undefined) return taskOrigin
+    const taskEntry = rt.taskBySession?.(sessionId)
+    if (taskEntry?.task !== undefined) {
+      const taskId = taskEntry.task.id
+      const coordOrigin = taskId === undefined
+        ? undefined
+        : (rt.coordWorkImOrigin?.(`task:${taskId}`) ?? rt.workImOrigin?.(`task:${taskId}`))
+      if (coordOrigin?.mixed === true) return undefined
+      if (coordOrigin !== undefined) return coordOrigin
+      const coordDb = typeof rt.existingCoordDb === 'function' ? rt.existingCoordDb() : rt.coordDb
+      if (taskId !== undefined && coordDb && !coordDb.isClosed?.() && coordDb.getWork?.(`task:${taskId}`) !== undefined) {
+        return undefined
+      }
+      return taskEntry.task.imOrigin?.mixed === true ? undefined : taskEntry.task.imOrigin
+    }
     const owner = rt.groupOwners.get(sessionId)
     if (owner !== undefined) {
       const room = rt.roomOf(owner.roomId)
@@ -2085,9 +2097,10 @@ export function install(rt) {
       const missingFiles = folder === undefined ? [] : missingFileRefs(text, folder)
       const claims = missingFiles.length > 0 ? { missingFiles } : undefined
 
-      if (reportBack && reportId !== undefined) {
-        rt.noteMemberDelegation?.(exec.agent?.id, [reportId, `room-report:${reportId}`, `call:report:${reportId}`])
-      }
+      const delegationProv = reportBack && reportId !== undefined
+        ? rt.noteMemberDelegation?.(exec.agent?.id, [reportId, `room-report:${reportId}`, `call:report:${reportId}`])
+        : undefined
+      const proactiveOrigin = imOrigin === undefined && delegationProv?.kind === 'room-proactive'
       let posted
       try {
         posted = await rt.postToRoom(room, sender, long.text, {
@@ -2104,6 +2117,7 @@ export function install(rt) {
             ...(callerReturn ? { returnAddress: callerReturn } : {}),
             ...(fromTaskId ? { fromTaskId } : {}),
             ...(imOrigin ? { imOrigin } : {}),
+            ...(proactiveOrigin ? { proactiveOrigin: true } : {}),
             ...callerRoom(exec),
             ...callerPart(exec),
           } : {}),

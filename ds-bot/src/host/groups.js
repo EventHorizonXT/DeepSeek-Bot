@@ -5711,6 +5711,7 @@ export function install(rt) {
       const chainWork = ensureRoomChainWork(handle, room, callerBotId)
       const roomImOrigin = rt.captureImOrigin?.(rt.sessionOfRoom(room))
         ?? (typeof rt.cleanRoomReportOrigin === 'function' ? rt.cleanRoomReportOrigin(room.id) : roomReports.roomReportImOrigin(room.id))
+      const roomProactiveReport = roomImOrigin === undefined && rt.hasCleanProactiveRoomReport?.(room.id) === true
       const parentCreated = parentWork === undefined
       if (parentWork === undefined) {
         const callerId = `rw_caller_${randomUUID()}`
@@ -5733,6 +5734,7 @@ export function install(rt) {
             roomId: room.id,
             callerBotId,
             ...(roomImOrigin !== undefined ? { imOrigin: roomImOrigin } : {}),
+            ...(roomProactiveReport ? { proactiveOrigin: true } : {}),
             ...(callerExchangeId ? { callerExchangeId } : {}),
             ...(follows ? { follows } : {}),
           },
@@ -5745,6 +5747,9 @@ export function install(rt) {
         && sameImOrigin(parentImOrigin, roomImOrigin)
         ? roomImOrigin
         : undefined
+      const childProactiveOrigin = childImOrigin === undefined
+        && roomProactiveReport
+        && (parentCreated || parentWork?.meta?.proactiveOrigin === true)
       const rootWorkId = parentWork.rootWorkId ?? chainWork.workId
       const children = []
       for (const { peer } of admitted) {
@@ -5771,6 +5776,7 @@ export function install(rt) {
             calleeBotId: peer.id,
             parentWorkId: parentWork.workId,
             ...(childImOrigin !== undefined ? { imOrigin: childImOrigin } : {}),
+            ...(childProactiveOrigin ? { proactiveOrigin: true } : {}),
             ...(goalKey !== undefined ? { goalKey } : {}),
             ...(claimKeys.length > 0 ? { claimKeys } : {}),
             ...(follows ? { follows } : {}),
@@ -9570,7 +9576,7 @@ export function install(rt) {
     if (room === undefined) return false
     return !isRoomTrulyIdle(room, { ignoreRoomTurn: true, ignoreIncomingTurn: true, excludeInboxEventSeq, excludeInboxRpcId })
   }
-  rt.roomHasPendingWork = (roomId, { excludeSessionId, includeRoomCalls = false, excludeInboxEventSeq, excludeInboxRpcId } = {}) => {
+  rt.roomHasPendingWork = (roomId, { excludeSessionId, includeRoomCalls = false, excludeInboxEventSeq, excludeInboxRpcId, excludeInFlightLate = true } = {}) => {
     const room = rt.roomOf(roomId)
     if (room === undefined) return false
     if (rt.roomActive?.(room.id) === true || runningRound(room.id) !== undefined || finalizing.has(room.id)) return true
@@ -9584,7 +9590,7 @@ export function install(rt) {
     for (const waiter of rt.roomWaiters.values()) {
       if (waiter.roomId === room.id) return true
     }
-    if (roomReports.hasRoomPendingWork?.(room, { includeAllInbox: false, excludeSessionId }) === true) return true
+    if (roomReports.hasRoomPendingWork?.(room, { includeAllInbox: false, excludeSessionId, excludeInFlightLate }) === true) return true
     if (includeRoomCalls && hasActiveRoomCalls(room.id)) return true
     for (const botId of room.members) {
       if ((activeGroupDeliveries.get(`${room.id}:${botId}`) ?? 0) > 0) return true
@@ -11566,10 +11572,10 @@ export function install(rt) {
       try {
         if (openingBotPost) rt.taintRoomImOrigin?.(room.id, postOrigin, { excludeReportId: postExtra.reportId })
         const { tainted } = openingBotPost
-          ? applyIncomingOrigin(room, postOrigin, { excludeReportId: postExtra.reportId, wasWorking: true })
+          ? applyIncomingOrigin(room, postOrigin, { excludeReportId: postExtra.reportId, wasWorking: true, proactiveOrigin: postExtra.proactiveOrigin === true })
           : { tainted: false }
         if (postExtra.reportBack === true) {
-          registerQueuedReport(room, sender, postExtra, { imOrigin, tainted: imOrigin !== undefined && tainted })
+          registerQueuedReport(room, sender, postExtra, { imOrigin, tainted: (imOrigin !== undefined || postExtra.proactiveOrigin === true) && tainted })
         }
         if (postExtra.failed !== undefined) {
           running.failed.push(sender.name)
@@ -11777,10 +11783,10 @@ export function install(rt) {
       || (!noticeOnly && (text !== '' || files.length > 0 || presented.length > 0 || openingSpeakers(room, { ...postExtra, botId: sender.id, name: sender.name, text }).length > 0))
     const snapshot = openingBotPost ? snapshotOriginState(room.id) : undefined
     const originUpdate = openingBotPost
-      ? applyIncomingOrigin(room, postOrigin, { excludeReportId: postExtra.reportId })
+      ? applyIncomingOrigin(room, postOrigin, { excludeReportId: postExtra.reportId, proactiveOrigin: postExtra.proactiveOrigin === true })
       : { tainted: false, version: undefined }
     if (postExtra.reportBack === true) {
-      registerQueuedReport(room, sender, postExtra, { imOrigin, tainted: imOrigin !== undefined && originUpdate.tainted })
+      registerQueuedReport(room, sender, postExtra, { imOrigin, tainted: (imOrigin !== undefined || postExtra.proactiveOrigin === true) && originUpdate.tainted })
     }
     const tracksChildParent = !coldDuplicate && typeof postExtra.parentWorkId === 'string' && postExtra.parentWorkId !== '' && isCallRoute(postExtra.route)
     if (tracksChildParent) notePendingChildRelay(postExtra.parentWorkId, exchangeId)
@@ -11807,7 +11813,7 @@ export function install(rt) {
           throw error
         }
         if (openingBotPost) {
-          rt.taintRoomImOrigin?.(room.id, postOrigin, { excludeReportId: postExtra.reportId })
+          rt.taintRoomImOrigin?.(room.id, postOrigin, { excludeReportId: postExtra.reportId, proactiveOrigin: postExtra.proactiveOrigin === true })
         }
         drawLine(room, record)
         if ((roomStopGen.get(room.id) ?? 0) !== stopGen || rt.roomOf(room.id) !== room) {

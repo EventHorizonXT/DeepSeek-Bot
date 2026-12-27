@@ -1581,6 +1581,9 @@ export function install(rt) {
       }
     })
     if (outcome?.duplicate !== undefined) {
+      if (outcome.duplicate.merged === true && outcome.duplicate.mergedWorkId !== undefined) {
+        mergeWorkImOrigin(outcome.duplicate.mergedWorkId, cleanOrigin)
+      }
       if (outcome.duplicate.pairRecord !== undefined) {
         recordPairExchangeBestEffort({
           ...outcome.duplicate.pairRecord,

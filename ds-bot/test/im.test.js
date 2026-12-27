@@ -8150,6 +8150,7 @@ test('P1-05 R4: post-restart empty roomWebRounds blocks stale IM restore over ac
   })
   assert.equal(s.rt.captureImOrigin(roomSid), undefined, 'stale g2 report must not restore while sibling runs a g1 task')
   s.emitEvent('ga', 'turn/end', { turn: 3, reason: { kind: 'completed' } })
+  await s.flush()
 
   // Independent scenario: clear the mixed state from the g2 collision above so same-IM g1 restore is tested cleanly.
   s.rt.clearImOrigin(roomSid)
@@ -8184,6 +8185,7 @@ test('P1-05 R4: post-restart empty roomWebRounds blocks stale IM restore over ac
   })
   assert.equal(s.rt.captureImOrigin(roomSid), undefined, 'persisted non-IM coordDb work must block stale IM restore after restart')
   s.emitEvent('ga', 'turn/end', { turn: 5, reason: { kind: 'completed' } })
+  await s.flush()
   s.rt.coordDb.stopWork('r4-coord-non-im')
   // Independent scenario: clear mixed state from the turn 5 collision once the room settles to idle.
   s.rt.clearImOrigin(roomSid)
@@ -8194,6 +8196,7 @@ test('P1-05 R4: post-restart empty roomWebRounds blocks stale IM restore over ac
   })
   assert.equal(s.rt.captureImOrigin(roomSid)?.chatKey, 'g2', 'idle room after non-IM coord work finishes must restore g2 cleanly')
   s.emitEvent('ga', 'turn/end', { turn: 6, reason: { kind: 'completed' } })
+  await s.flush()
   s.rt.clearImOrigin(roomSid)
 
   // 2a) Real Desktop/Web `answerQuestion` (no `im:` rpcId) on roomSid drops active g1 IM origin!
@@ -8428,6 +8431,7 @@ test('P1-05 R5 (P1-2/3/4): coordDb same-bot scan & fail-closed, queued Web posts
   s.emitEvent('ga', 'user/message', { source: g2CardAns.source, content: g2CardAns.content })
   assert.equal(s.rt.captureImOrigin(roomSid), undefined, 'same-bot unrelated Web coordDb work must block stale g2 card answer')
   s.emitEvent('ga', 'turn/end', { turn: 2, reason: { kind: 'completed' } })
+  await s.flush()
   s.rt.coordDb.stopWork('r5-same-bot-web-work')
 
   // Conversely, when the ONLY active coordDb work for Bot A is the returning task's OWN `task:${taskId}` work,

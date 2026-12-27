@@ -1848,4 +1848,112 @@ test('P1-05 R14: clean proactive and cold IM room-report rounds preserve member 
   assert.equal(s.rt.cleanRoomReportOrigin('r1'), undefined, 'cleanRoomReportOrigin must fail closed when a sibling non-IM room_work is active')
   s.rt.coordDb.stopWork('r16-non-im-sibling')
   s.rt.dropRoomReport('rep-r16-mixed-sibling')
+
+  // 6) R17 P1 (Helium): Cross-room proactive `post_to_group(report_back: true)` taints the target
+  //    report if Web/IM input enters the target room, failing closed on return to the proactive room!
+  await delay(25)
+  s.rt.clearImOrigin(roomSid)
+  s.rt.roomInbox.delete('r1')
+  s.fake.sent.length = 0
+  s.emitEvent(roomSid, 'turn/start', { turn: 48 })
+  s.emitEvent(roomSid, 'user/message', {
+    source: { kind: 'schedule', id: 'sch-r17-cross-room' },
+    content: [{ type: 'text', text: '[SCHEDULE REMINDER]\nAsk another group via report_back' }],
+  })
+  s.emitEvent(roomSid, 'turn/end', { turn: 48, reason: { kind: 'completed' } })
+  s.emitEvent('g_a', 'turn/start', { turn: 48 })
+  s.emitEvent('g_a', 'user/message', {
+    source: { kind: SOURCE_KIND, role: 'room', roomId: 'r1' },
+    content: [{ type: 'text', text: 'Delegate to room r2' }],
+  })
+  const prov = s.rt.noteMemberDelegation('g_a', ['rep-r17-proactive-tainted', 'room-report:rep-r17-proactive-tainted', 'call:report:rep-r17-proactive-tainted'])
+  assert.equal(prov?.kind, 'room-proactive')
+  s.rt.openRoomReportCall(room, {
+    id: 'rep-r17-proactive-tainted',
+    botId: 'a',
+    name: 'Chief',
+    status: 'tracking',
+    fromSeq: room.seq + 1,
+    proactiveOrigin: true,
+  })
+  // Web input enters the report's room -> must taint the proactiveOrigin report even though imOrigin is undefined!
+  s.rt.taintRoomImOrigin('r1', undefined)
+  assert.equal(s.rt.coordDb.getWork('room-report:rep-r17-proactive-tainted')?.apiMeta?.imOriginMixed, true, 'Web input in target room must taint proactiveOrigin room_report')
+  // Now re-arm clean proactive turn on r1 and deliver the tainted report return to g_a -> must suppress proactive push!
+  s.rt.clearImOrigin(roomSid)
+  s.rt.roomInbox.delete('r1')
+  s.emitEvent(roomSid, 'turn/start', { turn: 49 })
+  s.emitEvent(roomSid, 'user/message', {
+    source: { kind: 'schedule', id: 'sch-r17-cross-room-2' },
+    content: [{ type: 'text', text: '[SCHEDULE REMINDER]\nActive proactive turn' }],
+  })
+  s.emitEvent(roomSid, 'turn/end', { turn: 49, reason: { kind: 'completed' } })
+  s.rt.noteMemberDelegation('g_a', ['rep-r17-proactive-tainted', 'room-report:rep-r17-proactive-tainted'])
+  s.emitEvent('g_a', 'turn/start', { turn: 49 })
+  s.emitEvent('g_a', 'user/message', {
+    source: { kind: SOURCE_KIND, role: 'report', replyTo: 'rep-r17-proactive-tainted' },
+    content: [{ type: 'text', text: 'Tainted cross-room report reply' }],
+  })
+  s.emitEvent('g_a', 'turn/end', { turn: 49, reason: { kind: 'completed' } })
+  s.rt.logRoom(room, { who: 'Chief', botId: 'a', text: 'Must NOT push after tainted cross-room proactive report.' })
+  await delay(40)
+  assert.equal(s.fake.sent.length, 0, 'tainted cross-room proactive report return must suppress proactive IM delivery')
+  s.rt.dropRoomReport('rep-r17-proactive-tainted')
+
+  // 7) R17 positive verification: clean cross-room proactive report opening + member turn must NOT self-taint!
+  await delay(25)
+  s.rt.clearImOrigin(roomSid)
+  s.rt.roomInbox.delete('r1')
+  s.fake.sent.length = 0
+  s.rt.openRoomReportCall(room, {
+    id: 'rep-r17-proactive-clean',
+    botId: 'a',
+    name: 'Chief',
+    status: 'tracking',
+    fromSeq: room.seq + 1,
+    proactiveOrigin: true,
+  })
+  s.rt.taintRoomImOrigin('r1', undefined, { excludeReportId: 'rep-r17-proactive-clean', proactiveOrigin: true })
+  s.emitEvent(roomSid, 'turn/start', { turn: 50 })
+  s.emitEvent(roomSid, 'user/message', {
+    source: { kind: SOURCE_KIND, role: 'post', roomId: 'r1', openingPost: true, reportId: 'rep-r17-proactive-clean' },
+    content: [{ type: 'text', text: 'Clean proactive opening post in target room' }],
+  })
+  s.emitEvent(roomSid, 'turn/end', { turn: 50, reason: { kind: 'completed' } })
+  s.emitEvent('g_a', 'turn/start', { turn: 50 })
+  s.emitEvent('g_a', 'user/message', {
+    source: { kind: SOURCE_KIND, role: 'room', roomId: 'r1' },
+    content: [{ type: 'text', text: 'Target room member answering clean proactive report' }],
+  })
+  s.emitEvent('g_a', 'turn/end', { turn: 50, reason: { kind: 'completed' } })
+  assert.equal(s.rt.coordDb.getWork('room-report:rep-r17-proactive-clean')?.apiMeta?.imOriginMixed, undefined, 'clean proactive room_report must NOT self-taint during target room member turn')
+  assert.equal(s.rt.hasCleanProactiveRoomReport('r1'), true, 'hasCleanProactiveRoomReport must stay true for clean proactive room_report')
+  // Settle the target room's clean report (just as deliverRoomReport does before returning to the caller room),
+  // then deliver the settled clean report return to g_a during its active proactive turn -> must SUCCEED!
+  s.rt.coordDb.settleWork({
+    workId: 'room-report:rep-r17-proactive-clean',
+    outcome: 'done',
+    force: true,
+    summary: 'Clean cross-room answer',
+  })
+  await delay(25)
+  s.rt.clearImOrigin(roomSid)
+  s.rt.roomInbox.delete('r1')
+  s.emitEvent(roomSid, 'turn/start', { turn: 51 })
+  s.emitEvent(roomSid, 'user/message', {
+    source: { kind: 'schedule', id: 'sch-r17-cross-room-clean' },
+    content: [{ type: 'text', text: '[SCHEDULE REMINDER]\nActive clean proactive turn' }],
+  })
+  s.emitEvent(roomSid, 'turn/end', { turn: 51, reason: { kind: 'completed' } })
+  s.rt.noteMemberDelegation('g_a', ['rep-r17-proactive-clean', 'room-report:rep-r17-proactive-clean'])
+  s.emitEvent('g_a', 'turn/start', { turn: 51 })
+  s.emitEvent('g_a', 'user/message', {
+    source: { kind: SOURCE_KIND, role: 'report', replyTo: 'rep-r17-proactive-clean' },
+    content: [{ type: 'text', text: 'Clean cross-room report reply' }],
+  })
+  s.emitEvent('g_a', 'turn/end', { turn: 51, reason: { kind: 'completed' } })
+  s.rt.logRoom(room, { who: 'Chief', botId: 'a', text: 'Must push after clean cross-room proactive report.' })
+  await delay(40)
+  assert.equal(s.fake.sent.length, 1, 'clean cross-room proactive report return must preserve proactive IM delivery')
+  s.rt.dropRoomReport('rep-r17-proactive-clean')
 })

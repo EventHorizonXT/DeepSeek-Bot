@@ -193,6 +193,7 @@ export function createRoomReports(rt, deps) {
       ...(merged.fromTaskId ? { fromTaskId: merged.fromTaskId } : {}),
       ...(merged.fromRoomId ? { fromRoomId: merged.fromRoomId } : {}),
       ...(merged.fromPart ? { fromPart: merged.fromPart } : {}),
+      ...(merged.proactiveOrigin === true ? { proactiveOrigin: true } : {}),
       ...(merged.returnAddress ? { returnAddress: merged.returnAddress } : {}),
       ...(imOrigin !== undefined ? { imOrigin } : {}),
       ...(imOriginMixed ? { imOriginMixed: true } : {}),
@@ -270,6 +271,7 @@ export function createRoomReports(rt, deps) {
     fromPart,
     imOrigin,
     imOriginMixed = false,
+    proactiveOrigin = false,
     given,
   }) => {
     const handle = writableDb()
@@ -319,6 +321,7 @@ export function createRoomReports(rt, deps) {
         returnAddress: lockedReturn,
         ...(effectiveOrigin ? { imOrigin: effectiveOrigin } : {}),
         ...(imOriginMixed ? { imOriginMixed: true } : {}),
+        ...(proactiveOrigin ? { proactiveOrigin: true } : {}),
         ...given,
       }
       const created = handle.createWork({
@@ -404,6 +407,10 @@ export function createRoomReports(rt, deps) {
         const toTaint = []
         for (const report of listActiveReports(roomId)) {
           if (report.id === excludeReportId) continue
+          if (report.proactiveOrigin === true) {
+            toTaint.push(report.id)
+            continue
+          }
           if (report.imOrigin === undefined) continue
           if (!sameImOrigin(report.imOrigin, incomingOrigin)) toTaint.push(report.id)
         }
@@ -418,7 +425,7 @@ export function createRoomReports(rt, deps) {
       }
     }
     const prior = roomOrigins.get(roomId)
-    if (prior !== undefined && prior.mixed !== true && prior.origin !== undefined && !sameImOrigin(prior.origin, incomingOrigin)) {
+    if (prior !== undefined && prior.mixed !== true && ((prior.origin !== undefined && !sameImOrigin(prior.origin, incomingOrigin)) || (prior.proactive === true && excludeReportId === undefined))) {
       tainted = true
     }
     if (tainted) {
@@ -452,10 +459,10 @@ export function createRoomReports(rt, deps) {
     return false
   }
 
-  const hasRoomPendingWork = (room, { includeAllInbox = false, ignoreRoomInbox = false, excludeSessionId } = {}) =>
+  const hasRoomPendingWork = (room, { includeAllInbox = false, ignoreRoomInbox = false, excludeSessionId, excludeInFlightLate = true } = {}) =>
     runningRound(room.id) !== undefined
     || isFinalizing(room.id)
-    || hasInFlightLate(room.id, excludeSessionId)
+    || hasInFlightLate(room.id, excludeInFlightLate ? excludeSessionId : undefined)
     || laterPostsOf(room.id).some(isBotPendingPost)
     || (!ignoreRoomInbox && (includeAllInbox
       ? (rt.roomInbox.get(room.id)?.length ?? 0) > 0
@@ -486,19 +493,24 @@ export function createRoomReports(rt, deps) {
 
   // Records a new opening post or user message entering `room`, returning whether an
   // incoming IM origin collided with unrelated active/queued work in the same room.
-  const applyIncomingOrigin = (room, incomingOrigin, { excludeReportId, wasWorking } = {}) => {
+  const applyIncomingOrigin = (room, incomingOrigin, { excludeReportId, wasWorking, proactiveOrigin = false } = {}) => {
     const working = wasWorking ?? (isRoomWorking(room) || (typeof isRoomIdle === 'function' && !isRoomIdle(room)))
     const origin = normalizeImOrigin(incomingOrigin)
     const otherReports = listActiveReports(room.id).filter(report => report.id !== excludeReportId)
     if (!working && otherReports.length === 0) {
-      roomOrigins.set(room.id, { origin, mixed: false })
+      roomOrigins.set(room.id, { origin, mixed: false, ...(proactiveOrigin ? { proactive: true } : {}) })
       return { tainted: false, version: bumpOriginVersion(room.id) }
     }
+    if (proactiveOrigin) {
+      roomOrigins.set(room.id, { origin: undefined, mixed: true })
+      taintRoomReportOrigins(room.id, undefined)
+      return { tainted: true, version: bumpOriginVersion(room.id) }
+    }
     const existingMixed = origin !== undefined && otherReports
-      .some(other => other.imOriginMixed === true || !sameImOrigin(other.imOrigin, origin))
+      .some(other => other.imOriginMixed === true || other.proactiveOrigin === true || !sameImOrigin(other.imOrigin, origin))
     const priorState = roomOrigins.get(room.id)
     const sameAsPrior = origin !== undefined && (priorState !== undefined
-      ? priorState.mixed !== true && sameImOrigin(priorState.origin, origin)
+      ? priorState.mixed !== true && priorState.proactive !== true && sameImOrigin(priorState.origin, origin)
       : sameImOrigin(rt.captureImOrigin?.(rt.sessionOfRoom(room)) ?? roomReportImOrigin(room.id), origin))
     const tainted = origin !== undefined && (existingMixed || !sameAsPrior)
     let becameMixed = false
@@ -507,9 +519,9 @@ export function createRoomReports(rt, deps) {
     } else if (
       origin === undefined
       && (priorState !== undefined
-        ? (priorState.mixed !== true && priorState.origin === undefined)
+        ? (priorState.mixed !== true && priorState.proactive !== true && priorState.origin === undefined)
         : rt.captureImOrigin?.(rt.sessionOfRoom(room)) === undefined)
-      && !otherReports.some(other => other.imOrigin !== undefined || other.imOriginMixed === true)
+      && !otherReports.some(other => other.imOrigin !== undefined || other.imOriginMixed === true || other.proactiveOrigin === true)
     ) {
       roomOrigins.set(room.id, { origin: undefined, mixed: false })
     } else {
@@ -540,7 +552,11 @@ export function createRoomReports(rt, deps) {
       })
     }
     return {
-      priorRoom: priorRoom === undefined ? undefined : { origin: priorRoom.origin ? { ...priorRoom.origin } : undefined, mixed: priorRoom.mixed },
+      priorRoom: priorRoom === undefined ? undefined : {
+        origin: priorRoom.origin ? { ...priorRoom.origin } : undefined,
+        mixed: priorRoom.mixed,
+        ...(priorRoom.proactive === true ? { proactive: true } : {}),
+      },
       reportOrigins,
     }
   }
@@ -578,6 +594,7 @@ export function createRoomReports(rt, deps) {
       fromPart: postExtra.fromPart,
       imOrigin,
       imOriginMixed: tainted,
+      proactiveOrigin: postExtra.proactiveOrigin === true,
       // Whether the turn it is asked for in was started by a Bot itself (`givenBy`).
       given: postExtra.fromTaskId === undefined
         ? rt.givenBy?.(postExtra.fromRoomId === undefined ? rt.chatOf(sender.id) : rt.roomOf(postExtra.fromRoomId)?.sessions?.[sender.id])
@@ -604,6 +621,7 @@ export function createRoomReports(rt, deps) {
         fromTaskId: post.fromTaskId,
         fromRoomId: post.fromRoomId,
         fromPart: post.fromPart,
+        proactiveOrigin: post.proactiveOrigin === true,
       })
     }
   }
