@@ -5357,12 +5357,13 @@ test('CONNECT bounds slow-client drain wait after clean upstream EOF so stalled 
     assert.ok(bodyBytes < payloadSize, `drain timeout must cut off stalled client before flushing all ${String(payloadSize)} bytes, got ${String(bodyBytes)}`)
     stalledClient.destroy()
 
-    // 2. Small clean upstream EOF (`writableFinished === true`) defers destroy via setImmediate and finishes cleanly.
+    // 2. Small clean upstream EOF (`writableFinished === true`) waits for client FIN and closes cleanly.
     const smallClient = net.connect({ host: '127.0.0.1', port: bridge.guestPort, allowHalfOpen: true })
     const smallHeader = Promise.withResolvers()
     const smallClosed = Promise.withResolvers()
     let smallBuf = ''
-    smallClient.on('error', () => smallClosed.resolve())
+    let smallErr = null
+    smallClient.on('error', (err) => { smallErr = err; smallClosed.resolve() })
     smallClient.on('close', () => smallClosed.resolve())
     smallClient.on('data', (chunk) => {
       smallBuf += chunk.toString('latin1')
@@ -5380,8 +5381,62 @@ test('CONNECT bounds slow-client drain wait after clean upstream EOF so stalled 
       smallClosed.promise,
       new Promise((_, reject) => setTimeout(() => reject(new Error('small clean EOF client did not close cleanly')), 2000)),
     ])
+    assert.equal(smallErr, null, 'small clean EOF must not trigger TCP RST on clientSocket')
     assert.equal(smallBuf, 'HTTP/1.1 200 Connection Established\r\n\r\nSMALL-EOF')
     smallClient.destroy()
+
+    // 3. Upstream closes while clientSocket is `writableEnded && !writableFinished`, then client
+    //    resumes to read the response and sends trailing TLS close_notify + FIN after `'finish'`:
+    //    bridge must wait for client FIN (bounded by drain timeout) instead of sending TCP RST.
+    const delayedPayload = Buffer.alloc(2 * 1024 * 1024, 0x6b)
+    const finClient = net.connect({ host: '127.0.0.1', port: bridge.guestPort, allowHalfOpen: true })
+    const finHeader = Promise.withResolvers()
+    const finEnded = Promise.withResolvers()
+    const finClosed = Promise.withResolvers()
+    let finHeaderDone = false
+    let finHeaderBuf = Buffer.alloc(0)
+    let finBytes = 0
+    let finErr = null
+    finClient.on('error', (err) => { finErr = err; finEnded.resolve(); finClosed.resolve() })
+    finClient.once('end', () => finEnded.resolve())
+    finClient.once('close', () => finClosed.resolve())
+    finClient.on('data', (chunk) => {
+      if (!finHeaderDone) {
+        finHeaderBuf = Buffer.concat([finHeaderBuf, chunk])
+        const sep = finHeaderBuf.indexOf('\r\n\r\n')
+        if (sep < 0) return
+        finHeaderDone = true
+        finBytes += finHeaderBuf.length - (sep + 4)
+        finClient.pause()
+        finHeader.resolve()
+      } else {
+        finBytes += chunk.length
+      }
+    })
+    finClient.write(
+      'CONNECT 127.0.0.1:443 HTTP/1.1\r\n'
+      + 'Host: 127.0.0.1:443\r\n'
+      + `Proxy-Authorization: ${auth}\r\n\r\n`,
+    )
+    await finHeader.promise
+    currentUpstream.end(delayedPayload)
+    setImmediate(() => currentUpstream.resume())
+    // Let upstream close while finClient is still paused (`writableEnded && !writableFinished`),
+    // then resume well inside the 150ms drain window so client finishes reading and sends close_notify + FIN.
+    await new Promise(resolve => setTimeout(resolve, 25))
+    finClient.resume()
+    await Promise.race([
+      finEnded.promise,
+      new Promise((_, reject) => setTimeout(() => reject(new Error('delayed-fin client did not receive full response + FIN')), 2000)),
+    ])
+    finClient.end('TLS-CLOSE-NOTIFY-AFTER-FINISH')
+    await Promise.race([
+      finClosed.promise,
+      new Promise((_, reject) => setTimeout(() => reject(new Error('delayed-fin client did not close cleanly after FIN')), 2000)),
+    ])
+    assert.equal(finErr, null, 'client sending close_notify + FIN after finish must not receive TCP RST')
+    assert.equal(finBytes, delayedPayload.length)
+    finClient.destroy()
   } finally {
     await bridge.close()
   }

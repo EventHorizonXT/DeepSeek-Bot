@@ -1329,6 +1329,9 @@ export class BotViews {
           if (procGen !== entry.previewProcessGen || this.#views.get(entry.tabId) !== entry || (!entry.debuggerAttached && contents.debugger.isAttached?.() !== true)) return
           entry.previewEmulating = true
           entry.previewAppearance = mode
+          if (internal && gen === entry.previewEmulationGen && prevAppearance !== mode) {
+            this.#publishTransient(entry)
+          }
         } catch {
           if (procGen !== entry.previewProcessGen || this.#views.get(entry.tabId) !== entry) return
           const stillAttached = entry.debuggerAttached || contents.debugger.isAttached?.() === true

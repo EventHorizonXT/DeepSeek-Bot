@@ -2323,9 +2323,14 @@ export function createSession({ context, browser, page, botId, userDataDir, cook
             if (!existing || existing.observed) {
               let bindTarget = target && !target.isClosed?.() ? target : null
               if (bindTarget) {
+                let currentUrl = ''
                 let currentOrigin = ''
-                try { currentOrigin = new URL(bindTarget.url()).origin } catch {}
-                if (currentOrigin !== action.origin && currentOrigin !== 'null') {
+                try {
+                  currentUrl = String(bindTarget.url() || '')
+                  currentOrigin = new URL(currentUrl).origin
+                } catch {}
+                const isErrorOrBlank = currentUrl === 'about:blank' || currentUrl.startsWith('chrome-error://')
+                if (currentOrigin !== action.origin && !isErrorOrBlank) {
                   bindTarget = null
                 }
               }

@@ -890,6 +890,7 @@ test('runScript retroactive markWriteUnknown does not bind an unrelated post-nav
     },
   })
   let nextGotoUrl = null
+  let nextLinkUrl = 'https://other.test/external'
   page.goto = async (url) => {
     page.setUrl(nextGotoUrl ?? url)
     return { serverAddr: async () => ({ ipAddress: '93.184.216.34', port: 443 }) }
@@ -906,7 +907,7 @@ test('runScript retroactive markWriteUnknown does not bind an unrelated post-nav
       if (String(selector).includes('e1')) {
         writeClicks += 1
       } else if (String(selector).includes('e2')) {
-        page.setUrl('https://other.test/external')
+        page.setUrl(nextLinkUrl)
       }
     }
     return loc
@@ -985,6 +986,29 @@ test('runScript retroactive markWriteUnknown does not bind an unrelated post-nav
     gateScope.run(async () => {}, () => session.click('e1')),
     /unknown result|browser_snapshot/i,
     'snapshotting an unrelated chrome-error page after goto() must NOT unlock origin A',
+  )
+  await session.snapshotText()
+
+  // Case 4: Write on origin A, then non-goto navigation lands on a `data:` null-origin document and throws ->
+  // snapshotting the `data:` page MUST NOT unlock origin A (`finally` must not bind non-blank/non-error null origins).
+  nextLinkUrl = 'data:text/html,ok'
+  await assert.rejects(
+    gateScope.run(async () => {}, () => session.runScript(`
+      await snapshot()
+      await click("e1")
+      await click("e2")
+      throw new Error("boom on data url")
+    `, { sessionId: 'main-1' })),
+    /boom on data url/,
+  )
+  nextLinkUrl = 'https://other.test/external'
+  assert.equal(page.url(), 'data:text/html,ok')
+  await session.snapshotText()
+  page.setUrl('https://shop.test/checkout')
+  await assert.rejects(
+    gateScope.run(async () => {}, () => session.click('e1')),
+    /unknown result|browser_snapshot/i,
+    'snapshotting an unrelated data: null-origin document must NOT unlock origin A',
   )
 
   await session.close()

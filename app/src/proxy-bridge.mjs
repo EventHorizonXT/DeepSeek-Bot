@@ -2374,6 +2374,13 @@ export async function createProxyBridge({
             if (!clientSocket.destroyed) clientSocket.destroy()
           }
         }
+        const waitForClientFinOrDestroy = (finishAndDestroy) => {
+          if (clientSocket.destroyed || clientSocket.readableEnded) {
+            finishAndDestroy()
+          } else {
+            clientSocket.once('end', finishAndDestroy)
+          }
+        }
         if (clientSocket.writableFinished) {
           // Wait for the client's FIN (or bounded drain timeout) so residual RX bytes
           // (e.g. TLS close_notify) drain across poll turns instead of triggering TCP RST.
@@ -2385,11 +2392,11 @@ export async function createProxyBridge({
           }
         } else if (clientSocket.writableEnded) {
           const finishAndDestroy = armBoundedDestroy()
-          clientSocket.once('finish', finishAndDestroy)
+          clientSocket.once('finish', () => waitForClientFinOrDestroy(finishAndDestroy))
         } else if (clientSocket.writable) {
           const finishAndDestroy = armBoundedDestroy()
           try {
-            clientSocket.end(finishAndDestroy)
+            clientSocket.end(() => waitForClientFinOrDestroy(finishAndDestroy))
           } catch {
             finishAndDestroy()
           }
