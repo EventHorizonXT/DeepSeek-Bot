@@ -204,8 +204,8 @@ export function workerJournal(db, transaction) {
         // contain a context-only prefix followed by the actual pending edits.
         const offset = w.runCount === 1 ? w.original?.input?.length ?? 0 : w.restoreBrief ? 1 : 0
         const unsent = w.input?.slice(offset)
-        if (unsent?.length) {
-          w.unapplied = [...w.unapplied ?? [], ...unsent]
+        if (unsent?.length) w.unapplied = [...w.unapplied ?? [], ...unsent]
+        if (unsent?.length || w.edits?.length) {
           report = { ...report, gap: 'Follow-up not dispatched. Inspect the Worker history before retrying.' }
         }
         if (w.runCount === 1) w.restoreBrief = true

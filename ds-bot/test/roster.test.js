@@ -822,6 +822,9 @@ test('worker-send requires a current revision even when an older client omits it
   const { worker } = journal.accept({ botId: 'w1', title: 'Check', model: 'test/model' }, 'stale-client')
   const target = { botId: worker.botId, workerId: worker.id }
   await rt.stopWorker(worker.botId, worker.id)
+  const invalid = await call('worker-send', { ...target, revision: journal.get(worker.id).revision, message: {} })
+  assert.equal(invalid.ok, false)
+  assert.match(JSON.stringify(invalid.error), /Enter a Worker instruction/)
   for (const revision of [undefined, null, '2', worker.revision]) {
     const res = await call('worker-send', { ...target, revision, message: 'Old answer' })
     assert.equal(res.ok, false)

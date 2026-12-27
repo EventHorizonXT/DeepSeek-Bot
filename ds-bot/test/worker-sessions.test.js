@@ -486,7 +486,7 @@ test('late results skip hidden exchanges, including ones hidden only after settl
   }
 })
 
-test('a receipt on a clean part is pinned to the first visible turn even after hidden turns and restart', async () => {
+for (const restart of [false, true]) test(`a receipt on a clean part is pinned to the first visible turn after hidden turns (restart=${restart})`, async () => {
   const db = openCoordinationDb({ path: ':memory:' })
   const ctx = new Context()
   try {
@@ -504,7 +504,7 @@ test('a receipt on a clean part is pinned to the first visible turn even after h
       end(turn)
       assert.equal(anchor(), null, 'stay at the tail during a hidden exchange')
       assert.equal(db.workers.get(worker.id).resultTurn, turn, 'keep tracking the provisional anchor without a restart')
-      if (turn === 2) await rt.recoverWorkers()
+      if (restart && turn === 2) await rt.recoverWorkers()
     }
     start(4)
     end(4)
@@ -1366,6 +1366,38 @@ for (const roomId of ['room', undefined]) test(`live retirement retains ownershi
   assert.deepEqual(db.workers.list(), [])
 })
 
+test('overlapping retirements block new dispatch until both archives finish', async t => {
+  const ctx = new Context()
+  const db = openCoordinationDb({ path: ':memory:' })
+  t.after(async () => { await ctx.fiber.dispose(); db.close() })
+  const rt = runtime(ctx, db)
+  const { worker } = db.workers.accept({ ...brief, sessionId: 'old' }, 'old')
+  db.workers.settle(worker, done, () => {})
+  const hold = Promise.withResolvers()
+  const entered = Promise.withResolvers()
+  let attempts = 0
+  ctx.workspaceRegistry = {
+    async archiveSession() {
+      if (++attempts === 1) {
+        entered.resolve()
+        await hold.promise
+      }
+    },
+  }
+  const first = rt.retireWorkers(bot.id)
+  await entered.promise
+  try {
+    await rt.retireWorkers(bot.id)
+    const start = rt.teamTools.find(tool => tool.name === 'worker_start')
+    const exec = { agent: { id: 'dm', session: { snapshotEvents: () => [] } }, callId: 'late' }
+    await assert.rejects(start.execute({ title: 'Late', goal: 'Do not start' }, exec), /being removed/)
+    assert.deepEqual(db.workers.list(), [])
+  } finally {
+    hold.resolve()
+    await first
+  }
+})
+
 test('group retirement accounts for late session binding and retains the room of earlier CLI parts', async () => {
   const db = openCoordinationDb({ path: ':memory:' })
   const ctx = new Context()
@@ -1530,6 +1562,20 @@ for (const status of ['stopped', 'needs_verification']) test(`a fresh session ge
     assert.deepEqual(message.content.slice(1), [attachment])
   } finally {
     await ctx.fiber.dispose()
+    db.close()
+  }
+})
+
+test('a follow-up added during the first launch is reported as unsent if setup fails', () => {
+  const db = openCoordinationDb({ path: ':memory:' })
+  try {
+    const { worker } = db.workers.accept(brief, 'first')
+    const starting = db.workers.change(worker, ['queued'], { status: 'starting' })
+    db.workers.amend(starting, 'add details', 'correction')
+    const failed = db.workers.settle(starting, { status: 'failed', summary: 'Model offline' }, () => {})
+    assert.deepEqual(failed.unapplied, ['add details'])
+    assert.match(failed.report.gap, /not dispatched/)
+  } finally {
     db.close()
   }
 })

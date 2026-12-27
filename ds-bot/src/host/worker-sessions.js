@@ -45,7 +45,7 @@ export function install(rt) {
   const { ctx, workerOwners: owners } = rt
   const awaitingFirstTurn = new Map()
   const launching = new Map()
-  const retiring = new Set()
+  const retiring = new Map()
   const retiringScope = (botId, roomId) => JSON.stringify([botId, roomId])
   const retiringOwner = (botId, roomId) => rt.deletingBots?.has(botId) || (roomId && rt.deletingRooms?.has(roomId))
     || retiring.has(retiringScope(botId)) || (roomId && retiring.has(retiringScope(botId, roomId)))
@@ -384,20 +384,23 @@ export function install(rt) {
     } else if (event.type === 'turn/end' || (event.type === 'user/message' && wakesTurn(event.data))) {
       pendingPeerTurns.delete(session.id)
     }
-    // turn/start precedes the trigger and even a silent turn/end can hide
-    // the tentative pin. Only move it if there is still no visible anchor.
+    // A silent turn can be hidden at turn/end. Keep its tentative pin in
+    // the set until a later start confirms the preceding anchor is visible.
     if (event.type === 'turn/start' && awaitingFirstTurn.has(session.id) && Number.isInteger(event.data?.turn)
       && !rt.state?.exchangeTurns?.[session.id]?.includes(event.data.turn)
       && !disposed && rt.readOnly() === undefined) {
       const ids = awaitingFirstTurn.get(session.id)
-      awaitingFirstTurn.delete(session.id)
       for (const id of ids) {
         const row = journal()?.get(id)
         if (row?.resultSessionId !== session.id || rt.chatOf(row.botId) !== session.id
-          || visibleTurn(session.id, row.resultTurn) !== null) continue
+          || visibleTurn(session.id, row.resultTurn) !== null) {
+          ids.delete(id)
+          continue
+        }
         const updated = journal().change(row, [row.status], { resultTurn: event.data.turn })
         if (updated) changed(updated)
       }
+      if (!ids.size) awaitingFirstTurn.delete(session.id)
     }
     const w = workerOf(session.id)
     if (!w) return
@@ -631,7 +634,7 @@ export function install(rt) {
     const all = (ledger?.list(botId) ?? []).filter(w => !roomId || w.roomId === roomId)
     if (!all.length) return []
     const scope = retiringScope(botId, roomId)
-    retiring.add(scope)
+    retiring.set(scope, (retiring.get(scope) ?? 0) + 1)
     const retired = []
     try {
       for (const { id } of all) {
@@ -653,8 +656,12 @@ export function install(rt) {
       await archiveRetired(ledger, retired)
       return retired.flatMap(w => [w.sessionId, ...(w.previousSessions ?? [])]).filter(Boolean)
     } finally {
-      retiring.delete(scope)
-      schedule()
+      const remaining = retiring.get(scope) - 1
+      if (remaining) retiring.set(scope, remaining)
+      else {
+        retiring.delete(scope)
+        schedule()
+      }
     }
   }
   async function stopRoomWorkers(roomId) {
@@ -706,7 +713,7 @@ export function install(rt) {
     const work = access(botId, id, roomId)
     requireRouter(botId)
     if (!Number.isSafeInteger(expectedRevision)) throw new Error('Provide the Worker revision from its question or worker_list')
-    if (!message?.trim()) throw new Error('Enter a Worker instruction')
+    if (typeof message !== 'string' || !message.trim()) throw new Error('Enter a Worker instruction')
     const { worker, created } = journal().amend(work, message.trim(), key, imOrigin, expectedRevision)
     if (created) {
       changed(worker)
