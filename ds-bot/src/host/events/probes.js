@@ -1224,6 +1224,7 @@ export function createProbeRunner(rt, router, { leaseFence, onEvent, onPausedTra
               ? Math.min(TRACKED_PRS_CAP, Math.floor(rawCap))
               : DEFAULT_MAX_PR_STATE_OVERFLOW_CHECKS
             const resolvedViaClosedBatch = new Set()
+            const needsMergedByDetail = new Set()
             // When overflow exceeds the per-poll detail cap, run a single ETag-cached batch query
             // for recently updated closed PRs so closed/merged tracked PRs are detected in O(1).
             if (overflowOpen.length > overflowCap) {
@@ -1243,11 +1244,21 @@ export function createProbeRunner(rt, router, { leaseFence, onEvent, onPausedTra
                   for (const [numKey, prevPr] of overflowOpen) {
                     const closedItem = closedByNum.get(numKey)
                     if (!closedItem) continue
+                    const isMerged = closedItem.merged === true || Boolean(closedItem.merged_at)
+                    const fallbackAuthor = String(closedItem.user?.login ?? '').toLowerCase()
+                    // GitHub's list-pulls endpoint omits `merged_by`; when a merged PR's author
+                    // is in `ignoreActors` (e.g. self-authored PR merged by a collaborator under
+                    // default `ignoreSelf`), defer to the single-PR `/pulls/{num}` detail fetch
+                    // to resolve the real `merged_by` actor instead of silently suppressing it.
+                    if (isMerged && !closedItem.merged_by?.login && fallbackAuthor && ignoreActors.has(fallbackAuthor)) {
+                      needsMergedByDetail.add(numKey)
+                      continue
+                    }
                     const currPr = {
                       number: Number(closedItem.number ?? numKey),
                       title: String(closedItem.title ?? prevPr.title ?? ''),
                       state: String(closedItem.state ?? 'closed'),
-                      merged: closedItem.merged === true || Boolean(closedItem.merged_at),
+                      merged: isMerged,
                       draft: closedItem.draft === true,
                       headSha: String(closedItem.head?.sha ?? prevPr.headSha ?? ''),
                       url: String(closedItem.html_url ?? prevPr.url),
@@ -1268,11 +1279,17 @@ export function createProbeRunner(rt, router, { leaseFence, onEvent, onPausedTra
               }
             }
 
-            // Round-robin check remaining still-open overflow PRs oldest-checked-first,
-            // passing & retaining per-PR ETags and strictly capping per-poll requests.
+            // Round-robin check remaining still-open overflow PRs oldest-checked-first
+            // (prioritizing merged PRs needing `merged_by` resolution), passing & retaining
+            // per-PR ETags and strictly capping per-poll requests.
             const remainingOverflow = overflowOpen
               .filter(([numKey]) => !resolvedViaClosedBatch.has(numKey))
-              .sort(([, a], [, b]) => (Number(a?.overflowCheckedAt ?? a?.trackedAt ?? 0)) - (Number(b?.overflowCheckedAt ?? b?.trackedAt ?? 0)))
+              .sort(([kA, a], [kB, b]) => {
+                const prioA = needsMergedByDetail.has(kA) ? 0 : 1
+                const prioB = needsMergedByDetail.has(kB) ? 0 : 1
+                if (prioA !== prioB) return prioA - prioB
+                return (Number(a?.overflowCheckedAt ?? a?.trackedAt ?? 0)) - (Number(b?.overflowCheckedAt ?? b?.trackedAt ?? 0))
+              })
 
             let checkedCount = 0
             for (const [numKey, prevPr] of remainingOverflow) {

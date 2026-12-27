@@ -9883,3 +9883,272 @@ test('PR4697-R23-1: deleted circuit-broken Watch recovery honors authentic watch
     'folded event under legacy-fallback paused leader must NOT be marked coalesced_into delivered',
   )
 })
+
+// =============================================================================
+// PR #4697 R24-1 (P1 + P2-1 + P2-2):
+//   - P1: pauseWatch & preservePendingBeforeCircuitBreakTransition honor the
+//         settled-leader guard for entries reloaded into coalesceMap/deferredQueue
+//         (never DLQ already-settled non-circuit-break events like blocked_causal_loop).
+//   - P2-1: GitHub overflow closed-batch defers merged self-authored PRs lacking
+//           merged_by to single-PR /pulls/{num} so collaborator merges are not dropped.
+//   - P2-2: dispatchPlanEntryInner reconciles an already-persisted trailing circuit-break
+//           DLQ entry BEFORE re-evaluating liveWatch.only.
+// =============================================================================
+test('PR4697-R24-1: circuit-break honors settled leaders reloaded in coalesceMap, GitHub overflow resolves merged_by, and trailing DLQ precedes only filter', async (t) => {
+  const h = createHost(t, { eventsConfig: { allowLoopbackHttp: true, recoveryRetryMs: 60_000, maxGithubOverflowChecksPerPoll: 2 } })
+  await h.rt.load()
+  await h.rt.events.waitForRecovery()
+
+  const pendingPath = join(h.home, 'events', 'pending-deliveries.json')
+  const dlqPath = join(h.home, 'events', 'dead-letters.json')
+  const now = Date.now()
+
+  // --- P1: Coalescing entry reloaded into coalesceMap whose leader already settled as
+  // `blocked_causal_loop` (no target receipt) MUST NOT be written to DLQ on pauseWatch!
+  const wCoalesce = (await h.call('events-watch-save', {
+    watch: {
+      name: 'R24 coalesce settled leader watch',
+      kind: 'push',
+      mode: 'wake',
+      target: { kind: 'bot', botId: 'b1' },
+      config: { match: { sourceId: 'r24-c' }, fastPath: { coalesceMs: 60_000 } },
+    },
+  })).value.watch
+  const cEv1 = await h.rt.events.ledger.recordEvent({
+    source: { kind: 'api', id: 'r24-c', name: 'R24C' },
+    eventType: 'ping',
+    summary: 'folded under causal-blocked leader',
+    dedupeKey: 'r24-c-1',
+  }, { nowMs: now })
+  const cEv2 = await h.rt.events.ledger.recordEvent({
+    source: { kind: 'api', id: 'r24-c', name: 'R24C' },
+    eventType: 'ping',
+    summary: 'causal-blocked leader',
+    dedupeKey: 'r24-c-2',
+  }, { nowMs: now + 1 })
+  const dkC1 = h.rt.events.router.deliveryKeyOf(cEv1.id, wCoalesce.id, 'bot:b1')
+  const dkC2 = h.rt.events.router.deliveryKeyOf(cEv2.id, wCoalesce.id, 'bot:b1')
+  await h.rt.events.ledger.recordDecision({
+    eventId: cEv2.id,
+    deliveryKey: dkC2,
+    watchId: wCoalesce.id,
+    subId: wCoalesce.id,
+    outcome: 'blocked_causal_loop',
+    reason: 'causal loop blocked',
+    target: { kind: 'bot', botId: 'b1' },
+  }, { nowMs: now + 2 })
+
+  // --- P2-2: Trailing circuit-break event already in dead-letters.json before user added
+  // `only` filter and resumed watch -> recovery reconciles paused_rate_limit instead of
+  // recording filtered_only + watch.aside alongside the DLQ entry!
+  const wTrail = (await h.call('events-watch-save', {
+    watch: {
+      name: 'R24 trailing DLQ before only watch',
+      kind: 'push',
+      mode: 'wake',
+      only: 'urgent-keyword-only',
+      target: { kind: 'bot', botId: 'b1' },
+      config: { match: { sourceId: 'r24-t' }, fastPath: { coalesceMs: 0 } },
+    },
+  })).value.watch
+  const tEv = await h.rt.events.ledger.recordEvent({
+    source: { kind: 'api', id: 'r24-t', name: 'R24T' },
+    eventType: 'ping',
+    summary: 'routine trailing event already in DLQ',
+    dedupeKey: 'r24-t-1',
+  }, { nowMs: now + 3 })
+  const dkT = h.rt.events.router.deliveryKeyOf(tEv.id, wTrail.id, 'bot:b1')
+
+  writeFileSync(dlqPath, JSON.stringify([
+    {
+      id: 'dlq_r24_trailing',
+      deliveryKey: dkT,
+      eventId: tEv.id,
+      watchId: wTrail.id,
+      watchKind: 'push',
+      createdBy: 'user',
+      watchName: wTrail.name,
+      target: { kind: 'bot', botId: 'b1' },
+      mode: 'wake',
+      pauseReason: 'rate_limit',
+      reason: 'rate limit exceeded',
+      time: now + 3,
+    },
+  ], null, 2))
+  writeFileSync(pendingPath, JSON.stringify([
+    {
+      deliveryKey: dkC2,
+      kind: 'coalescing',
+      coalesceKey: `${wCoalesce.id}\u0000r24-c-ent`,
+      eventId: cEv2.id,
+      event: cEv2,
+      watchId: wCoalesce.id,
+      watchVersion: 1,
+      mode: 'wake',
+      target: { kind: 'bot', botId: 'b1' },
+      targetKey: 'bot:b1',
+      privateBotId: null,
+      coalescedCount: 2,
+      folded: [{ eventId: cEv1.id, deliveryKey: dkC1, eventPrivateBotId: null }],
+      dueAt: now + 60_000,
+      createdAt: now,
+      updatedAt: now,
+    },
+    {
+      deliveryKey: dkT,
+      kind: 'planned',
+      eventId: tEv.id,
+      event: tEv,
+      watchId: wTrail.id,
+      watchVersion: 1,
+      mode: 'wake',
+      target: { kind: 'bot', botId: 'b1' },
+      targetKey: 'bot:b1',
+      privateBotId: null,
+      coalescedCount: 1,
+      isPrimaryWatch: true,
+      pausedTrailing: true,
+      dueAt: now,
+      createdAt: now,
+      updatedAt: now,
+    },
+  ], null, 2))
+
+  // Reload pending -> puts dkC2 into coalesceMap!
+  const tok = h.rt.events.leaseFence.sync()
+  h.rt.events.router.reloadForLease(tok)
+  // Trigger circuit-break pause on wCoalesce BEFORE recovery runs
+  h.rt.events.router.pauseWatch(wCoalesce.id, 'rate_limit', { lastError: 'rate limit hit', nowMs: now + 10, token: tok })
+
+  // Neither cEv2 nor cEv1 may appear in dead-letters.json; pending entry remains for recovery!
+  const dlqsAfterPause = h.rt.events.router.listDeadLetters({ limit: 50 })
+  assert.equal(dlqsAfterPause.some(d => d.deliveryKey === dkC2 || d.deliveryKey === dkC1), false, 'reloaded coalesceMap settled leader and its folded item MUST NOT be dead-lettered on pauseWatch')
+  assert.ok(h.rt.events.router.listPendingDeliveries().some(p => p.deliveryKey === dkC2), 'settled leader pending row must remain for recovery')
+
+  // Now run recovery: seals cEv1 under blocked_causal_loop AND reconciles dkT as paused_rate_limit (NOT filtered_only!)
+  await h.rt.events.router.recoverPendingDeliveries({ nowMs: now + 500 })
+  assert.ok(
+    h.rt.events.ledger.readEvent(cEv1.id).decisions.some(d => d.deliveryKey === dkC1 && d.outcome === 'blocked_causal_loop'),
+    'recovery must seal folded cEv1 as blocked_causal_loop matching its settled leader dkC2',
+  )
+  assert.equal(
+    h.rt.events.ledger.readEvent(cEv2.id).decisions.some(d => d.outcome === 'paused_rate_limit'),
+    false,
+    'causal-blocked leader must never gain conflicting paused_rate_limit decision',
+  )
+  assert.ok(
+    h.rt.events.ledger.readEvent(tEv.id).decisions.some(d => d.deliveryKey === dkT && d.outcome === 'paused_rate_limit'),
+    'trailing event already in DLQ must reconcile to paused_rate_limit even after watch.only was added',
+  )
+  assert.equal(
+    h.rt.events.ledger.readEvent(tEv.id).decisions.some(d => d.deliveryKey === dkT && d.outcome === 'filtered_only'),
+    false,
+    'trailing event already in DLQ must NOT be recorded as filtered_only',
+  )
+  assert.equal(
+    Boolean(h.rt.events.router.getWatch(wTrail.id)?.aside?.items?.some(it => it.title?.includes('routine trailing event already in DLQ'))),
+    false,
+    'trailing event already in DLQ must NOT be added to watch.aside',
+  )
+
+  // --- P2-1: GitHub overflow closed-batch defers merged self-authored PR lacking merged_by
+  // to single-PR /pulls/{num} so collaborator merge is emitted under default ignoreSelf: true.
+  let pollPhase = 1
+  const singlePrFetches = []
+  const ghServer = await startHttpServer(t, (req, res) => {
+    const u = new URL(req.url, 'http://127.0.0.1')
+    res.writeHead(200, { 'content-type': 'application/json' })
+    if (u.pathname === '/user') {
+      res.end(JSON.stringify({ login: 'owner-bot' }))
+      return
+    }
+    if (u.pathname === '/repos/acme/app/pulls') {
+      const state = u.searchParams.get('state')
+      if (state === 'open') {
+        if (pollPhase === 1) {
+          // Baseline: PRs 1..4 all open (PR 1 authored by owner-bot)
+          res.end(JSON.stringify([
+            { number: 4, title: 'PR 4', state: 'open', draft: false, html_url: 'https://github.com/acme/app/pull/4', user: { login: 'colleague' }, head: { sha: 's4' } },
+            { number: 3, title: 'PR 3', state: 'open', draft: false, html_url: 'https://github.com/acme/app/pull/3', user: { login: 'colleague' }, head: { sha: 's3' } },
+            { number: 2, title: 'PR 2', state: 'open', draft: false, html_url: 'https://github.com/acme/app/pull/2', user: { login: 'colleague' }, head: { sha: 's2' } },
+            { number: 1, title: 'Self PR merged by colleague', state: 'open', draft: false, html_url: 'https://github.com/acme/app/pull/1', user: { login: 'owner-bot' }, head: { sha: 's1' } },
+          ]))
+        } else {
+          // Poll 2: PRs 5..7 push PRs 1, 2, 3 off page 1 (overflowOpen.length = 3 > overflowCap = 2!)
+          res.end(JSON.stringify([
+            { number: 7, title: 'PR 7', state: 'open', draft: false, html_url: 'https://github.com/acme/app/pull/7', user: { login: 'colleague' }, head: { sha: 's7' } },
+            { number: 6, title: 'PR 6', state: 'open', draft: false, html_url: 'https://github.com/acme/app/pull/6', user: { login: 'colleague' }, head: { sha: 's6' } },
+            { number: 5, title: 'PR 5', state: 'open', draft: false, html_url: 'https://github.com/acme/app/pull/5', user: { login: 'colleague' }, head: { sha: 's5' } },
+            { number: 4, title: 'PR 4', state: 'open', draft: false, html_url: 'https://github.com/acme/app/pull/4', user: { login: 'colleague' }, head: { sha: 's4' } },
+          ]))
+        }
+        return
+      }
+      if (state === 'closed') {
+        // Real GitHub list-pulls response omits `merged_by`, leaving only `user.login: 'owner-bot'`
+        res.end(JSON.stringify([
+          { number: 1, title: 'Self PR merged by colleague', state: 'closed', merged_at: '2026-12-27T10:00:00Z', draft: false, html_url: 'https://github.com/acme/app/pull/1', user: { login: 'owner-bot' }, head: { sha: 's1' } },
+        ]))
+        return
+      }
+    }
+    const prMatch = /^\/repos\/acme\/app\/pulls\/(\d+)$/.exec(u.pathname)
+    if (prMatch) {
+      singlePrFetches.push(Number(prMatch[1]))
+      if (prMatch[1] === '1') {
+        res.end(JSON.stringify({
+          number: 1,
+          title: 'Self PR merged by colleague',
+          state: 'closed',
+          merged: true,
+          merged_at: '2026-12-27T10:00:00Z',
+          merged_by: { login: 'colleague' },
+          draft: false,
+          html_url: 'https://github.com/acme/app/pull/1',
+          user: { login: 'owner-bot' },
+          head: { sha: 's1' },
+        }))
+        return
+      }
+      res.end(JSON.stringify({
+        number: Number(prMatch[1]),
+        title: `PR ${prMatch[1]}`,
+        state: 'open',
+        draft: false,
+        html_url: `https://github.com/acme/app/pull/${prMatch[1]}`,
+        user: { login: 'colleague' },
+        head: { sha: `s${prMatch[1]}` },
+      }))
+      return
+    }
+    res.end(JSON.stringify([]))
+  })
+
+  const wGh = (await h.call('events-watch-save', {
+    watch: {
+      name: 'R24 GitHub overflow merged_by',
+      kind: 'github',
+      mode: 'wake',
+      target: { kind: 'bot', botId: 'b1' },
+      config: {
+        repo: 'acme/app',
+        apiBase: ghServer.baseUrl,
+        tokenSecret: '',
+        watch: ['pr_state'],
+        maxPrs: 4,
+        ignoreActors: ['owner-bot'],
+        fastPath: { coalesceMs: 0 },
+      },
+    },
+  })).value.watch
+  // Poll 1: baseline PRs 1..4
+  await h.rt.events.pollWatch(wGh.id, { nowMs: now + 1000 })
+  // Poll 2: PR 1 overflows & was merged by 'colleague' (list-pulls lacks merged_by)
+  pollPhase = 2
+  const poll2 = await h.rt.events.pollWatch(wGh.id, { nowMs: now + 2000 })
+  assert.ok(singlePrFetches.includes(1), 'self-authored merged PR lacking merged_by in closed batch must be deferred to single-PR /pulls/1 fetch')
+  assert.ok(poll2.emitted >= 1, `collaborator merge of self-authored overflow PR must NOT be dropped by ignoreSelf (got ${JSON.stringify(poll2)})`)
+  const mergedEvents = h.rt.events.ledger.listEvents({ watchId: wGh.id, limit: 20 }).filter(e => e.eventType === 'github.pr.state_changed' && String(e.dedupeKey ?? '').includes(':merged:'))
+  assert.equal(mergedEvents.length, 1, 'must emit github.pr.state_changed merged event for collaborator-merged self-authored overflow PR')
+  assert.equal(mergedEvents[0].source?.actor, 'colleague')
+})
