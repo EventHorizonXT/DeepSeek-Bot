@@ -9591,3 +9591,79 @@ test('PR4697-R21-1: RSS empty-title/itemId redaction, preservePending split keep
     're-upserted deferred item must eventually deliver cleanly on recovery',
   )
 })
+
+// =============================================================================
+// PR #4697 R22-1 (P2): rollbackEventsPreStep restores activeSessionCausal and
+// activeBotCausal without clobbering a newer turn's causal chain.
+// =============================================================================
+test('PR4697-R22-1: rollbackEventsPreStep restores activeSessionCausal/activeBotCausal on abort without clobbering newer turns', async (t) => {
+  const h = createHost(t, { eventsConfig: { allowLoopbackHttp: true, recoveryRetryMs: 60_000 } })
+  await h.rt.load()
+  await h.rt.events.waitForRecovery()
+
+  const wCtx = (await h.call('events-watch-save', {
+    watch: {
+      name: 'R22 context causal watch',
+      kind: 'push',
+      mode: 'context',
+      target: { kind: 'bot', botId: 'b1' },
+      config: { match: { sourceId: 'r22-ctx' }, fastPath: { coalesceMs: 0 } },
+    },
+  })).value.watch
+
+  await h.rt.events.acceptEvent({
+    source: { kind: 'api', id: 'r22-ctx', name: 'R22Ctx' },
+    eventType: 'ping',
+    summary: 'context event with causal chain',
+    dedupeKey: 'r22-ctx-1',
+  })
+  assert.equal(h.rt.events.router.listPendingContext().filter(i => i.watchId === wCtx.id).length, 1)
+
+  // Step 1: eventsPreStep hands off context item and populates activeSessionCausal + activeBotCausal
+  const dec1 = await h.rt.eventsPreStep(
+    { agent: { id: 'b1', session: { id: 'b1' } }, signal: { aborted: false } },
+    async () => ({ kind: 'proceed', messages: [{ role: 'user', content: [{ type: 'text', text: 'hello' }], source: { kind: 'user' } }] }),
+  )
+  const injected1 = dec1.messages.find(m => m?.source?.contextClaimId)
+  assert.ok(injected1, 'eventsPreStep must inject handed-off context message')
+  assert.ok(
+    h.rt.events.getActiveCausalChain({ sessionId: 'b1', botId: 'b1' }),
+    'eventsPreStep must populate active causal chain for handed-off context watch',
+  )
+
+  // Step 2: Abort after eventsPreStep -> rollbackEventsPreStep releases claim AND clears causal chain!
+  h.rt.rollbackEventsPreStep('b1', dec1)
+  assert.equal(
+    h.rt.events.getActiveCausalChain({ sessionId: 'b1', botId: 'b1' }),
+    null,
+    'rollbackEventsPreStep must clear activeSessionCausal and activeBotCausal recorded by aborted pre-step',
+  )
+  assert.equal(
+    h.rt.events.router.listPendingContext().filter(i => i.watchId === wCtx.id && !i.claimId).length,
+    1,
+    'rollbackEventsPreStep must release handed-off context claim back to unclaimed',
+  )
+
+  // Step 3: Newer pre-step overwrites causal chain -> late rollback of older decision must NOT clobber newer chain!
+  const decA = await h.rt.eventsPreStep(
+    { agent: { id: 'b1', session: { id: 'b1' } }, signal: { aborted: false } },
+    async () => ({ kind: 'proceed', messages: [{ role: 'user', content: [{ type: 'text', text: 'turn A' }], source: { kind: 'user', causalChain: { hopCount: 1, rootEventId: 'ev_A', watchIds: ['wA'] } } }] }),
+  )
+  const decB = await h.rt.eventsPreStep(
+    { agent: { id: 'b1', session: { id: 'b1' } }, signal: { aborted: false } },
+    async () => ({ kind: 'proceed', messages: [{ role: 'user', content: [{ type: 'text', text: 'turn B' }], source: { kind: 'user', causalChain: { hopCount: 1, rootEventId: 'ev_B', watchIds: ['wB'] } } }] }),
+  )
+  assert.equal(h.rt.events.getActiveCausalChain({ sessionId: 'b1', botId: 'b1' })?.rootEventId, 'ev_B')
+  h.rt.rollbackEventsPreStep('b1', decA)
+  assert.equal(
+    h.rt.events.getActiveCausalChain({ sessionId: 'b1', botId: 'b1' })?.rootEventId,
+    'ev_B',
+    'stale rollbackEventsPreStep must never clobber a newer turn causal chain',
+  )
+  // Rolling back decB restores decA's causal chain cleanly
+  h.rt.rollbackEventsPreStep('b1', decB)
+  assert.ok(
+    h.rt.events.getActiveCausalChain({ sessionId: 'b1', botId: 'b1' })?.watchIds?.includes('wA'),
+    'rolling back latest pre-step restores prior active causal chain',
+  )
+})

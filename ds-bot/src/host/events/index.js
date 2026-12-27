@@ -1358,6 +1358,8 @@ export function install(rt) {
     })
   }
 
+  const preStepCausalUndo = new WeakMap()
+
   rt.eventsPreStep = async ({ agent, signal }, next) => {
     const sid = agent?.id
     if (!signal?.aborted) {
@@ -1419,18 +1421,50 @@ export function install(rt) {
     const msgChains = decision.messages.map(m => m?.source?.causalChain).filter(Boolean)
     const priorChain = !hasSubstantiveIncoming && sid ? activeSessionCausal.get(sid)?.chain : null
     const baseChain = mergeCausalChains([priorChain, ...msgChains])
-    const applyActiveCausal = (chain) => {
+    const applyActiveCausal = (chain, targetDecision) => {
       if (!sid) return
+      const prevSessionEntry = activeSessionCausal.get(sid)
+      const prevBotEntry = botId ? activeBotCausal.get(botId) : undefined
+      let mutatedSession = false
+      let appliedSessionEntry = prevSessionEntry
+      let mutatedBot = false
+      let appliedBotEntry = prevBotEntry
       if (chain) {
-        activeSessionCausal.set(sid, { chain, botId: botId ?? null, roomId })
-        if (botId) activeBotCausal.set(botId, { sessionId: sid, roomId, chain })
+        appliedSessionEntry = { chain, botId: botId ?? null, roomId }
+        activeSessionCausal.set(sid, appliedSessionEntry)
+        mutatedSession = true
+        if (botId) {
+          appliedBotEntry = { sessionId: sid, roomId, chain }
+          activeBotCausal.set(botId, appliedBotEntry)
+          mutatedBot = true
+        }
       } else if (hasSubstantiveIncoming) {
-        activeSessionCausal.delete(sid)
-        if (botId && activeBotCausal.get(botId)?.sessionId === sid) activeBotCausal.delete(botId)
+        if (prevSessionEntry !== undefined) {
+          activeSessionCausal.delete(sid)
+          appliedSessionEntry = undefined
+          mutatedSession = true
+        }
+        if (botId && prevBotEntry?.sessionId === sid) {
+          activeBotCausal.delete(botId)
+          appliedBotEntry = undefined
+          mutatedBot = true
+        }
+      }
+      if ((mutatedSession || mutatedBot) && targetDecision && typeof targetDecision === 'object') {
+        preStepCausalUndo.set(targetDecision, {
+          sessionId: sid,
+          botId: botId ?? null,
+          mutatedSession,
+          appliedSessionEntry,
+          prevSessionEntry,
+          mutatedBot,
+          appliedBotEntry,
+          prevBotEntry,
+        })
       }
     }
     if (claim.items.length === 0) {
-      applyActiveCausal(baseChain)
+      applyActiveCausal(baseChain, decision)
       return decision
     }
     const confirmedIds = new Set()
@@ -1440,11 +1474,10 @@ export function install(rt) {
       : []
     if (confirmedItems.length === 0) {
       releaseStaged()
-      applyActiveCausal(baseChain)
+      applyActiveCausal(baseChain, decision)
       return decision
     }
     const stagedChains = confirmedItems.map(item => item?.sourceMeta?.causalChain).filter(Boolean)
-    applyActiveCausal(mergeCausalChains([baseChain, ...stagedChains]))
     const injected = confirmedItems.map(item => createUserMessage({
       content: [
         { type: 'text', text: item.text },
@@ -1457,17 +1490,35 @@ export function install(rt) {
         contextClaimId: item.claimId ?? claim.claimId,
       },
     }))
-    return {
+    const handedOffDecision = {
       ...decision,
       messages: [...decision.messages, ...injected],
     }
+    applyActiveCausal(mergeCausalChains([baseChain, ...stagedChains]), handedOffDecision)
+    return handedOffDecision
   }
 
   // Invoked by time-context.js if an abort or error occurs AFTER rt.eventsPreStep
-  // already marked context items as `handed_off`, so claims roll back immediately
-  // instead of waiting for a host restart reconciliation pass.
+  // already marked context items as `handed_off` or recorded pre-step causal entries,
+  // so both claims and activeSessionCausal/activeBotCausal roll back immediately
+  // instead of leaking into subsequent internal signals or waiting for host restart.
   rt.rollbackEventsPreStep = (sessionId, decision) => {
-    if (!sessionId || !Array.isArray(decision?.messages)) return
+    if (!sessionId) return
+    if (decision && typeof decision === 'object') {
+      const undo = preStepCausalUndo.get(decision)
+      if (undo && undo.sessionId === sessionId) {
+        preStepCausalUndo.delete(decision)
+        if (undo.mutatedSession && activeSessionCausal.get(sessionId) === undo.appliedSessionEntry) {
+          if (undo.prevSessionEntry !== undefined) activeSessionCausal.set(sessionId, undo.prevSessionEntry)
+          else activeSessionCausal.delete(sessionId)
+        }
+        if (undo.mutatedBot && undo.botId && activeBotCausal.get(undo.botId) === undo.appliedBotEntry) {
+          if (undo.prevBotEntry !== undefined) activeBotCausal.set(undo.botId, undo.prevBotEntry)
+          else activeBotCausal.delete(undo.botId)
+        }
+      }
+    }
+    if (!Array.isArray(decision?.messages)) return
     for (const msg of decision.messages) {
       const src = msg?.source
       if (src && typeof src === 'object' && src.contextClaimId && src.contextId) {
