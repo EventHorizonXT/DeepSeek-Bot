@@ -1004,7 +1004,7 @@ button.bt-set-row:hover .bt-collapse-chevron{color:var(--bt-ink-2)}
 .bt-la-refresh svg{width:16px;height:16px}
 .bt-la-refresh[data-spinning] svg{animation:bt-la-spin .8s linear infinite}
 .bt-la-glance.bt-la-glance{width:160px;justify-content:flex-end}
-.bt-la-glance>.bt-la-q-name{min-width:0;color:var(--bt-ink-3)}
+.bt-la-glance>.bt-la-q-name{flex:0 1 auto;min-width:0;color:var(--bt-ink-3)}
 .bt-la-glance>.bt-la-q-track{flex:0 0 56px}
 .bt-la-glance>.bt-la-q-skel{width:56px;margin-right:42px}
 .bt-la-confirm{display:flex;flex-direction:column;gap:4px;padding:8px 16px 4px;font-size:13px;line-height:20px;color:var(--bt-ink-2)}

@@ -1030,6 +1030,9 @@ test('a custom agent shows its whole command on click, and a failed delete keeps
   assert.ok(find(draw(), node => node.props?.['data-confirm'] !== undefined))
   readOnly = true
   assert.equal(find(draw(), node => node.props?.['data-confirm'] !== undefined), undefined, 'read-only closes the question')
+  draw()
+  readOnly = false
+  assert.equal(find(draw(), node => node.props?.['data-confirm'] !== undefined), undefined, 'and it stays closed')
 
   const hover = () => find(draw(), node => String(node.props?.className).includes('bt-la-hover-detail'))
   hover().props.onClick({ target: { closest: () => null } })

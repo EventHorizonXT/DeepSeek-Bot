@@ -193,6 +193,8 @@ export function LocalAgentsPage({ run, readOnly = false }) {
     return task
   }
   useEffect(() => { void load('local-agents') }, [])
+  // A question left open does not come back when the page can be edited again.
+  useEffect(() => { if (readOnly) setAsk(null) }, [readOnly])
 
   const groups = useMemo(() => (view && view.available !== false ? accountGroups(view, accounts) : []), [view, accounts])
   // Prefetch quotas for every signed-in quota-capable account as soon as Models → Local agents
@@ -331,7 +333,7 @@ export function LocalAgentsPage({ run, readOnly = false }) {
         : null,
       groups.map(group => h('div', { key: group.agent.route, className: 'bt-la-group' },
         group.accounts.map((account, index) => renderAccountRow(group, account, index > 0 && group.accounts[0].isGlobal === true)),
-        editing === `add:${group.agent.route}` && !readOnly
+        editing === `add:${group.agent.route}` && group.canAdd && !readOnly
           ? h(ProfileForm, {
             key: 'add',
             baseRoute: group.agent.route,
@@ -358,7 +360,7 @@ export function LocalAgentsPage({ run, readOnly = false }) {
           h(AddRow, { label: t('Add agent'), tour: 'la-add', disabled: readOnly, onClick: () => edit('new') }),
           h('button', {
             type: 'button', className: 'bt-icon-btn bt-la-refresh', 'aria-label': t('Refresh'), title: t('Refresh'),
-            disabled: readOnly, 'data-spinning': refreshing ? 'true' : undefined, onClick: refresh,
+            disabled: readOnly || refreshing, 'data-spinning': refreshing ? 'true' : undefined, onClick: refresh,
           }, h(ResetIcon)))),
     ask === null || readOnly ? null : h(ConfirmDialog, { ask, close: () => setAsk(null) }))
 }

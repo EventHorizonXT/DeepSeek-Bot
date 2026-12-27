@@ -617,10 +617,8 @@ var init_zh = __esm({
       "Still needed: {fields}": "还差：{fields}",
       "At least one model": "至少一个模型",
       "This DSH cannot register local agent routes.": "这个 DSH 不能注册本地 Agent 路由。",
-      "Detected agents": "已检测到的 Agent",
       Refresh: "刷新",
       "No agent CLIs found": "没有找到 Agent CLI",
-      "Custom agents": "自定义 Agent",
       "ACP-compatible agents, added by command.": "按命令添加的 ACP 兼容 Agent。",
       "Add agent": "添加 Agent",
       Profiles: "账号配置",
@@ -5109,10 +5107,8 @@ var init_ja = __esm({
       "Still needed: {fields}": "まだ必要: {fields}",
       "At least one model": "モデルを1つ以上",
       "This DSH cannot register local agent routes.": "この DSH ではローカルエージェントのルートを登録できません。",
-      "Detected agents": "検出されたエージェント",
       "Refresh": "更新",
       "No agent CLIs found": "エージェント CLI が見つかりません",
-      "Custom agents": "カスタムエージェント",
       "ACP-compatible agents, added by command.": "コマンドで追加された ACP 互換エージェント。",
       "Add agent": "エージェントを追加",
       "Profiles": "プロファイル",
@@ -9880,10 +9876,8 @@ var init_ko = __esm({
       "Still needed: {fields}": "아직 필요: {fields}",
       "At least one model": "모델 하나 이상",
       "This DSH cannot register local agent routes.": "이 DSH에서는 로컬 Agent 경로를 등록할 수 없습니다.",
-      "Detected agents": "감지된 Agent",
       Refresh: "새로고침",
       "No agent CLIs found": "Agent CLI를 찾을 수 없음",
-      "Custom agents": "사용자 지정 Agent",
       "ACP-compatible agents, added by command.": "명령어로 추가한 ACP 호환 Agent입니다.",
       "Add agent": "Agent 추가",
       Profiles: "프로필",
@@ -14691,10 +14685,8 @@ var init_es = __esm({
       "Still needed: {fields}": "Falta: {fields}",
       "At least one model": "Al menos un modelo",
       "This DSH cannot register local agent routes.": "Este DSH no puede registrar rutas de agentes locales.",
-      "Detected agents": "Agentes detectados",
       Refresh: "Actualizar",
       "No agent CLIs found": "No se encontraron CLIs de agentes",
-      "Custom agents": "Agentes personalizados",
       "ACP-compatible agents, added by command.": "Agentes compatibles con ACP, añadidos por comando.",
       "Add agent": "Añadir agente",
       Profiles: "Perfiles",
@@ -19497,10 +19489,8 @@ var init_fr = __esm({
       "Still needed: {fields}": "Encore nécessaire : {fields}",
       "At least one model": "Au moins un modèle",
       "This DSH cannot register local agent routes.": "Ce DSH ne peut pas enregistrer de routes d’agent local.",
-      "Detected agents": "Agents détectés",
       "Refresh": "Actualiser",
       "No agent CLIs found": "Aucun CLI d’agent trouvé",
-      "Custom agents": "Agents personnalisés",
       "ACP-compatible agents, added by command.": "Agents compatibles ACP, ajoutés par commande.",
       "Add agent": "Ajouter un agent",
       "Profiles": "Profils",
@@ -24268,10 +24258,8 @@ var init_de = __esm({
       "Still needed: {fields}": "Noch nötig: {fields}",
       "At least one model": "Mindestens ein Modell",
       "This DSH cannot register local agent routes.": "Dieses DSH kann keine Routen für lokale Agenten registrieren.",
-      "Detected agents": "Erkannte Agenten",
       Refresh: "Aktualisieren",
       "No agent CLIs found": "Keine Agent-CLIs gefunden",
-      "Custom agents": "Benutzerdefinierte Agenten",
       "ACP-compatible agents, added by command.": "ACP-kompatible Agenten, per Befehl hinzugefügt.",
       "Add agent": "Agent hinzufügen",
       Profiles: "Profile",
@@ -46548,7 +46536,7 @@ button.bt-set-row:hover .bt-collapse-chevron{color:var(--bt-ink-2)}
 .bt-la-refresh svg{width:16px;height:16px}
 .bt-la-refresh[data-spinning] svg{animation:bt-la-spin .8s linear infinite}
 .bt-la-glance.bt-la-glance{width:160px;justify-content:flex-end}
-.bt-la-glance>.bt-la-q-name{min-width:0;color:var(--bt-ink-3)}
+.bt-la-glance>.bt-la-q-name{flex:0 1 auto;min-width:0;color:var(--bt-ink-3)}
 .bt-la-glance>.bt-la-q-track{flex:0 0 56px}
 .bt-la-glance>.bt-la-q-skel{width:56px;margin-right:42px}
 .bt-la-confirm{display:flex;flex-direction:column;gap:4px;padding:8px 16px 4px;font-size:13px;line-height:20px;color:var(--bt-ink-2)}
@@ -90202,8 +90190,8 @@ var SECTION_TOURS = {
     { target: "bm-bar", title: "Choose a model", cue: 'Click "Select all" or pick a model here to apply it in one click.' }
   ],
   "local-agents": [
-    { target: "la-detected", title: "Detected agents", cue: 'Click "Refresh" to scan local CLIs, or "Sign in" to log in through the official page.' },
-    { target: "la-add", title: "Custom agents", cue: 'Click "+ Add agent" to register an ACP-compatible command.' }
+    { target: "la-detected", title: "Local agents", cue: 'Click "Refresh" to scan local CLIs, or "Sign in" to log in through the official page.' },
+    { target: "la-add", title: "Add agent", cue: 'Click "+ Add agent" to register an ACP-compatible command.' }
   ],
   "deepseek-services": [
     { target: "svc-key", title: "DeepSeek API", cue: 'Confirm the API key is ready, or click "Manage models" to set it up.' },
@@ -98734,6 +98722,9 @@ function LocalAgentsPage({ run: run2, readOnly = false }) {
   (0, import_react95.useEffect)(() => {
     void load("local-agents");
   }, []);
+  (0, import_react95.useEffect)(() => {
+    if (readOnly) setAsk(null);
+  }, [readOnly]);
   const groups = (0, import_react95.useMemo)(() => view && view.available !== false ? accountGroups(view, accounts) : [], [view, accounts]);
   const { quotaRoutes, initialQuotas } = (0, import_react95.useMemo)(() => {
     const routes = [];
@@ -98888,7 +98879,7 @@ function LocalAgentsPage({ run: run2, readOnly = false }) {
         "div",
         { key: group.agent.route, className: "bt-la-group" },
         group.accounts.map((account, index) => renderAccountRow(group, account, index > 0 && group.accounts[0].isGlobal === true)),
-        editing === `add:${group.agent.route}` && !readOnly ? (0, import_react95.createElement)(ProfileForm, {
+        editing === `add:${group.agent.route}` && group.canAdd && !readOnly ? (0, import_react95.createElement)(ProfileForm, {
           key: "add",
           baseRoute: group.agent.route,
           close: () => setEditing(null),
@@ -98917,7 +98908,7 @@ function LocalAgentsPage({ run: run2, readOnly = false }) {
           className: "bt-icon-btn bt-la-refresh",
           "aria-label": t("Refresh"),
           title: t("Refresh"),
-          disabled: readOnly,
+          disabled: readOnly || refreshing,
           "data-spinning": refreshing ? "true" : void 0,
           onClick: refresh
         }, (0, import_react95.createElement)(ResetIcon))
