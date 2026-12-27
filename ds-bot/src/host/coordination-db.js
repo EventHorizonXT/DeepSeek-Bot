@@ -12,6 +12,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { isSqliteBusyError } from './errors.js'
 import { homeLock, processStartDefault } from './home-lock.js'
 import { terminalWorkResultText } from './work-result.js'
+import { WORKER_SCHEMA, workerJournal } from './worker-journal.js'
 
 export { isSqliteBusyError }
 
@@ -1114,6 +1115,9 @@ export function openCoordinationDb({
         }
         if (!conn.prepare(HAS_EXTERNAL_GROUP_INVITES_SQL).get()) {
           schemaTransaction(() => conn.exec(EXTERNAL_GROUP_INVITES_SQL))
+        }
+        if (!conn.prepare("SELECT 1 FROM sqlite_master WHERE type='index' AND name='workers_history'").get()) {
+          schemaTransaction(() => conn.exec(WORKER_SCHEMA))
         }
         // Additive partial indexes for already-initialized v4 databases so periodic
         // reconciliation, inbox idempotency lookups, and API run queries stay indexed
@@ -6137,6 +6141,15 @@ export function openCoordinationDb({
     ensureOpen()
     return prepareCached('PRAGMA user_version').get()?.user_version ?? 0
   }
+  const totalChangesStmt = db.prepare('SELECT total_changes() AS n')
+  const dataVersionStmt = db.prepare('PRAGMA data_version')
+  function changeVersion() {
+    if (closed) return 0
+    const dataVersion = dataVersionStmt.get()?.data_version ?? 0
+    if (readonly) return dataVersion
+    const totalChanges = totalChangesStmt.get()?.n ?? 0
+    return `${dataVersion}:${totalChanges}`
+  }
   function close() {
     if (closed) return
     closed = true
@@ -6157,9 +6170,11 @@ export function openCoordinationDb({
     get readonly() { return readonly },
     get path() { return dbPath },
     isClosed: () => closed,
+    changeVersion,
     assertWritable: ensureWritable,
     schemaVersion,
     transaction,
+    workers: workerJournal(db, transaction),
     close,
     onWorkSettled(listener) {
       if (typeof listener !== 'function') return () => {}
