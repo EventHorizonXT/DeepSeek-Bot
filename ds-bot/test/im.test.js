@@ -9622,3 +9622,249 @@ test('P1-05 R10: transient mixed shadows DB origin in handoffs/turns, roomReport
   assert.match(String(s.agentOf('ga').lastFollowup?.source?.rpcId ?? ''), /^im:/, 'idle room must still allow legitimate g1 card answer')
   assert.equal(s.rt.state.questions.ga, undefined, 'answered clean g1 question card must close')
 })
+
+test('P1-05 R11: extractCallImOrigin honors persisted childWork apiMeta taint, restoreCardRoomOrigin/admitImRpc/claimOrigin never leave member origin armed, hasActiveWebWork preserves roomWebRounds on live roomSid signals, and classifyRoomUserSource forwards eventSeq', async (t) => {
+  const s = await start()
+  t.after(s.stop)
+  const { one } = await pairedConn(s)
+  one.chats.g1 = { kind: 'group', title: 'Ops IM 1', target: { roomId: 'r1' }, at: 1 }
+  one.chats.g2 = { kind: 'group', title: 'Ops IM 2', target: { roomId: 'r1' }, at: 2 }
+  one.chats['dm-u1'] = { kind: 'direct', title: 'u1', target: { botId: 'a' }, at: 1 }
+  await s.rt.save()
+
+  const room = s.rt.roomOf('r1')
+  const roomSid = s.rt.sessionOfRoom(room)
+  const roomAgent = s.agentOf(roomSid)
+  room.sessions = { ...room.sessions, a: 'ga', b: 'gb' }
+  s.rt.groupOwners.set('ga', { botId: 'a', roomId: 'r1' })
+  s.rt.groupOwners.set('gb', { botId: 'b', roomId: 'r1' })
+  const g1Origin = { connId: one.id, chatKey: 'g1', senderId: 'u1', binding: 'room:r1' }
+  const dmOrigin = { connId: one.id, chatKey: 'dm-u1', senderId: 'u1', binding: 'bot:a' }
+
+  const clearMockRoomQueue = () => {
+    s.rt.roomInbox.delete('r1')
+    if (roomAgent.session.promptEvents) roomAgent.session.promptEvents.length = 0
+  }
+
+  // 1) P1-1 (Neon): `extractCallImOrigin` checks persisted `childWork.apiMeta` BEFORE `call.meta.imOrigin`!
+  //    Simulate restart where in-memory `taintedCoordWorks` & `transientImOrigins` are empty, `call.meta.imOrigin`
+  //    still holds stale `dmOrigin`, and `childWork.apiMeta` holds persisted `{ imOrigin: null, imOriginMixed: true }`.
+  s.rt.coordDb.createWork({
+    workId: 'fg:a',
+    botId: 'a',
+    kind: 'foreground',
+    logicalAddress: 'fg:a',
+    status: 'running',
+    title: 'Chief fg',
+    originKind: 'direct',
+    sessionId: 'a',
+  })
+  s.rt.coordDb.createWork({
+    workId: 'handoff:r11-tainted-child',
+    botId: 'b',
+    kind: 'task',
+    logicalAddress: 'handoff:a:b:r11-tainted-child',
+    status: 'running',
+    title: 'R11 tainted child work',
+    originKind: 'direct',
+    parentWorkId: 'fg:a',
+    sessionId: 'b',
+    imOrigin: dmOrigin,
+    meta: { imOrigin: dmOrigin },
+  })
+  s.rt.coordDb.createCall({
+    callId: 'call-r11-tainted',
+    parentWorkId: 'fg:a',
+    childWorkId: 'handoff:r11-tainted-child',
+    callerBotId: 'a',
+    calleeBotId: 'b',
+    meta: { imOrigin: dmOrigin },
+  })
+  s.rt.coordDb.updateApiMeta('handoff:r11-tainted-child', cur => ({ ...cur, imOrigin: null, imOriginMixed: true }))
+  s.rt.clearImOrigin('a')
+  s.fake.sent.length = 0
+  s.emitEvent('a', 'turn/start', { turn: 201 })
+  s.emitEvent('a', 'user/message', {
+    source: { kind: 'bot', form: 'relay', role: 'reply', replyTo: 'call-r11-tainted', coordCallId: 'call-r11-tainted' },
+    content: [{ type: 'text', text: 'Tainted child reply after restart' }],
+  })
+  assert.equal(s.rt.captureImOrigin('a'), undefined, 'extractCallImOrigin must honor persisted childWork.apiMeta.imOriginMixed over stale call.meta.imOrigin')
+  s.emitEvent('a', 'assistant/message', { message: { content: [{ type: 'text', text: 'Private tainted reply must not leak to dm-u1.' }] } })
+  s.emitEvent('a', 'turn/end', { turn: 201, reason: { kind: 'completed' } })
+  await s.flush()
+  assert.deepEqual(s.fake.sent, [], 'reply for call with tainted childWork apiMeta must never leak to dm-u1')
+
+  // Also when `childWork.apiMeta` explicitly sets `imOrigin: null` (without `imOriginMixed`), never fall back to stale `call.meta.imOrigin`!
+  s.rt.coordDb.createWork({
+    workId: 'handoff:r11-null-child',
+    botId: 'b',
+    kind: 'task',
+    logicalAddress: 'handoff:a:b:r11-null-child',
+    status: 'running',
+    title: 'R11 null-origin child work',
+    originKind: 'direct',
+    parentWorkId: 'fg:a',
+    sessionId: 'b',
+    imOrigin: dmOrigin,
+    meta: { imOrigin: dmOrigin },
+  })
+  s.rt.coordDb.createCall({
+    callId: 'call-r11-null',
+    parentWorkId: 'fg:a',
+    childWorkId: 'handoff:r11-null-child',
+    callerBotId: 'a',
+    calleeBotId: 'b',
+    meta: { imOrigin: dmOrigin },
+  })
+  s.rt.coordDb.updateApiMeta('handoff:r11-null-child', cur => ({ ...cur, imOrigin: null }))
+  s.rt.clearImOrigin('a')
+  s.fake.sent.length = 0
+  s.emitEvent('a', 'turn/start', { turn: 202 })
+  s.emitEvent('a', 'user/message', {
+    source: { kind: 'bot', form: 'relay', role: 'reply', replyTo: 'call-r11-null', coordCallId: 'call-r11-null' },
+    content: [{ type: 'text', text: 'Cleared child origin reply' }],
+  })
+  assert.equal(s.rt.captureImOrigin('a'), undefined, 'extractCallImOrigin must not fall back to stale call.meta.imOrigin when childWork.apiMeta.imOrigin is null')
+  s.emitEvent('a', 'turn/end', { turn: 202, reason: { kind: 'completed' } })
+
+  // Positive control: clean child work + clean call still restores dm-u1!
+  s.rt.coordDb.createWork({
+    workId: 'handoff:r11-clean-child',
+    botId: 'b',
+    kind: 'task',
+    logicalAddress: 'handoff:a:b:r11-clean-child',
+    status: 'running',
+    title: 'R11 clean child work',
+    originKind: 'direct',
+    parentWorkId: 'fg:a',
+    sessionId: 'b',
+    imOrigin: dmOrigin,
+    meta: { imOrigin: dmOrigin },
+  })
+  s.rt.coordDb.createCall({
+    callId: 'call-r11-clean',
+    parentWorkId: 'fg:a',
+    childWorkId: 'handoff:r11-clean-child',
+    callerBotId: 'a',
+    calleeBotId: 'b',
+    meta: { imOrigin: dmOrigin },
+  })
+  s.rt.clearImOrigin('a')
+  s.emitEvent('a', 'turn/start', { turn: 203 })
+  s.emitEvent('a', 'user/message', {
+    source: { kind: 'bot', form: 'relay', role: 'reply', replyTo: 'call-r11-clean', coordCallId: 'call-r11-clean' },
+    content: [{ type: 'text', text: 'Clean child reply' }],
+  })
+  assert.equal(s.rt.captureImOrigin('a')?.chatKey, 'dm-u1', 'clean child work + call must still restore dm-u1')
+  s.emitEvent('a', 'turn/end', { turn: 203, reason: { kind: 'completed' } })
+  for (const wid of ['handoff:r11-tainted-child', 'handoff:r11-null-child', 'handoff:r11-clean-child']) {
+    s.rt.coordDb.stopWork(wid)
+  }
+
+  // 2) P1-2 (Neon): When an IM card answer queued earlier lands on member `ga` while owning `roomSid` has
+  //    active Web/proactive/mixed/conflicting work, `restoreCardRoomOrigin` returns false and drops `ga`,
+  //    `admitImRpc`/`claimOrigin` NEVER sets `origins.get('ga')`, and `archivedApprovalOrigin` NEVER leaks!
+  s.rt.clearImOrigin(roomSid)
+  s.rt.clearImOrigin('ga')
+  clearMockRoomQueue()
+  s.rt.state.questions.ga = { id: 'q-r11-mem-drop', question: 'Approve R11?', options: [{ label: 'Yes' }], imOrigin: g1Origin }
+  await s.rt.save()
+  await waitFor(() => s.fake.sent.some(m => m.chat.key === 'g1' && m.text.includes('Approve R11?')))
+  s.agentOf('ga').lastFollowup = undefined
+  await s.fake.handlers.onAction({
+    chat: { key: 'g1', kind: 'group', title: 'Ops IM 1' },
+    sender: { id: 'u1', name: 'User u1' },
+    data: 'q:q-r11-mem-drop:0',
+    messageId: 401,
+  })
+  const queuedCardAns = s.agentOf('ga').lastFollowup
+  assert.match(String(queuedCardAns?.source?.rpcId ?? ''), /^im:/)
+  // Now start a conflicting Web turn on roomSid BEFORE `ga` admits the queued card answer:
+  s.emitEvent(roomSid, 'turn/start', { turn: 204 })
+  s.emitEvent(roomSid, 'user/message', { source: { kind: 'user' }, content: [{ type: 'text', text: 'Private Web round on r1' }] })
+  s.emitEvent('ga', 'turn/start', { turn: 204 })
+  s.emitEvent('ga', 'user/message', { source: queuedCardAns.source, content: queuedCardAns.content })
+  assert.equal(s.rt.captureImOrigin(roomSid), undefined, 'roomSid must stay unowned when queued card collides with Web turn')
+  assert.equal(s.rt.captureImOrigin('ga'), undefined, 'member session ga must NOT claim origins.get(ga) after restoreCardRoomOrigin drops roomSid')
+  // Even if `ga` is now marked switching (archivedApprovalOrigin path), an approval on `ga` MUST NOT leak to g1!
+  s.rt.state.switching = { ...s.rt.state.switching, ga: { roomId: 'r1', botId: 'a' } }
+  s.fake.sent.length = 0
+  const memSwitchApp = s.fireApprovals(
+    { agent: s.agentOf('ga'), toolName: 'bash', callId: 'r11-mem-switch-app', reason: 'R11_MEM_SWITCH_BLOCKED', signal: new AbortController().signal },
+    () => new Promise(() => {}),
+  )
+  await s.flush()
+  assert.equal(s.fake.sent.some(m => m.text.includes('R11_MEM_SWITCH_BLOCKED')), false, 'switching member approval after dropped card must not leak to g1')
+  for (const entry of s.rt.approvalsView()) s.rt.answerApproval(entry.id, 'reject')
+  await memSwitchApp
+  delete s.rt.state.switching.ga
+  s.emitEvent('ga', 'turn/end', { turn: 204, reason: { kind: 'completed' } })
+  s.emitEvent(roomSid, 'turn/end', { turn: 204, reason: { kind: 'completed' } })
+
+  // 3) P2-1 (Helium): `hasActiveWebWork` preserves `roomWebRounds` when `roomSid` or a member holds live
+  //    non-coordDb signals (open Web question on `roomSid`/`gb`, pending approval), and clears cleanly once gone!
+  // 3a) Open Web question on `roomSid` via `classifyRoomUserSource`:
+  s.rt.clearImOrigin(roomSid)
+  clearMockRoomQueue()
+  s.rt.taintRoomImOrigin('r1', undefined)
+  s.rt.state.questions[roomSid] = { id: 'q-r11-room-web', question: 'Web room prompt?', options: [{ label: 'Ok' }] }
+  await gm(s, 'u1', 'g1 while Web room question open')
+  const blockedByRoomQ = s.prompts.at(-1).requestId
+  const classifiedRoomQ = s.rt.classifyRoomUserSource(roomSid, { kind: 'user', rpcId: blockedByRoomQ })
+  assert.equal(classifiedRoomQ.origin, undefined, 'open Web question on roomSid must keep roomWebRounds and block fresh g1 claimOrigin')
+  delete s.rt.state.questions[roomSid]
+  clearMockRoomQueue()
+
+  // 3b) Open Web question on member `gb` + pending approval on `gb` via `turn/start` + `user/message`:
+  s.rt.clearImOrigin(roomSid)
+  s.rt.taintRoomImOrigin('r1', undefined)
+  const webApproval = s.fireApprovals(
+    { agent: s.agentOf('gb'), toolName: 'bash', callId: 'r11-web-app', reason: 'R11_WEB_APPROVAL', signal: new AbortController().signal },
+    () => new Promise(() => {}),
+  )
+  await s.flush()
+  await gm(s, 'u1', 'g1 while Web member approval pending')
+  const blockedByApproval = s.prompts.at(-1).requestId
+  s.emitEvent(roomSid, 'turn/start', { turn: 205 })
+  s.emitEvent(roomSid, 'user/message', { source: { kind: 'user', rpcId: blockedByApproval }, content: [{ type: 'text', text: 'g1 while Web member approval pending' }] })
+  assert.equal(s.rt.captureImOrigin(roomSid), undefined, 'pending approval on gb must keep roomWebRounds and block fresh g1 claimOrigin')
+  s.emitEvent(roomSid, 'turn/end', { turn: 205, reason: { kind: 'completed' } })
+  for (const entry of s.rt.approvalsView()) s.rt.answerApproval(entry.id, 'reject')
+  await webApproval
+  clearMockRoomQueue()
+
+  // Once non-coordDb signals clear and room is truly idle, a fresh g1 turn clears stale roomWebRounds and succeeds!
+  s.rt.clearImOrigin(roomSid)
+  s.rt.taintRoomImOrigin('r1', undefined)
+  await gm(s, 'u1', 'g1 after Web signals cleared')
+  const cleanAfterRoomQ = s.prompts.at(-1).requestId
+  s.emitEvent(roomSid, 'turn/start', { turn: 206 })
+  s.emitEvent(roomSid, 'user/message', { source: { kind: 'user', rpcId: cleanAfterRoomQ }, content: [{ type: 'text', text: 'g1 after Web signals cleared' }] })
+  assert.equal(s.rt.captureImOrigin(roomSid)?.chatKey, 'g1', 'once roomSid/member Web signals clear, stale roomWebRounds must clear for fresh g1 turn')
+  s.emitEvent(roomSid, 'turn/end', { turn: 206, reason: { kind: 'completed' } })
+  clearMockRoomQueue()
+
+  // 4) P2-2 (Helium): `classifyRoomUserSource` forwards `eventSeq` into `admitImRpc` so an inbox entry
+  //    matched by `eventSeq` (without `rpcId`) is excluded for the same message while a different `eventSeq` blocks!
+  s.rt.clearImOrigin(roomSid)
+  clearMockRoomQueue()
+  s.rt.taintRoomImOrigin('r1', undefined)
+  await gm(s, 'u1', 'g1 drained with mismatched eventSeq')
+  const drainMismatchReq = s.prompts.at(-1).requestId
+  s.rt.roomInbox.set('r1', [{ who: 'User', text: 'Earlier unrelated inbox msg', eventSeq: 777 }])
+  const classifiedMismatch = s.rt.classifyRoomUserSource(roomSid, { kind: 'user', rpcId: drainMismatchReq }, 778)
+  assert.equal(classifiedMismatch.ignored, false)
+  assert.equal(classifiedMismatch.origin, undefined, 'mismatched eventSeq must NOT exclude unrelated inbox entry 777')
+
+  s.rt.clearImOrigin(roomSid)
+  clearMockRoomQueue()
+  s.rt.taintRoomImOrigin('r1', undefined)
+  await gm(s, 'u1', 'g1 drained with matching eventSeq')
+  const drainSeqReq = s.prompts.at(-1).requestId
+  // Inbox entry carries ONLY `eventSeq: 777` (no `rpcId`), so claiming succeeds ONLY if `eventSeq` is forwarded!
+  s.rt.roomInbox.set('r1', [{ who: 'User', text: 'g1 drained with matching eventSeq', eventSeq: 777 }])
+  const classifiedWithSeq = s.rt.classifyRoomUserSource(roomSid, { kind: 'user', rpcId: drainSeqReq }, 777)
+  assert.equal(classifiedWithSeq.ignored, false)
+  assert.equal(classifiedWithSeq.origin?.chatKey, 'g1', 'classifyRoomUserSource must forward eventSeq so own inbox entry does not block stale roomWebRounds')
+  clearMockRoomQueue()
+})

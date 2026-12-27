@@ -8380,7 +8380,7 @@ export function install(rt) {
           round.userIdentities ??= new Set()
           for (const key of roomIdentityKeysOf({ inboxId, rpcId })) round.userIdentities.add(key)
           rt.goalUserMessage?.(room.id)
-          const classified = rt.classifyRoomUserSource?.(roomSid, line.source)
+          const classified = rt.classifyRoomUserSource?.(roomSid, line.source, activeRecord?.eventSeq ?? line.eventSeq)
           if (classified?.ignored !== true) {
             const origin = classified !== undefined ? classified.origin : (viaIsIm(line.via) ? rt.captureImOrigin?.(roomSid) : undefined)
             noteRoomUserOrigin(room, origin)
