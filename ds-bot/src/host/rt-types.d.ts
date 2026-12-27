@@ -2162,6 +2162,8 @@ export interface HostRuntime {
   workImOrigin: any
   /** @owner src/host/groups.js */
   workingInRoom: any
+  /** @owner src/host/roster.js */
+  workModeTransition: any
   /** @owner src/host/handoffs.js */
   workOf: any
   /** @owner src/host/handoffs.js */

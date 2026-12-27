@@ -932,8 +932,9 @@ export function install(rt) {
     })
   }
 
-  const switchingModes = new Set()
+  const switchingModes = new Map()
   rt.isSwitchingWorkMode = id => switchingModes.has(id)
+  rt.workModeTransition = id => switchingModes.get(id)
 
   async function updateBot(id, patch, actorId, fromSessionId, assertApiAccess) {
     // Keep new Worker orders out between the all-session idle check and the
@@ -942,11 +943,15 @@ export function install(rt) {
     if (patch.workMode === undefined || patch.workMode === (rt.botOf(id)?.workMode ?? 'direct')) {
       return applyBotUpdate(id, patch, actorId, fromSessionId, assertApiAccess)
     }
-    switchingModes.add(id)
+    // Part moves publish independently. Hold incoming messages until all
+    // conversations agree on the mode and the installed tool scopes.
+    const { promise, resolve } = Promise.withResolvers()
+    switchingModes.set(id, promise)
     try {
       return await applyBotUpdate(id, patch, actorId, fromSessionId, assertApiAccess)
     } finally {
       switchingModes.delete(id)
+      resolve()
     }
   }
 

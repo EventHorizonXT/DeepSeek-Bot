@@ -709,6 +709,40 @@ test('a pending CLI model switch cannot land after a concurrent switch to Router
   assert.notEqual(rt.botOf('w1').model, cli)
 })
 
+test('messages to newly published parts wait for the Router mode commit', async t => {
+  const { rt, ctx, stop } = start(structuredClone(TEAM_WITH_ROOM_PARTS))
+  t.after(stop)
+  await rt.load()
+  installPartAgents(ctx)
+  const move = rt.switchWorkModeParts
+  const published = Promise.withResolvers()
+  const release = Promise.withResolvers()
+  rt.switchWorkModeParts = async bot => {
+    await move(bot)
+    published.resolve()
+    await release.promise
+  }
+  const switching = rt.updateBot('w1', { workMode: 'router', changeWorkMode: true })
+  await published.promise
+  const seen = []
+  rt.findAdmittedForSend = async ({ sessionId }) => {
+    seen.push([sessionId, rt.botOf('w1').workMode])
+    return { admitted: true, sessionId }
+  }
+  const sending = rt.sendUser({ sessionId: 'w1', content: [] })
+  const member = rt.ensureGroupMemberSession(rt.roomOf('r1'), rt.botOf('w1')).then(session => {
+    seen.push([session.id, rt.botOf('w1').workMode])
+  })
+  try {
+    await new Promise(resolve => setImmediate(resolve))
+    assert.deepEqual(seen, [])
+  } finally {
+    release.resolve()
+    await Promise.all([switching, sending, member])
+  }
+  assert.deepEqual(new Map(seen), new Map([[rt.chatOf('w1'), 'router'], [rt.roomOf('r1').sessions.w1, 'router']]))
+})
+
 test('switching to Router waits for private and group executor restoration', async t => {
   const { rt, ctx, stop } = start(structuredClone(TEAM_WITH_ROOM_PARTS))
   t.after(stop)

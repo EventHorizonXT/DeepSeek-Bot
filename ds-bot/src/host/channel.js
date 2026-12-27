@@ -2164,6 +2164,8 @@ export function install(rt) {
     const requestId = providedRequestId ?? randomUUID()
     const beforeGroupPrompt = rt.prepareApiGroupPrompt?.(requestId)
     const resolveTarget = () => resolveSendTarget(ref)
+    const transition = rt.workModeTransition?.(rt.chatOwners.get(resolveTarget()))
+    if (transition) await transition
     const sessionId = resolveTarget()
     const reconcileCommittedRoomRetry = async (sid, { skipColdRecovery = false } = {}) => {
       if (typeof sid !== 'string' || sid === '') return

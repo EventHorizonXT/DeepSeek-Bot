@@ -420,6 +420,19 @@ export function install(rt) {
     })
   })
 
+  async function checkWorkerFolder(w) {
+    const dir = w.workDir
+    if (!dir) return
+    if (!await rt.isFolder(dir)) throw new Error('Worker folder is unavailable')
+    if (dir === (rt.workDirOf(w) ?? rt.teamFolder())) return
+    // An accepted job keeps its directory, but not access to a replacement
+    // symlink or a folder that has since become private or protected.
+    const real = await rt.real(dir)
+    if (real !== dir || await rt.guarded(real) || await rt.privateClash(real, w.roomId ? {} : { except: w.botId })) {
+      throw new Error('Worker folder is no longer available')
+    }
+  }
+
   async function launch(job) {
     if (!current(job) || journal().get(job.id).status !== 'starting') return
     let w = job
@@ -427,8 +440,8 @@ export function install(rt) {
     try {
       const bot = rt.botOf(w.botId)
       if (bot.workMode !== 'router') throw new Error('This Bot is no longer in Router mode')
-      const dir = rt.workDirOf(w) ?? rt.teamFolder()
-      if (dir !== w.workDir || (dir && !await rt.isFolder(dir))) throw new Error('Worker folder changed or is unavailable')
+      const dir = w.workDir
+      await checkWorkerFolder(w)
       const model = await rt.resolveModel(w.model, { cwd: dir })
       if (model !== w.model) throw new Error('The selected Worker model is not available')
       if (!current(w) || journal().get(w.id).status !== 'starting') return
@@ -455,8 +468,8 @@ export function install(rt) {
           ...splitRef(model), ...(effort ? { reasoningEffort: effort } : {}),
         }, { force: true, modelScope: { cwd: dir } })
         await rt.ensureCapabilities?.(sid)
+        await checkWorkerFolder(w)
         if (!current(w)) return
-        if (dir !== (rt.workDirOf(w) ?? rt.teamFolder())) throw new Error('Worker folder changed during setup')
         const running = journal().change(w, ['starting'], { status: 'running' })
         if (!running) return
         w = running

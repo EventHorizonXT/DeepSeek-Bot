@@ -130143,7 +130143,7 @@ function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, extraMenu
           "div",
           { key: "model", className: "bt-drawer-model" },
           (0, import_react150.createElement)("div", { className: "bt-section-title" }, t("Model")),
-          (0, import_react150.createElement)(ModelMenu, { bot, roster, actions, run: run2, wide: true, inline: true, allowEngineSwitch: true, disabled: Boolean(roster.readOnly) }),
+          (0, import_react150.createElement)(ModelMenu, { bot, roster, actions, run: run2, wide: true, inline: true, allowEngineSwitch: bot.workMode !== "router", disabled: Boolean(roster.readOnly) }),
           modelOf(bot, roster) ? null : (0, import_react150.createElement)("div", { className: "bt-note" }, t("Pick a model and {name} can start.", { name: bot.name }))
         ),
         (0, import_react150.createElement)(PermissionRow, { key: "permission", bot, roster, actions, run: run2 }),

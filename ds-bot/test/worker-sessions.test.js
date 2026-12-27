@@ -1395,6 +1395,29 @@ test('accept once; stale completions and a failed publication must not lose or d
   }
 })
 
+test('a queued Worker keeps its directory after a move unless it has become private', async t => {
+  const ctx = new Context()
+  const db = openCoordinationDb({ path: ':memory:' })
+  t.after(async () => { await ctx.fiber.dispose(); db.close() })
+  const launch = workDir => db.workers.accept({ ...brief, workDir }, workDir).worker
+  const original = launch('old')
+  const protectedDir = launch('private')
+  const dispatched = []
+  const rt = runtime(ctx, db, {
+    workDirOf: () => 'new', isFolder: async () => true, real: async dir => dir,
+    guarded: async () => false, privateClash: async dir => dir === 'private',
+    resolveModel: async model => model, createSession: async (_, { dir }) => `ws-${dir}`,
+    withSessionLease: (_id, fn) => fn(), hideBotUnusedTools() {}, refreshToolScopeForSession() {},
+    applyPermission: async () => {}, selectSessionModel: async () => {},
+    resolveAgent: async id => ({ followup: () => dispatched.push(id) }),
+  })
+  await rt.recoverWorkers()
+  await settle(() => dispatched.length && db.workers.get(protectedDir.id).status === 'failed')
+  assert.deepEqual(dispatched, ['ws-old'])
+  assert.equal(db.workers.get(original.id).workDir, 'old')
+  assert.equal(db.workers.get(protectedDir.id).sessionId, undefined)
+})
+
 test('a launch failure before or after binding cannot consume the brief before the first followup', async t => {
   const ctx = new Context()
   const db = openCoordinationDb({ path: ':memory:' })
