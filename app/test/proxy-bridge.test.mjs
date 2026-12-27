@@ -8,7 +8,7 @@ import https from 'node:https'
 import net from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { Readable } from 'node:stream'
+import { PassThrough, Readable } from 'node:stream'
 import { test } from 'node:test'
 import { promisify } from 'node:util'
 import zlib from 'node:zlib'
@@ -5277,6 +5277,113 @@ test('CONNECT gracefully drains buffered tail response on clean upstream EOF und
     await bridge.close()
     for (const s of upstreamSockets) s.destroy()
     await Promise.all([closeServer(bulkServer), closeServer(earlyFinServer)])
+  }
+})
+
+test('CONNECT bounds slow-client drain wait after clean upstream EOF so stalled clients cannot leak bridge FDs', async () => {
+  const payloadSize = 16 * 1024 * 1024
+  const stalledPayload = Buffer.alloc(payloadSize, 0x5a)
+  let currentUpstream = null
+  const upstreamClosed = Promise.withResolvers()
+
+  const bridge = await createProxyBridge({
+    getPrefs: () => ({ mode: 'direct', url: '', bypass: '' }),
+    resolveSystemProxy: async () => 'DIRECT',
+    getEnvProxy: () => ({ http: null, https: null, noProxy: '' }),
+    allowLoopbackTargets: true,
+    allowGuestLoopbackTargets: true,
+    clientDrainTimeoutMs: 150,
+    dialDirect() {
+      const upstream = new PassThrough()
+      upstream.setNoDelay = () => upstream
+      currentUpstream = upstream
+      upstream.once('end', () => {
+        upstream.destroy()
+      })
+      upstream.once('close', () => upstreamClosed.resolve())
+      setImmediate(() => upstream.emit('connect'))
+      return upstream
+    },
+  })
+  const guestCreds = bridge.answerLogin({ isProxy: true, scheme: 'basic', host: '127.0.0.1', port: bridge.guestPort, realm: 'DS Bot' })
+  const auth = `Basic ${Buffer.from(`${guestCreds.username}:${guestCreds.password}`).toString('base64')}`
+
+  try {
+    // 1. Upstream pushes a single 16 MiB chunk + clean EOF into a paused TCP clientSocket so
+    //    `upstream.readableEnded === true` while `clientSocket.writableEnded && !writableFinished`.
+    //    The 150ms drain timeout must destroy the bridge-side clientSocket instead of hanging forever.
+    const stalledClient = net.connect({ host: '127.0.0.1', port: bridge.guestPort })
+    const headerSeen = Promise.withResolvers()
+    const clientDone = Promise.withResolvers()
+    let headerDone = false
+    let headerBuf = Buffer.alloc(0)
+    let bodyBytes = 0
+    stalledClient.on('error', () => clientDone.resolve())
+    stalledClient.on('close', () => clientDone.resolve())
+    stalledClient.on('data', (chunk) => {
+      if (!headerDone) {
+        headerBuf = Buffer.concat([headerBuf, chunk])
+        const sep = headerBuf.indexOf('\r\n\r\n')
+        if (sep < 0) return
+        headerDone = true
+        bodyBytes += headerBuf.length - (sep + 4)
+        stalledClient.pause()
+        headerSeen.resolve()
+      } else {
+        bodyBytes += chunk.length
+      }
+    })
+    stalledClient.write(
+      'CONNECT 127.0.0.1:443 HTTP/1.1\r\n'
+      + 'Host: 127.0.0.1:443\r\n'
+      + `Proxy-Authorization: ${auth}\r\n\r\n`,
+    )
+    await headerSeen.promise
+    // Push 16 MiB + FIN in one write, then resume past pipe()'s backpressure pause so upstream emits
+    // clean EOF immediately while the paused TCP clientSocket stays in `writableEnded && !writableFinished`.
+    currentUpstream.end(stalledPayload)
+    setImmediate(() => currentUpstream.resume())
+    await Promise.race([
+      upstreamClosed.promise,
+      new Promise((_, reject) => setTimeout(() => reject(new Error('upstream did not emit clean EOF')), 2000)),
+    ])
+    // Wait past clientDrainTimeoutMs (150ms) before resuming so the bridge drain timer reaps clientSocket.
+    await new Promise(resolve => setTimeout(resolve, 400))
+    stalledClient.resume()
+    await Promise.race([
+      clientDone.promise,
+      new Promise((_, reject) => setTimeout(() => reject(new Error('stalled client socket was not reaped by drain timeout')), 2000)),
+    ])
+    assert.ok(bodyBytes < payloadSize, `drain timeout must cut off stalled client before flushing all ${String(payloadSize)} bytes, got ${String(bodyBytes)}`)
+    stalledClient.destroy()
+
+    // 2. Small clean upstream EOF (`writableFinished === true`) defers destroy via setImmediate and finishes cleanly.
+    const smallClient = net.connect({ host: '127.0.0.1', port: bridge.guestPort, allowHalfOpen: true })
+    const smallHeader = Promise.withResolvers()
+    const smallClosed = Promise.withResolvers()
+    let smallBuf = ''
+    smallClient.on('error', () => smallClosed.resolve())
+    smallClient.on('close', () => smallClosed.resolve())
+    smallClient.on('data', (chunk) => {
+      smallBuf += chunk.toString('latin1')
+      if (smallBuf.includes('\r\n\r\n')) smallHeader.resolve()
+    })
+    smallClient.write(
+      'CONNECT 127.0.0.1:443 HTTP/1.1\r\n'
+      + 'Host: 127.0.0.1:443\r\n'
+      + `Proxy-Authorization: ${auth}\r\n\r\n`,
+    )
+    await smallHeader.promise
+    currentUpstream.end('SMALL-EOF')
+    smallClient.end('TLS-CLOSE-NOTIFY')
+    await Promise.race([
+      smallClosed.promise,
+      new Promise((_, reject) => setTimeout(() => reject(new Error('small clean EOF client did not close cleanly')), 2000)),
+    ])
+    assert.equal(smallBuf, 'HTTP/1.1 200 Connection Established\r\n\r\nSMALL-EOF')
+    smallClient.destroy()
+  } finally {
+    await bridge.close()
   }
 })
 

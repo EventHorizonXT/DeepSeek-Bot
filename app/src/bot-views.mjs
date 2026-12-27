@@ -322,15 +322,55 @@ export class BotViews {
         clearTimeout(entry.consolePublishTimer)
         entry.consolePublishTimer = null
       }
+      entry.previewEmulationGen += 1
       entry.debuggerAttached = false
       entry.previewEmulating = false
       entry.previewAppearance = 'system'
       entry.mainFrameId = undefined
       entry.detachedChildSessions.clear()
-      for (const sessionMap of entry.sessionMaps.values()) {
+      const detachedSockets = new Set()
+      for (const [socket, sessionMap] of [...entry.sessionMaps]) {
+        const rootSessionId = entry.sessions.get(socket)
+        const childRoutes = []
         for (const [id, route] of [...sessionMap]) {
-          if (route.entry === entry && route.nativeId) sessionMap.delete(id)
+          if (route.entry !== entry) continue
+          if (route.nativeId) {
+            childRoutes.push([id, route])
+            sessionMap.delete(id)
+          }
         }
+        // Detach child sessions leaves-first before detaching the root session so
+        // Playwright tears down child and root CDP domains cleanly instead of hanging.
+        const remaining = new Map(childRoutes)
+        while (remaining.size > 0) {
+          const leaves = [...remaining.entries()].filter(([id]) => ![...remaining.values()].some(r => r.parentNativeId === id))
+          const batch = leaves.length > 0 ? leaves : [...remaining.entries()]
+          for (const [id, route] of batch) {
+            remaining.delete(id)
+            const parentSessionId = route.parentNativeId || rootSessionId
+            this.#send(socket, {
+              ...(parentSessionId ? { sessionId: parentSessionId } : {}),
+              method: 'Target.detachedFromTarget',
+              params: { sessionId: id },
+            })
+          }
+        }
+        if (rootSessionId) {
+          detachedSockets.add(socket)
+          sessionMap.delete(rootSessionId)
+          entry.sessions.delete(socket)
+          entry.lastAttachedAt = Date.now()
+          this.#send(socket, { sessionId: rootSessionId, method: 'Inspector.targetCrashed', params: {} })
+          this.#send(socket, { method: 'Target.detachedFromTarget', params: { sessionId: rootSessionId, targetId: tabId } })
+        }
+        entry.sessionMaps.delete(socket)
+      }
+      for (const [socket, rootSessionId] of [...entry.sessions]) {
+        if (detachedSockets.has(socket)) continue
+        entry.sessions.delete(socket)
+        entry.lastAttachedAt = Date.now()
+        this.#send(socket, { sessionId: rootSessionId, method: 'Inspector.targetCrashed', params: {} })
+        this.#send(socket, { method: 'Target.detachedFromTarget', params: { sessionId: rootSessionId, targetId: tabId } })
       }
       if (contents.debugger?.isAttached?.() === true) {
         try { contents.debugger.detach() } catch {}
@@ -1282,6 +1322,7 @@ export class BotViews {
           await contents.debugger.sendCommand('Emulation.setEmulatedMedia', {
             features: [{ name: 'prefers-color-scheme', value: mode }],
           })
+          if (this.#views.get(entry.tabId) !== entry || (!entry.debuggerAttached && contents.debugger.isAttached?.() !== true)) return
           entry.previewEmulating = true
           entry.previewAppearance = mode
         } catch {

@@ -30,6 +30,7 @@ const CONNECT_TIMEOUT_MS = 15_000
 const PROXY_LOCAL_DNS_TIMEOUT_MS = 1_000
 const DEFAULT_HEADERS_TIMEOUT_MS = 0
 const EXPECT_CONTINUE_TIMEOUT_MS = 500
+const CLIENT_FIN_DRAIN_TIMEOUT_MS = 2_000
 const MAX_UPSTREAM_HEADER_BYTES = 16 * 1024
 const MAX_CONNECT_EARLY_DATA_BYTES = 64 * 1024
 const LOOPBACK_NO_PROXY = 'localhost,127.0.0.1,::1,[::1],0.0.0.0'
@@ -1405,6 +1406,7 @@ export async function createProxyBridge({
   dialDirect = net.connect,
   timeoutMs = CONNECT_TIMEOUT_MS,
   headersTimeoutMs = DEFAULT_HEADERS_TIMEOUT_MS,
+  clientDrainTimeoutMs = CLIENT_FIN_DRAIN_TIMEOUT_MS,
   allowLoopbackTargets = false,
   allowGuestLoopbackTargets = false,
   log = console,
@@ -1414,6 +1416,9 @@ export async function createProxyBridge({
   const effectiveHeadersTimeoutMs = Number.isFinite(headersTimeoutMs) && headersTimeoutMs > 0
     ? headersTimeoutMs
     : 0
+  const effectiveClientDrainTimeoutMs = Number.isFinite(clientDrainTimeoutMs) && clientDrainTimeoutMs > 0
+    ? clientDrainTimeoutMs
+    : CLIENT_FIN_DRAIN_TIMEOUT_MS
   const secret = randomBytes(24).toString('hex')
   const expectedAuth = `Basic ${Buffer.from(`dsbot:${secret}`).toString('base64')}`
   const publicSecret = randomBytes(24).toString('hex')
@@ -2348,22 +2353,42 @@ export async function createProxyBridge({
         }
         // `upstream` ended cleanly before or after `clientSocket.pipe(upstream)`.
         // Resume the allowHalfOpen `clientSocket` so unread client bytes (e.g. TLS close_notify)
-        // and FIN drain, and destroy it once the flushed response finishes so the server FD
-        // cannot stay parked in `activeSockets`.
+        // and FIN drain, and destroy it once the flushed response finishes (bounded by a
+        // drain timeout so a stalled slow client cannot pin a bridge FD indefinitely).
         clientSocket.resume()
+        const armBoundedDestroy = () => {
+          let timer = setTimeout(() => {
+            timer = null
+            if (!clientSocket.destroyed) clientSocket.destroy()
+          }, effectiveClientDrainTimeoutMs)
+          timer.unref?.()
+          const clearTimer = () => {
+            if (timer !== null) {
+              clearTimeout(timer)
+              timer = null
+            }
+          }
+          clientSocket.once('close', clearTimer)
+          return () => {
+            clearTimer()
+            if (!clientSocket.destroyed) clientSocket.destroy()
+          }
+        }
         if (clientSocket.writableFinished) {
-          clientSocket.destroy()
-        } else if (clientSocket.writableEnded) {
-          clientSocket.once('finish', () => {
+          // Defer destroy by one turn after resume() so residual RX bytes (e.g. TLS close_notify)
+          // drain cleanly instead of racing into a synchronous TCP RST.
+          setImmediate(() => {
             if (!clientSocket.destroyed) clientSocket.destroy()
           })
+        } else if (clientSocket.writableEnded) {
+          const finishAndDestroy = armBoundedDestroy()
+          clientSocket.once('finish', finishAndDestroy)
         } else if (clientSocket.writable) {
+          const finishAndDestroy = armBoundedDestroy()
           try {
-            clientSocket.end(() => {
-              if (!clientSocket.destroyed) clientSocket.destroy()
-            })
+            clientSocket.end(finishAndDestroy)
           } catch {
-            if (!clientSocket.destroyed) clientSocket.destroy()
+            finishAndDestroy()
           }
         } else {
           clientSocket.destroy()

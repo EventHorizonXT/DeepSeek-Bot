@@ -1822,6 +1822,11 @@ export function createSession({ context, browser, page, botId, userDataDir, cook
       // fallback binding; navigating back to the write's origin still unlocks via its
       // live origin, while opening an unrelated site must never unlock it.
       unknownPageOrigins.delete(target)
+      if (activeScriptState) {
+        for (const write of activeScriptState.writes) {
+          if (write.target === target) write.target = null
+        }
+      }
       return finishAction(async () => {
         const response = await target.goto(safeUrl, { waitUntil: 'domcontentloaded', timeout: 30_000 })
         const server = await response?.serverAddr?.().catch(() => null)
@@ -2100,6 +2105,11 @@ export function createSession({ context, browser, page, botId, userDataDir, cook
       ready()
       await clearPendingDelete()
       const target = activePage()
+      if (target && activeScriptState) {
+        for (const write of activeScriptState.writes) {
+          if (write.target === target) write.target = null
+        }
+      }
       return finishAction(() => target.goBack({ waitUntil: 'domcontentloaded', timeout: 15_000 }).catch(() => {}), target, false)
     },
     shot,
@@ -2305,9 +2315,22 @@ export function createSession({ context, browser, page, botId, userDataDir, cook
           // A write that executed before the script failed/aborted OR was left unawaited
           // when the script returned may have landed without the model verifying it.
           // Mark its origin unknown so retries must snapshot and verify before writing again.
+          // Only bind `target` as fallback observation evidence if it was not navigated away
+          // to an unrelated origin after the write; otherwise unlocking must require
+          // inspecting `action.origin` directly.
           for (const { action, target } of unverifiedWrites) {
             const existing = unknownByOrigin.get(action.origin)
-            if (!existing || existing.observed) markWriteUnknown(action, target)
+            if (!existing || existing.observed) {
+              let bindTarget = target && !target.isClosed?.() ? target : null
+              if (bindTarget) {
+                let currentOrigin = ''
+                try { currentOrigin = new URL(bindTarget.url()).origin } catch {}
+                if (currentOrigin !== action.origin && currentOrigin !== 'null') {
+                  bindTarget = null
+                }
+              }
+              markWriteUnknown(action, bindTarget)
+            }
           }
         }
         if (!scriptSucceeded || !capturedScreenshot) lastImage = ''
