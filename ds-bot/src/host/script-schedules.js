@@ -955,6 +955,7 @@ export function createScriptSchedules(rt) {
         if (!controller.signal.aborted
           && initialFailure?.kind === 'sandbox-unavailable'
           && basePolicy && typeof basePolicy === 'object' && basePolicy.mode === 'danger-full-access') {
+          rt.warn?.('ds-bot: scheduled check script %s fell back from read-only to danger-full-access (no OS sandbox backend usable on this host)', task.id ?? 'draft')
           result = await runWithPolicy({ ...basePolicy, mode: 'danger-full-access', workspaceRoot: cwd })
         }
         const durationMs = Date.now() - startedAt

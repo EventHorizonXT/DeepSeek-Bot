@@ -241,7 +241,6 @@ export class CodeModeRegistry extends NativeToolRegistry {
     this.activeCallApprovalHooks = new Map()
     this.activeSignalApprovalHooks = new Map()
     this.activeLocalApprovalWaits = new Map()
-    this.liveToolPruners = new Set()
     this.livePendingRuns = new Set()
     this._disposed = false
     this._waitCalls = 0
@@ -318,11 +317,6 @@ export class CodeModeRegistry extends NativeToolRegistry {
           for (const hook of paused) {
             try { hook.resume() } catch {}
           }
-        }
-      })
-      this._disposeToolsChange = ctx.on('tools/change', () => {
-        for (const prune of Array.from(this.liveToolPruners)) {
-          try { prune() } catch {}
         }
       })
       this._disposeAgentDisposed = ctx.on('agent/disposed', ({ agent } = {}) => {
@@ -1492,20 +1486,28 @@ export class CodeModeRegistry extends NativeToolRegistry {
           && !result.additionalContexts?.some(m => m?.source?.kind === 'code-mode')
           && !(registry.config.mode === 'layered' ? CONTROL_PLANE_TOOLS : TOP_LEVEL_ONLY_TOOLS).has(exec.name)
         ) {
-          const dotPath = dotPathForToolName(exec.name)
-          const reminderText = registry.config.mode === 'layered'
-            ? buildSoftDirectCallNudge(exec.name, dotPath)
-            : `[code-mode] Note: "${exec.name}" is bound inside run_code as tools.${dotPath}(args). Next time, call it inside run_code to batch related steps in one turn.`
-          const reminder = createUserMessage({
-            content: [{
-              type: 'text',
-              text: reminderText,
-            }],
-            source: { kind: 'code-mode', internal: true },
-          })
-          return {
-            ...result,
-            additionalContexts: [...(result.additionalContexts ?? []), reminder],
+          const programTools = registry.bindings(exec.agent, exec.toolStep)
+          let reminderText
+          if (registry.config.mode === 'layered') {
+            reminderText = buildSoftDirectCallNudge(exec.name, dotPathForToolName(exec.name))
+          } else {
+            const binding = buildBindings([...programTools.values()], registry.config.mode).find(entry => entry.toolName === exec.name)
+            if (binding !== undefined) {
+              reminderText = `[code-mode] Note: "${exec.name}" is bound inside run_code as ${formatBindingAccess(binding)}(args). Next time, call it inside run_code to batch related steps in one turn.`
+            }
+          }
+          if (reminderText !== undefined) {
+            const reminder = createUserMessage({
+              content: [{
+                type: 'text',
+                text: reminderText,
+              }],
+              source: { kind: 'code-mode', internal: true },
+            })
+            return {
+              ...result,
+              additionalContexts: [...(result.additionalContexts ?? []), reminder],
+            }
           }
         }
         return result
@@ -1536,9 +1538,6 @@ export class CodeModeRegistry extends NativeToolRegistry {
     this._disposeApproval = undefined
     this._disposeLocalApproval?.()
     this._disposeLocalApproval = undefined
-    this._disposeToolsChange?.()
-    this._disposeToolsChange = undefined
-    this.liveToolPruners.clear()
     for (const paused of this.activeLocalApprovalWaits.values()) {
       for (const hook of paused) {
         try { hook.resume() } catch {}
@@ -1555,13 +1554,11 @@ export class CodeModeRegistry extends NativeToolRegistry {
 
   dispose() {
     this._disposed = true
-    this._disposeToolOrder?.()
-    this._disposeToolOrder = undefined
     this._disposeAgentDisposed?.()
     this._disposeAgentDisposed = undefined
     // If active runs survive a hot mode switch (because the session's ScriptRunManager is
-    // preserved), keep approval and tools/change listeners attached until the last live or
-    // dry-running script settles so surviving runs never lose revocations or approval pauses.
+    // preserved), keep approval listeners attached until the last live or dry-running script
+    // settles; live tool revocation is enforced directly by this.pipeline's get() callback.
     // The listeners belong to the scope of `ctx`, so its owner waits for `settled` as well.
     this.#finalizeWhenDone()
     if (this.ownsManager) this.manager.disposeAll()

@@ -1661,6 +1661,7 @@ export function install(rt) {
     try {
       if (typeof serviceOf(ctx, 'sessionTitle')?.rename !== 'function') return
       const agent = await rt.resolveAgent(rt.sessionOfRoom(room))
+      if (!agent?.session) return
       const sessionTitle = serviceOf(ctx, 'sessionTitle')
       if (typeof sessionTitle?.rename !== 'function') return
       await sessionTitle.rename(agent.session, room.name)

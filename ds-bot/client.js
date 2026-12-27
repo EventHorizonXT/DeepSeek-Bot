@@ -117517,8 +117517,9 @@ function hostChromeTop(doc = typeof document === "undefined" ? null : document) 
     const height = validHostChrome(wco.getTitlebarAreaRect()?.height);
     if (height > 0) return height;
   }
+  const isWin = hasAttr(root, "data-windows-titlebar") || doc.body?.dataset?.btOs === "windows" || desktopPlatform === "win32" || nav?.userAgentData?.platform === "Windows" || String(nav?.platform ?? "").startsWith("Win");
   const center = queryOne(doc, HOST_CENTER_SELECTOR);
-  if (center && typeof center.getBoundingClientRect === "function") {
+  if (isWin && center && typeof center.getBoundingClientRect === "function") {
     const rect = center.getBoundingClientRect();
     if (rect && rect.height > 0) {
       const top = validHostChrome(rect.top);
@@ -117542,7 +117543,6 @@ function hostChromeTop(doc = typeof document === "undefined" ? null : document) 
       }
     }
   }
-  const isWin = hasAttr(root, "data-windows-titlebar") || doc.body?.dataset?.btOs === "windows" || desktopPlatform === "win32" || nav?.userAgentData?.platform === "Windows" || String(nav?.platform ?? "").startsWith("Win");
   if (isWin && typeof doc.querySelectorAll === "function") {
     let best = 0;
     for (const el of doc.querySelectorAll(HOST_TITLEBAR_SELECTOR)) {
