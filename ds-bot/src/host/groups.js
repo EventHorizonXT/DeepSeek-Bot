@@ -9780,15 +9780,23 @@ export function install(rt) {
       if (event?.type === 'turn/start' && Number.isInteger(event.data?.turn)) {
         const startedTurn = event.data.turn
         setBoundedSessionMap(sessionOpenTurn, sid, startedTurn)
+        const owner = rt.groupOwners.get(sid)
+        const ownerRoom = owner ? rt.roomOf?.(owner.roomId) : undefined
         const pending = sessionUntrustedContext.get(sid)
         if (pending !== undefined) {
           if (pending.consumed !== true) {
             // Carry any unconsumed idle silent Watch injection onto the turn that now opens to
             // consume it — even when that turn is triggered by a trusted owner message.
+            // Advance `pending.roomSeq` to `ownerRoom.seq` immediately so Turn 1's own triggering
+            // owner post can never falsely reset taint if Turn 1 exits abnormally without `turn/end`
+            // or after `releaseVolatileGroupSession` clears `consumingTurn`.
             recordTaintedSessionTurn(sid, startedTurn)
             pending.consumed = true
             pending.consumingTurn = startedTurn
             pending.bumpRoomSeqOnEnd = true
+            if (ownerRoom && Number.isInteger(ownerRoom.seq)) {
+              pending.roomSeq = Math.max(pending.roomSeq, ownerRoom.seq)
+            }
           } else if (pending.consumingTurn !== undefined && pending.consumingTurn !== startedTurn) {
             // A previous consuming turn ended abnormally without `turn/end`; unlock owner reset
             // for this new turn without bumping `roomSeq` past this turn's own owner trigger.
@@ -9796,8 +9804,6 @@ export function install(rt) {
             pending.bumpRoomSeqOnEnd = false
           }
         }
-        const owner = rt.groupOwners.get(sid)
-        const ownerRoom = owner ? rt.roomOf?.(owner.roomId) : undefined
         const pendingState = pendingUntrustedWatchState(sid, ownerRoom)
         if (pendingState === 'tainted' && ownerRoom !== undefined) {
           // A non-initial turn started on this group session while Watch taint was still
@@ -9859,13 +9865,19 @@ export function install(rt) {
               : sessionOpenTurn.get(sid)
             if (pending.consumed !== true) {
               // Owner message arrived after an unconsumed idle Watch injection: if this event
-              // already carries a turn number, bind taint to that turn immediately; otherwise
-              // keep `pending` intact until `turn/start` binds it.
+              // already carries a turn number, bind taint to that turn immediately and advance
+              // `pending.roomSeq` so this triggering owner post can never falsely reset taint
+              // if the turn ends abnormally; otherwise keep `pending` intact until `turn/start`.
               if (Number.isInteger(msgTurn)) {
                 recordTaintedSessionTurn(sid, msgTurn)
                 pending.consumed = true
                 pending.consumingTurn = msgTurn
                 pending.bumpRoomSeqOnEnd = true
+                const owner = rt.groupOwners.get(sid)
+                const ownerRoom = owner ? rt.roomOf?.(owner.roomId) : undefined
+                if (ownerRoom && Number.isInteger(ownerRoom.seq)) {
+                  pending.roomSeq = Math.max(pending.roomSeq, ownerRoom.seq)
+                }
               }
             } else if (pending.consumingTurn === undefined
               && !(Number.isInteger(msgTurn) && taintedSessionTurns.get(sid)?.has(msgTurn) === true)) {
@@ -9931,19 +9943,37 @@ export function install(rt) {
   function startRound(room, queued, agent, key = randomUUID(), anchor) {
     const { batch, rest } = splitRoundBatch(queued)
     // When `splitRoundBatch` defers posts from a shared async relay anchor into `laterPosts`,
-    // carry `anchor` onto the final deferred post instead of marking the anchor completed by
-    // this partial round — otherwise a crash between rounds strands the deferred user message.
+    // carry `anchor` (merged and deduplicated across repeated splits) onto the final deferred
+    // post instead of marking the anchor completed by this partial round — otherwise a crash
+    // between rounds strands the deferred user message.
+    const deferredAnchorsOf = (post) => {
+      const list = []
+      if (typeof post?._relayAnchor === 'string' && post._relayAnchor !== '') list.push(post._relayAnchor)
+      if (Array.isArray(post?._relayAnchors)) {
+        for (const item of post._relayAnchors) {
+          if (typeof item === 'string' && item !== '' && !list.includes(item)) list.push(item)
+        }
+      }
+      return list
+    }
     const deferredRest = rest.length > 0 && typeof anchor === 'string' && anchor !== ''
-      ? [...rest.slice(0, -1), { ...rest[rest.length - 1], _relayAnchor: anchor }]
+      ? (() => {
+          const tail = rest[rest.length - 1]
+          const merged = deferredAnchorsOf(tail)
+          if (!merged.includes(anchor)) merged.push(anchor)
+          const { _relayAnchor: _dropSingle, ...restTail } = tail
+          return [...rest.slice(0, -1), { ...restTail, _relayAnchors: merged }]
+        })()
       : rest
     if (deferredRest.length > 0) {
       laterPosts.set(room.id, [...deferredRest, ...(laterPosts.get(room.id) ?? [])])
     }
     const completedAnchors = new Set()
     for (const post of batch) {
-      if (typeof post?._relayAnchor === 'string' && post._relayAnchor !== '') {
-        completedAnchors.add(post._relayAnchor)
+      for (const item of deferredAnchorsOf(post)) completedAnchors.add(item)
+      if (post && typeof post === 'object') {
         delete post._relayAnchor
+        delete post._relayAnchors
       }
     }
     if (deferredRest.length === 0 && typeof anchor === 'string' && anchor !== '') {
@@ -14521,6 +14551,7 @@ export function install(rt) {
     const pendingUntrusted = sessionUntrustedContext.get(sessionId)
     if (pendingUntrusted !== undefined && pendingUntrusted.consumingTurn !== undefined) {
       pendingUntrusted.consumingTurn = undefined
+      pendingUntrusted.bumpRoomSeqOnEnd = false
     }
     const session = agent?.session ?? liveSessionOf(sessionId)
     if (session !== null && typeof session === 'object') {

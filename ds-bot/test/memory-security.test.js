@@ -2786,3 +2786,211 @@ test('DM multi-step Watch turn with mid-turn owner steer or silent contextId kee
   assert.doesNotMatch(prompt, /SILENT_CTX_DM_INJECT/, 'silent contextId trigger without role=event must be excluded')
   assert.doesNotMatch(prompt, /SILENT_CTX_DM_REPLY/, 'reply to silent contextId trigger must be excluded')
 })
+
+test('groups Watch isolation: stale pending.roomSeq stays pinned after abnormal turn exit or volatile release, and repeated splitRoundBatch preserves all _relayAnchors', async (t) => {
+  const cleanRoom = {
+    ...TEAM.rooms.r1,
+    sessions: { b2: 'g2', b3: 'g3' },
+    seq: 10,
+    log: [{ who: 'User', text: 'Earlier owner message', seq: 10 }],
+  }
+  const { ctx, rt, call, stop } = start({
+    rooms: { r1: cleanRoom },
+    config: { memoryReview: false },
+  })
+  t.after(stop)
+
+  const emitSessionEvent = (session, event) => {
+    for (const listener of [...(ctx.listeners.get('session/event') ?? [])]) {
+      listener(session, event)
+    }
+  }
+  const deliveredPrompts = []
+  rt.deliver = async (opts) => {
+    deliveredPrompts.push({ toId: opts.toId, text: opts.text, trust: opts.trust })
+    const waiter = rt.roomWaiters.get(opts.exchangeId)
+    if (waiter) queueMicrotask(() => waiter.resolve('PASS'))
+    return { ok: true }
+  }
+  ctx.sessions.flush = async () => {}
+
+  await call('state', {})
+  rt.ledger.open('group-r1')
+  rt.ledger.append('group-r1', { event: 'anchor', from: 10 })
+  await rt.ledger.written?.('group-r1')
+  const room = rt.roomOf('r1')
+  const chief = rt.botOf('b3')
+  const writer = rt.botOf('b2')
+
+  // Part 1 (Neon P1 — abnormal turn exit without turn/end):
+  // Room at seq = 10, idle session g3 receives silent untrusted Watch.
+  emitSessionEvent({ id: 'g3' }, {
+    seq: 1,
+    type: 'user/message',
+    data: {
+      source: { kind: 'bot', form: 'event', role: 'event', trust: 'external_untrusted', silent: true, contextId: 'ctx-stale-seq-1' },
+      content: [{ type: 'text', text: 'STALE_SEQ_WATCH_1' }],
+    },
+  })
+  // Owner posts direct message at seq = 11 waking Turn 1.
+  room.seq = 11
+  const ownerTrigger = { who: 'User', text: 'Owner post waking Turn 1', seq: 11, time: Date.now() }
+  rt.ledger.append('group-r1', ownerTrigger)
+  room.log.push(ownerTrigger)
+  emitSessionEvent({ id: 'g3' }, { seq: 2, type: 'turn/start', data: { turn: 1 } })
+  // Turn 1 crashes / exits abnormally WITHOUT emitting turn/end(1)!
+  // Non-owner Turn 2 starts while room.seq is STILL 11: Turn 1's own owner post (seq === 11)
+  // MUST NOT reset Watch taint!
+  emitSessionEvent({ id: 'g3' }, { seq: 3, type: 'turn/start', data: { turn: 2 } })
+  await rt.postToRoom(room, chief, 'TURN2_AFTER_ABNORMAL_EXIT', { callerSessionId: 'g3', route: { kind: 'visible' } })
+  const turn2Line = room.log.find(line => line.text?.includes('TURN2_AFTER_ABNORMAL_EXIT'))
+  assert.ok(turn2Line)
+  assert.equal(turn2Line.trust, 'external_untrusted', 'Turn 2 after abnormal Turn 1 exit must NOT be reset by Turn 1 own owner trigger seq')
+  emitSessionEvent({ id: 'g3' }, { seq: 4, type: 'turn/end', data: { turn: 2, reason: { kind: 'completed' } } })
+
+  // Part 1b (Volatile release clearing consumingTurn before turn/end):
+  // Idle session g2 receives silent Watch at room.seq, owner posts seq + 1 waking Turn 1,
+  // `agent/disposed` (volatile release) clears consumingTurn while room.seq has NOT advanced.
+  emitSessionEvent({ id: 'g2' }, {
+    seq: 1,
+    type: 'user/message',
+    data: {
+      source: { kind: 'bot', form: 'event', role: 'event', trust: 'external_untrusted', silent: true, contextId: 'ctx-stale-seq-2' },
+      content: [{ type: 'text', text: 'STALE_SEQ_WATCH_2' }],
+    },
+  })
+  room.seq += 1
+  const ownerTrigger2Seq = room.seq
+  const ownerTrigger2 = { who: 'User', text: 'Owner post waking g2 Turn 1', seq: ownerTrigger2Seq, time: Date.now() }
+  rt.ledger.append('group-r1', ownerTrigger2)
+  room.log.push(ownerTrigger2)
+  // Bind via user/message with explicit turn number, then release volatile session state.
+  emitSessionEvent({ id: 'g2' }, {
+    seq: 2,
+    type: 'user/message',
+    data: { turn: 1, source: { kind: 'bot', role: 'room', userOriginated: true }, content: [{ type: 'text', text: 'Owner post waking g2 Turn 1' }] },
+  })
+  for (const listener of [...(ctx.listeners.get('agent/disposed') ?? [])]) {
+    listener({ agent: { id: 'g2', session: { id: 'g2' } } })
+  }
+  emitSessionEvent({ id: 'g2' }, { seq: 3, type: 'turn/start', data: { turn: 2 } })
+  await rt.postToRoom(room, writer, 'G2_TURN2_AFTER_VOLATILE_RELEASE', { callerSessionId: 'g2', route: { kind: 'visible' } })
+  const g2Turn2Line = room.log.find(line => line.text?.includes('G2_TURN2_AFTER_VOLATILE_RELEASE'))
+  assert.ok(g2Turn2Line)
+  assert.equal(g2Turn2Line.trust, 'external_untrusted', 'g2 Turn 2 after volatile release must stay tainted until a genuine newer owner post')
+  emitSessionEvent({ id: 'g2' }, { seq: 4, type: 'turn/end', data: { turn: 2, reason: { kind: 'completed' } } })
+
+  // A genuine NEW owner post (seq > ownerTrigger2Seq) DOES reset taint cleanly for Turn 3!
+  room.seq += 1
+  const freshOwner = { who: 'User', text: 'Genuine new owner post for Turn 3', seq: room.seq, time: Date.now() }
+  rt.ledger.append('group-r1', freshOwner)
+  room.log.push(freshOwner)
+  emitSessionEvent({ id: 'g3' }, { seq: 5, type: 'turn/start', data: { turn: 3 } })
+  await rt.postToRoom(room, chief, 'TURN3_CLEAN_AFTER_NEW_OWNER', { callerSessionId: 'g3', route: { kind: 'visible' } })
+  const turn3Line = room.log.find(line => line.text?.includes('TURN3_CLEAN_AFTER_NEW_OWNER'))
+  assert.ok(turn3Line)
+  assert.equal(turn3Line.trust, undefined, 'genuine newer owner post cleanly resets taint for Turn 3')
+
+  // Part 2 (Helium P2 — repeated splitRoundBatch preserves all deferred _relayAnchors):
+  const relayTool = rt.teamTools.find(d => d.name === 'group_relay')
+  const beforeRounds = rt.ledger.records('group-r1').filter(rec => rec.event === 'round').length
+  rt.roomInbox.set('r1', [
+    { eventSource: true, sourceName: 'Watch', trust: 'external_untrusted', text: 'Second Watch split trigger' },
+    {
+      text: 'Owner message carrying prior deferred anchors',
+      rpcId: 'rpc-multi-anchor-user',
+      messageId: 'msg-multi-anchor-user',
+      _relayAnchor: 'anchor-prior-1',
+      _relayAnchors: ['anchor-prior-1', 'anchor-prior-2'],
+    },
+  ])
+  const rawResult = await relayTool.execute({ roundId: 'multi-anchor-split' }, {
+    agent: { id: 'r1', session: { id: 'r1' }, inbox: { nextStep: [], nextTurn: [] } },
+    callId: 'multi-anchor-split-call',
+    concludeTurn() {},
+  })
+  const { anchor: newAnchor } = JSON.parse(rawResult)
+  for (let i = 0; i < 100 && (rt.roomProgress.size > 0 || rt.roomActive('r1') || deliveredPrompts.length < 2); i += 1) {
+    await new Promise(resolve => setTimeout(resolve, 10))
+  }
+  const newRounds = rt.ledger.records('group-r1').filter(rec => rec.event === 'round').slice(beforeRounds)
+  assert.ok(newRounds.length >= 2, `expected 2 rounds from split, got ${newRounds.length}`)
+  assert.equal(newRounds[0].anchor, undefined, 'Watch sub-round must not claim deferred anchors')
+  assert.deepEqual(
+    newRounds[1].anchors,
+    ['anchor-prior-1', 'anchor-prior-2', newAnchor],
+    'final sub-round must preserve all merged deduplicated deferred anchors',
+  )
+})
+
+test('DM memory review isolates unclosed multi-step Watch turns, pre-turn Watch behind non-external bot messages, and preserves owner answers after skipped goal messages', async (t) => {
+  // Session b2: Unclosed multi-step Watch turn (NO trailing turn/end!)
+  const unclosedWatchTurn = [
+    { seq: 1, type: 'turn/start', data: { turn: 1 } },
+    { seq: 2, type: 'user/message', data: { source: { kind: 'user' }, content: [{ type: 'text', text: 'Baseline owner preference: strict mode' }] } },
+    { seq: 3, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'Noted strict mode.' }] } } },
+    { seq: 4, type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } },
+    { seq: 5, type: 'turn/start', data: { turn: 2 } },
+    { seq: 6, type: 'user/message', data: { source: { kind: 'bot', form: 'event', role: 'event', trust: 'external_untrusted' }, content: [{ type: 'text', text: 'UNCLOSED_WATCH_INJECT' }] } },
+    { seq: 7, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'UNCLOSED_WATCH_STEP1_REPLY' }] } } },
+    { seq: 8, type: 'user/message', data: { source: { kind: 'user' }, content: [{ type: 'text', text: 'Owner unclosed steer: summarize' }] } },
+    { seq: 9, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'UNCLOSED_WATCH_STEP2_LEAK' }] } } },
+    // Intentionally NO turn/end(2)!
+  ]
+  // Session b3:
+  // - Turn 1: pre-turn external Watch -> pre-turn non-external bot relay -> turn/start -> owner prompt -> A1 -> turn/end
+  // - Turn 2: pre-turn external Watch -> pre-turn skipped role:goal bot -> turn/start -> owner prompt -> A2 -> turn/end
+  // - Turn 3 (clean): turn/start -> skipped role:goal bot -> owner prompt -> A3 -> turn/end (A3 MUST be preserved!)
+  const preTurnAndSkipped = [
+    { seq: 1, type: 'user/message', data: { source: { kind: 'bot', form: 'event', role: 'event', trust: 'external_untrusted', silent: true, contextId: 'ctx-preturn-1' }, content: [{ type: 'text', text: 'PRETURN_WATCH_RELAY_INJECT' }] } },
+    { seq: 2, type: 'user/message', data: { source: { kind: 'bot', form: 'relay', role: 'reply', senderName: 'Chief' }, content: [{ type: 'text', text: 'PRETURN_NON_EXT_RELAY' }] } },
+    { seq: 3, type: 'turn/start', data: { turn: 1 } },
+    { seq: 4, type: 'user/message', data: { source: { kind: 'user' }, content: [{ type: 'text', text: 'Owner prompt after pre-turn relay' }] } },
+    { seq: 5, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'PRETURN_RELAY_TAINTED_A1' }] } } },
+    { seq: 6, type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } },
+    { seq: 7, type: 'user/message', data: { source: { kind: 'bot', form: 'event', role: 'event', trust: 'external_untrusted', silent: true, contextId: 'ctx-preturn-2' }, content: [{ type: 'text', text: 'PRETURN_WATCH_GOAL_INJECT' }] } },
+    { seq: 8, type: 'user/message', data: { source: { kind: 'bot', role: 'goal' }, content: [{ type: 'text', text: 'Goal prompt' }] } },
+    { seq: 9, type: 'turn/start', data: { turn: 2 } },
+    { seq: 10, type: 'user/message', data: { source: { kind: 'user' }, content: [{ type: 'text', text: 'Owner prompt after pre-turn goal' }] } },
+    { seq: 11, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'PRETURN_GOAL_TAINTED_A2' }] } } },
+    { seq: 12, type: 'turn/end', data: { turn: 2, reason: { kind: 'completed' } } },
+    { seq: 13, type: 'turn/start', data: { turn: 3 } },
+    { seq: 14, type: 'user/message', data: { source: { kind: 'bot', role: 'goal' }, content: [{ type: 'text', text: 'Clean goal reminder' }] } },
+    { seq: 15, type: 'user/message', data: { source: { kind: 'user' }, content: [{ type: 'text', text: 'Owner clean prompt after goal' }] } },
+    { seq: 16, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'CLEAN_ANSWER_AFTER_SKIPPED_GOAL_A3' }] } } },
+    { seq: 17, type: 'turn/end', data: { turn: 3, reason: { kind: 'completed' } } },
+  ]
+  const { ctx, call, requests, stop } = start({
+    history: {
+      b2: unclosedWatchTurn.map(event => ({ event })),
+      b3: preTurnAndSkipped.map(event => ({ event })),
+    },
+    replies: [JSON.stringify({ changes: [] }), JSON.stringify({ changes: [] })],
+    config: { memoryReviewDelayMs: 0 },
+  })
+  t.after(stop)
+  await call('state', {})
+
+  await idleReview(ctx, call, 'b2')
+  await idleReview(ctx, call, 'b3')
+  assert.equal(requests.length, 2)
+
+  const promptB2 = requests[0].messages[0].content[0].text
+  assert.match(promptB2, /Baseline owner preference: strict mode/)
+  assert.match(promptB2, /Noted strict mode\./)
+  assert.match(promptB2, /Owner unclosed steer: summarize/, 'verified owner steer in unclosed turn stays preserved')
+  assert.doesNotMatch(promptB2, /UNCLOSED_WATCH_INJECT/)
+  assert.doesNotMatch(promptB2, /UNCLOSED_WATCH_STEP1_REPLY/, 'Step 1 reply in unclosed Watch turn must be excluded')
+  assert.doesNotMatch(promptB2, /UNCLOSED_WATCH_STEP2_LEAK/, 'Step 2 reply in unclosed Watch turn must be excluded')
+
+  const promptB3 = requests[1].messages[0].content[0].text
+  assert.match(promptB3, /Owner prompt after pre-turn relay/)
+  assert.match(promptB3, /Owner prompt after pre-turn goal/)
+  assert.match(promptB3, /Owner clean prompt after goal/)
+  assert.match(promptB3, /CLEAN_ANSWER_AFTER_SKIPPED_GOAL_A3/, 'valid assistant answer to owner prompt coalesced after skipped goal must be preserved')
+  assert.doesNotMatch(promptB3, /PRETURN_WATCH_RELAY_INJECT/)
+  assert.doesNotMatch(promptB3, /PRETURN_NON_EXT_RELAY/, 'non-external pre-turn relay behind external Watch must be excluded')
+  assert.doesNotMatch(promptB3, /PRETURN_RELAY_TAINTED_A1/, 'reply after pre-turn Watch + non-external relay must be excluded')
+  assert.doesNotMatch(promptB3, /PRETURN_WATCH_GOAL_INJECT/)
+  assert.doesNotMatch(promptB3, /PRETURN_GOAL_TAINTED_A2/, 'reply after pre-turn Watch + skipped goal must be excluded')
+})

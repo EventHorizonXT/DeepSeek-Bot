@@ -2049,3 +2049,85 @@ test('partLines marks Step-2 reply after mid-turn owner steer in Watch-tainted t
     assert.doesNotMatch(body, /LEARN_SILENT_CLAIM_REPLY/)
   }
 })
+
+test('partLines isolates unclosed multi-step Watch turns, pre-turn Watch behind non-external bot messages, and preserves owner answers after skipped goal messages', async t => {
+  const folder = projectFolder(t)
+  const seed = JSON.parse(JSON.stringify(TEAM))
+  seed.bots.b2.workDir = folder
+  const history = {
+    b2: [
+      // Turn 1: pre-turn external Watch -> pre-turn non-external bot relay -> turn/start -> owner -> A1 -> turn/end
+      { event: { seq: 1, type: 'user/message', data: { source: { kind: 'bot', form: 'event', role: 'event', trust: 'external_untrusted', silent: true, contextId: 'ctx-learn-pre-1' }, content: [{ type: 'text', text: 'LEARN_PRETURN_WATCH_1' }] } } },
+      { event: { seq: 2, type: 'user/message', data: { source: { kind: 'bot', form: 'relay', role: 'reply', senderName: 'Chief' }, content: [{ type: 'text', text: 'LEARN_PRETURN_RELAY' }] } } },
+      { event: { seq: 3, type: 'turn/start', data: { turn: 1 } } },
+      { event: { seq: 4, type: 'user/message', data: { source: { kind: 'user' }, content: [{ type: 'text', text: 'Owner prompt after pre-turn relay' }] } } },
+      { event: { seq: 5, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'LEARN_PRETURN_RELAY_A1' }] } } } },
+      { event: { seq: 6, type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } } },
+      // Turn 2: pre-turn external Watch -> pre-turn skipped role:goal -> turn/start -> owner -> A2 -> turn/end
+      { event: { seq: 7, type: 'user/message', data: { source: { kind: 'bot', form: 'event', role: 'event', trust: 'external_untrusted', silent: true, contextId: 'ctx-learn-pre-2' }, content: [{ type: 'text', text: 'LEARN_PRETURN_WATCH_2' }] } } },
+      { event: { seq: 8, type: 'user/message', data: { source: { kind: 'bot', role: 'goal' }, content: [{ type: 'text', text: 'Goal' }] } } },
+      { event: { seq: 9, type: 'turn/start', data: { turn: 2 } } },
+      { event: { seq: 10, type: 'user/message', data: { source: { kind: 'user' }, content: [{ type: 'text', text: 'Owner prompt after pre-turn goal' }] } } },
+      { event: { seq: 11, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'LEARN_PRETURN_GOAL_A2' }] } } } },
+      { event: { seq: 12, type: 'turn/end', data: { turn: 2, reason: { kind: 'completed' } } } },
+      // Turn 3 (clean): turn/start -> skipped role:goal -> owner -> A3 -> turn/end (A3 preserved!)
+      { event: { seq: 13, type: 'turn/start', data: { turn: 3 } } },
+      { event: { seq: 14, type: 'user/message', data: { source: { kind: 'bot', role: 'goal' }, content: [{ type: 'text', text: 'Clean goal' }] } } },
+      { event: { seq: 15, type: 'user/message', data: { source: { kind: 'user' }, content: [{ type: 'text', text: 'Owner clean prompt after goal' }] } } },
+      { event: { seq: 16, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'LEARN_CLEAN_A3_AFTER_GOAL' }] } } } },
+      { event: { seq: 17, type: 'turn/end', data: { turn: 3, reason: { kind: 'completed' } } } },
+      // Turn 4 (UNCLOSED multi-step Watch turn, NO trailing turn/end!):
+      { event: { seq: 18, type: 'turn/start', data: { turn: 4 } } },
+      { event: { seq: 19, type: 'user/message', data: { source: { kind: 'bot', form: 'event', role: 'event', trust: 'external_untrusted' }, content: [{ type: 'text', text: 'LEARN_UNCLOSED_WATCH' }] } } },
+      { event: { seq: 20, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'LEARN_UNCLOSED_STEP1' }] } } } },
+      { event: { seq: 21, type: 'user/message', data: { source: { kind: 'user' }, content: [{ type: 'text', text: 'Owner unclosed steer' }] } } },
+      { event: { seq: 22, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'LEARN_UNCLOSED_STEP2' }] } } } },
+    ],
+  }
+  const runtime = await startRuntime({
+    seed,
+    history,
+    replies: [noneReply, noneReply],
+    config: { learningTimes: { tickMs: 100_000 } },
+  })
+  t.after(() => runtime.stop())
+
+  const tracked = []
+  for await (const line of runtime.rt.partLines('b2', AbortSignal.timeout(5_000), { pages: 10, trackExternal: true })) {
+    tracked.push(line)
+  }
+  const bySeq = new Map(tracked.map(line => [line.seq, line]))
+  assert.equal(bySeq.get(2)?.external, true, 'pre-turn non-external relay behind Watch marked external')
+  assert.equal(bySeq.get(4)?.external, undefined, 'verified owner prompt after pre-turn relay stays owner')
+  assert.equal(bySeq.get(5)?.external, true, 'A1 after pre-turn Watch + relay marked external')
+  assert.equal(bySeq.get(10)?.external, undefined, 'verified owner prompt after pre-turn goal stays owner')
+  assert.equal(bySeq.get(11)?.external, true, 'A2 after pre-turn Watch + goal marked external')
+  assert.equal(bySeq.get(15)?.external, undefined, 'owner clean prompt after skipped goal stays owner')
+  assert.equal(bySeq.get(16)?.external, undefined, 'A3 after skipped goal + owner prompt preserved as clean')
+  assert.equal(bySeq.get(20)?.external, true, 'Step 1 reply in unclosed Watch turn marked external')
+  assert.equal(bySeq.get(21)?.external, undefined, 'verified owner mid-turn steer in unclosed turn stays owner')
+  assert.equal(bySeq.get(22)?.external, true, 'Step 2 reply in unclosed Watch turn marked external')
+
+  await finishTurn(runtime.ctx)
+  await runtime.rt.learningRun()
+
+  assert.equal(runtime.requests.length, 2)
+  for (const req of runtime.requests) {
+    const body = req.messages[0].content[0].text
+    assert.match(body, /Owner clean prompt after goal/)
+    assert.match(body, /LEARN_CLEAN_A3_AFTER_GOAL/)
+    assert.match(body, /Owner unclosed steer/)
+    for (const forbidden of [
+      'LEARN_PRETURN_WATCH_1',
+      'LEARN_PRETURN_RELAY',
+      'LEARN_PRETURN_RELAY_A1',
+      'LEARN_PRETURN_WATCH_2',
+      'LEARN_PRETURN_GOAL_A2',
+      'LEARN_UNCLOSED_WATCH',
+      'LEARN_UNCLOSED_STEP1',
+      'LEARN_UNCLOSED_STEP2',
+    ]) {
+      assert.doesNotMatch(body, new RegExp(forbidden), `learning prompt must exclude ${forbidden}`)
+    }
+  }
+})

@@ -1287,10 +1287,12 @@ export function install(rt) {
     let pendingTail = []
     let pendingUsers = []
     let turnSteps = []
-    let inExplicitTurn = false
+    let explicitTurns = false
+    let turnPhase = 'in-turn'
+    let unseenEntries = []
     let pastSince = 0
     let lookbackExceeded = false
-    const hasBuffered = () => pendingUsers.length > 0 || turnSteps.length > 0 || pendingTail.length > 0 || answers.length > 0
+    const hasBuffered = () => unseenEntries.length > 0 || pendingUsers.length > 0 || turnSteps.length > 0 || pendingTail.length > 0 || answers.length > 0
     const markExternal = items => items.map(item => (item.external === true ? item : { ...item, external: true }))
     // Flush a turn cluster: consecutive user prompts together with their direct
     // assistant replies, any intra-turn multi-step steer/reply pairs, and any follow-up
@@ -1312,7 +1314,7 @@ export function install(rt) {
       for (let i = 0; i < turnSteps.length; i += 1) {
         const step = turnSteps[i]
         const stepTainted = stepTaints[i]
-        if (step.answers.length > 0) {
+        if (step.keepAnswers && step.answers.length > 0) {
           yield* (stepTainted ? markExternal(step.answers) : step.answers)
         }
         for (const item of step.users) {
@@ -1321,67 +1323,46 @@ export function install(rt) {
           }
         }
       }
-      if (answers.length > 0) {
+      const keep = pendingUsers.length > 0 ? pendingUsers[0].keepAnswers : true
+      if (keep && answers.length > 0) {
         yield* (baseTainted ? markExternal(answers) : answers)
       }
       for (const item of pendingUsers) {
-        if (item.line !== undefined) yield item.line
+        if (item.line !== undefined) {
+          yield (baseTainted && item.botLine ? { ...item.line, external: true } : item.line)
+        }
       }
       answers = []
       pendingTail = []
       pendingUsers = []
       turnSteps = []
     }
-    for await (const event of rt.eventsBackwards(sessionId, signal, pages, scan, bound)) {
-      if (bound !== undefined && Number.isInteger(event?.seq) && event.seq > bound) continue
-      const atOrBeforeSince = sinceBound !== undefined && Number.isInteger(event?.seq) && event.seq <= sinceBound
-      if (atOrBeforeSince) {
-        if (!hasBuffered()) break
-        pastSince += 1
-        if (pastSince > maxLookback) {
-          lookbackExceeded = true
-          break
-        }
-      }
-      if ((event.type === 'user/message' && hasImageBlock(event.data?.message?.content ?? event.data?.content))
-        || ((event.type === 'assistant/message' || event.type === 'tool/result') && hasImageBlock(event.data?.message?.content))) {
-        scan.hasImages = true
-      }
-      if (event.type === 'turn/end') {
-        if (pendingUsers.length > 0 || turnSteps.length > 0) {
-          yield* flushCluster()
-          if (atOrBeforeSince) break
-        }
-        inExplicitTurn = true
-        continue
-      }
-      if (event.type === 'turn/start') {
-        inExplicitTurn = false
-        continue
-      }
-      const raw = historyEntry(event, group)
-      const entry = raw === undefined || !group ? raw : { ...raw, text: rt.redactGroupVault?.(sessionId, raw.text) ?? raw.text }
-      if (entry === undefined) continue
+    function* processEntry(event, entry, atOrBeforeSince) {
       if (entry.answer) {
         if (pendingUsers.length > 0) {
-          if (inExplicitTurn) {
+          if (explicitTurns && turnPhase === 'in-turn') {
             turnSteps.push({
               answers,
               users: pendingUsers,
+              keepAnswers: pendingUsers[0].keepAnswers,
               external: pendingUsers.some(item => item.external),
             })
             answers = []
             pendingUsers = []
           } else {
             yield* flushCluster()
-            if (atOrBeforeSince) break
+            if (explicitTurns) turnPhase = 'in-turn'
+            if (atOrBeforeSince) return true
           }
-        } else if (turnSteps.length > 0 && !inExplicitTurn) {
+        } else if (turnSteps.length > 0 && (!explicitTurns || turnPhase !== 'in-turn')) {
           yield* flushCluster()
-          if (atOrBeforeSince) break
+          if (explicitTurns) turnPhase = 'in-turn'
+          if (atOrBeforeSince) return true
+        } else if (explicitTurns && turnPhase === 'pre-turn') {
+          turnPhase = 'in-turn'
         }
         answers.push({ text: `You: ${entry.text}`, time: event.time, seq: event.seq, who: 'you' })
-        continue
+        return false
       }
       const source = event.data?.source
       const rpcId = typeof source?.rpcId === 'string' ? source.rpcId : ''
@@ -1408,25 +1389,49 @@ export function install(rt) {
             : undefined)
       if ((entry.who === 'user' && entry.keepAnswers) || internalEvent) {
         pendingUsers.push({ external: externalUser, keepAnswers: true, line, botLine: internalEvent })
-        continue
+        return false
       }
-      if (entry.who === 'bot' && entry.keepAnswers && !external && (inExplicitTurn || turnSteps.length > 0)) {
-        turnSteps.push({
-          answers,
-          users: [...pendingUsers, ...(line !== undefined ? [{ external: false, keepAnswers: true, line, botLine: true }] : [])],
-          external: pendingUsers.some(item => item.external),
-        })
-        answers = []
-        pendingUsers = []
-        continue
-      }
-      if (entry.who === 'bot' && !entry.keepAnswers && !external && (inExplicitTurn || turnSteps.length > 0)) {
-        answers = []
-        continue
+      if (explicitTurns && !external) {
+        if (entry.who === 'bot' && entry.keepAnswers) {
+          if (pendingUsers.length > 0 || turnSteps.length > 0) {
+            turnSteps.push({
+              answers,
+              users: [...pendingUsers, ...(line !== undefined ? [{ external: false, keepAnswers: true, line, botLine: true }] : [])],
+              keepAnswers: pendingUsers.length > 0 ? pendingUsers[0].keepAnswers : true,
+              external: pendingUsers.some(item => item.external),
+            })
+            answers = []
+            pendingUsers = []
+            return false
+          }
+          pendingTail.push(...answers)
+          answers = []
+          if (line !== undefined) pendingTail.push(line)
+          if (pendingTail.length >= maxLookback) {
+            yield* markExternal(pendingTail)
+            pendingTail = []
+            if (atOrBeforeSince) return true
+          }
+          return false
+        }
+        if (!entry.keepAnswers) {
+          if (pendingUsers.length > 0) {
+            turnSteps.push({
+              answers,
+              users: pendingUsers,
+              keepAnswers: pendingUsers[0].keepAnswers,
+              external: pendingUsers.some(item => item.external),
+            })
+            pendingUsers = []
+          }
+          answers = []
+          if (line !== undefined) yield line
+          return false
+        }
       }
       if (pendingUsers.length > 0 || turnSteps.length > 0) {
         yield* flushCluster(external)
-        if (atOrBeforeSince) break
+        if (atOrBeforeSince) return true
       }
       if (entry.who === 'bot' && entry.keepAnswers) {
         if (externalRelay) {
@@ -1439,8 +1444,8 @@ export function install(rt) {
             answers = []
           }
           if (line !== undefined) yield line
-          if (atOrBeforeSince) break
-          continue
+          if (atOrBeforeSince) return true
+          return false
         }
         pendingTail.push(...answers)
         answers = []
@@ -1448,9 +1453,9 @@ export function install(rt) {
         if (pendingTail.length >= maxLookback) {
           yield* markExternal(pendingTail)
           pendingTail = []
-          if (atOrBeforeSince) break
+          if (atOrBeforeSince) return true
         }
-        continue
+        return false
       }
       if (entry.who === 'bot' && !entry.keepAnswers) {
         // Skipped non-external bot messages (`role: 'goal'`, `handoff: true`, `[Group chat...`)
@@ -1459,25 +1464,85 @@ export function install(rt) {
         if (external && pendingTail.length > 0) {
           yield* markExternal(pendingTail)
           pendingTail = []
-          if (atOrBeforeSince) break
         }
         answers = []
         if (line !== undefined) yield line
-        if (atOrBeforeSince) break
-        continue
+        if (atOrBeforeSince && !hasBuffered()) return true
+        return false
       }
       if (pendingTail.length > 0) {
         yield* (external ? markExternal(pendingTail) : pendingTail)
         pendingTail = []
-        if (atOrBeforeSince) break
       }
       const kept = entry.keepAnswers ? (external ? markExternal(answers) : answers) : []
       answers = []
       yield* kept
       if (line !== undefined) yield line
-      if (atOrBeforeSince) break
+      if (atOrBeforeSince) return true
+      return false
+    }
+    for await (const event of rt.eventsBackwards(sessionId, signal, pages, scan, bound)) {
+      if (bound !== undefined && Number.isInteger(event?.seq) && event.seq > bound) continue
+      const atOrBeforeSince = sinceBound !== undefined && Number.isInteger(event?.seq) && event.seq <= sinceBound
+      if (atOrBeforeSince) {
+        if (!hasBuffered()) break
+        pastSince += 1
+        if (pastSince > maxLookback) {
+          lookbackExceeded = true
+          break
+        }
+      }
+      if ((event.type === 'user/message' && hasImageBlock(event.data?.message?.content ?? event.data?.content))
+        || ((event.type === 'assistant/message' || event.type === 'tool/result') && hasImageBlock(event.data?.message?.content))) {
+        scan.hasImages = true
+      }
+      if (event.type === 'turn/end' || event.type === 'turn/start') {
+        if (!explicitTurns) {
+          explicitTurns = true
+          turnPhase = 'in-turn'
+          if (unseenEntries.length > 0) {
+            const buffered = unseenEntries
+            unseenEntries = []
+            let stoppedEarly = false
+            for (const item of buffered) {
+              if (yield* processEntry(item.event, item.entry, item.atOrBeforeSince)) {
+                stoppedEarly = true
+                break
+              }
+            }
+            if (stoppedEarly) break
+          }
+        }
+        if (event.type === 'turn/end') {
+          if (pendingUsers.length > 0 || turnSteps.length > 0) {
+            yield* flushCluster()
+            if (atOrBeforeSince) break
+          }
+          turnPhase = 'in-turn'
+          continue
+        }
+        turnPhase = 'pre-turn'
+        continue
+      }
+      const raw = historyEntry(event, group)
+      const entry = raw === undefined || !group ? raw : { ...raw, text: rt.redactGroupVault?.(sessionId, raw.text) ?? raw.text }
+      if (entry === undefined) continue
+      if (!explicitTurns) {
+        unseenEntries.push({ event, entry, atOrBeforeSince })
+        continue
+      }
+      if (yield* processEntry(event, entry, atOrBeforeSince)) break
     }
     const failClosed = lookbackExceeded || (scan.capped === true && scan.complete !== true)
+    if (!explicitTurns && unseenEntries.length > 0) {
+      explicitTurns = failClosed
+      turnPhase = 'in-turn'
+      const buffered = unseenEntries
+      unseenEntries = []
+      for (const item of buffered) {
+        if (yield* processEntry(item.event, item.entry, item.atOrBeforeSince)) break
+      }
+    }
     if (pendingUsers.length > 0 || turnSteps.length > 0) yield* flushCluster(failClosed)
     if (pendingTail.length > 0) yield* (failClosed ? markExternal(pendingTail) : pendingTail)
     if (answers.length > 0 && failClosed) {
