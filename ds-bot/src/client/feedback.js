@@ -6,6 +6,7 @@ import { clearClientErrors, clientErrors, clientFacts, extractProviderReason, fa
 import { dateLocale, t } from './i18n.js'
 import { SPRING_SHAPE } from './motion.js'
 import { reserveWindow } from './open-window.js'
+import { InfoLabel } from './info-label.js'
 
 export { ErrorToast } from './error-toast.js'
 
@@ -101,7 +102,7 @@ export function FeedbackPage({ actions, run, Section, Row }) {
     h(Section, { key: 'report', title: t('Report a problem') },
       h('div', { className: 'bt-set-row bt-set-paste bt-fb-what' },
         h('textarea', { id: 'bt-fb-what', className: 'bt-input bt-input-area', value: what, maxLength: WHAT_MAX, 'aria-label': t('What happened?'), placeholder: t('What happened?'), onChange: event => setWhat(event.target.value) })),
-      h(Row, { label: t('Diagnostics'), settingId: 'feedback-diagnostics', title: t('Versions, system, models, and the latest errors. Saved keys, tokens, and your home folder are hidden.') },
+      h(Row, { label: h(InfoLabel, { label: t('Diagnostics'), info: t('Versions, system, models, and the latest errors. Saved keys, tokens, and your home folder are hidden.') }), settingId: 'feedback-diagnostics' },
         h('button', { type: 'button', className: 'bt-soft bt-soft-sm', onClick: () => setPreview(!preview), 'aria-expanded': preview }, preview ? t('Hide') : t('Show')),
         h('button', { type: 'button', className: 'bt-soft bt-soft-sm', onClick: copyReport }, t('Copy')),
         h('button', { type: 'button', className: 'bt-fb-primary', title: t('Nothing is sent until you submit it on GitHub.'), onClick: openIssue }, t('Report on GitHub'))),

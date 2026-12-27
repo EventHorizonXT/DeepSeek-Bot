@@ -183,7 +183,7 @@ export function SettingSection({ title = null, action = null, className = '', to
     'data-setting': settingId || undefined,
   },
   action ? h('div', { className: 'bt-la-sec-head' }, title ? h('h3', null, title) : null, action) : title ? h('h3', null, title) : null,
-  [children].flat(Infinity).some(child => child !== null && child !== undefined && child !== false)
+  [children].flat(Infinity).some(child => child !== null && child !== undefined && typeof child !== 'boolean' && child !== '')
     ? h('div', { className: 'bt-set-card' }, children)
     : null)
 }
@@ -192,7 +192,7 @@ export function SettingCard({ title = null, children }) {
   return h(SettingSection, { title }, children)
 }
 
-export function SettingRow({ label, hint = null, stack = false, asLabel = false, className = '', tour = null, settingId = null, title = null, children = null }) {
+export function SettingRow({ label, hint = null, stack = false, asLabel = false, className = '', tour = null, settingId = null, children = null }) {
   if (asLabel) {
     return h('label', {
       className: [stack ? 'bt-set-row bt-bs-row bt-bs-stack' : 'bt-set-row bt-bs-row', className].filter(Boolean).join(' '),
@@ -206,7 +206,6 @@ export function SettingRow({ label, hint = null, stack = false, asLabel = false,
   }
   return h('div', {
     className: [stack ? 'bt-set-row bt-bs-stack' : 'bt-set-row', className].filter(Boolean).join(' '),
-    title: title || undefined,
     'data-tour': tour || undefined,
     'data-setting': settingId || undefined,
   },
