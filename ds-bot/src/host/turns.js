@@ -5154,7 +5154,7 @@ export function install(rt) {
     if (source?.kind === SOURCE_KIND) {
       routeSourceKindUserMessage(id, entry, event, source, opened)
     } else if (source?.kind === 'schedule' && rt.roomOf(id)) {
-      queueRoomMessage(rt.roomOf(id).id, { text: reminderText(textOf(event.data.content)) })
+      queueRoomMessage(rt.roomOf(id).id, { text: reminderText(textOf(event.data.content)), schedule: true })
     } else if (source?.kind === REFERENCE_KIND && rt.roomOf(id)) {
       attachReference(roomInbox.get(rt.roomOf(id).id), source, textOf(event.data.content))
     } else if (source?.kind === 'subagent-settled') {

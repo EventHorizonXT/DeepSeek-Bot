@@ -1380,11 +1380,16 @@ export function install(rt) {
       const rpcId = typeof source?.rpcId === 'string' ? source.rpcId : ''
       const externalTrust = source?.trust === 'external'
         || source?.trust === 'external_untrusted'
-        || (source?.role === 'event' && source?.trust !== 'internal')
-        || (source?.silent === true && (source?.contextId !== undefined || source?.contextClaimId !== undefined) && source?.trust !== 'internal')
+        || (source?.role === 'event' && (source?.trust !== 'internal' || source?.via !== undefined || source?.imOrigin !== undefined))
+        || (source?.silent === true && (source?.contextId !== undefined || source?.contextClaimId !== undefined) && (source?.trust !== 'internal' || source?.via !== undefined || source?.imOrigin !== undefined))
       const externalUser = entry.who === 'user' && (rpcId.startsWith('im:') || rpcId.startsWith('api:') || externalTrust)
       const externalRelay = entry.who === 'bot' && (source?.imOrigin !== undefined || externalTrust)
-      const internalEvent = entry.who === 'bot' && entry.keepAnswers && source?.role === 'event' && source?.trust === 'internal'
+      const internalEvent = entry.who === 'bot'
+        && entry.keepAnswers
+        && source?.role === 'event'
+        && source?.trust === 'internal'
+        && source?.via === undefined
+        && source?.imOrigin === undefined
       const external = externalUser || externalRelay
       const attachments = event.type === 'user/message' ? countMessageAttachments([{ content: event.data?.content }]) : 0
       const line = entry.text !== ''
@@ -1442,10 +1447,16 @@ export function install(rt) {
           if (line !== undefined) {
             if (turnSteps.length > 0) {
               turnSteps[turnSteps.length - 1].users.push({ external: false, keepAnswers: false, line, botLine: entry.who !== 'user' })
-            } else if (pendingTail.length > 0 && entry.who !== 'user') {
+            } else if (entry.who !== 'user') {
               pendingTail.push(line)
+              if (pendingTail.length >= maxLookback) {
+                yield* markExternal(pendingTail)
+                pendingTail = []
+                if (atOrBeforeSince) return true
+              }
             } else {
               yield line
+              if (atOrBeforeSince && !hasBuffered()) return true
             }
           }
           return false

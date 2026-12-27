@@ -170,9 +170,12 @@ export function installReview(rt, memory) {
   // api/bot channel as the composer's typing.
   const isUntrustedEventSource = (source) => source?.trust === 'external'
     || source?.trust === 'external_untrusted'
-    || (source?.role === 'event' && source?.trust !== 'internal')
-    || (source?.silent === true && (source?.contextId !== undefined || source?.contextClaimId !== undefined) && source?.trust !== 'internal')
-  const isInternalEventSource = source => source?.role === 'event' && source?.trust === 'internal'
+    || (source?.role === 'event' && (source?.trust !== 'internal' || source?.via !== undefined || source?.imOrigin !== undefined))
+    || (source?.silent === true && (source?.contextId !== undefined || source?.contextClaimId !== undefined) && (source?.trust !== 'internal' || source?.via !== undefined || source?.imOrigin !== undefined))
+  const isInternalEventSource = source => source?.role === 'event'
+    && source?.trust === 'internal'
+    && source?.via === undefined
+    && source?.imOrigin === undefined
 
   const trustOf = (who, source) => {
     if (isUntrustedEventSource(source)) return 'external'
@@ -339,7 +342,7 @@ export function installReview(rt, memory) {
             const skippedLine = { text: entry.who === 'user' ? `User: ${entry.text}` : entry.text, time: event.time, seq: event.seq, who: entry.who, trust }
             if (turnSteps.length > 0) {
               turnSteps[turnSteps.length - 1].users.push({ trust, keepAnswers: false, line: skippedLine, botLine: entry.who !== 'user' })
-            } else if (pendingTail.length > 0 && entry.who !== 'user') {
+            } else if (entry.who !== 'user') {
               pendingTail.push(skippedLine)
             } else {
               yield skippedLine

@@ -955,14 +955,14 @@ export function install(rt) {
   const isUntrustedEventSource = (source) => {
     if (!source || typeof source !== 'object') return false
     if (source.trust === 'external' || source.trust === 'external_untrusted') return true
-    if (source.role === 'event' && source.trust !== 'internal') return true
-    if (source.silent === true && (source.contextId !== undefined || source.contextClaimId !== undefined) && source.trust !== 'internal') return true
+    if (source.role === 'event' && (source.trust !== 'internal' || source.via !== undefined || source.imOrigin !== undefined)) return true
+    if (source.silent === true && (source.contextId !== undefined || source.contextClaimId !== undefined) && (source.trust !== 'internal' || source.via !== undefined || source.imOrigin !== undefined)) return true
     return false
   }
   const isUntrustedRoomPost = (post) => {
     if (!post || typeof post !== 'object') return false
     if (post.trust === 'external' || post.trust === 'external_untrusted') return true
-    if ((post.eventSource === true || post.event === true) && post.trust !== 'internal') return true
+    if ((post.eventSource === true || post.event === true) && (post.trust !== 'internal' || post.via !== undefined || post.imOrigin !== undefined)) return true
     return false
   }
   const roomPostTrust = post => (isUntrustedRoomPost(post) ? 'external_untrusted' : undefined)
@@ -1023,11 +1023,11 @@ export function install(rt) {
     return content !== undefined && isScheduleChangeNotice({ source, content })
   }
   // A clean turn trigger for taint/snapshot boundary checks: either a verified owner message
-  // (including direct `REPLY_KIND` card replies without IM `via`/`imOrigin`), a verified
-  // non-silent internal Watch event (`role: 'event', trust: 'internal'`, matching
-  // `memory-review.js` and `parts.js`), OR a fresh clean `role: 'room'` delegation/invite/result
-  // delivery (because untrusted Watch wakes, tainted peer delegations/results, and IM/API user
-  // posts always carry `trust`/`via`/`imOrigin`).
+  // (including direct `REPLY_KIND` card replies without IM `via`/`imOrigin`) OR a fresh clean
+  // non-silent `role: 'room'` delegation/invite/result delivery (because untrusted Watch
+  // wakes, tainted peer delegations/results, and IM/API user posts always carry
+  // `trust`/`via`/`imOrigin`). Automated Watch events — even `trust: 'internal'` — never
+  // clear an existing external Watch taint on a session.
   const isCleanTurnTrigger = (source, content) => {
     if (isTrustedOwnerSessionMessage(source, content)) return true
     if (!source || typeof source !== 'object') return false
@@ -1035,8 +1035,7 @@ export function install(rt) {
     if (source.via !== undefined || source.imOrigin !== undefined || source.schedule === true) return false
     if (isReplayOrRecoveryRoomSource(source)) return false
     if (content !== undefined && textOf(content) === PAUSE_NOTE) return false
-    if (source.kind === SOURCE_KIND && source.role === 'room' && source.silent !== true) return true
-    return source.kind === SOURCE_KIND && source.role === 'event' && source.trust === 'internal' && source.silent !== true
+    return source.kind === SOURCE_KIND && source.role === 'room' && source.silent !== true
   }
   const recordTaintedSessionTurn = (sessionId, turn) => {
     if (typeof sessionId !== 'string' || sessionId === '' || !Number.isInteger(turn)) return
@@ -8486,6 +8485,7 @@ export function install(rt) {
           ...(slot.workId ? { work: slot.workId, batchKey: slot.workId } : {}),
           ...(slot.resumedUpstream ? { resumedUpstream: true } : {}),
           ...(slot.userOriginated ? { userOriginated: true } : {}),
+          ...(slot.schedule === true ? { schedule: true } : {}),
           ...(slot.via !== undefined ? { via: slot.via } : {}),
           ...(slot.trust ? { trust: slot.trust } : {}),
           ...(ledgerDispatchSeqs.length > 0 ? { ledgerDispatchSeqs } : {}),
@@ -8799,6 +8799,7 @@ export function install(rt) {
     externalInvite = false,
     dedupExcludeExchangeId,
     userOriginated = false,
+    schedule = false,
     via,
     trust,
     ledgerDispatchSeq,
@@ -8889,6 +8890,7 @@ export function install(rt) {
       // `slot.via` and `slot.trust` remain monotonic (never stripping taint while the
       // earlier untrusted post is still unread in the same turn).
       if (userOriginated === true) slot.userOriginated = true
+      if (schedule === true) slot.schedule = true
       if (via !== undefined) slot.via = via
       if (trust) slot.trust = trust
       if (Number.isInteger(ledgerDispatchSeq)) {
@@ -10161,7 +10163,7 @@ export function install(rt) {
         : undefined
       noteRoomUserOrigin(room, viaIsIm(post.via) ? rt.captureImOrigin?.(rt.sessionOfRoom(room)) : undefined)
       const text = [post.text, ...(post.files ?? []).map(fileLine)].filter(Boolean).join('\n')
-      const record = say(room, { who: 'User', text, ...(post.files === undefined ? {} : { files: post.files }), ...(post.via === undefined ? {} : { via: post.via }), ...(rpcId === undefined ? {} : { rpcId }), session: true, ...(post.eventSeq !== undefined ? { eventSeq: post.eventSeq } : {}), ...(post.eventSession !== undefined ? { eventSession: post.eventSession } : {}), ...(post.messageId !== undefined ? { messageId: post.messageId } : {}) }, post.references)
+      const record = say(room, { who: 'User', ...(post.schedule === true ? { schedule: true } : {}), text, ...(post.files === undefined ? {} : { files: post.files }), ...(post.via === undefined ? {} : { via: post.via }), ...(rpcId === undefined ? {} : { rpcId }), session: true, ...(post.eventSeq !== undefined ? { eventSeq: post.eventSeq } : {}), ...(post.eventSession !== undefined ? { eventSession: post.eventSession } : {}), ...(post.messageId !== undefined ? { messageId: post.messageId } : {}) }, post.references)
       round.userMessage = true
       round.userIdentities ??= new Set()
       for (const key of roomIdentityKeysOf({ inboxId, rpcId })) round.userIdentities.add(key)
@@ -10172,6 +10174,7 @@ export function install(rt) {
         ordered: invite.ordered === true,
         inviteText: post.text ?? '',
         userOriginated: true,
+        ...(post.schedule === true ? { schedule: true } : {}),
         ...(post.via !== undefined ? { via: post.via } : {}),
         ...(roomPostTrust(post) ? { trust: 'external_untrusted' } : {}),
         ...(pendingNativeLedger !== undefined ? { ledgerDispatchSeq: pendingNativeLedger.seq } : {}),
@@ -10700,6 +10703,7 @@ export function install(rt) {
       say(room, {
         who,
         ...(post.botId ? { botId: post.botId } : {}),
+        ...(post.schedule === true ? { schedule: true } : {}),
         ...(post.eventSource === true ? { eventSource: true } : {}),
         ...(post.eventId ? { eventId: post.eventId } : {}),
         ...(post.watchId ? { watchId: post.watchId } : {}),
@@ -11045,6 +11049,7 @@ export function install(rt) {
             externalInvite,
             ...(poster !== undefined ? { invitePosterId: poster.id } : {}),
             ...(userPost(post) || post.goal === 'draft' || post.goal === 'resume' ? { userOriginated: true } : {}),
+            ...(post.schedule === true ? { schedule: true } : {}),
             ...(post.via !== undefined ? { via: post.via } : {}),
             ...(postTrust ? { trust: postTrust } : {}),
             ...(Number.isInteger(effectiveLedgerSeq) ? { ledgerDispatchSeq: effectiveLedgerSeq } : {}),
@@ -15010,6 +15015,7 @@ export function install(rt) {
         return {
           logged: record.seq,
           text: record.text ?? '',
+          ...(record.schedule === true ? { schedule: true } : {}),
           ...(record.via ? { via: record.via } : {}),
           ...(record.eventSource === true || record.event === true ? { eventSource: true } : {}),
           ...(trust ? { trust } : {}),
@@ -15032,6 +15038,7 @@ export function install(rt) {
             ordered: item.invite.ordered === true,
             inviteText: item.record.text ?? '',
             userOriginated: item.record.eventSource !== true && item.record.event !== true,
+            ...(item.record.schedule === true ? { schedule: true } : {}),
             ...(item.record.via !== undefined ? { via: item.record.via } : {}),
             ...(roomPostTrust(item.record) ? { trust: 'external_untrusted' } : {}),
             ledgerDispatchSeq: item.record.seq,
@@ -15259,6 +15266,7 @@ export function install(rt) {
     const book = bookOf(room.id)
     const rec = appendLine(room, {
       who: 'User',
+      ...(post.schedule === true ? { schedule: true } : {}),
       text: post.text ?? '',
       ...(Array.isArray(post.images) && post.images.length > 0 ? { images: post.images } : {}),
       ...(Array.isArray(post.files) && post.files.length > 0 ? { files: post.files } : {}),

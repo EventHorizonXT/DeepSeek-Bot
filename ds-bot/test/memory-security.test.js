@@ -3774,21 +3774,37 @@ test('R14: pre-turn non-clean messages stay tainted across TTFT steers and pre-t
   )
   emitSessionEvent({ id: 'g3' }, { seq: 15, type: 'turn/end', data: { turn: 4, reason: { kind: 'completed' } } })
 
-  // 3) P2: Verified non-silent internal Watch (`role: 'event', trust: 'internal'`) resets consumed
-  //    Watch taint on Turn 5, while an UNCONSUMED external Watch context still taints Turn 6!
+  // 3) Automated Watch events — even `role: 'event', trust: 'internal'` — must NEVER clear
+  //    existing external Watch taint on a session (neither consumed Turn 5 nor unconsumed Turn 6);
+  //    only a verified direct owner message (Turn 7) or clean `role: 'room'` delivery clears it!
   emitSessionEvent({ id: 'g3' }, { seq: 16, type: 'turn/start', data: { turn: 5 } })
   emitSessionEvent({ id: 'g3' }, {
     seq: 17,
     type: 'user/message',
-    data: { turn: 5, source: { kind: 'bot', form: 'event', role: 'event', trust: 'internal' }, content: [{ type: 'text', text: 'Internal cron/system health Watch' }] },
+    data: { turn: 5, source: { kind: 'bot', form: 'event', role: 'event', trust: 'internal', silent: false }, content: [{ type: 'text', text: 'Internal cron/system health Watch' }] },
   })
-  await rt.postToRoom(room, chief, 'R14_INTERNAL_WATCH_CLEAN_TURN5_POST', { callerSessionId: 'g3', route: { kind: 'visible' } })
+  await rt.postToRoom(room, chief, 'R14_INTERNAL_WATCH_STILL_TAINTED_TURN5_POST', { callerSessionId: 'g3', route: { kind: 'visible' } })
   assert.equal(
-    room.log.find(line => line.text?.includes('R14_INTERNAL_WATCH_CLEAN_TURN5_POST'))?.trust,
-    undefined,
-    'verified internal Watch (trust: internal) must reset consumed external Watch taint',
+    room.log.find(line => line.text?.includes('R14_INTERNAL_WATCH_STILL_TAINTED_TURN5_POST'))?.trust,
+    'external_untrusted',
+    'automated internal Watch (trust: internal) must NOT clear existing external Watch taint',
   )
   emitSessionEvent({ id: 'g3' }, { seq: 18, type: 'turn/end', data: { turn: 5, reason: { kind: 'completed' } } })
+
+  // Verified direct owner message clears consumed Watch taint cleanly on Turn 5b:
+  emitSessionEvent({ id: 'g3' }, { seq: 180, type: 'turn/start', data: { turn: 50 } })
+  emitSessionEvent({ id: 'g3' }, {
+    seq: 181,
+    type: 'user/message',
+    data: { turn: 50, source: { kind: 'bot', role: 'room', userOriginated: true }, content: [{ type: 'text', text: 'Verified owner reset Turn 50' }] },
+  })
+  await rt.postToRoom(room, chief, 'R14_OWNER_RESET_CLEAN_TURN50_POST', { callerSessionId: 'g3', route: { kind: 'visible' } })
+  assert.equal(
+    room.log.find(line => line.text?.includes('R14_OWNER_RESET_CLEAN_TURN50_POST'))?.trust,
+    undefined,
+    'verified owner message clears consumed external Watch taint cleanly',
+  )
+  emitSessionEvent({ id: 'g3' }, { seq: 182, type: 'turn/end', data: { turn: 50, reason: { kind: 'completed' } } })
 
   // Unconsumed idle external Watch sits ahead of an internal Watch -> Turn 6 MUST stay tainted!
   emitSessionEvent({ id: 'g3' }, {
@@ -3811,7 +3827,7 @@ test('R14: pre-turn non-clean messages stay tainted across TTFT steers and pre-t
   emitSessionEvent({ id: 'g3' }, { seq: 22, type: 'turn/end', data: { turn: 6, reason: { kind: 'completed' } } })
 
   // 4) Cold/restart snapshot scanner (`sessionSnapshotHasUntrustedEvent`) for ALL THREE pre-turn
-  //    non-clean shapes + clean internal Watch control!
+  //    non-clean shapes + automated internal Watch (must NOT clear Turn 1 Watch taint)!
   const coldPreTurnSteer = [
     { seq: 1, type: 'turn/start', data: { turn: 1 } },
     { seq: 2, type: 'user/message', data: { turn: 1, source: { kind: 'bot', form: 'event', role: 'event', trust: 'external_untrusted' }, content: [{ type: 'text', text: 'COLD_WATCH_1' }] } },
@@ -3842,13 +3858,13 @@ test('R14: pre-turn non-clean messages stay tainted across TTFT steers and pre-t
     { seq: 7, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'Reply' }] } } },
     { seq: 8, type: 'turn/end', data: { turn: 2, reason: { kind: 'completed' } } },
   ]
-  const coldInternalWatchClean = [
+  const coldInternalWatchTainted = [
     { seq: 1, type: 'turn/start', data: { turn: 1 } },
     { seq: 2, type: 'user/message', data: { turn: 1, source: { kind: 'bot', form: 'event', role: 'event', trust: 'external_untrusted' }, content: [{ type: 'text', text: 'COLD_WATCH_4' }] } },
     { seq: 3, type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } },
     { seq: 4, type: 'turn/start', data: { turn: 2 } },
-    { seq: 5, type: 'user/message', data: { turn: 2, source: { kind: 'bot', form: 'event', role: 'event', trust: 'internal' }, content: [{ type: 'text', text: 'COLD_INTERNAL_WATCH_2' }] } },
-    { seq: 6, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'Clean internal reply' }] } } },
+    { seq: 5, type: 'user/message', data: { turn: 2, source: { kind: 'bot', form: 'event', role: 'event', trust: 'internal', silent: false }, content: [{ type: 'text', text: 'COLD_INTERNAL_WATCH_2' }] } },
+    { seq: 6, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'Internal watch reply' }] } } },
     { seq: 7, type: 'turn/end', data: { turn: 2, reason: { kind: 'completed' } } },
   ]
   const origGet = ctx.get
@@ -3857,7 +3873,7 @@ test('R14: pre-turn non-clean messages stay tainted across TTFT steers and pre-t
         ['g2-r14-steer', { id: 'g2-r14-steer', session: { id: 'g2-r14-steer', snapshotEvents: () => coldPreTurnSteer } }],
         ['g2-r14-bu', { id: 'g2-r14-bu', session: { id: 'g2-r14-bu', snapshotEvents: () => coldCoalescedBThenU } }],
         ['g2-r14-ub', { id: 'g2-r14-ub', session: { id: 'g2-r14-ub', snapshotEvents: () => coldCoalescedUThenB } }],
-        ['g2-r14-internal', { id: 'g2-r14-internal', session: { id: 'g2-r14-internal', snapshotEvents: () => coldInternalWatchClean } }],
+        ['g2-r14-internal', { id: 'g2-r14-internal', session: { id: 'g2-r14-internal', snapshotEvents: () => coldInternalWatchTainted } }],
       ])
     : origGet(name))
 
@@ -3865,7 +3881,7 @@ test('R14: pre-turn non-clean messages stay tainted across TTFT steers and pre-t
     ['g2-r14-steer', 'R14_COLD_PRETURN_STEER', 'external_untrusted'],
     ['g2-r14-bu', 'R14_COLD_COALESCED_BU', 'external_untrusted'],
     ['g2-r14-ub', 'R14_COLD_COALESCED_UB', 'external_untrusted'],
-    ['g2-r14-internal', 'R14_COLD_INTERNAL_CLEAN', undefined],
+    ['g2-r14-internal', 'R14_COLD_INTERNAL_TAINTED', 'external_untrusted'],
   ]) {
     rt.live.set(sid, { turn: 2 })
     await rt.postToRoom(room, writer, label, { callerSessionId: sid, route: { kind: 'visible' } })
@@ -4199,4 +4215,205 @@ test('PR4707-R16: Owner REPLY_KIND card replies clear Watch taint and DSH contex
   assert.match(prompt, /R16_CLEAN_ORDER1_WITH_SNAPSHOT/)
   assert.match(prompt, /R16_COLD_CLEAN_REPLY_KIND/)
   assert.doesNotMatch(prompt, /R16_COLD_TAINTED_IM_REPLY/)
+})
+
+test('PR4707-R17: live scheduled group reminders preserve schedule:true across fresh and active rounds, trailing !keepAnswers bot lines inherit Watch taint, and internal events with via/imOrigin stay untrusted', async (t) => {
+  const cleanRoom = {
+    ...TEAM.rooms.r1,
+    sessions: { b2: 'g2', b3: 'g3' },
+    seq: 2,
+    log: [
+      { who: 'User', text: 'Owner kickoff: R17', seq: 1 },
+      { who: 'GitHub', eventSource: true, trust: 'external_untrusted', text: 'R17_ACTIVE_EXT_WATCH', seq: 2 },
+    ],
+  }
+  const history = {
+    b3: [
+      // Turn 1: External Watch -> A1 -> trailing non-empty `!keepAnswers` bot entry (seq 4, NO owner steer after it!) -> turn/end(1)
+      { event: { seq: 1, type: 'turn/start', data: { turn: 1 } } },
+      { event: { seq: 2, type: 'user/message', data: { source: { kind: 'bot', form: 'event', role: 'event', trust: 'external_untrusted' }, content: [{ type: 'text', text: 'R17_DM_WATCH_T1' }] } } },
+      { event: { seq: 3, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'R17_DM_WATCH_T1_REPLY' }] } } } },
+      { event: { seq: 4, type: 'user/message', data: { source: { kind: 'bot', role: 'goal' }, content: [{ type: 'text', text: 'R17_TRAILING_SKIPPED_BOT_LINE' }] } } },
+      { event: { seq: 5, type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } } },
+      // Turn 2: `role: 'event', trust: 'internal'` BUT carrying `via: 'telegram'` -> MUST be treated as external/untrusted!
+      { event: { seq: 6, type: 'turn/start', data: { turn: 2 } } },
+      { event: { seq: 7, type: 'user/message', data: { source: { kind: 'bot', form: 'event', role: 'event', trust: 'internal', via: 'telegram' }, content: [{ type: 'text', text: 'R17_INTERNAL_WITH_VIA_EVENT' }] } } },
+      { event: { seq: 8, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'R17_INTERNAL_WITH_VIA_REPLY' }] } } } },
+      { event: { seq: 9, type: 'turn/end', data: { turn: 2, reason: { kind: 'completed' } } } },
+      // Turn 3: `role: 'event', trust: 'internal'` BUT carrying `imOrigin` -> MUST be treated as external/untrusted!
+      { event: { seq: 10, type: 'turn/start', data: { turn: 3 } } },
+      { event: { seq: 11, type: 'user/message', data: { source: { kind: 'bot', form: 'event', role: 'event', trust: 'internal', imOrigin: { channel: 'telegram' } }, content: [{ type: 'text', text: 'R17_INTERNAL_WITH_IMORIGIN_EVENT' }] } } },
+      { event: { seq: 12, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'R17_INTERNAL_WITH_IMORIGIN_REPLY' }] } } } },
+      { event: { seq: 13, type: 'turn/end', data: { turn: 3, reason: { kind: 'completed' } } } },
+      // Turn 4 (clean baseline): verified owner turn
+      { event: { seq: 14, type: 'turn/start', data: { turn: 4 } } },
+      { event: { seq: 15, type: 'user/message', data: { source: { kind: 'user' }, content: [{ type: 'text', text: 'R17 clean owner turn' }] } } },
+      { event: { seq: 16, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'R17 clean owner reply' }] } } } },
+      { event: { seq: 17, type: 'turn/end', data: { turn: 4, reason: { kind: 'completed' } } } },
+    ],
+  }
+  const { ctx, rt, call, requests, stop } = start({
+    rooms: { r1: cleanRoom },
+    history,
+    replies: [JSON.stringify({ changes: [] }), JSON.stringify({ changes: [] })],
+    config: { memoryReviewDelayMs: 0 },
+  })
+  t.after(stop)
+
+  const emitSessionEvent = (session, event) => {
+    for (const listener of [...(ctx.listeners.get('session/event') ?? [])]) {
+      listener(session, event)
+    }
+  }
+  const delivered = []
+  let activeRoundHold
+  rt.deliver = async (opts) => {
+    delivered.push({ toId: opts.toId, text: opts.text, schedule: opts.schedule, userOriginated: opts.userOriginated })
+    const waiter = rt.roomWaiters.get(opts.exchangeId)
+    if (waiter) {
+      if (activeRoundHold !== undefined) {
+        activeRoundHold.resolve()
+        const release = activeRoundHold.release
+        activeRoundHold = undefined
+        void release.promise.then(() => waiter.resolve('PASS'))
+      } else {
+        queueMicrotask(() => waiter.resolve('PASS'))
+      }
+    }
+    return { ok: true }
+  }
+  ctx.sessions.flush = async () => {}
+
+  await call('state', {})
+  rt.ledger.open('group-r1')
+  rt.ledger.append('group-r1', { event: 'anchor', from: 1 })
+  await rt.ledger.written?.('group-r1')
+  const room = rt.roomOf('r1')
+  const chief = rt.botOf('b3')
+  const relayTool = rt.teamTools.find(d => d.name === 'group_relay')
+  const runRelay = async (roundId) => {
+    await relayTool.execute({ roundId }, {
+      agent: { id: 'r1', session: { id: 'r1' }, inbox: { nextStep: [], nextTurn: [] } },
+      callId: `call-${roundId}`,
+      concludeTurn() {},
+    })
+  }
+  const waitRoundIdle = async () => {
+    for (let i = 0; i < 100 && (rt.roomProgress.size > 0 || rt.roomActive('r1')); i += 1) {
+      await new Promise(resolve => setTimeout(resolve, 10))
+    }
+  }
+
+  // 1a) Live scheduled group reminder opening a FRESH round via `turns.js` (`source: { kind: 'schedule' }`):
+  emitSessionEvent({ id: 'r1' }, {
+    seq: 50,
+    type: 'user/message',
+    data: {
+      source: { kind: 'schedule' },
+      content: [{ type: 'text', text: '[Scheduled reminder] R17_LIVE_SCHEDULE_FRESH' }],
+    },
+  })
+  await runRelay('r17-fresh-sched')
+  await waitRoundIdle()
+
+  const freshSchedRow = room.log.find(line => line.text?.includes('R17_LIVE_SCHEDULE_FRESH'))
+  assert.ok(freshSchedRow, 'live scheduled reminder must land in room.log')
+  assert.equal(freshSchedRow.schedule, true, 'fresh-round live scheduled reminder must persist schedule: true in room.log')
+  assert.ok(
+    delivered.some(d => d.text.includes('R17_LIVE_SCHEDULE_FRESH') && d.schedule === true),
+    'fresh-round live scheduled reminder delivery must propagate schedule: true to member session',
+  )
+
+  // Bot reply right after the live scheduled reminder (still under seq 2's external Watch turn):
+  await rt.postToRoom(room, chief, 'R17_BOT_REPLY_UNDER_WATCH_AFTER_SCHED', { callerSessionId: 'g3', route: { kind: 'visible' } })
+
+  // 1b) Live scheduled group reminder JOINING an ACTIVE clean owner round (`joinRound`):
+  const ownerArrived = Promise.withResolvers()
+  const releaseOwnerRound = Promise.withResolvers()
+  activeRoundHold = { resolve: () => ownerArrived.resolve(), release: releaseOwnerRound }
+  delivered.length = 0
+  emitSessionEvent({ id: 'r1' }, {
+    seq: 51,
+    type: 'user/message',
+    data: {
+      source: { kind: 'user', rpcId: 'web-r17-owner' },
+      content: [{ type: 'text', text: 'Owner clean prompt in active round' }],
+    },
+  })
+  const activeRelay = runRelay('r17-active-owner')
+  await ownerArrived.promise
+  // Now queue a live scheduled reminder while that owner round is STILL running!
+  emitSessionEvent({ id: 'r1' }, {
+    seq: 52,
+    type: 'user/message',
+    data: {
+      source: { kind: 'schedule' },
+      content: [{ type: 'text', text: '[Scheduled reminder] R17_LIVE_SCHEDULE_JOIN' }],
+    },
+  })
+  // Trigger joinRound via group_relay while active round holds slot open, then release!
+  await runRelay('r17-join-sched')
+  releaseOwnerRound.resolve()
+  await activeRelay
+  await waitRoundIdle()
+
+  const joinSchedRow = room.log.find(line => line.text?.includes('R17_LIVE_SCHEDULE_JOIN'))
+  assert.ok(joinSchedRow, 'active-round live scheduled reminder must land in room.log')
+  assert.equal(joinSchedRow.schedule, true, 'joinRound live scheduled reminder must persist schedule: true in room.log')
+  assert.ok(
+    delivered.some(d => d.text.includes('R17_LIVE_SCHEDULE_JOIN') && d.schedule === true),
+    'joinRound live scheduled reminder delivery must propagate schedule: true to member session',
+  )
+
+  // Group memory review MUST:
+  // - exclude `R17_LIVE_SCHEDULE_FRESH` & `R17_BOT_REPLY_UNDER_WATCH_AFTER_SCHED` (live scheduled reminder did NOT clear Watch externalTurn!)
+  // - include `Owner clean prompt in active round` AND format `R17_LIVE_SCHEDULE_JOIN` as `Scheduled reminder:` (NOT `User:`)!
+  await idleReview(ctx, call, 'g3')
+  assert.equal(requests.length, 1, 'group memory review runs for r1')
+  const groupPrompt = requests[0].messages[0].content[0].text
+  assert.doesNotMatch(groupPrompt, /R17_LIVE_SCHEDULE_FRESH/, 'live scheduled reminder under external Watch must stay excluded')
+  assert.doesNotMatch(groupPrompt, /R17_BOT_REPLY_UNDER_WATCH_AFTER_SCHED/, 'reply after live scheduled reminder under external Watch must stay excluded')
+  assert.match(groupPrompt, /^User: Owner clean prompt in active round$/m)
+  assert.match(groupPrompt, /^Scheduled reminder: .*R17_LIVE_SCHEDULE_JOIN$/m, 'live scheduled reminder in clean turn must format as Scheduled reminder, not User:')
+
+  // 3 & 4) `memory-review.js` + `parts.js`:
+  // - Trailing non-empty `!keepAnswers` bot entry (`seq: 4`) after external Watch (`seq: 2`)
+  //   with NO subsequent `pendingUsers`/`turnSteps` MUST buffer into `pendingTail` and be marked external!
+  // - `role: 'event', trust: 'internal'` with `via` (`seq: 7`) or `imOrigin` (`seq: 11`) MUST be external!
+  const origHistoryEntry = rt.historyEntry
+  rt.historyEntry = (event, group) => {
+    if (event?.seq === 4) return { answer: false, who: 'bot', text: 'R17_TRAILING_SKIPPED_BOT_LINE', keepAnswers: false }
+    return origHistoryEntry(event, group)
+  }
+  await idleReview(ctx, call, 'b3')
+  rt.historyEntry = origHistoryEntry
+  assert.equal(requests.length, 2, 'DM memory review runs for b3')
+  const dmPrompt = requests[1].messages[0].content[0].text
+  assert.match(dmPrompt, /R17 clean owner turn/)
+  assert.match(dmPrompt, /R17 clean owner reply/)
+  for (const forbidden of [
+    'R17_DM_WATCH_T1',
+    'R17_DM_WATCH_T1_REPLY',
+    'R17_TRAILING_SKIPPED_BOT_LINE',
+    'R17_INTERNAL_WITH_VIA_EVENT',
+    'R17_INTERNAL_WITH_VIA_REPLY',
+    'R17_INTERNAL_WITH_IMORIGIN_EVENT',
+    'R17_INTERNAL_WITH_IMORIGIN_REPLY',
+  ]) {
+    assert.doesNotMatch(dmPrompt, new RegExp(forbidden), `memory-review prompt must exclude ${forbidden}`)
+  }
+
+  // Verify `parts.js:partLines({ trackExternal: true })` symmetrically (with `via` and `imOrigin`
+  // on `trust: 'internal'` events, AND trailing `!keepAnswers` via `partLines` direct check):
+  const tracked = []
+  for await (const line of rt.partLines('b3', AbortSignal.timeout(5_000), { pages: 10, trackExternal: true })) {
+    tracked.push(line)
+  }
+  const bySeq = new Map(tracked.map(line => [line.seq, line]))
+  assert.equal(bySeq.get(7)?.external, true, 'partLines: trust=internal event with via must be marked external')
+  assert.equal(bySeq.get(8)?.external, true, 'partLines: reply to trust=internal+via event must be marked external')
+  assert.equal(bySeq.get(11)?.external, true, 'partLines: trust=internal event with imOrigin must be marked external')
+  assert.equal(bySeq.get(12)?.external, true, 'partLines: reply to trust=internal+imOrigin event must be marked external')
+  assert.equal(bySeq.get(15)?.external, undefined, 'partLines: clean owner turn stays clean')
+  assert.equal(bySeq.get(16)?.external, undefined, 'partLines: clean owner reply stays clean')
 })
