@@ -374,10 +374,16 @@ export function install(rt) {
       publish('live', {})
     }, LIVE_DELAY_MS)
   }
-  rt.notifyLive = live
+  rt.notifyLive = (...domains) => {
+    rt.bumpLive?.(...domains)
+    live()
+  }
   ctx.on('agent/status', ({ agent, status }) => {
     if (status === 'idle') clearWritingFor(agent?.id)
-    if (rt.selfOf(agent.id) !== undefined || rt.agentOf?.(agent.id) !== undefined) live()
+    if (rt.selfOf(agent.id) !== undefined || rt.agentOf?.(agent.id) !== undefined) {
+      rt.bumpLive?.('work', 'activity', 'botTails')
+      live()
+    }
   })
   ctx.on?.('agent/disposed', ({ agent }) => {
     clearWritingFor(agent?.id, { dropRecent: true })
@@ -393,6 +399,10 @@ export function install(rt) {
       }
       const ended = recentEndedAttempts.get(session.id)
       if (ended) for (const entry of ended) entry.afterUserMessage = true
+    }
+    if (!rt.taskOwners?.has(session.id) && rt.chatOwners.has(session.id)) {
+      if (event.type === 'tool/call') rt.bumpLive?.('work', 'activity', 'botTails')
+      else if (event.type === 'user/message' || event.type === 'assistant/message' || event.type === 'deliverables/presented' || event.type === 'turn/end' || event.type === 'turn/start') rt.bumpLive?.('botTails')
     }
     if (!listening()) {
       if (lastLocalLeftAt > 0) invalidateReplay()
