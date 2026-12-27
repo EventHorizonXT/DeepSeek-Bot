@@ -7797,6 +7797,80 @@ test('Cascade fails closed on unattributed post-user turnless replies (zero-text
     assert.deepEqual(mdSplitter.push('[Build passed! ', { cumulative: true }), ['[Build passed!'])
     assert.deepEqual(mdSplitter.push('[Build passed! ](https://example.com/1', { cumulative: true }), [])
     assert.deepEqual(mdSplitter.push('[Build passed! ](https://example.com/1) Done. ', { cumulative: true }), ['Done.'])
+
+    // 11. Neon P1 & P2: Browser fallback direct-final echo during 'speaking' and
+    //     interim-then-blank-final during 'hearing' must recover cleanly to 'listening'
+    //     (unblocking queued announcements), and multiple finals serialize via submitChain.
+    const bfListeners = new Set()
+    const bfPhases = []
+    const bfSpoken = []
+    const bfSends = []
+    let releaseFirstSend = null
+    const bfSession = createCascadeLiveSession({
+      sessionId: 'b-browser-fallback-recover',
+      actions: {
+        send: async (_sid, text) => {
+          bfSends.push(`start:${text}`)
+          if (text === 'First serialized utterance') {
+            await new Promise(resolve => { releaseFirstSend = resolve })
+          }
+          bfSends.push(`end:${text}`)
+        },
+        synthesizeSpeech: async ({ text }) => { bfSpoken.push(text); return clip() },
+        watchStream: (_sid, fn) => { bfListeners.add(fn); return () => bfListeners.delete(fn) },
+      },
+      getPrefs: () => ({ deepseekServices: { tts: 'deepseek', voice: 'stella' } }),
+      getRunning: () => false,
+      onState: (p) => bfPhases.push(p),
+    })
+    const emitBf = (ev, data) => { for (const fn of bfListeners) fn(ev, data) }
+    await bfSession.start()
+    const bfRec = recognizers.at(-1)
+
+    // Bot starts speaking a sentence so phase === 'speaking' and spokenWindow is populated.
+    emitBf('message', { sessionId: 'b-browser-fallback-recover', item: { kind: 'bot', seq: 301, text: 'The deployment finished cleanly.' } })
+    await tick()
+    assert.equal(bfPhases.at(-1), 'speaking')
+
+    // Direct isFinal echo (no preceding interim) arrives during 'speaking':
+    // must tear down playback, reject echo, recover to 'listening', and flush queued announcements.
+    bfSession.notifyWorkEvent('Task update ready.')
+    bfRec.onresult({ resultIndex: 0, results: [{ isFinal: true, 0: { transcript: 'The deployment finished cleanly' } }] })
+    await tick()
+    await tick()
+    assert.equal(bfSends.length, 0, 'direct-final echo must not call actions.send')
+    assert.ok(bfSpoken.includes('Task update ready.'), 'recovering from direct-final echo must flush queued work announcements')
+    FakeAudio.all.at(-1)?.end()
+    await tick()
+    assert.equal(bfPhases.at(-1), 'listening')
+
+    // Interim puts phase in 'hearing', then blank final arrives: must recover out of 'hearing'.
+    bfRec.onresult({ resultIndex: 0, results: [{ isFinal: false, 0: { transcript: 'um' } }] })
+    assert.equal(bfPhases.at(-1), 'hearing')
+    bfRec.onresult({ resultIndex: 0, results: [{ isFinal: true, 0: { transcript: '   ' } }] })
+    await tick()
+    assert.equal(bfPhases.at(-1), 'listening', 'blank final after interim must recover out of hearing')
+
+    // Two isFinal items in one SpeechRecognitionEvent must serialize strictly in order.
+    bfRec.onresult({
+      resultIndex: 0,
+      results: [
+        { isFinal: true, 0: { transcript: 'First serialized utterance' } },
+        { isFinal: true, 0: { transcript: 'Second serialized utterance' } },
+      ],
+    })
+    await tick()
+    assert.deepEqual(bfSends, ['start:First serialized utterance'], 'second final must wait for first submitSpoken on submitChain')
+    releaseFirstSend?.()
+    await tick()
+    await tick()
+    assert.deepEqual(bfSends, [
+      'start:First serialized utterance',
+      'end:First serialized utterance',
+      'start:Second serialized utterance',
+      'end:Second serialized utterance',
+    ])
+    bfSession.stop()
   } finally {
     globalThis.window = prevWin
     if (prevNavDesc) Object.defineProperty(globalThis, 'navigator', prevNavDesc)

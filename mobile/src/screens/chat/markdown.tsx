@@ -400,7 +400,10 @@ function MarkdownImage({ href, alt, linkHref, p, ink, sessionId, botId }: {
     holdEntry(loadedHoldRef, null)
     holdEntry(fullHoldRef, null)
   }, [])
-  useEffect(() => subscribeImageCacheGeneration(setCacheGen), [])
+  useEffect(() => {
+    setCacheGen(getImageCacheGeneration())
+    return subscribeImageCacheGeneration(setCacheGen)
+  }, [])
   // Drop stale lightbox full-res URI whenever the underlying file rev or cache generation updates.
   useEffect(() => {
     holdEntry(fullHoldRef, null)

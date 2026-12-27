@@ -42,6 +42,7 @@ export function createCascadeLiveSession({
   let speech = null
   let catalog = null
   const activeTranscribes = new Set()
+  const activeBrowserSubmits = new Set()
   let submitChain = Promise.resolve()
   let browserRec = null
   let streamOff = null
@@ -263,6 +264,7 @@ export function createCascadeLiveSession({
     frame = 0
     for (const ctl of activeTranscribes) ctl.abort()
     activeTranscribes.clear()
+    activeBrowserSubmits.clear()
     streamOff?.()
     streamOff = null
     capture?.close()
@@ -372,9 +374,28 @@ export function createCascadeLiveSession({
     })
   }
 
+  const recoverIdlePhase = () => {
+    if (
+      !active
+      || recordingUtterance
+      || browserUtteranceAt > 0
+      || (activeTranscribes.size + activeBrowserSubmits.size) > 1
+      || speechQueue?.isPlaying?.() === true
+    ) return
+    if (phase === 'transcribing' || phase === 'hearing' || phase === 'speaking') {
+      emitPhase(muted ? 'muted' : (getRunning?.() === true ? 'thinking' : 'listening'))
+      flushAnnouncement()
+    }
+  }
+
   const submitSpoken = async (text, { fromBargeIn = false, triggeredAt = null, endedAt = null } = {}) => {
+    if (!active) return
     const clean = String(text ?? '').trim()
-    if (!clean || !active) return
+    if (!clean) {
+      recoverIdlePhase()
+      armCoverlessGraceIfIdle()
+      return
+    }
     const startRef = triggeredAt ?? nowMs()
     const endRef = endedAt ?? nowMs()
     const recentlySpoke = lastSpokeAt > 0
@@ -386,10 +407,7 @@ export function createCascadeLiveSession({
       ? isLikelyEcho(clean, spokenWindow)
       : (recentlySpoke && isLikelyEcho(clean, spokenWindow, { tailOnly: true }))
     if (echoHit) {
-      if (!recordingUtterance && activeTranscribes.size <= 1 && (phase === 'transcribing' || phase === 'hearing')) {
-        emitPhase(muted ? 'muted' : (getRunning?.() === true ? 'thinking' : 'listening'))
-        flushAnnouncement()
-      }
+      recoverIdlePhase()
       armCoverlessGraceIfIdle()
       return
     }
@@ -471,7 +489,9 @@ export function createCascadeLiveSession({
         ...(running ? { mode: 'steer' } : {}),
         liveContext,
       })
-      if (active && !recordingUtterance && activeTranscribes.size <= 1) flushAnnouncement()
+      if (active && !recordingUtterance && browserUtteranceAt === 0 && (activeTranscribes.size + activeBrowserSubmits.size) <= 1) {
+        flushAnnouncement()
+      }
     } catch (error) {
       activeReplyTurn = false
       awaitingNewAttempt = false
@@ -489,7 +509,7 @@ export function createCascadeLiveSession({
       }
       if (!active) return
       onNote?.(error?.message || 'Message could not be sent')
-      if (!recordingUtterance) {
+      if (!recordingUtterance && browserUtteranceAt === 0 && (activeTranscribes.size + activeBrowserSubmits.size) <= 1) {
         emitPhase(muted ? 'muted' : 'listening')
         flushAnnouncement()
       }
@@ -1337,7 +1357,7 @@ export function createCascadeLiveSession({
     const maxSec = Math.max(1, (catalog.maxDurationSeconds ?? 120) - 1)
     const wave = capture.finishUtterance(maxSec)
     if (!wave || !active || own !== turnGen) {
-      if (active && own === turnGen && !recordingUtterance) {
+      if (active && own === turnGen && !recordingUtterance && !(speechQueue?.isPlaying?.() || phase === 'speaking')) {
         emitPhase(muted ? 'muted' : (getRunning?.() === true ? 'thinking' : 'listening'))
         flushAnnouncement()
         armCoverlessGraceIfIdle()
@@ -1360,7 +1380,7 @@ export function createCascadeLiveSession({
         if (!active || own !== turnGen || ctl.signal.aborted) return
         if (text) {
           await submitSpoken(text, { fromBargeIn, triggeredAt, endedAt })
-        } else if (!recordingUtterance && activeTranscribes.size <= 1) {
+        } else if (!recordingUtterance && activeTranscribes.size <= 1 && !(speechQueue?.isPlaying?.() || phase === 'speaking')) {
           emitPhase(muted ? 'muted' : (getRunning?.() === true ? 'thinking' : 'listening'))
           flushAnnouncement()
           armCoverlessGraceIfIdle()
@@ -1369,7 +1389,7 @@ export function createCascadeLiveSession({
         if (!active || own !== turnGen || ctl.signal.aborted) return
         const kind = error?.kind
         onNote?.(kind === 'too-long' ? 'That was too long to recognize' : "Couldn't reach the speech service")
-        if (!recordingUtterance && activeTranscribes.size <= 1) {
+        if (!recordingUtterance && activeTranscribes.size <= 1 && !(speechQueue?.isPlaying?.() || phase === 'speaking')) {
           emitPhase(muted ? 'muted' : (getRunning?.() === true ? 'thinking' : 'listening'))
           flushAnnouncement()
           armCoverlessGraceIfIdle()
@@ -1456,6 +1476,7 @@ export function createCascadeLiveSession({
     rec.continuous = true
     rec.onresult = (event) => {
       if (!active || muted || suspendedByReadAloud) return
+      const own = turnGen
       let interim = ''
       for (let i = event.resultIndex; i < event.results.length; i += 1) {
         const res = event.results[i]
@@ -1466,8 +1487,20 @@ export function createCascadeLiveSession({
           const triggeredAt = browserUtteranceAt || endedAt
           browserBargeIn = false
           browserUtteranceAt = 0
-          if (phase === 'speaking') stopPlayback({ silenceCurrent: true, at: endedAt })
-          void submitSpoken(text, { fromBargeIn, triggeredAt, endedAt })
+          if (phase === 'speaking' && text.trim()) {
+            stopPlayback({ silenceCurrent: true, at: endedAt })
+            emitPhase('transcribing')
+          }
+          const token = {}
+          activeBrowserSubmits.add(token)
+          submitChain = submitChain.then(async () => {
+            try {
+              if (!active || own !== turnGen || !activeBrowserSubmits.has(token)) return
+              await submitSpoken(text, { fromBargeIn, triggeredAt, endedAt })
+            } finally {
+              activeBrowserSubmits.delete(token)
+            }
+          }).catch(() => {})
         } else {
           interim += text
         }
@@ -1498,6 +1531,11 @@ export function createCascadeLiveSession({
       browserBargeIn = false
       browserUtteranceAt = 0
       if (active && !muted && !suspendedByReadAloud && browserRec === rec) {
+        if (phase === 'hearing' && activeBrowserSubmits.size === 0 && speechQueue?.isPlaying?.() !== true) {
+          emitPhase(getRunning?.() === true ? 'thinking' : 'listening')
+          flushAnnouncement()
+          armCoverlessGraceIfIdle()
+        }
         try { rec.start() } catch {}
       }
     }
