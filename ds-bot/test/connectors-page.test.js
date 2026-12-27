@@ -87,7 +87,7 @@ runInNewContext(outputFiles[0].text, {
   document: dom.window.document,
   navigator: { clipboard },
   window: sandboxWindow,
-  setTimeout, clearTimeout,
+  URL, setTimeout, clearTimeout,
   require: name => (name === 'react' ? react : name === 'react-dom' ? { createPortal: node => node } : {}),
 })
 const { AddMenu, BotConnectors, cancelSignInEpoch, ConnectorRow, ConnectorToolCell, nameFromAddress, MailCatalogRow, MailToolCell, openSignIn, writeClipboardText, ConnectorsPage, SHELL_CSS } = module.exports
@@ -483,7 +483,8 @@ const tileButton = (label) => {
   assert.ok(button, `button "${label}"`)
   return button
 }
-const dialog = () => has('bt-cx')[0] ?? null
+// A dialog that is only playing its exit no longer counts as open.
+const dialog = () => has('bt-cx').find(node => node.props['data-leaving'] === undefined) ?? null
 const dialogStep = () => has('bt-cx-body')[0]?.props['data-step'] ?? null
 
 test('a recommended app is listed once, and under its category when that is picked', () => {
