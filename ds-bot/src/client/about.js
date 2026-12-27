@@ -1,10 +1,9 @@
 // Settings → About DS Bot: the version, updates for DS Bot and DSH, and the links to
 // the repository. The sidebar's cloud button shows the same update state.
 import { createElement as h, useEffect, useState } from 'react'
-import { GitHubMark } from './connector-marks.js'
 import { whenText } from './feedback.js'
 import { dateLocale, hostText, t } from './i18n.js'
-import { CompassIcon, StarLineIcon } from './icons.js'
+import { StarLineIcon } from './icons.js'
 import { SPRING_POP } from './motion.js'
 import { SelectMenu } from './select-menu.js'
 import { useStableBusyWidth } from './ui/controls.js'
@@ -31,11 +30,6 @@ function botHint(update) {
   const checked = t('Checked {time}', { time: whenText(update.checkedAt) })
   return `${update.latest ? t('Up to date') : t('Could not check for updates.')} · ${checked}`
 }
-
-// No heading when there is nothing to update here.
-const updatesSection = (Section, rows) => rows.some(Boolean)
-  ? h(Section, { key: 'updates', settingId: 'about-updates' }, ...rows)
-  : null
 
 // The DS Bot row in the desktop app shows the app's own update state, kept as ownApp on
 // the update value. Anything that is not a state object (DSH Desktop, DSH Web, an
@@ -136,7 +130,7 @@ export function AboutPage({ useUpdate, actions, run, Section, Row, Switch = null
       },
       h('span', { className: 'bt-star-main' }, h('span', { className: 'bt-star-icon' }, h(StarLineIcon)), 'Star'),
       stars === null ? null : h('span', { className: 'bt-star-count' }, starCount(stars))) : null),
-    updatesSection(Section, [
+    h(Section, { key: 'about', settingId: 'about-updates' },
       (ownRow?.hint ?? botHint(update)) || botControl || (update.available && update.notesUrl)
         ? h(Row, { label: 'DS Bot', hint: ownRow?.hint ?? botHint(update) }, botControl, update.available && update.notesUrl ? h('a', linkProps(update.notesUrl), t("What's new")) : null)
         : null,
@@ -159,11 +153,14 @@ export function AboutPage({ useUpdate, actions, run, Section, Row, Switch = null
               },
             }))
         : null,
-      dsh?.current ? h(Row, { label: 'DeepSeek Harness', hint: dshHint(dsh, dshShown) }, dshControl) : null,
-    ]),
-    h(Section, { key: 'links' },
-      onStartTour ? h(Row, { label: t('Settings guide'), settingId: 'settings-guide' }, h('button', { type: 'button', className: 'bt-soft bt-soft-sm bt-with-icon', onClick: onStartTour }, h(CompassIcon), t('Start'))) : null,
-      repo ? h(Row, { label: t('Source code') }, h('a', linkProps(repo), h(GitHubMark), t('Open'))) : null,
+      // At rest the version is a value at the row's end, like any other row's control.
+      dsh?.current
+        ? dshControl === null && dshPhase === 'idle' && !dshNew
+          ? h(Row, { label: 'DeepSeek Harness' }, h('span', { className: 'bt-set-value' }, dsh.current))
+          : h(Row, { label: 'DeepSeek Harness', hint: dshHint(dsh, dshShown) }, dshControl)
+        : null,
+      onStartTour ? h(Row, { label: t('Settings guide'), settingId: 'settings-guide' }, h('button', { type: 'button', className: 'bt-soft bt-soft-sm', onClick: onStartTour }, t('Start'))) : null,
+      repo ? h(Row, { label: t('Source code') }, h('a', linkProps(repo), t('Open'))) : null,
       typeof actions.openReleaseNotes === 'function'
         ? h(Row, { label: t('Release notes'), settingId: 'release-notes' }, h('button', { type: 'button', className: 'bt-soft bt-soft-sm', onClick: () => actions.openReleaseNotes({ current: update.current ?? null, notesUrl: update.notesUrl ?? null }) }, t('Open')))
         : update.notesUrl ? h(Row, { label: t('Release notes'), settingId: 'release-notes' }, h('a', linkProps(update.notesUrl), t('Open'))) : null,
@@ -188,8 +185,7 @@ export const ABOUT_CSS = `
 .bt-star-count{display:inline-flex;align-items:center;padding:0 11px;border-left:1px solid var(--bt-line-2,var(--bt-line));color:var(--bt-ink-2);font-variant-numeric:tabular-nums;animation:bt-star-count-in ${SPRING_POP.duration}ms ${SPRING_POP.easing},bt-veil-in .2s ease-out}
 @keyframes bt-star-pop{from{scale:.6;rotate:-30deg}}
 @keyframes bt-star-count-in{from{translate:-6px 0}}
-.bt-about-link{display:inline-flex;align-items:center;gap:6px;text-decoration:none}
-.bt-about-link svg{width:14px;height:14px}
+.bt-about-link{text-decoration:none}
 .bt-fb-primary:disabled{opacity:.6;cursor:default;filter:none}
 @media (prefers-reduced-motion:reduce){.bt-star:hover .bt-star-icon,.bt-star-count{animation:none}}
 `

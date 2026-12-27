@@ -91503,7 +91503,6 @@ function botHint(update) {
   const checked = t("Checked {time}", { time: whenText(update.checkedAt) });
   return `${update.latest ? t("Up to date") : t("Could not check for updates.")} · ${checked}`;
 }
-var updatesSection = (Section2, rows2) => rows2.some(Boolean) ? (0, import_react82.createElement)(Section2, { key: "updates", settingId: "about-updates" }, ...rows2) : null;
 function ownAppRow(ownApp) {
   if (ownApp === null || typeof ownApp !== "object") return null;
   const version2 = typeof ownApp.version === "string" ? ownApp.version : "";
@@ -91624,7 +91623,9 @@ function AboutPage({ useUpdate, actions, run: run2, Section: Section2, Row: Row4
         stars === null ? null : (0, import_react82.createElement)("span", { className: "bt-star-count" }, starCount(stars))
       ) : null
     ),
-    updatesSection(Section2, [
+    (0, import_react82.createElement)(
+      Section2,
+      { key: "about", settingId: "about-updates" },
       (ownRow?.hint ?? botHint(update)) || botControl || update.available && update.notesUrl ? (0, import_react82.createElement)(Row4, { label: "DS Bot", hint: ownRow?.hint ?? botHint(update) }, botControl, update.available && update.notesUrl ? (0, import_react82.createElement)("a", linkProps(update.notesUrl), t("What's new")) : null) : null,
       ownRow !== null && Switch2 && typeof update.ownApp?.autoUpdate === "boolean" ? (0, import_react82.createElement)(
         Row4,
@@ -91647,13 +91648,10 @@ function AboutPage({ useUpdate, actions, run: run2, Section: Section2, Row: Row4
           }
         })
       ) : null,
-      dsh?.current ? (0, import_react82.createElement)(Row4, { label: "DeepSeek Harness", hint: dshHint(dsh, dshShown) }, dshControl) : null
-    ]),
-    (0, import_react82.createElement)(
-      Section2,
-      { key: "links" },
-      onStartTour ? (0, import_react82.createElement)(Row4, { label: t("Settings guide"), settingId: "settings-guide" }, (0, import_react82.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm bt-with-icon", onClick: onStartTour }, (0, import_react82.createElement)(CompassIcon), t("Start"))) : null,
-      repo ? (0, import_react82.createElement)(Row4, { label: t("Source code") }, (0, import_react82.createElement)("a", linkProps(repo), (0, import_react82.createElement)(GitHubMark), t("Open"))) : null,
+      // At rest the version is a value at the row's end, like any other row's control.
+      dsh?.current ? dshControl === null && dshPhase === "idle" && !dshNew ? (0, import_react82.createElement)(Row4, { label: "DeepSeek Harness" }, (0, import_react82.createElement)("span", { className: "bt-set-value" }, dsh.current)) : (0, import_react82.createElement)(Row4, { label: "DeepSeek Harness", hint: dshHint(dsh, dshShown) }, dshControl) : null,
+      onStartTour ? (0, import_react82.createElement)(Row4, { label: t("Settings guide"), settingId: "settings-guide" }, (0, import_react82.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: onStartTour }, t("Start"))) : null,
+      repo ? (0, import_react82.createElement)(Row4, { label: t("Source code") }, (0, import_react82.createElement)("a", linkProps(repo), t("Open"))) : null,
       typeof actions.openReleaseNotes === "function" ? (0, import_react82.createElement)(Row4, { label: t("Release notes"), settingId: "release-notes" }, (0, import_react82.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: () => actions.openReleaseNotes({ current: update.current ?? null, notesUrl: update.notesUrl ?? null }) }, t("Open"))) : update.notesUrl ? (0, import_react82.createElement)(Row4, { label: t("Release notes"), settingId: "release-notes" }, (0, import_react82.createElement)("a", linkProps(update.notesUrl), t("Open"))) : null,
       inlineFeedback ? null : (0, import_react82.createElement)(Row4, { label: t("Report a problem") }, (0, import_react82.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: () => actions.openSettings("feedback") }, t("Open")))
     )
@@ -91676,8 +91674,7 @@ var ABOUT_CSS = `
 .bt-star-count{display:inline-flex;align-items:center;padding:0 11px;border-left:1px solid var(--bt-line-2,var(--bt-line));color:var(--bt-ink-2);font-variant-numeric:tabular-nums;animation:bt-star-count-in ${SPRING_POP.duration}ms ${SPRING_POP.easing},bt-veil-in .2s ease-out}
 @keyframes bt-star-pop{from{scale:.6;rotate:-30deg}}
 @keyframes bt-star-count-in{from{translate:-6px 0}}
-.bt-about-link{display:inline-flex;align-items:center;gap:6px;text-decoration:none}
-.bt-about-link svg{width:14px;height:14px}
+.bt-about-link{text-decoration:none}
 .bt-fb-primary:disabled{opacity:.6;cursor:default;filter:none}
 @media (prefers-reduced-motion:reduce){.bt-star:hover .bt-star-icon,.bt-star-count{animation:none}}
 `;
@@ -101652,7 +101649,7 @@ function PrivacyPage({ actions, run: run2, Section: Section2, Row: Row4, readOnl
     ) : null,
     (0, import_react101.createElement)(
       Section2,
-      { key: "dsbot" },
+      { key: "dsbot", title: t("DS Bot data") },
       (0, import_react101.createElement)(Row4, {
         label: (0, import_react101.createElement)(InfoLabel, { label: t("Anonymous usage statistics"), info: t("Daily active count, versions, OS, built-in features, and rough token totals.") }),
         settingId: "privacy-usage"
@@ -101688,7 +101685,7 @@ function PrivacyPage({ actions, run: run2, Section: Section2, Row: Row4, readOnl
     note ? (0, import_react101.createElement)("div", { key: "note", className: "bt-note bt-fb-note", role: "status" }, note) : null,
     (0, import_react101.createElement)(
       Section2,
-      { key: "dsh" },
+      { key: "dsh", title: t("DeepSeek Harness") },
       state?.dshSessionLogWritable === false ? (0, import_react101.createElement)(
         "div",
         { className: "bt-set-row", role: "status" },
@@ -113029,6 +113026,7 @@ function readPlan(text, specs, models2 = []) {
 var LINE = "linear-gradient(to right,transparent 16px,var(--bt-line) 16px,var(--bt-line) calc(100% - 16px),transparent calc(100% - 16px)) 1";
 var CARD = ":is(.bt-set-card,.bt-connectors-card)";
 var GROUP = ":is(.bt-set-section,.bt-la-sec-head,.bt-ov-head,.bt-plg-sec-head,.bt-app-section-head,.dsb-preset-group)>h3";
+var SHEET = ":is([data-part=about],[data-part=privacy],[data-part=feedback])";
 var FILLS = ":is([data-page]:not(:has(.dsb-engine-page)))";
 var SETTINGS_LOOK_CSS = `
 /* Text lines up with the page's title; the line under the pointer reaches past it. */
@@ -113043,6 +113041,20 @@ var SETTINGS_LOOK_CSS = `
 .bt-intent .bt-set-part{gap:24px}
 .bt-intent .bt-set-part>.bt-part-head:first-child{margin-bottom:-12px}
 .bt-intent .bt-set-part+.bt-set-part{margin-top:16px;padding-top:0;border-top:0}
+/* About, Privacy and Feedback read as one sheet: every row the same height with its control on
+   the right, at any width; a rule between the three parts; marks hang in the margin. */
+.bt-intent .bt-set-part${SHEET}{gap:20px}
+.bt-intent .bt-set-part${SHEET}+.bt-set-part{margin-top:4px;padding-top:28px;border-top:.5px solid var(--bt-line)}
+.bt-intent .bt-set-part${SHEET} .bt-set-row:not(.bt-set-paste,.bt-fb-preview){flex-direction:row;flex-wrap:wrap;align-items:center;justify-content:flex-end;min-height:52px;gap:8px 16px}
+.bt-intent .bt-set-part${SHEET} .bt-set-row:not(.bt-set-paste,.bt-fb-preview)>.bt-set-copy{width:auto;flex:1 1 140px;min-width:0}
+.bt-intent .bt-set-part${SHEET} .bt-set-control{margin-left:auto;justify-content:flex-end}
+.bt-intent .bt-set-part${SHEET} .bt-set-control>.bt-soft-sm{min-width:64px}
+.bt-intent .bt-set-part${SHEET} .bt-fb-entry{position:relative}
+.bt-intent .bt-set-part${SHEET} .bt-fb-entry>.bt-fb-dot{position:absolute;left:5px;top:18px;margin:0}
+.bt-intent .bt-set-part${SHEET} .bt-fb-entry>.bt-set-copy{flex:1 1 0}
+.bt-intent .bt-set-part[data-part=about]{gap:12px}
+.bt-intent .bt-set-part[data-part=about]>.bt-about-hero{padding-bottom:16px;border-bottom:.5px solid var(--bt-line);border-radius:0}
+.bt-set-value{font-size:13px;color:var(--bt-ink-2);font-variant-numeric:tabular-nums;user-select:text}
 /* A page is as tall as what it holds, so the window can be too. A plugin's own page may
    count on the height it is given instead (a list that scrolls by itself), so it gets it. */
 .bt-intent .bt-dsh-section:not(${FILLS}){flex:none}
