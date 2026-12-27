@@ -7735,6 +7735,39 @@ test('Cascade fails closed on unattributed post-user turnless replies (zero-text
     await tick()
     assert.deepEqual(overlapSpoken, ['Attempt A done.', 'Here is the real answer.', 'And more details follow.'], 'Attempt B must continue seamlessly without replaying sentence 0 or being retired')
     overlapSession.stop()
+
+    // 8. Helium P1: Zero-text attempt interrupted + syncRunning(false) without settled message
+    //    must release coverless silence debt after settle grace instead of permanently swallowing
+    //    a subsequent non-streamed / unattributed reply.
+    const zListeners = new Set()
+    const zSpoken = []
+    let zRunning = true
+    const zSession = createCascadeLiveSession({
+      sessionId: 'b-zero-grace',
+      actions: {
+        send: async () => {},
+        synthesizeSpeech: async ({ text }) => { zSpoken.push(text); return clip() },
+        watchStream: (_sid, fn) => { zListeners.add(fn); return () => zListeners.delete(fn) },
+      },
+      getPrefs: () => ({ deepseekServices: { tts: 'deepseek', voice: 'stella' } }),
+      getRunning: () => zRunning,
+    })
+    const emitZ = (ev, data) => { for (const fn of zListeners) fn(ev, data) }
+    await zSession.start()
+
+    emitZ('stream', { sessionId: 'b-zero-grace', attemptId: 'z-1', phase: 'start' })
+    zSession.interrupt()
+    emitZ('stream', { sessionId: 'b-zero-grace', attemptId: 'z-1', phase: 'end' })
+    zRunning = false
+    zSession.syncRunning(false)
+    // Wait past ZERO_TEXT_SETTLE_GRACE_MS (1500ms) with no settled message arriving for aborted z-1
+    await new Promise(r => setTimeout(r, 1_650))
+    emitZ('message', { sessionId: 'b-zero-grace', item: { kind: 'bot', seq: 201, text: 'Recovered non-streamed reply after zero-text abort.' } })
+    await tick()
+    assert.deepEqual(zSpoken, ['Recovered non-streamed reply after zero-text abort.'], 'coverless zero-text silence must release after settle grace when aborted attempt never commits a message')
+    FakeAudio.all.at(-1)?.end()
+    await tick()
+    zSession.stop()
   } finally {
     globalThis.window = prevWin
     if (prevNavDesc) Object.defineProperty(globalThis, 'navigator', prevNavDesc)

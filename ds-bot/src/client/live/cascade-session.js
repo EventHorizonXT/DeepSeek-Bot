@@ -66,10 +66,52 @@ export function createCascadeLiveSession({
   let lastUserMessageTurn = null
   let expectingSteerUserMessage = false
   let activeMessageSeq = null
-  let silencedMessageSeq = null
+  const MAX_SILENCED_MESSAGE_SEQS = 32
+  const silencedMessageSeqs = new Set()
+  const recordSilencedMessageSeq = (seq) => {
+    if (!Number.isInteger(seq)) return
+    if (silencedMessageSeqs.has(seq)) silencedMessageSeqs.delete(seq)
+    silencedMessageSeqs.add(seq)
+    while (silencedMessageSeqs.size > MAX_SILENCED_MESSAGE_SEQS) {
+      const oldest = silencedMessageSeqs.values().next().value
+      if (oldest === undefined) break
+      silencedMessageSeqs.delete(oldest)
+    }
+  }
   let silencedCoverText = ''
   let pendingZeroTextSilence = false
   let pendingZeroTextMeta = { turn: null, step: null }
+  const ZERO_TEXT_SETTLE_GRACE_MS = 1_500
+  let zeroTextGraceTimer = null
+  const clearZeroTextGrace = () => {
+    if (zeroTextGraceTimer !== null) {
+      clearTimeout(zeroTextGraceTimer)
+      zeroTextGraceTimer = null
+    }
+  }
+  const scheduleZeroTextGrace = () => {
+    clearZeroTextGrace()
+    zeroTextGraceTimer = setTimeout(() => {
+      zeroTextGraceTimer = null
+      if (!active || streamInFlight || getRunning?.() === true) return
+      const hasSilencedCover = Boolean(
+        silencedCoverText
+        || (silencedAttemptId !== null && retiredAttempts.get(silencedAttemptId)?.cover),
+      )
+      if (pendingZeroTextSilence && !hasSilencedCover) {
+        pendingZeroTextSilence = false
+        pendingZeroTextMeta = { turn: null, step: null }
+        expectingSteerUserMessage = false
+      }
+      if (replySilenced && !hasSilencedCover) {
+        replySilenced = false
+        awaitingNewAttempt = false
+        expectingSteerUserMessage = false
+        silencedAttemptId = null
+      }
+    }, ZERO_TEXT_SETTLE_GRACE_MS)
+    zeroTextGraceTimer?.unref?.()
+  }
   const armZeroTextSilence = (attemptId) => {
     const meta = attemptId !== null && attemptId !== undefined ? retiredAttempts.get(attemptId) : null
     pendingZeroTextSilence = true
@@ -77,8 +119,12 @@ export function createCascadeLiveSession({
       turn: meta?.turn ?? null,
       step: meta?.step ?? null,
     }
+    if (!streamInFlight && getRunning?.() !== true) {
+      scheduleZeroTextGrace()
+    }
   }
   const clearZeroTextSilence = () => {
+    clearZeroTextGrace()
     pendingZeroTextSilence = false
     pendingZeroTextMeta = { turn: null, step: null }
   }
@@ -162,7 +208,7 @@ export function createCascadeLiveSession({
     onState?.(next)
   }
 
-  const stopPlayback = ({ silenceCurrent = false, at = nowMs() } = {}) => {
+  const stopPlayback = ({ silenceCurrent = false, preserveTurn = false, at = nowMs() } = {}) => {
     // Detach speechQueue BEFORE calling stop() so synchronous onState('idle') callbacks
     // from the stopped queue can never re-enter flushAnnouncement() and orphan a live queue.
     queueCycle += 1
@@ -189,16 +235,19 @@ export function createCascadeLiveSession({
       streamedCoverSeq = null
     }
     if (silenceCurrent && activeMessageSeq !== null) {
-      silencedMessageSeq = activeMessageSeq
+      recordSilencedMessageSeq(activeMessageSeq)
     }
     activeMessageSeq = null
-    activeReplyTurn = false
-    activeAttemptSettled = false
-    earlySettledEnd = 0
-    earlySettledSeq = null
+    if (silenceCurrent || !preserveTurn) {
+      activeReplyTurn = false
+      activeAttemptSettled = false
+      earlySettledEnd = 0
+      earlySettledSeq = null
+    }
   }
 
   const teardownIO = () => {
+    clearZeroTextGrace()
     cancelAnimationFrame(frame)
     frame = 0
     for (const ctl of activeTranscribes) ctl.abort()
@@ -352,7 +401,6 @@ export function createCascadeLiveSession({
     streamedCoverText = ''
     streamedCoverSeq = null
     turnTtsFailed = false
-    silencedMessageSeq = null
     if (priorInFlight) {
       replySilenced = true
       silencedAttemptId = priorAttempt
@@ -412,6 +460,17 @@ export function createCascadeLiveSession({
       activeReplyTurn = false
       awaitingNewAttempt = false
       expectingSteerUserMessage = false
+      // A failed send never commits a steer user/message; do not leave coverless
+      // silence debt latched to swallow a future non-streamed/unattributed reply.
+      clearZeroTextSilence()
+      const hasSilencedCover = Boolean(
+        silencedCoverText
+        || (silencedAttemptId !== null && retiredAttempts.get(silencedAttemptId)?.cover),
+      )
+      if (!streamInFlight && !hasSilencedCover) {
+        replySilenced = false
+        silencedAttemptId = null
+      }
       if (!active) return
       onNote?.(error?.message || 'Message could not be sent')
       if (!recordingUtterance) {
@@ -759,13 +818,13 @@ export function createCascadeLiveSession({
       const msgTurn = Number.isInteger(data.item.turn) ? data.item.turn : null
       const msgStep = Number.isInteger(data.item.step) ? data.item.step : null
       const itemAttemptId = data.item.attemptId ?? null
-      if (silencedMessageSeq !== null && msgSeq === silencedMessageSeq) {
+      if (msgSeq !== null && silencedMessageSeqs.has(msgSeq)) {
         // Suppress remaining blocks (block 1, 2, ...) of the same interrupted assistant message
         // WITHOUT disturbing any currently active newer streaming attempt.
         return
       }
       if (itemAttemptId !== null && retiredAttempts.has(itemAttemptId)) {
-        if (msgSeq !== null) silencedMessageSeq = msgSeq
+        if (msgSeq !== null) recordSilencedMessageSeq(msgSeq)
         retiredAttempts.delete(itemAttemptId)
         if (silencedAttemptId === itemAttemptId) {
           replySilenced = false
@@ -837,7 +896,7 @@ export function createCascadeLiveSession({
         if (endedEntry.unspoken) {
           endedEntry.cover = ''
           endedEntry.seq = msgSeq
-          if (msgSeq !== null) silencedMessageSeq = msgSeq
+          if (msgSeq !== null) recordSilencedMessageSeq(msgSeq)
           return
         }
         if (muted || suspendedByReadAloud || recordingUtterance || !text || SILENT_SENTINEL.test(text)) {
@@ -855,7 +914,7 @@ export function createCascadeLiveSession({
           endedEntry.unspoken = true
           endedEntry.cover = ''
           endedEntry.seq = msgSeq
-          if (msgSeq !== null) silencedMessageSeq = msgSeq
+          if (msgSeq !== null) recordSilencedMessageSeq(msgSeq)
           return
         }
         const cleanEnded = cleanPreview
@@ -921,7 +980,7 @@ export function createCascadeLiveSession({
         && msgSeq < lastUserMessageSeq
         && (retiredAttempts.size > 0 || silencedAttemptId !== null)
       ) {
-        silencedMessageSeq = msgSeq
+        recordSilencedMessageSeq(msgSeq)
         if (pendingZeroTextSilence) {
           clearZeroTextSilence()
           expectingSteerUserMessage = false
@@ -938,7 +997,7 @@ export function createCascadeLiveSession({
             // Late settled message from a retired/interrupted attempt: swallow it without
             // disturbing any newer active Turn B; if it was the active silenced attempt,
             // release the silence latch so a subsequent non-streamed reply speaks cleanly.
-            if (msgSeq !== null) silencedMessageSeq = msgSeq
+            if (msgSeq !== null) recordSilencedMessageSeq(msgSeq)
             retiredAttempts.delete(retiredId)
             if (silencedAttemptId === retiredId) {
               replySilenced = false
@@ -999,7 +1058,7 @@ export function createCascadeLiveSession({
         expectingSteerUserMessage = false
         replySilenced = false
         awaitingNewAttempt = false
-        if (msgSeq !== null) silencedMessageSeq = msgSeq
+        if (msgSeq !== null) recordSilencedMessageSeq(msgSeq)
         silencedAttemptId = null
         silencedCoverText = ''
         streamInFlight = false
@@ -1038,7 +1097,7 @@ export function createCascadeLiveSession({
           // and silencedMessageSeq intact so remaining blocks stay suppressed.
           awaitingNewAttempt = false
           replySilenced = false
-          if (msgSeq !== null) silencedMessageSeq = msgSeq
+          if (msgSeq !== null) recordSilencedMessageSeq(msgSeq)
           silencedCoverText = ''
           activeAttemptId = null
           activeReplyTurn = false
@@ -1054,7 +1113,7 @@ export function createCascadeLiveSession({
       if (replySilenced) {
         if (matchesSilencedAttempt) {
           replySilenced = false
-          if (msgSeq !== null) silencedMessageSeq = msgSeq
+          if (msgSeq !== null) recordSilencedMessageSeq(msgSeq)
           silencedCoverText = ''
           activeAttemptId = null
           activeReplyTurn = false
@@ -1117,7 +1176,7 @@ export function createCascadeLiveSession({
         && matchesRetiredCover(silencedCoverText, cleanBlock)
       ) {
         // Late settled message belonging to the silenced/interrupted Turn 1 after stream end.
-        if (msgSeq !== null) silencedMessageSeq = msgSeq
+        if (msgSeq !== null) recordSilencedMessageSeq(msgSeq)
         silencedCoverText = ''
         splitter.reset()
         return
@@ -1325,7 +1384,7 @@ export function createCascadeLiveSession({
           bargeActive = false
           recordingUtterance = true
           utteranceStart = now
-          stopPlayback({ silenceCurrent: false, at: now })
+          stopPlayback({ silenceCurrent: false, preserveTurn: true, at: now })
           capture.beginUtterance()
           emitPhase('hearing')
         } else if (recordingUtterance && now - utteranceStart >= limitMs) {
@@ -1456,7 +1515,7 @@ export function createCascadeLiveSession({
     lastUserMessageTurn = null
     expectingSteerUserMessage = false
     activeMessageSeq = null
-    silencedMessageSeq = null
+    silencedMessageSeqs.clear()
     silencedCoverText = ''
     clearZeroTextSilence()
     activeAttemptSettled = false
@@ -1565,15 +1624,35 @@ export function createCascadeLiveSession({
           if (hasSilencedCover) {
             replySilenced = false
             clearZeroTextSilence()
+          } else {
+            // Bound coverless zero-text silence after running=false so an aborted attempt
+            // that never commits a settled message cannot permanently swallow future replies.
+            scheduleZeroTextGrace()
           }
           awaitingNewAttempt = false
         } else if (!streamInFlight) {
           awaitingNewAttempt = false
+          if (pendingZeroTextSilence) {
+            const hasSilencedCover = Boolean(
+              silencedCoverText
+              || (silencedAttemptId !== null && retiredAttempts.get(silencedAttemptId)?.cover),
+            )
+            if (!hasSilencedCover) scheduleZeroTextGrace()
+          }
         }
         if (phase === 'thinking' || phase === 'speaking') {
           emitPhase(muted ? 'muted' : 'listening')
         }
         flushAnnouncement()
+      }
+      if (!streamInFlight && !recordingUtterance && !queueBusy && (replySilenced || pendingZeroTextSilence)) {
+        const hasSilencedCover = Boolean(
+          silencedCoverText
+          || (silencedAttemptId !== null && retiredAttempts.get(silencedAttemptId)?.cover),
+        )
+        if (!hasSilencedCover && zeroTextGraceTimer === null) {
+          scheduleZeroTextGrace()
+        }
       }
       sawRunning = false
     },
@@ -1634,6 +1713,7 @@ export function createCascadeLiveSession({
       lastUserMessageSeq = null
       lastUserMessageTurn = null
       expectingSteerUserMessage = false
+      silencedMessageSeqs.clear()
       clearZeroTextSilence()
       activeAttemptSettled = false
       earlySettledEnd = 0

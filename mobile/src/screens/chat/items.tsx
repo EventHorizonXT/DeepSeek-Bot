@@ -465,7 +465,10 @@ function useImages(sessionId: string, refs: ImageRef[]): ImageState[] {
   const [uris, setUris] = useState<Record<string, string>>({})
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [cacheGen, setCacheGen] = useState(getImageCacheGeneration)
-  useEffect(() => subscribeImageCacheGeneration(setCacheGen), [])
+  useEffect(() => {
+    setCacheGen(getImageCacheGeneration())
+    return subscribeImageCacheGeneration(setCacheGen)
+  }, [])
   const key = `${sessionId}:${refs.map(ref => ref.attachmentId).join(',')}`
   useEffect(() => {
     let live = true
@@ -500,7 +503,8 @@ function useImages(sessionId: string, refs: ImageRef[]): ImageState[] {
   }, [key, call, callBinary, cacheGen])
   return refs.map(ref => {
     const cacheKey = `${sessionId}:${ref.attachmentId}`
-    const uri = uris[cacheKey] ?? previewImageCache.get(cacheKey)?.uri
+    const hit = previewImageCache.get(cacheKey)
+    const uri = uris[cacheKey] ?? (hit && !hit.objectUrl ? hit.uri : undefined)
     return uri !== undefined ? { uri } : errors[cacheKey] !== undefined ? { error: errors[cacheKey] } : {}
   })
 }
@@ -514,7 +518,10 @@ function useOriginal(sessionId: string, ref: ImageRef | undefined): CachedImage 
   const key = ref === undefined ? undefined : `${sessionId}:${ref.attachmentId}`
   const [held, setHeld] = useState<{ key: string; entry: CachedImage } | undefined>(undefined)
   const [cacheGen, setCacheGen] = useState(getImageCacheGeneration)
-  useEffect(() => subscribeImageCacheGeneration(setCacheGen), [])
+  useEffect(() => {
+    setCacheGen(getImageCacheGeneration())
+    return subscribeImageCacheGeneration(setCacheGen)
+  }, [])
   useEffect(() => {
     if (key === undefined || ref === undefined) { setHeld(undefined); return }
     let live = true
@@ -540,7 +547,7 @@ function useOriginal(sessionId: string, ref: ImageRef | undefined): CachedImage 
   }, [key, call, callBinary, cacheGen])
   if (key === undefined) return undefined
   const cached = originalImageCache.get(key)
-  if (cached?.uri !== undefined) return cached
+  if (cached?.uri !== undefined && !cached.objectUrl) return cached
   return held?.key === key ? held.entry : undefined
 }
 
