@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { AppState, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
 import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler'
 import Animated, { interpolate, runOnJS, useAnimatedStyle, useReducedMotion, useSharedValue, withSpring, withTiming } from 'react-native-reanimated'
@@ -63,6 +63,7 @@ export function BottomSheet({ visible, onClose, onWindow, title, locked = false,
   // Over a keyboard the panel no longer reaches the home indicator, and keeps no room for it.
   const [typing, setTyping] = useState(false)
   useEffect(() => {
+    // Android tells only once the keyboard is there, when the panel would jump.
     if (Platform.OS !== 'ios' || !mounted) return
     const subs = [Keyboard.addListener('keyboardWillShow', () => setTyping(true)), Keyboard.addListener('keyboardWillHide', () => setTyping(false))]
     return () => { for (const sub of subs) sub.remove(); setTyping(false) }
@@ -112,17 +113,22 @@ export function BottomSheet({ visible, onClose, onWindow, title, locked = false,
     y.value = reduced ? 0 : withSpring(0, GLIDE)
   }
 
-  const drag = Gesture.Pan()
+  // One gesture for as long as the sheet is up: news that redraws the page must not let go of a drag.
+  const closing = useRef(onClose)
+  closing.current = onClose
+  const leave = useCallback(() => closing.current(), [])
+  const drag = useMemo(() => Gesture.Pan()
     .enabled(visible && !locked)
     .activeOffsetY(6)
     .onUpdate(e => { y.value = Math.max(0, e.translationY) })
     .onEnd((e, success) => {
       if (!success) return
-      if ((height.value > 0 && e.translationY > height.value / 3) || e.velocityY > 700) runOnJS(onClose)()
-      else y.value = withSpring(0, GLIDE)
+      if ((height.value > 0 && e.translationY > height.value / 3) || e.velocityY > 700) runOnJS(leave)()
+      else y.value = reduced ? 0 : withSpring(0, GLIDE)
     })
     // A second finger or a system gesture can cut the drag short of an end; closing does too, and slides on out.
-    .onFinalize((_e, finished) => { if (!finished && open.value && y.value > 0) y.value = withSpring(0, GLIDE) })
+    .onFinalize((_e, finished) => { if (!finished && open.value && y.value > 0) y.value = reduced ? 0 : withSpring(0, GLIDE) }),
+  [visible, locked, reduced, leave, y, height, open])
 
   const scrim = useAnimatedStyle(() => ({ opacity: height.value > 0 ? interpolate(y.value, [0, height.value], [1, 0], 'clamp') : 0 }))
   const panel = useAnimatedStyle(() => ({ transform: [{ translateY: y.value }] }))

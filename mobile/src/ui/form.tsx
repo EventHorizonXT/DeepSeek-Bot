@@ -167,7 +167,7 @@ export function Segmented<T extends string>({ options, value, disabled, onPick }
       {options.map(option => {
         const on = option.id === value
         return (
-          <Pressable key={option.id} accessibilityRole="radio" accessibilityState={{ checked: on, disabled }} disabled={disabled} onPress={() => { if (!on) onPick(option.id) }} style={styles.segment}>
+          <Pressable key={option.id} accessibilityRole="radio" accessibilityState={{ checked: on, disabled }} disabled={disabled} onPress={() => { if (!on) onPick(option.id) }} hitSlop={REACH_SEGMENT} style={styles.segment}>
             <Text style={[options.length > 3 ? typeScale.small : typeScale.rowPreview, { color: on ? p.ink : p.ink2, fontWeight: on ? '500' : '400' }]} numberOfLines={1}>{option.label}</Text>
           </Pressable>
         )
@@ -235,7 +235,7 @@ export function Button({ label, variant = 'secondary', disabled, busy, wide = fa
   const filled = variant === 'primary' || (variant === 'danger' && wide)
   const ink = filled ? (variant === 'danger' ? p.dangerInk : p.accentInk) : variant === 'danger' ? p.danger : p.ink
   return (
-    <Pressable accessibilityRole="button" accessibilityState={{ disabled: disabled || busy, busy }} disabled={disabled || busy} onPress={onPress}
+    <Pressable accessibilityRole="button" accessibilityState={{ disabled: disabled || busy, busy }} disabled={disabled || busy} onPress={onPress} hitSlop={wide ? undefined : REACH_BUTTON}
       style={({ pressed }) => [styles.button, wide ? styles.buttonWide : null, { backgroundColor: !filled ? p.hover : variant === 'danger' ? p.danger : p.accent, opacity: disabled ? 0.4 : pressed ? 0.75 : 1 }]}>
       {busy ? <ActivityIndicator size="small" color={ink} /> : null}
       <Text style={[wide ? typeScale.settingsRow : typeScale.rowPreview, { color: ink, fontWeight: filled ? '600' : '500' }]} numberOfLines={1}>{label}</Text>
@@ -255,6 +255,10 @@ export function ErrorNote({ text }: { text?: string | null }) {
 }
 
 export const PAGE_INSET = 16
+
+// Drawn lower than the 44px a finger needs, and reaching that far.
+const REACH_SEGMENT = { top: 3, bottom: 3 }
+const REACH_BUTTON = { top: 2, bottom: 2 }
 
 const styles = StyleSheet.create({
   page: { paddingBottom: 48 },

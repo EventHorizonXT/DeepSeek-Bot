@@ -32,6 +32,13 @@ test('update-bot clears effort on null and workDir on empty', () => {
   assert.equal('workDir' in next.bots[0], false)
 })
 
+test('update-bot keeps what a Bot takes care of when only its switch or its text changes', () => {
+  const on = optimistic(team, 'update-bot', { id: 'b1', duty: { text: 'Check mail', on: true } })
+  const off = optimistic(on, 'update-bot', { id: 'b1', duty: { on: false } })
+  assert.deepEqual(off!.bots[0].duty, { text: 'Check mail', on: false })
+  assert.deepEqual(optimistic(team, 'update-bot', { id: 'b1', duty: { on: true } })!.bots[0].duty, { text: '', on: true })
+})
+
 test('update-bot replaces the whole avatar object', () => {
   const next = optimistic({ ...team, bots: [{ ...team.bots[0], avatar: { shape: 'star', image: 'data:x' } }, team.bots[1]] }, 'update-bot', { id: 'b1', avatar: { shape: 'moon' } })!
   assert.deepEqual(next.bots[0].avatar, { shape: 'moon' })

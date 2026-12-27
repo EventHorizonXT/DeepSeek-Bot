@@ -16,6 +16,8 @@ export function optimistic(team: TeamState | null, endpoint: string, payload: Re
       const { id: _id, changeEngine, ...patch } = payload
       const prev = team.bots[index]
       const bot: Bot = { ...prev, ...patch }
+      // A switch or a text alone keeps the other half.
+      if (typeof patch.duty === 'object' && patch.duty !== null) bot.duty = { text: '', on: false, ...prev.duty, ...patch.duty }
       // The computer reads `null`/`''` as "clear"; the state omits the key.
       if (patch.effort === null) delete bot.effort
       if (patch.workDir === '') delete bot.workDir

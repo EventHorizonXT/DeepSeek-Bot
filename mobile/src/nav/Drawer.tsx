@@ -54,6 +54,8 @@ export function Drawer({ width, edgeEnabled = true, backOpens = true, content, c
 
   const open = useCallback(() => snapTo(0), [snapTo])
   const close = useCallback(() => snapTo(-width), [snapTo, width])
+  // A drag cut short falls back, unless a button has opened or closed the list meanwhile.
+  const cutShort = useCallback((wasOpen: boolean, to: number) => { if (isOpenRef.current === wasOpen) snapTo(to) }, [snapTo])
 
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -79,10 +81,10 @@ export function Drawer({ width, edgeEnabled = true, backOpens = true, content, c
     // A second finger or a system gesture can cut the swipe short of an end; a mere tap also
     // ends here, on the button that opens the list among others.
     .onFinalize((_e, finished) => {
-      if (!finished && dragged.value) runOnJS(close)()
+      if (!finished && dragged.value) runOnJS(cutShort)(false, -width)
       dragged.value = false
     }),
-  [shown, edgeEnabled, screenWidth, width, open, close, x, dragged])
+  [shown, edgeEnabled, screenWidth, width, open, close, cutShort, x, dragged])
 
   const drawerPan = useMemo(() => Gesture.Pan()
     .enabled(shown)
@@ -93,10 +95,10 @@ export function Drawer({ width, edgeEnabled = true, backOpens = true, content, c
     .onEnd((e, success) => { if (success) runOnJS(snapTo)(e.velocityX < -350 || x.value < -width / 2 ? -width : 0) })
     // Cut short like the swipe above.
     .onFinalize((_e, finished) => {
-      if (!finished && dragged.value) runOnJS(snapTo)(x.value < -width / 2 ? -width : 0)
+      if (!finished && dragged.value) runOnJS(cutShort)(true, x.value < -width / 2 ? -width : 0)
       dragged.value = false
     }),
-  [shown, width, snapTo, x, dragged])
+  [shown, width, snapTo, cutShort, x, dragged])
 
   const scrimStyle = useAnimatedStyle(() => ({ opacity: (x.value + width) / width }))
   const panelStyle = useAnimatedStyle(() => ({ transform: [{ translateX: x.value }] }))
