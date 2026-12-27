@@ -327,3 +327,141 @@ test('the code is copied again when its dialog opens after the link was copied',
   await ui.click('Continue')
   assert.deepEqual(written, ['AGAIN-01', 'https://gh.test/login', 'AGAIN-01'])
 })
+
+test('device-flow Open in browser opens synchronously when copied and reserves synchronously otherwise', async (t) => {
+  const ui = mount(t)
+  const calls = []
+  const reserved = []
+  let throwOnHref = false
+  window.open = (...args) => {
+    calls.push(args)
+    const win = {
+      opener: window,
+      closed: false,
+      hrefs: [],
+      close() { this.closed = true },
+      location: {
+        set href(value) {
+          if (throwOnHref) throw new Error('navigation denied')
+          win.hrefs.push(value)
+        },
+        get href() { return win.hrefs.at(-1) ?? '' },
+      },
+    }
+    reserved.push(win)
+    return win
+  }
+  let writeImpl = () => Promise.resolve()
+  const written = []
+  const real = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { clipboard: { writeText: text => { written.push(text); return writeImpl(text) } } } })
+  t.after(() => Object.defineProperty(globalThis, 'navigator', real))
+
+  const deviceApp = (code) => ({
+    id: 'github', name: 'GitHub', category: 'dev', about: '', auth: { kind: 'oauth', token: true, client: { id: 'c' } },
+    state: 'connecting', pending: { kind: 'device', userCode: code, verificationUri: 'https://gh.test/device' }, offFor: [], tools: 0,
+  })
+
+  // 1. Code already copied: opens the target URL synchronously without reserving or re-copying.
+  await connectors(ui, deviceApp('SYNC-OPEN'), {})
+  await ui.click('Continue')
+  assert.deepEqual(written, ['SYNC-OPEN'])
+  await ui.click('Open in browser')
+  assert.deepEqual(calls, [['https://gh.test/device', '_blank', 'noopener,noreferrer']])
+  assert.deepEqual(written, ['SYNC-OPEN'])
+
+  // 2. Code no longer current (link was copied): reserves synchronously and navigates once copy settles.
+  calls.length = 0
+  reserved.length = 0
+  await ui.click('Copy link')
+  const deferred = Promise.withResolvers()
+  writeImpl = () => deferred.promise
+  await ui.click('Open in browser')
+  assert.deepEqual(calls, [['', '_blank']])
+  assert.equal(reserved[0].opener, null)
+  assert.deepEqual(reserved[0].hrefs, [])
+  await act(async () => { deferred.resolve() })
+  assert.deepEqual(reserved[0].hrefs, ['https://gh.test/device'])
+  assert.equal(reserved[0].closed, false)
+
+  // 3. Navigation failure closes the reserved window.
+  writeImpl = () => Promise.resolve()
+  await ui.click('Copy link')
+  const failCopy = Promise.withResolvers()
+  writeImpl = () => failCopy.promise
+  throwOnHref = true
+  await ui.click('Open in browser')
+  const failing = reserved.at(-1)
+  await act(async () => { failCopy.resolve() })
+  assert.equal(failing.closed, true)
+  throwOnHref = false
+
+  // 4. Unmounting before copy settles closes the reserved window and skips navigation.
+  writeImpl = () => Promise.resolve()
+  await ui.click('Copy link')
+  const lateCopy = Promise.withResolvers()
+  writeImpl = () => lateCopy.promise
+  await ui.click('Open in browser')
+  const orphan = reserved.at(-1)
+  await ui.draw(null)
+  assert.equal(orphan.closed, true)
+  await act(async () => { lateCopy.resolve() })
+  assert.deepEqual(orphan.hrefs, [])
+})
+
+test('ClientPanel, AllowlistPanel, and CliPanel clear their Copied badge when another value is copied', async (t) => {
+  const ui = mount(t)
+  const real = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { clipboard: { writeText: () => Promise.resolve() } } })
+  t.after(() => Object.defineProperty(globalThis, 'navigator', real))
+
+  const clientApp = { ...acme, state: 'needs-client', redirectUri: 'http://127.0.0.1:4199/callback' }
+  const allowApp = { id: 'notion', name: 'Notion', category: 'docs', about: '', auth: { kind: 'oauth', allowlist: { localUrl: 'http://127.0.0.1:4299/mcp' } }, offFor: [], tools: 0, state: 'off' }
+  const xApp = { id: 'x', name: 'X', category: 'search', about: '', auth: { kind: 'cli' }, mode: 'oauth', cli: {}, state: 'off', redirectUri: 'http://127.0.0.1:56199/callback', offFor: [], tools: 0 }
+
+  await connectors(ui, clientApp, {})
+  await ui.click('Continue')
+  await ui.click('Copy')
+  assert.match(ui.$('.bt-cx').textContent, /Copied to clipboard/)
+  await ui.click('Close')
+  await wait(250)
+
+  await tail(ui, allowApp, 'pending', {})
+  await ui.click('Connect')
+  assert.equal(ui.step(), 'allowlist')
+  await ui.click('Copy')
+  assert.match(ui.$('.bt-cx').textContent, /Copied to clipboard/)
+  await ui.click('Close')
+  await wait(250)
+
+  await connectors(ui, clientApp, {})
+  await ui.click('Continue')
+  assert.doesNotMatch(ui.$('.bt-cx').textContent, /Copied to clipboard/)
+  await ui.click('Close')
+  await wait(250)
+
+  await connectors(ui, xApp, {})
+  await ui.click('Connect X')
+  assert.equal(ui.step(), 'cli')
+  await ui.click('Copy')
+  assert.match(ui.$('.bt-cx .bt-connector-copied').textContent, /Copied/)
+  await ui.click('Close')
+  await wait(250)
+
+  await tail(ui, allowApp, 'pending', {})
+  await ui.click('Connect')
+  assert.doesNotMatch(ui.$('.bt-cx').textContent, /Copied to clipboard/)
+  await ui.click('Close')
+  await wait(250)
+
+  await connectors(ui, clientApp, {})
+  await ui.click('Continue')
+  await ui.click('Copy')
+  assert.match(ui.$('.bt-cx').textContent, /Copied to clipboard/)
+  await ui.click('Close')
+  await wait(250)
+
+  await connectors(ui, xApp, {})
+  await ui.click('Connect X')
+  assert.doesNotMatch(ui.$('.bt-cx .bt-connector-copied').textContent, /Copied/)
+})

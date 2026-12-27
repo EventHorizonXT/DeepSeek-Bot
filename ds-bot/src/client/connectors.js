@@ -4,7 +4,7 @@
 import { createElement as h, Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { Switch, SwitchRow } from './bot-settings.js'
 import { Segmented, SPRING_SHAPE, useLinger, useMorph } from './motion.js'
-import { openPage } from './open-window.js'
+import { openPage, reserveWindow } from './open-window.js'
 import { contentText, currentPart } from './text.js'
 import { useDockHold } from './card-hold.js'
 import { requestOfCall } from '../shared/closed-cards.js'
@@ -67,12 +67,36 @@ function statusText(connector) {
 // browser, and a page that takes the focus makes the browser refuse to copy the code.
 function SignInLink({ url, code = null, small = false, onLeave = null }) {
   const copies = useSyncExternalStore(watchCopies, () => copiedNow(url))
+  const pendingWindow = useRef(null)
+  useEffect(() => () => {
+    pendingWindow.current?.close()
+    pendingWindow.current = null
+  }, [])
   const size = small ? ' bt-soft-sm' : ''
   const open = () => {
+    pendingWindow.current?.close()
+    pendingWindow.current = null
+    if (!code || copiedNow(code) > 0) {
+      onLeave?.()
+      return void openPage(url)
+    }
+    // Start the clipboard write before reserving the window so focus stays put while
+    // writeText/execCommand starts, yet reserve synchronously inside the click gesture
+    // for browser popup blockers. Desktop bridges defer window.open until go().
+    const copy = copyCode(code)
+    const win = reserveWindow()
+    pendingWindow.current = win
     onLeave?.()
-    if (!code) return void openPage(url)
-    // The write has to finish first: the page takes the focus as it opens.
-    void copyCode(code).then(() => openPage(url))
+    const navigate = () => {
+      if (pendingWindow.current !== win) return
+      pendingWindow.current = null
+      try {
+        if (!win.go(url)) win.close()
+      } catch {
+        win.close()
+      }
+    }
+    void copy.then(navigate, navigate)
   }
   return h('span', { className: small ? 'bt-connector-form-actions' : 'bt-cx-go' },
     h('button', { type: 'button', className: `bt-soft${size}`, onClick: () => { onLeave?.(); void copyCode(url) } },
@@ -167,7 +191,7 @@ function ClientPanel({ connector, actions, run, onCancel = null, busy = false })
   const setup = connector.auth?.clientSetup
   const app = setup?.appUrl?.replace(/^https?:\/\//, '')
   const uri = connector.redirectUri
-  const copies = useSyncExternalStore(watchCopies, () => codeCopies.get(uri) ?? 0)
+  const copies = useSyncExternalStore(watchCopies, () => copiedNow(uri))
   const submit = () => void run(actions.connectorClient(connector.id, clientId.trim(), clientSecret.trim() || undefined))
   return h('div', { className: 'bt-connector-form' },
     // The app on the service side has to know the address the browser comes back
@@ -199,7 +223,7 @@ function AllowlistPanel({ connector, onUseLocal, readOnly = false }) {
   const allowlist = connector.auth?.allowlist
   const localUrl = allowlist?.localUrl
   const docsUrl = allowlist?.docsUrl
-  const copies = useSyncExternalStore(watchCopies, () => (localUrl ? codeCopies.get(localUrl) ?? 0 : 0))
+  const copies = useSyncExternalStore(watchCopies, () => copiedNow(localUrl))
   return h('div', { className: 'bt-connector-form' },
     h('div', { className: 'bt-connector-setup' },
       h('span', null, t('{name} remote MCP only allows approved clients.', { name: connector.name })),
@@ -254,7 +278,7 @@ function CliPanel({ connector, actions, run, onCliConnect, readOnly, busy = fals
   const [clientId, setClientId] = useState(connector.clientId ?? '')
   const [clientSecret, setClientSecret] = useState('')
   const [includeDms, setIncludeDms] = useState(connector.includeDms === true)
-  const uriCopies = useSyncExternalStore(watchCopies, () => codeCopies.get(redirectUri) ?? 0)
+  const uriCopies = useSyncExternalStore(watchCopies, () => copiedNow(redirectUri))
   useEffect(() => {
     setCommand(cli.command ?? '')
     if (cli.command) setShowPath(true)

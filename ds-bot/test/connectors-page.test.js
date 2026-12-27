@@ -526,10 +526,8 @@ test('a device sign-in shows its code in the dialog and says copied only once th
   assert.match(pageText(), /Copied to clipboard/)
   assert.deepEqual(opened, [], 'the page is the user\'s to open')
   click('Open in browser')
-  assert.deepEqual(opened, [], 'the page waits for the clipboard: it takes the focus as it opens')
-  finishCopy()
-  await flush()
-  assert.deepEqual(opened, ['https://github.com/login/device'])
+  assert.deepEqual(written, ['WDJB-MJHT'], 'an already-copied code is not written again')
+  assert.deepEqual(opened, ['https://github.com/login/device'], 'the page opens synchronously once the code is copied')
 })
 
 test('copying the sign-in link says so, and no longer claims the code is on the clipboard', async () => {
@@ -1165,7 +1163,7 @@ test('device code auto-copy uses Electron dsBotApp.copyText, falls back to execC
     assert.deepEqual(nativeCalls, ['AUTO-9876'])
     assert.match(pageText(), /Copied to clipboard/)
 
-    // Clicking the code button itself also copies the code, and Open in browser refreshes clipboard before opening.
+    // Clicking the code button itself also copies the code; once copied, Open in browser opens synchronously without re-copying.
     const codeBtn = collect(n => n.type === 'button' && n.props?.className === 'bt-cx-code')[0]
     assert.ok(codeBtn, 'device code is directly clickable to copy')
     codeBtn.props.onClick()
@@ -1173,9 +1171,9 @@ test('device code auto-copy uses Electron dsBotApp.copyText, falls back to execC
     assert.deepEqual(nativeCalls, ['AUTO-9876', 'AUTO-9876'])
     opened.length = 0
     click('Open in browser')
-    await flush()
-    assert.deepEqual(nativeCalls, ['AUTO-9876', 'AUTO-9876', 'AUTO-9876'])
     assert.deepEqual(opened, ['https://github.com/login/device'])
+    await flush()
+    assert.deepEqual(nativeCalls, ['AUTO-9876', 'AUTO-9876'])
 
     // 3. Without dsBotApp and with rejected navigator.clipboard, execCommand('copy') fallback succeeds.
     delete sandboxWindow.dsBotApp

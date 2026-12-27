@@ -80811,11 +80811,33 @@ function statusText2(connector) {
 }
 function SignInLink({ url, code = null, small = false, onLeave = null }) {
   const copies = (0, import_react68.useSyncExternalStore)(watchCopies, () => copiedNow(url));
+  const pendingWindow = (0, import_react68.useRef)(null);
+  (0, import_react68.useEffect)(() => () => {
+    pendingWindow.current?.close();
+    pendingWindow.current = null;
+  }, []);
   const size = small ? " bt-soft-sm" : "";
   const open = () => {
+    pendingWindow.current?.close();
+    pendingWindow.current = null;
+    if (!code || copiedNow(code) > 0) {
+      onLeave?.();
+      return void openPage(url);
+    }
+    const copy2 = copyCode(code);
+    const win = reserveWindow();
+    pendingWindow.current = win;
     onLeave?.();
-    if (!code) return void openPage(url);
-    void copyCode(code).then(() => openPage(url));
+    const navigate = () => {
+      if (pendingWindow.current !== win) return;
+      pendingWindow.current = null;
+      try {
+        if (!win.go(url)) win.close();
+      } catch {
+        win.close();
+      }
+    };
+    void copy2.then(navigate, navigate);
   };
   return (0, import_react68.createElement)(
     "span",
@@ -80933,7 +80955,7 @@ function ClientPanel({ connector, actions, run: run2, onCancel = null, busy = fa
   const setup = connector.auth?.clientSetup;
   const app = setup?.appUrl?.replace(/^https?:\/\//, "");
   const uri = connector.redirectUri;
-  const copies = (0, import_react68.useSyncExternalStore)(watchCopies, () => codeCopies.get(uri) ?? 0);
+  const copies = (0, import_react68.useSyncExternalStore)(watchCopies, () => copiedNow(uri));
   const submit = () => void run2(actions.connectorClient(connector.id, clientId.trim(), clientSecret.trim() || void 0));
   return (0, import_react68.createElement)(
     "div",
@@ -80981,7 +81003,7 @@ function AllowlistPanel({ connector, onUseLocal, readOnly = false }) {
   const allowlist = connector.auth?.allowlist;
   const localUrl = allowlist?.localUrl;
   const docsUrl = allowlist?.docsUrl;
-  const copies = (0, import_react68.useSyncExternalStore)(watchCopies, () => localUrl ? codeCopies.get(localUrl) ?? 0 : 0);
+  const copies = (0, import_react68.useSyncExternalStore)(watchCopies, () => copiedNow(localUrl));
   return (0, import_react68.createElement)(
     "div",
     { className: "bt-connector-form" },
@@ -81051,7 +81073,7 @@ function CliPanel({ connector, actions, run: run2, onCliConnect, readOnly, busy 
   const [clientId, setClientId] = (0, import_react68.useState)(connector.clientId ?? "");
   const [clientSecret, setClientSecret] = (0, import_react68.useState)("");
   const [includeDms, setIncludeDms] = (0, import_react68.useState)(connector.includeDms === true);
-  const uriCopies = (0, import_react68.useSyncExternalStore)(watchCopies, () => codeCopies.get(redirectUri) ?? 0);
+  const uriCopies = (0, import_react68.useSyncExternalStore)(watchCopies, () => copiedNow(redirectUri));
   (0, import_react68.useEffect)(() => {
     setCommand(cli.command ?? "");
     if (cli.command) setShowPath(true);
