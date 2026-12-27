@@ -158,14 +158,16 @@ test('the mailbox waits while Google finishes, and says when it did not', async 
 
 test('a mailbox sign-in reopened while it waits comes back to its form when it fails', async (t) => {
   const ui = mount(t)
-  const draw = mail => ui.draw(h(ui.ConnectorsPage, { roster: { connectors: { connectors: [], mail: { accounts: [], google: true, ...mail } } }, actions: {} }))
+  const canceled = []
+  const actions = { connectorCancel: id => { canceled.push(id); return Promise.resolve() } }
+  const draw = mail => ui.draw(h(ui.ConnectorsPage, { roster: { connectors: { connectors: [], mail: { accounts: [], google: true, ...mail } } }, actions }))
   await draw({ pending: [{ kind: 'browser', url: 'https://accounts.test/login' }] })
   await ui.click('Continue')
   assert.equal(ui.step(), 'browser')
   await draw({ error: 'Could not connect' })
   assert.equal(ui.step(), 'mail')
   await ui.click('Close')
-  assert.equal(ui.$('.bt-app-status').textContent, 'Could not connect', 'the closed tile says it too')
+  assert.deepEqual(canceled, ['mail'], 'once read, the failure goes away')
 })
 
 test('a mailbox sign-in can be canceled while it waits', async (t) => {
@@ -238,4 +240,44 @@ test('closing the dialog while an X API token is on its way does not cancel it',
   await act(async () => { ui.$('.bt-cx .bt-send').click() })
   await ui.click('Close')
   assert.deepEqual(calls, [['connect', 'api']])
+})
+
+const connectors = (ui, app, actions, extra = {}) => ui.draw(h(ui.ConnectorsPage, { roster: { connectors: { connectors: app ? [app] : [], mail: { accounts: [] } } }, actions, ...extra }))
+const type = (node, value) => act(async () => { node[Object.keys(node).find(key => key.startsWith('__reactProps'))].onChange({ target: { value }, currentTarget: { value } }) })
+
+test('leaving while an added server answers starts no sign-in and moves nobody', async (t) => {
+  const ui = mount(t)
+  const answer = Promise.withResolvers()
+  const moves = []
+  const routeStateRef = { current: {} }
+  const actions = { connectorAdd: () => answer.promise, openSettings: (...route) => { moves.push(route) } }
+  await connectors(ui, null, actions, { route: 'custom', routeStateRef })
+  await type(ui.$('input[placeholder="https://…"]'), 'https://slow.test/mcp')
+  await ui.click('Add')
+  await ui.draw(null)
+  await act(async () => { answer.resolve({ created: 'slow', connectors: [{ ...acme, id: 'slow' }] }) })
+  assert.deepEqual(moves, [])
+  assert.equal(routeStateRef.current.connect ?? null, null)
+})
+
+test('Try again after a failed new sign-in signs in, though an old credential is saved', async (t) => {
+  const ui = mount(t)
+  const calls = []
+  const actions = { connectorConnect: () => { calls.push('connect'); return Promise.resolve({ connectors: [] }) }, connectorRetry: () => { calls.push('retry'); return Promise.resolve({ connectors: [] }) } }
+  await connectors(ui, { ...acme, readOnly: false, state: 'needs-sign-in' }, actions)
+  await ui.click('Sign in again')
+  await connectors(ui, { ...acme, readOnly: false, state: 'error', error: 'refused' }, actions)
+  await act(async () => { ui.$('.bt-cx .bt-send').click() })
+  assert.deepEqual(calls, ['connect', 'connect'])
+})
+
+test('closing the dialog while Grok CLI starts to install ends it', async (t) => {
+  const ui = mount(t)
+  const calls = []
+  const x = { id: 'x', name: 'X', category: 'search', about: '', auth: { kind: 'cli' }, mode: 'cli', cli: { command: '/nowhere/grok', installed: false }, state: 'off', offFor: [], tools: 0 }
+  await connectors(ui, x, { connectorConnect: (id, body) => { calls.push(['connect', body.install]); return new Promise(() => {}) }, connectorCancel: (id) => { calls.push(['cancel', id]); return Promise.resolve() } })
+  await ui.click('Connect X')
+  await ui.click('Install Grok CLI')
+  await ui.click('Close')
+  assert.deepEqual(calls, [['connect', true], ['cancel', 'x']])
 })

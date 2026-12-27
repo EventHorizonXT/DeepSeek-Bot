@@ -329,7 +329,7 @@ function CliPanel({ connector, actions, run, onCliConnect, readOnly, busy = fals
       includeDms,
       ...(clientSecret.trim() !== '' ? { clientSecret: clientSecret.trim() } : {}),
     }
-    void run(actions.connectorConnect(connector.id, payload), () => { setClientSecret('') })
+    void run(actions.connectorConnect(connector.id, payload), () => { setClientSecret('') }, null, true)
   }
 
   return h('div', { className: 'bt-connector-form bt-x-form' },
@@ -425,7 +425,7 @@ function CliPanel({ connector, actions, run, onCliConnect, readOnly, busy = fals
         xMode === 'api'
           ? h('button', { type: 'button', className: 'bt-connector-link', onClick: () => openPage(consoleUrl) }, t('Open X Developer Console'))
           : [
-            canInstallManaged ? h('button', { key: 'install', type: 'button', className: 'bt-connector-link', disabled: busy, onClick: () => void run(actions.connectorConnect(connector.id, { mode: 'cli', install: true })) }, t('Install Grok CLI')) : null,
+            canInstallManaged ? h('button', { key: 'install', type: 'button', className: 'bt-connector-link', disabled: busy, onClick: () => void run(actions.connectorConnect(connector.id, { mode: 'cli', install: true }), null, null, true) }, t('Install Grok CLI')) : null,
             !showPath ? h('button', { key: 'path', type: 'button', className: 'bt-connector-link', onClick: () => setShowPath(true) }, t('Custom CLI path')) : null,
           ]),
       xMode === 'api'
@@ -784,8 +784,15 @@ export function AddMenu({ actions, run, initialKind = null, initialName = '', in
   const [picked, setPicked] = useState([])
   const [busy, setBusy] = useState(false)
   const row = useRef(null)
+  // Someone who left while the server answered stays where they are.
+  const here = useRef(true)
+  useEffect(() => {
+    here.current = true
+    return () => { here.current = false }
+  }, [])
   useMorph(row, `${kind}:${found === null}`)
   const reset = () => {
+    if (!here.current) return
     setKind(initialKind)
     setName('')
     setUrl('')
@@ -809,7 +816,11 @@ export function AddMenu({ actions, run, initialKind = null, initialName = '', in
     const task = kind === 'url'
       ? actions.connectorAdd({ name: finalName, url: url.trim(), oauth: 'auto' })
       : actions.connectorAdd({ name: finalName, command: command.trim() })
-    void Promise.resolve(run(task, (view) => { onAdded?.(view); reset() })).finally(() => setBusy(false))
+    void Promise.resolve(run(task, (view) => {
+      if (!here.current) return
+      onAdded?.(view)
+      reset()
+    })).finally(() => setBusy(false))
   }
   return h('div', { ref: row, className: 'bt-connector', 'data-state': 'off' },
     !titled ? null : h('div', { className: 'bt-connector-head' },
@@ -885,9 +896,10 @@ export function useConnect({ apps, mail = null, actions, readOnly = false, onUse
   const setLive = (next) => { live.current = next; setFlow(next) }
   useEffect(() => () => { live.current = null }, [])
   const patch = (key, next) => { if (live.current?.key === key) setLive({ ...live.current, ...next }) }
-  const run = (task, after, failed) => {
+  // `signing`: the task leads to a sign-in, so closing the dialog before its page is ready ends it.
+  const run = (task, after, failed, signing = false) => {
     const key = live.current?.key
-    patch(key, { busy: true, error: null })
+    patch(key, { busy: true, error: null, signing, ...(signing ? { asked: true } : {}) })
     return Promise.resolve(task).then((value) => {
       if (live.current?.key === key && live.current.quiet) setLive(null)
       after?.(value)
@@ -896,15 +908,12 @@ export function useConnect({ apps, mail = null, actions, readOnly = false, onUse
       patch(key, { quiet: false, error: failure?.message ?? String(failure) })
     }).finally(() => patch(key, { busy: false, retrying: false, signing: false }))
   }
-  const signIn = (app, payload = {}) => {
-    patch(live.current?.key, { signing: true })
-    void run(actions.connectorConnect(app.id, payload))
-  }
+  const signIn = (app, payload = {}) => void run(actions.connectorConnect(app.id, payload), null, null, true)
   const go = (app) => {
     const auth = app.auth ?? {}
     if (auth.kind === 'cli') return signIn(app, { mode: 'cli' })
-    // A row with no credential has nothing to retry with: it signs in again.
-    if (auth.kind === 'oauth' && (app.state !== 'error' || app.readOnly === undefined)) return signIn(app)
+    // Without a credential, or after a sign-in that failed, there is nothing to retry with: it signs in again.
+    if (auth.kind === 'oauth' && (app.state !== 'error' || app.readOnly === undefined || live.current?.asked)) return signIn(app)
     if (app.state === 'error') return void run(actions.connectorRetry(app.id))
     return void run(actions.connectorConnect(app.id, {}))
   }
@@ -917,7 +926,7 @@ export function useConnect({ apps, mail = null, actions, readOnly = false, onUse
     const quiet = rows && !app.pending && form === null && !['oauth', 'cli'].includes(app.auth?.kind) && app.state === 'off'
     // A saved key may be fine and the server was away: try it before asking for another.
     const saved = form === 'token' && app.state === 'error' && (app.auth.kind === 'key' || app.readOnly !== undefined)
-    setLive({ id: app.id, key: seq.current, form, quiet, retrying: saved, busy: false, error: null })
+    setLive({ id: app.id, key: seq.current, form, quiet, retrying: saved, asked: Boolean(app.pending), busy: false, error: null })
     // The client form belongs to the attempt that is already waiting; a new one would
     // change the redirect address the user may have registered.
     if (app.pending || app.state === 'needs-client' || (form !== null && !saved) || app.cli?.setup) return
@@ -928,7 +937,9 @@ export function useConnect({ apps, mail = null, actions, readOnly = false, onUse
     if (current === null) return
     const app = apps.find(entry => entry.id === current.id)
     // Closed before the sign-in page was ready: nothing is waiting for an answer yet.
-    if (cancel || (current.busy && (current.form === null || current.signing) && !app?.pending && app?.state !== 'ready')) {
+    // A mailbox sign-in that failed has been read by now.
+    const read = app?.id === 'mail' && Boolean(app.error) && !app.pending
+    if (cancel || read || (current.busy && (current.form === null || current.signing) && !app?.pending && app?.state !== 'ready')) {
       void Promise.resolve(actions.connectorCancel?.(current.id)).catch(() => {})
     }
     setLive(null)

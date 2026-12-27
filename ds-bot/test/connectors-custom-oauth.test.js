@@ -152,13 +152,17 @@ for (const typed of ['Authorization', 'authorization', 'AUTHORIZATION', 'AuThOrI
 }
 
 test('an address added with oauth auto signs in only when its server asks for it', async (t) => {
+  const asked = []
   const real = globalThis.fetch
   const local = url => String(url?.url ?? url).startsWith('http://127.0.0.1:')
   globalThis.fetch = async (url, init) => {
     if (local(url)) return real(url, init)
     url = String(url?.url ?? url)
     if (url.startsWith('https://down.test')) throw new Error('unreachable')
-    if (url.startsWith('https://open.test')) return json({}, 200)
+    if (url.startsWith('https://open.test')) {
+      asked.push([init.method, new Headers(init.headers).get('mcp-session-id')])
+      return new Response('{}', { status: 200, headers: { 'mcp-session-id': 'probe-1' } })
+    }
     // Refuses the request but names no sign-in: it wants a header of its own.
     if (url.startsWith('https://header.test')) return new Response('', { status: url.endsWith('/mcp') ? 401 : 404 })
     if (url.includes('oauth-authorization-server')) return json(AS)
@@ -170,6 +174,7 @@ test('an address added with oauth auto signs in only when its server asks for it
   assert.equal(await oauth.wantsSignIn('https://basic.test/mcp'), false, 'a password is not a browser sign-in')
   assert.equal(await oauth.wantsSignIn('https://both.test/mcp'), true)
   assert.equal(await oauth.wantsSignIn('https://open.test/mcp'), false)
+  assert.deepEqual(asked, [['POST', null], ['DELETE', 'probe-1']], 'the session the question opened is ended')
   assert.equal(await oauth.wantsSignIn('https://header.test/mcp'), false)
   assert.equal(await oauth.wantsSignIn('https://down.test/mcp'), false)
   assert.equal(await oauth.wantsSignIn('http://127.0.0.1:3845/mcp'), false, 'a loopback server is never probed')
@@ -217,6 +222,8 @@ test('a sign-in that could not be found when the server was added is found by Tr
   assert.equal(await oauth.wantsSignIn('https://later.test/mcp'), true, 'a 403 that asks for a token')
   assert.equal(await oauth.wantsSignIn('https://closed.test/mcp'), false, 'a bare 403 does not ask for a sign-in')
   assert.equal(await oauth.wantsSignIn('https://strict.test/mcp'), true)
+  assert.equal(await oauth.wantsSignIn('https://strict.test:443/mcp'), true, 'the same address, spelled out')
+  assert.equal(await oauth.wantsSignIn('https://strict.test/other'), false, 'a sign-in for something else')
   assert.equal(await oauth.wantsSignIn('https://plain.test/mcp'), false, 'a bad request alone is no sign-in')
   assert.equal(await oauth.wantsSignIn('https://trouble.test/mcp'), false, 'an outage must not turn a server into one that signs in')
   const row = rowIn(await rt.connectorEndpoint('connector-retry', { id: added.created }))

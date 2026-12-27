@@ -67,12 +67,18 @@ export async function discover(serverUrl, { fetch: request = fetch, originFallba
 // first message, because an empty one is a bad request to any server. A server that is
 // away or in trouble says neither.
 const FIRST_MESSAGE = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'DS Bot', version: '1' } } })
-const bare = url => String(url).replace(/\/$/, '')
+const samePlace = (a, b) => {
+  try { return new URL(a).href.replace(/\/$/, '') === new URL(b).href.replace(/\/$/, '') } catch { return false }
+}
 export async function wantsSignIn(serverUrl, { fetch: request = fetch } = {}) {
   if (!/^https:\/\//i.test(String(serverUrl))) return false
   try {
-    const probe = await timed(request)(serverUrl, { method: 'POST', headers: { Accept: 'application/json, text/event-stream', 'Content-Type': 'application/json' }, body: FIRST_MESSAGE })
+    const send = timed(request)
+    const probe = await send(serverUrl, { method: 'POST', headers: { Accept: 'application/json, text/event-stream', 'Content-Type': 'application/json' }, body: FIRST_MESSAGE })
     await probe.body?.cancel()
+    // The connection opens a session of its own: this one is not left behind.
+    const session = probe.headers.get('mcp-session-id')
+    if (probe.ok && session) void send(serverUrl, { method: 'DELETE', headers: { 'Mcp-Session-Id': session } }).then(answer => answer.body?.cancel()).catch(() => {})
     if (probe.status !== 401 && probe.status !== 403) return false
     // A server that asks for a password (Basic) or a signature is not asking for a browser.
     const challenge = probe.headers.get('www-authenticate')
@@ -80,7 +86,7 @@ export async function wantsSignIn(serverUrl, { fetch: request = fetch } = {}) {
     const found = await discover(serverUrl, { fetch: request, probe })
     if (found.metadata === undefined) return false
     // A bare 403 counts only when this very address points to a sign-in: its origin may publish one for something else.
-    return challenge !== null || probe.status === 401 || (found.resourceMetadata !== undefined && bare(found.resourceMetadata.resource) === bare(serverUrl))
+    return challenge !== null || probe.status === 401 || (found.resourceMetadata !== undefined && samePlace(found.resourceMetadata.resource, serverUrl))
   } catch {
     return false
   }

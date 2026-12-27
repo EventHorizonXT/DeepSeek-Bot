@@ -80280,7 +80280,7 @@ function CliPanel({ connector, actions, run: run2, onCliConnect, readOnly, busy 
     };
     void run2(actions.connectorConnect(connector.id, payload), () => {
       setClientSecret("");
-    });
+    }, null, true);
   };
   return (0, import_react65.createElement)(
     "div",
@@ -80410,7 +80410,7 @@ function CliPanel({ connector, actions, run: run2, onCliConnect, readOnly, busy 
         "span",
         { className: "bt-x-links" },
         xMode === "api" ? (0, import_react65.createElement)("button", { type: "button", className: "bt-connector-link", onClick: () => openPage(consoleUrl) }, t("Open X Developer Console")) : [
-          canInstallManaged ? (0, import_react65.createElement)("button", { key: "install", type: "button", className: "bt-connector-link", disabled: busy, onClick: () => void run2(actions.connectorConnect(connector.id, { mode: "cli", install: true })) }, t("Install Grok CLI")) : null,
+          canInstallManaged ? (0, import_react65.createElement)("button", { key: "install", type: "button", className: "bt-connector-link", disabled: busy, onClick: () => void run2(actions.connectorConnect(connector.id, { mode: "cli", install: true }), null, null, true) }, t("Install Grok CLI")) : null,
           !showPath ? (0, import_react65.createElement)("button", { key: "path", type: "button", className: "bt-connector-link", onClick: () => setShowPath(true) }, t("Custom CLI path")) : null
         ]
       ),
@@ -80875,8 +80875,16 @@ function AddMenu({ actions, run: run2, initialKind = null, initialName = "", ini
   const [picked, setPicked] = (0, import_react65.useState)([]);
   const [busy, setBusy] = (0, import_react65.useState)(false);
   const row = (0, import_react65.useRef)(null);
+  const here = (0, import_react65.useRef)(true);
+  (0, import_react65.useEffect)(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
   useMorph(row, `${kind}:${found === null}`);
   const reset = () => {
+    if (!here.current) return;
     setKind(initialKind);
     setName("");
     setUrl("");
@@ -80898,6 +80906,7 @@ function AddMenu({ actions, run: run2, initialKind = null, initialName = "", ini
     setBusy(true);
     const task = kind === "url" ? actions.connectorAdd({ name: finalName, url: url.trim(), oauth: "auto" }) : actions.connectorAdd({ name: finalName, command: command.trim() });
     void Promise.resolve(run2(task, (view) => {
+      if (!here.current) return;
       onAdded?.(view);
       reset();
     })).finally(() => setBusy(false));
@@ -81000,9 +81009,9 @@ function useConnect({ apps, mail = null, actions, readOnly = false, onUseLocal =
   const patch = (key, next) => {
     if (live2.current?.key === key) setLive({ ...live2.current, ...next });
   };
-  const run2 = (task, after, failed) => {
+  const run2 = (task, after, failed, signing = false) => {
     const key = live2.current?.key;
-    patch(key, { busy: true, error: null });
+    patch(key, { busy: true, error: null, signing, ...signing ? { asked: true } : {} });
     return Promise.resolve(task).then((value) => {
       if (live2.current?.key === key && live2.current.quiet) setLive(null);
       after?.(value);
@@ -81011,14 +81020,11 @@ function useConnect({ apps, mail = null, actions, readOnly = false, onUseLocal =
       patch(key, { quiet: false, error: failure?.message ?? String(failure) });
     }).finally(() => patch(key, { busy: false, retrying: false, signing: false }));
   };
-  const signIn = (app2, payload = {}) => {
-    patch(live2.current?.key, { signing: true });
-    void run2(actions.connectorConnect(app2.id, payload));
-  };
+  const signIn = (app2, payload = {}) => void run2(actions.connectorConnect(app2.id, payload), null, null, true);
   const go = (app2) => {
     const auth = app2.auth ?? {};
     if (auth.kind === "cli") return signIn(app2, { mode: "cli" });
-    if (auth.kind === "oauth" && (app2.state !== "error" || app2.readOnly === void 0)) return signIn(app2);
+    if (auth.kind === "oauth" && (app2.state !== "error" || app2.readOnly === void 0 || live2.current?.asked)) return signIn(app2);
     if (app2.state === "error") return void run2(actions.connectorRetry(app2.id));
     return void run2(actions.connectorConnect(app2.id, {}));
   };
@@ -81028,7 +81034,7 @@ function useConnect({ apps, mail = null, actions, readOnly = false, onUseLocal =
     const form = formOf(app2);
     const quiet2 = rows2 && !app2.pending && form === null && !["oauth", "cli"].includes(app2.auth?.kind) && app2.state === "off";
     const saved = form === "token" && app2.state === "error" && (app2.auth.kind === "key" || app2.readOnly !== void 0);
-    setLive({ id: app2.id, key: seq.current, form, quiet: quiet2, retrying: saved, busy: false, error: null });
+    setLive({ id: app2.id, key: seq.current, form, quiet: quiet2, retrying: saved, asked: Boolean(app2.pending), busy: false, error: null });
     if (app2.pending || app2.state === "needs-client" || form !== null && !saved || app2.cli?.setup) return;
     go(app2);
   };
@@ -81036,7 +81042,8 @@ function useConnect({ apps, mail = null, actions, readOnly = false, onUseLocal =
     const current2 = live2.current;
     if (current2 === null) return;
     const app2 = apps.find((entry) => entry.id === current2.id);
-    if (cancel || current2.busy && (current2.form === null || current2.signing) && !app2?.pending && app2?.state !== "ready") {
+    const read = app2?.id === "mail" && Boolean(app2.error) && !app2.pending;
+    if (cancel || read || current2.busy && (current2.form === null || current2.signing) && !app2?.pending && app2?.state !== "ready") {
       void Promise.resolve(actions.connectorCancel?.(current2.id)).catch(() => {
       });
     }
