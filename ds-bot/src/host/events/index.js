@@ -609,6 +609,15 @@ export function install(rt) {
     },
   })
 
+  // Whether it is off only because what its Bot takes care of is (`dutyWatches`).
+  const restsWithDuty = watch => rt.botOf(watch?.duty)?.pace?.resting?.includes(watch.id) === true
+  const restsNoMore = ({ id, duty }) => {
+    const { pace } = rt.botOf(duty)
+    if (pace.resting.length > 1) pace.resting = pace.resting.filter(other => other !== id)
+    else delete pace.resting
+    void rt.save().catch(() => {})
+  }
+
   async function saveWatch(input, { isUser = true, callerBotId, beforeSave } = {}) {
     const token = leaseFence.capture()
     if (!input || typeof input !== 'object') throw invalid('Watch payload must be an object')
@@ -653,14 +662,19 @@ export function install(rt) {
     }
 
     beforeSave?.()
+    // It is somebody else's from now on, so it no longer waits for that duty.
+    const now = existing && router.getWatch(existing.id)
+    const goesOn = restsWithDuty(now) && !(normalizedTarget?.kind === 'bot' && normalizedTarget.botId === now.duty)
     const saved = router.saveWatch({
       ...input,
+      ...(goesOn ? { enabled: input.enabled ?? true } : {}),
       kind,
       mode,
       target: normalizedTarget,
       config: validatedConfig,
       intervalSec: validatedInterval,
     }, { isUser, callerBotId, token })
+    if (goesOn) restsNoMore(now)
 
     // Reset runtime cursor when the external watch source identity, signals, mode, or filters changed
     // so newly enabled signals/modes/filters re-baseline instead of flooding historical items.
@@ -1063,14 +1077,10 @@ export function install(rt) {
 
   // One that rests with its duty and that the user switches themselves is theirs from then on.
   const userToggles = (id, enabled) => {
-    const pace = rt.botOf(router.getWatch(id)?.duty)?.pace
-    const rests = pace?.resting?.includes(id) === true
-    const watch = router.toggleWatch(id, enabled, { isUser: true, release: rests })
-    if (rests) {
-      if (pace.resting.length > 1) pace.resting = pace.resting.filter(other => other !== id)
-      else delete pace.resting
-      void rt.save().catch(() => {})
-    }
+    const before = router.getWatch(id)
+    const release = restsWithDuty(before)
+    const watch = router.toggleWatch(id, enabled, { isUser: true, release })
+    if (release) restsNoMore(before)
     return watch
   }
   const loadSecretsForWatch = async (id) => {

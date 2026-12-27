@@ -1123,6 +1123,39 @@ test('a watch the user switches while it rests is theirs from then on', async (t
   assert.deepEqual([router.getWatch(two)?.enabled, router.getWatch(two)?.duty], [true, undefined])
 })
 
+test('a watch the user gives to somebody else no longer waits for the duty', async (t) => {
+  const host = await start(t, { bot: CARES, times: { minWaitMs: 60_000 } })
+  const { router } = host.rt.events
+  host.rt.config.events = { ...host.rt.config.events, lookup: async () => [{ address: '93.184.216.34', family: 4 }] }
+  const target = { kind: 'bot', botId: 'a' }
+  const [one, two, three, page] = ['One', 'Two', 'Three', 'Page'].map(name => router.saveWatch({
+    ...(name === 'Page' ? { kind: 'http', config: { url: 'https://example.com/' }, intervalSec: 3600 } : { kind: 'session', config: { botId: 'a' } }),
+    name, mode: 'wake', target: { kind: 'bot', botId: 'b' }, duty: true,
+  }, { isUser: false, callerBotId: 'b' }).id)
+  const enabled = () => [one, two, three, page].map(id => router.getWatch(id).enabled)
+  await host.rt.updateBot('b', { duty: { on: false } })
+  assert.deepEqual([enabled(), host.bot().pace.resting], [[false, false, false, false], [one, two, three, page]])
+  await host.api('events-watch-save', { id: one, target })
+  await host.api('events-watch-save', { id: two, target, enabled: false })
+  await host.api('events-watch-save', { id: three, name: 'Still its own' })
+  assert.deepEqual([enabled(), host.bot().pace.resting], [[true, false, false, false], [three, page]])
+  // Also when the duty comes back at that moment.
+  let given
+  host.rt.loadSecrets = async () => { given ??= host.api('events-watch-save', { id: page, target: null, mode: 'notify', enabled: false }); await given }
+  await host.rt.updateBot('b', { duty: { on: true } })
+  await host.until(() => host.bot().pace.resting === undefined, 'none waits any more')
+  await host.rt.save()
+  assert.notEqual(given, undefined)
+  assert.deepEqual(enabled(), [true, false, true, false])
+  assert.deepEqual([one, two, three, page].map(id => router.getWatch(id).duty), [undefined, undefined, 'b', undefined])
+  // One that was given away before this was so.
+  await host.close()
+  const path = join(host.home, 'events', 'watches.json')
+  writeFileSync(path, JSON.stringify(JSON.parse(readFileSync(path, 'utf8'), (key, value) => (value?.id === one ? { ...value, duty: 'b' } : value))))
+  const later = await start(t, { home: host.home })
+  assert.deepEqual([one, three].map(id => later.rt.events.router.getWatch(id).duty), [undefined, 'b'])
+})
+
 test('what a Bot takes care of stands in its own prompt, and only there', async (t) => {
   const host = await start(t, { bot: CARES })
   const prompt = id => [...host.ctx.sections.values()].map(section => section.text({ agent: host.agentOf(id), session: { id, header: {} } }) ?? '').join('\n')

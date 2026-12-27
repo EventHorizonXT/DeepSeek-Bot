@@ -208,6 +208,10 @@ export function matchesSubscription(sub, event) {
   return matchesPushFilter(match, event)
 }
 
+// The Bot that set it for what it takes care of by itself: it stops when that does (initiative.js),
+// also once it is the user's because they gave it a secret, but not once it wakes somebody else.
+const dutyOf = (duty, target) => (typeof duty === 'string' && duty !== '' && target?.kind === 'bot' && target.botId === duty ? { duty } : {})
+
 function normalizeWatchRecord(raw) {
   if (!raw || typeof raw !== 'object') return null
   const kind = WATCH_KIND_SET.has(raw.kind) ? raw.kind : 'push'
@@ -236,7 +240,7 @@ function normalizeWatchRecord(raw) {
     config: raw.config && typeof raw.config === 'object' ? raw.config : {},
     intervalSec: Number.isFinite(Number(raw.intervalSec)) ? Number(raw.intervalSec) : null,
     createdBy: String(raw.createdBy ?? 'user'),
-    ...(typeof raw.duty === 'string' && raw.duty !== '' ? { duty: raw.duty } : {}),
+    ...dutyOf(raw.duty, raw.target),
     ...(only.length > 0 ? { only } : {}),
     ...(aside === undefined ? {} : { aside }),
     status,
@@ -1330,10 +1334,7 @@ export function createEventRouter(rt, eventLedger, {
       config,
       intervalSec,
       createdBy,
-      // The Bot that set it for what it takes care of by itself: it stops when that does
-      // (initiative.js), also once it is the user's because they gave it a secret, but not once they
-      // point it at somebody else.
-      ...(existing?.duty !== undefined ? (targetKey(target) === `bot:${existing.duty}` ? { duty: existing.duty } : {}) : !isUser && input.duty === true && callerBotId ? { duty: callerBotId } : {}),
+      ...dutyOf(existing?.duty ?? (!isUser && input.duty === true ? callerBotId : undefined), target),
       ...(only.length > 0 ? { only } : {}),
       // The titles were for whom it woke then, and may be nobody else's business.
       ...(existing?.aside === undefined || targetKey(existing.target) !== targetKey(target) ? {} : { aside: existing.aside }),
