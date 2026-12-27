@@ -1,6 +1,6 @@
 import { createElement as h, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { effectsTier, PAGE_LOADING, reducedEffects, reducedMotion } from './effects.js'
-import { SPRING_SHAPE, SPRING_SLIDE, springFrom } from './springs.js'
+import { SPRING_SHAPE, SPRING_SLIDE, launch, springFrom } from './springs.js'
 
 export { effectsTier, PAGE_LOADING, reducedEffects, reducedMotion }
 export * from './springs.js'
@@ -204,7 +204,7 @@ export function useMorph(box, key, { width: morphWidth = false, curve = morphWid
         ...(dw ? { width: `${Math.max(0, fromW + travelW * curveW.progress(ms))}px` } : {}),
       }
     }) : [start, end]
-    const animation = node.animate(frames, { duration, easing: redirected ? 'linear' : curve.easing, id: 'bt-morph' })
+    const animation = launch(node, frames, { duration, easing: redirected ? 'linear' : curve.easing, id: 'bt-morph' })
     state.flight = { animation, dh: travelH, dw: travelW, curveH, curveW }
     if (dh && toH < fromH && savedTop !== null) restoreClampedScrollTop(scroller, savedTop, shrunkMax)
     animation.onfinish = clearMorph

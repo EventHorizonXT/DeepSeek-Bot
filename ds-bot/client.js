@@ -45078,6 +45078,12 @@ function springEasing(stiffness, damping, velocity = 0) {
   return { duration, easing: `linear(${points.join(",")})`, stiffness, damping, progress, speed };
 }
 var springFrom = (curve, distance2, velocity) => Math.abs(distance2) < 0.5 || Math.abs(velocity) < 1 ? curve : springEasing(curve.stiffness, curve.damping, velocity / distance2);
+function launch(node, frames, options) {
+  const animation = node.animate(frames, options);
+  const now3 = globalThis.document?.timeline?.currentTime;
+  if (animation && typeof now3 === "number") animation.startTime = now3;
+  return animation;
+}
 var flights = /* @__PURE__ */ new WeakMap();
 function glideHome(node, offset, curve, frame3, { velocity = 0, track = "y", id } = {}) {
   let tracks = flights.get(node);
@@ -45092,7 +45098,7 @@ function glideHome(node, offset, curve, frame3, { velocity = 0, track = "y", id 
     last.animation.cancel();
   }
   const run2 = springFrom(curve, -from, v);
-  const animation = node.animate([frame3(from), frame3(0)], { duration: run2.duration, easing: run2.easing, ...id ? { id } : {} });
+  const animation = launch(node, [frame3(from), frame3(0)], { duration: run2.duration, easing: run2.easing, ...id ? { id } : {} });
   tracks.set(track, { animation, from, curve: run2 });
   return animation;
 }
@@ -45651,7 +45657,7 @@ function useMorph(box, key, { width: morphWidth = false, curve = morphWidth ? SP
         ...dw ? { width: `${Math.max(0, fromW + travelW * curveW.progress(ms))}px` } : {}
       };
     }) : [start, end];
-    const animation = node.animate(frames, { duration, easing: redirected ? "linear" : curve.easing, id: "bt-morph" });
+    const animation = launch(node, frames, { duration, easing: redirected ? "linear" : curve.easing, id: "bt-morph" });
     state.flight = { animation, dh: travelH, dw: travelW, curveH, curveW };
     if (dh && toH < fromH && savedTop !== null) restoreClampedScrollTop(scroller, savedTop, shrunkMax);
     animation.onfinish = clearMorph;

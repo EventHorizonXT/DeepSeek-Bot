@@ -31,6 +31,15 @@ export const springFrom = (curve, distance, velocity) => (Math.abs(distance) < 0
   ? curve
   : springEasing(curve.stiffness, curve.damping, velocity / distance))
 
+// Starts an animation on the current frame. Left to itself it waits a frame or two for the
+// compositor, which holds a redirected move still in the middle of its way.
+export function launch(node, frames, options) {
+  const animation = node.animate(frames, options)
+  const now = globalThis.document?.timeline?.currentTime
+  if (animation && typeof now === 'number') animation.startTime = now
+  return animation
+}
+
 const flights = new WeakMap()
 
 // Glides `node` from `offset` px away back to its place. `frame(x)` is the keyframe at x px
@@ -49,7 +58,7 @@ export function glideHome(node, offset, curve, frame, { velocity = 0, track = 'y
     last.animation.cancel()
   }
   const run = springFrom(curve, -from, v)
-  const animation = node.animate([frame(from), frame(0)], { duration: run.duration, easing: run.easing, ...(id ? { id } : {}) })
+  const animation = launch(node, [frame(from), frame(0)], { duration: run.duration, easing: run.easing, ...(id ? { id } : {}) })
   tracks.set(track, { animation, from, curve: run })
   return animation
 }
