@@ -58122,6 +58122,8 @@ function scheduleFetch(sessionId, fetcher, { keys = [], prefixes = [], doneToken
           }
         }).catch(() => {
           if (sessions2.get(sessionId) !== bucket || bucket.clearGen !== dispatchedClearGen) return;
+          const epochStale = dispatchedEpoch !== "" ? bucket.retiredEpochs.has(dispatchedEpoch) || bucket.epoch !== null && bucket.epoch !== dispatchedEpoch : bucket.epoch !== null;
+          if (epochStale) return;
           const retryAfter = Date.now() + FAILED_RETRY_COOLDOWN_MS;
           for (const token of tokens) {
             bucket.failed.set(token, { epoch: pending.hostEpoch, rev: pending.hostSeq, retryAfter });
@@ -85445,7 +85447,7 @@ var useNullUi = () => null;
 var EMPTY_PICKED = [];
 var ASSISTANT_ROSTER_FIELDS = ["bots", "byId", "roomsById", "exchangeTurns", "prefs"];
 var TRIGGER_ROSTER_FIELDS = ["bots", "byId", "roomsById", "exchangeTurns", "prefs", "closedCards", "closedCardSeqs"];
-var TOOL_ROSTER_FIELDS = ["bots", "byId", "rooms", "roomsById", "exchangeTurns", "prefs", "readOnly", "closedCards", "closedCardSeqs", "resolvedViews", "resolvedViewsRev", "questions", "views", "secrets", "secretRequests", "connectors", "connectorRequests", "mailRequests", "browser", "computer"];
+var TOOL_ROSTER_FIELDS = ["ready", "bots", "byId", "rooms", "roomsById", "exchangeTurns", "prefs", "readOnly", "closedCards", "closedCardSeqs", "resolvedViews", "resolvedViewsRev", "questions", "views", "secrets", "secretRequests", "connectors", "connectorRequests", "mailRequests", "browser", "computer"];
 var sameStringList = (a, b2) => a === b2 || Array.isArray(a) && Array.isArray(b2) && a.length === b2.length && a.every((item, i) => item === b2[i]);
 var sameLegacyEntry = (a, b2) => {
   if (a === b2) return true;

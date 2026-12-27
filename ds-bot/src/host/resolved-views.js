@@ -380,7 +380,7 @@ export function install(rt) {
             }
             if ((opSeq.get(sid) ?? 0) !== persistSeq) return
             try {
-              const result = await persistFile(sid, effective, lease)
+              const result = await persistFile(sid, effective, lease, { durableDir: expectedLegacy !== undefined })
               if (result.saved) {
                 committedPresent.add(sid)
                 clearLegacyIfMatched(sid, expectedLegacy)
@@ -760,7 +760,7 @@ export function install(rt) {
         const legacyRef = state.resolvedViews[sid]
         try {
           const result = await persistFile(sid, merged, lease, { durableDir: true })
-          if ((opSeq.get(sid) ?? 0) !== seqAtStart) return
+          if (!result.saved || (opSeq.get(sid) ?? 0) !== seqAtStart) return
           failedDeletes.delete(sid)
           readErrors.delete(sid)
           dirtySnapshots.delete(sid)

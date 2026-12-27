@@ -2291,8 +2291,12 @@ export function install(rt) {
         if (owner !== undefined && args.report_issue !== undefined) return { early: 'Issue reports only work in your own chat.' }
         if (!checked.interactive && args.await_reply === true) return { early: 'This view has nothing to submit; call show_view with await_reply: false.' }
         if (checked.interactive && args.await_reply === false) return { early: 'This view has controls to submit, so it waits for the user\'s answer; call show_view without await_reply: false.' }
-        const issueDraft = args.report_issue === undefined ? undefined : rt.claimIssueDraft?.(id, args.report_issue, checked)
-        if (args.report_issue !== undefined && issueDraft === undefined) return { early: 'This draft changed or expired. Call prepare_ds_bot_issue again and use its exact arguments.' }
+        // Validate any one-shot report_issue draft before persisting, but defer consuming it until
+        // resolvedViews persistence succeeds so a retried call does not lose its draft.
+        const validIssueDraft = args.report_issue === undefined
+          ? undefined
+          : rt.claimIssueDraft?.(id, args.report_issue, checked, { consume: false })
+        if (args.report_issue !== undefined && validIssueDraft === undefined) return { early: 'This draft changed or expired. Call prepare_ds_bot_issue again and use its exact arguments.' }
         const revision = viewId === undefined ? undefined : (existing?.revision ?? 0) + 1
         // A turn taken over after a reload can be without its number; the call has it from the log.
         const liveTurn = rt.callTurn?.(id, exec.callId) ?? rt.live?.get(id)?.turn
@@ -2325,6 +2329,10 @@ export function install(rt) {
             }
           }
         }
+        const issueDraft = args.report_issue === undefined
+          ? undefined
+          : rt.claimIssueDraft?.(id, args.report_issue, checked)
+        if (args.report_issue !== undefined && issueDraft === undefined) return { early: 'This draft changed or expired. Call prepare_ds_bot_issue again and use its exact arguments.' }
         if (viewId !== undefined) {
           rememberViewSnapshot(id, viewId, {
             id: viewId,

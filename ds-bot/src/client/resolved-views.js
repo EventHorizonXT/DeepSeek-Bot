@@ -383,6 +383,10 @@ function scheduleFetch(sessionId, fetcher, { keys = [], prefixes = [], doneToken
           })
           .catch(() => {
             if (sessions.get(sessionId) !== bucket || bucket.clearGen !== dispatchedClearGen) return
+            const epochStale = dispatchedEpoch !== ''
+              ? (bucket.retiredEpochs.has(dispatchedEpoch) || (bucket.epoch !== null && bucket.epoch !== dispatchedEpoch))
+              : bucket.epoch !== null
+            if (epochStale) return
             const retryAfter = Date.now() + FAILED_RETRY_COOLDOWN_MS
             for (const token of tokens) {
               bucket.failed.set(token, { epoch: pending.hostEpoch, rev: pending.hostSeq, retryAfter })

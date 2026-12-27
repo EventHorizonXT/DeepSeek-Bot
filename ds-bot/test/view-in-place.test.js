@@ -17,7 +17,7 @@ import { fakeContext } from './fake-ctx.js'
 // The cell draws JSX components, so it is bundled the way the client is; the parts DSH
 // supplies at run time are stand-ins here.
 const { outputFiles } = await build({
-  stdin: { contents: "export { WidgetCell } from './src/client/widget-cell.js'; export { AskUserCell } from './src/client/questions.js'; export { earlierClosedKey } from './src/client/cells.js'", resolveDir: fileURLToPath(new URL('..', import.meta.url)) },
+  stdin: { contents: "export { WidgetCell } from './src/client/widget-cell.js'; export { AskUserCell } from './src/client/questions.js'; export { earlierClosedKey, TOOL_ROSTER_FIELDS } from './src/client/cells.js'", resolveDir: fileURLToPath(new URL('..', import.meta.url)) },
   bundle: true, write: false, format: 'cjs', platform: 'browser', jsx: 'automatic', logLevel: 'silent',
   external: ['react', 'react-dom', 'react/jsx-runtime', '@deepseek-ai/*'],
 })
@@ -25,7 +25,7 @@ const load = createRequire(import.meta.url)
 const host = new Proxy({}, { get: (_, name) => (name === '__esModule' ? true : () => null) })
 const cell = { exports: {} }
 new Function('require', 'module', 'exports', outputFiles[0].text)(id => (id.startsWith('@deepseek-ai/') ? host : load(id)), cell, cell.exports)
-const { AskUserCell, WidgetCell, earlierClosedKey } = cell.exports
+const { AskUserCell, WidgetCell, earlierClosedKey, TOOL_ROSTER_FIELDS } = cell.exports
 
 const metric = value => ({ type: 'metric', label: 'Done', value })
 
@@ -1147,6 +1147,30 @@ test('read-only secondary host revalidates resolved-views disk stamps and concur
   const savedSer = serRt.resolvedViewsOf('s-ser')
   assert.equal(savedSer?.['@1:viewA'], undefined, 'Call A rejected snapshot never leaks into Call B')
   assert.equal(savedSer?.['@1:viewB']?.callId, 'cb')
+
+  // Part Q: show_view with report_issue + view_id preserves the one-shot issue draft when
+  //         setResolvedViews fails so a retry succeeds cleanly.
+  const prepTool = serRt.teamTools.find(entry => entry.name === 'prepare_ds_bot_issue')
+  const prepOut = await prepTool.execute({ title: 'Test Bug', what: 'Broken', steps: '1. Run' }, { agent: { id: 's-ser' }, callId: 'prep1' })
+  const draftJson = JSON.parse(prepOut.slice(prepOut.indexOf('{')))
+  let failOnce = true
+  serRt.setResolvedViews = async (sid, next, opts) => {
+    if (failOnce) { failOnce = false; return false }
+    return origSet(sid, next, opts)
+  }
+  serRt.live.set('s-ser', {
+    texts: [], shown: 0, turn: 2,
+    calls: new Map([
+      ['iss1', { name: 'show_view', step: 1, seq: 10, since: 2001 }],
+      ['iss2', { name: 'show_view', step: 2, seq: 11, since: 2002 }],
+    ]),
+  })
+  const firstTry = await serTool.execute({ ...draftJson, view_id: 'issueCard' }, { agent: { id: 's-ser' }, callId: 'iss1' })
+  assert.equal(isRefusedViewResult(firstTry), true, 'failed persistence refuses show_view')
+  assert.match(firstTry, /could not be saved/)
+  const secondTry = await serTool.execute({ ...draftJson, view_id: 'issueCard' }, { agent: { id: 's-ser' }, callId: 'iss2' })
+  assert.equal(isRefusedViewResult(secondTry), false, 'retry succeeds because failed show_view did not consume one-shot report_issue draft')
+  assert.match(secondTry, /The view is on screen/)
 })
 
 test('WidgetCell coalesces on-demand resolved-views fetches, refreshes in place without blanking, rejects stale out-of-order replies, and falls back on error', async () => {
@@ -1814,5 +1838,39 @@ test('WidgetCell coalesces on-demand resolved-views fetches, refreshes in place 
   await new Promise(resolve => setImmediate(resolve))
   tree = draw({ roster: archPrefixRoster, calls: coldPrefixCall })
   assert.deepEqual(metricValues(tree), ['coldPatchRefetched'], 'refetched prefix snapshot renders cleanly after LRU eviction')
+  unmount()
+
+  // 16. TOOL_ROSTER_FIELDS includes 'ready' (required for activeSessionCleared in DSH plugin/Web mode)
+  //     and a late rejected RPC from a retired epoch does NOT wipe new-epoch doneTokens or trigger refetch.
+  assert.equal(TOOL_ROSTER_FIELDS.includes('ready'), true, 'TOOL_ROSTER_FIELDS must include ready for activeSessionCleared')
+  resetResolvedViewsCache()
+  requests.length = 0
+  resolvers.length = 0
+  const epCalls = [{ turn: 1, step: 1, callTime: 95_001, revision: 1, callId: 'ep1', done: true, args: { view_id: 'epv', view: metric('rawEp') } }]
+  const epRoster1 = { ready: true, bots: [], byId: {}, roomsById: {}, views: {}, resolvedViewsRev: { s1: '1000-e1:1' } }
+  draw({ roster: epRoster1, calls: epCalls })
+  await Promise.resolve()
+  assert.equal(requests.length, 1)
+  const lateRejectE1 = resolvers.shift()
+  // Host restarts to E2 before E1 fails; E2 succeeds and records doneToken.
+  const epRoster2 = { ready: true, bots: [], byId: {}, roomsById: {}, views: {}, resolvedViewsRev: { s1: '2000-e2:1' } }
+  draw({ roster: epRoster2, calls: epCalls })
+  await Promise.resolve()
+  assert.equal(requests.length, 2)
+  resolvers.shift().resolve({
+    epoch: '2000-e2',
+    rev: 1,
+    entries: { '@1:epv': { callId: 'ep1', base: 0, step: 1, callTime: 95_001, revision: 1, title: '', view: metric('freshE2'), interactive: false } },
+  })
+  await new Promise(resolve => setImmediate(resolve))
+  tree = draw({ roster: epRoster2, calls: epCalls })
+  assert.deepEqual(metricValues(tree), ['freshE2'])
+  // Now late E1 RPC rejects -> must NOT delete E2's doneToken or trigger a redundant refetch!
+  lateRejectE1.reject(new Error('old boot closed'))
+  await new Promise(resolve => setImmediate(resolve))
+  tree = draw({ roster: epRoster2, calls: epCalls })
+  await Promise.resolve()
+  assert.equal(requests.length, 2, 'stale retired-epoch RPC rejection must not wipe new-epoch doneToken or trigger refetch')
+  assert.deepEqual(metricValues(tree), ['freshE2'])
   unmount()
 })
