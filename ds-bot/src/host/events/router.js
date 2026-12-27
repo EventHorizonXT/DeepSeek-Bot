@@ -243,6 +243,10 @@ export function matchesSubscription(sub, event) {
   return matchesPushFilter(match, event)
 }
 
+// The Bot that set it for what it takes care of by itself: it stops when that does (initiative.js),
+// also once it is the user's because they gave it a secret, but not once it wakes somebody else.
+const dutyOf = (duty, target) => (typeof duty === 'string' && duty !== '' && target?.kind === 'bot' && target.botId === duty ? { duty } : {})
+
 function normalizeWatchRecord(raw) {
   if (!raw || typeof raw !== 'object') return null
   const kind = WATCH_KIND_SET.has(raw.kind) ? raw.kind : 'push'
@@ -271,7 +275,7 @@ function normalizeWatchRecord(raw) {
     config: raw.config && typeof raw.config === 'object' ? raw.config : {},
     intervalSec: Number.isFinite(Number(raw.intervalSec)) ? Number(raw.intervalSec) : null,
     createdBy: String(raw.createdBy ?? 'user'),
-    ...(typeof raw.duty === 'string' && raw.duty !== '' ? { duty: raw.duty } : {}),
+    ...dutyOf(raw.duty, raw.target),
     ...(only.length > 0 ? { only } : {}),
     ...(aside === undefined ? {} : { aside }),
     status,
@@ -1329,6 +1333,18 @@ export function createEventRouter(rt, eventLedger, {
     }
   }
 
+  // One that is off only because what its Bot takes care of is waits for that in `pace.resting`
+  // (`dutyWatches` in index.js). Switched by the user, on by anyone, or waking somebody else, it
+  // no longer belongs to that.
+  const restsWithDuty = watch => watch?.duty !== undefined && rt.botOf(watch.duty)?.pace?.resting?.includes(watch.id) === true
+  const restsNoMore = ({ id, duty }) => {
+    const { pace } = rt.botOf(duty)
+    const others = pace.resting.filter(other => other !== id)
+    if (others.length > 0) pace.resting = others
+    else delete pace.resting
+    void rt.save().catch(() => {})
+  }
+
   function saveWatch(input, { isUser = true, callerBotId, validateConfig, token: explicitToken } = {}) {
     const token = captureToken(explicitToken)
     if (!input || typeof input !== 'object') throw invalid('Watch payload must be an object')
@@ -1424,9 +1440,13 @@ export function createEventRouter(rt, eventLedger, {
         || existing.pauseReason === 'context_queue_full'
       ),
     )
+    const ofDuty = dutyOf(existing?.duty ?? (!isUser && input.duty === true ? callerBotId : undefined), target)
+    const rests = restsWithDuty(existing)
+    const goesOn = rests && ofDuty.duty === undefined
     const enabled = isCircuitPaused
       ? false
-      : (input.enabled !== undefined ? Boolean(input.enabled) : (existing?.enabled ?? true))
+      : (input.enabled !== undefined ? Boolean(input.enabled) : goesOn || (existing?.enabled ?? true))
+    const released = rests && (enabled || goesOn)
     let status = existing?.status ?? (enabled ? 'active' : 'disabled')
     let pauseReason = existing?.pauseReason ?? null
     let lastError = existing?.lastError ?? null
@@ -1472,9 +1492,7 @@ export function createEventRouter(rt, eventLedger, {
       config,
       intervalSec,
       createdBy,
-      // The Bot that set it for what it takes care of by itself: it stops when that does
-      // (initiative.js), also once it is the user's because they gave it a secret.
-      ...(existing?.duty !== undefined ? { duty: existing.duty } : !isUser && input.duty === true && callerBotId ? { duty: callerBotId } : {}),
+      ...(released ? {} : ofDuty),
       ...(only.length > 0 ? { only } : {}),
       // The titles were for whom it woke then, and may be nobody else's business.
       ...(existing?.aside === undefined || targetKey(existing.target) !== targetKey(target) ? {} : { aside: existing.aside }),
@@ -1532,11 +1550,12 @@ export function createEventRouter(rt, eventLedger, {
         rt.warn?.('ds-bot: failed to clear pending after saveWatch: %s', err)
       }
     }
+    if (released) restsNoMore(existing)
     onWatchChanged?.(record, existing ? 'updated' : 'created')
     return { ...record }
   }
 
-  // `release`: from now on it no longer belongs to what the Bot takes care of.
+  // `release`: the user does it, so one that rests with its duty is theirs from now on.
   function toggleWatch(id, enabled, { isUser = true, callerBotId, release = false, token: explicitToken } = {}) {
     const token = captureToken(explicitToken)
     const idx = watches.findIndex(w => w.id === id)
@@ -1558,6 +1577,7 @@ export function createEventRouter(rt, eventLedger, {
         verifyWatchEnable(watch, { isUser, callerBotId })
       }
     }
+    const released = release && restsWithDuty(watch) ? { id, duty: watch.duty } : undefined
     const wasEnabled = watch.enabled
     const nowMs = Date.now()
     let keepAfterCircuitBreak = null
@@ -1574,7 +1594,7 @@ export function createEventRouter(rt, eventLedger, {
       ...(nextEnabled ? { lastError: null } : {}),
     }
     delete nextWatch.claimedDeliveryKey
-    if (release) delete nextWatch.duty
+    if (released) delete nextWatch.duty
     const nextWatches = watches.slice()
     nextWatches[idx] = nextWatch
     if (!saveWatches(token, nextWatches)) {
@@ -1602,6 +1622,7 @@ export function createEventRouter(rt, eventLedger, {
         rt.warn?.('ds-bot: failed to clear pending after toggleWatch: %s', err)
       }
     }
+    if (released) restsNoMore(released)
     if (!wasEnabled && nextEnabled) onWatchResume?.(nextWatch)
     onWatchChanged?.(nextWatch, 'toggled')
     return { ...nextWatch }
@@ -1625,6 +1646,7 @@ export function createEventRouter(rt, eventLedger, {
     if (typeof verifyWatchEnable === 'function') {
       verifyWatchEnable(watch, { isUser, callerBotId })
     }
+    const released = restsWithDuty(watch) ? { id, duty: watch.duty } : undefined
     const nowMs = Date.now()
     if (watch.status === 'paused' && CIRCUIT_BREAK_DLQ_REASONS.has(watch.pauseReason)) {
       preservePendingBeforeCircuitBreakTransition(watch, { nowMs, token })
@@ -1639,6 +1661,7 @@ export function createEventRouter(rt, eventLedger, {
       updatedAt: nowMs,
     }
     delete nextWatch.claimedDeliveryKey
+    if (released) delete nextWatch.duty
     const nextWatches = watches.slice()
     nextWatches[idx] = nextWatch
     if (!saveWatches(token, nextWatches)) {
@@ -1649,6 +1672,7 @@ export function createEventRouter(rt, eventLedger, {
       try { saveRateHits(token) } catch (err) { rt.warn?.('ds-bot: failed to save rate hits after resumeWatch: %s', err) }
     }
     claimedOneShot.delete(nextWatch.id)
+    if (released) restsNoMore(released)
     onWatchResume?.(nextWatch)
     onWatchChanged?.(nextWatch, 'resumed')
     return { ...nextWatch }
