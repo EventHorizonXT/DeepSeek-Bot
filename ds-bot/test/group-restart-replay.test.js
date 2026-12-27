@@ -2428,6 +2428,474 @@ test('recoverPendingRoomLedgerDispatchesInner tracks deferredRoomLogSeqs across 
   }
 })
 
+test('ensureRoomLog discards cancelled pending records when room.seq lags behind ledger (standalone, behind open pending, and read-only)', async (t) => {
+  // Subcase A: Standalone cancelled pending seq 6 when room.seq = 5.
+  {
+    const { ctx, rt } = makeHarness(t)
+    await rt.load()
+    const admin = { id: 'b1', name: 'Chief', role: 'Admin', sessionId: 'b1-own' }
+    const worker = { id: 'b2', name: 'Writer', role: 'Writer', sessionId: 'b2-own' }
+    rt.state.bots = { [admin.id]: admin, [worker.id]: worker }
+    rt.state.mainBotId = admin.id
+
+    const room = {
+      id: 'r-cancel-a',
+      name: 'CancelledStandaloneRoom',
+      sessionId: 'room-s-cancel-a',
+      admin: admin.id,
+      mode: 'admin',
+      members: [admin.id, worker.id],
+      sessions: { [admin.id]: 'm-b1-ca', [worker.id]: 'm-b2-ca' },
+      seen: { [admin.id]: 5, [worker.id]: 5 },
+      seq: 5,
+      log: [{ seq: 5, who: 'Chief', botId: admin.id, text: 'earlier reply 5', time: Date.now() - 10 }],
+    }
+    rt.state.rooms = { [room.id]: room }
+    rt.indexSessions?.()
+
+    const book = `group-${room.id}`
+    const now = Date.now()
+    rt.ledger.append(book, {
+      seq: 6,
+      who: 'User',
+      text: '@Writer CANCELLED-STANDALONE-6',
+      rpcId: 'rpc-ca-6',
+      messageId: 'msg-ca-6',
+      dispatch: 'pending',
+      time: now,
+    })
+    rt.ledger.append(book, {
+      event: 'dispatched',
+      targetSeq: 6,
+      all: true,
+      cancelled: true,
+      rpcId: 'rpc-ca-6',
+      messageId: 'msg-ca-6',
+      time: now + 5,
+    })
+    await rt.ledger.written(book)
+
+    rt.ensureRoomLog(room)
+    assert.equal(room.seq, 6, 'room.seq must still advance past cancelled seq 6 to prevent collisions')
+    assert.equal(room.log.some(line => line.seq === 6), false, 'cancelled pending seq 6 must never be resurrected into room.log')
+    assert.deepEqual(rt.roomCursorSnapshot(room), { watermark: 6, gaps: [] }, 'cancelled pending seq 6 must not be tracked as deferred')
+    await ctx.dispose()
+  }
+
+  // Subcase B: Cancelled pending seq 6 behind an earlier still-open pending seq 5 when room.seq = 4.
+  {
+    const { ctx, rt, delivered } = makeHarness(t)
+    await rt.load()
+    attachDurableMemberDelivery(ctx, rt, delivered)
+    const admin = { id: 'b1', name: 'Chief', role: 'Admin', sessionId: 'b1-own' }
+    const worker = { id: 'b2', name: 'Writer', role: 'Writer', sessionId: 'b2-own' }
+    rt.state.bots = { [admin.id]: admin, [worker.id]: worker }
+    rt.state.mainBotId = admin.id
+
+    const room = {
+      id: 'r-cancel-b',
+      name: 'CancelledBehindOpenRoom',
+      sessionId: 'room-s-cancel-b',
+      admin: admin.id,
+      mode: 'admin',
+      members: [admin.id, worker.id],
+      sessions: { [admin.id]: 'm-b1-cb', [worker.id]: 'm-b2-cb' },
+      seen: { [admin.id]: 4, [worker.id]: 4 },
+      seq: 4,
+      log: [],
+    }
+    rt.state.rooms = { [room.id]: room }
+    rt.indexSessions?.()
+
+    const book = `group-${room.id}`
+    const now = Date.now()
+    rt.ledger.append(book, {
+      seq: 5,
+      who: 'User',
+      text: '@Writer OPEN-PENDING-5',
+      rpcId: 'rpc-cb-5',
+      messageId: 'msg-cb-5',
+      dispatch: 'pending',
+      time: now,
+    })
+    rt.ledger.append(book, {
+      seq: 6,
+      who: 'User',
+      text: '@Chief CANCELLED-BEHIND-OPEN-6',
+      rpcId: 'rpc-cb-6',
+      messageId: 'msg-cb-6',
+      dispatch: 'pending',
+      time: now + 5,
+    })
+    rt.ledger.append(book, {
+      event: 'dispatched',
+      targetSeq: 6,
+      all: true,
+      cancelled: true,
+      rpcId: 'rpc-cb-6',
+      messageId: 'msg-cb-6',
+      time: now + 8,
+    })
+    await rt.ledger.written(book)
+
+    rt.ensureRoomLog(room)
+    assert.equal(room.seq, 6)
+    assert.equal(room.log.length, 0, 'neither open seq 5 nor cancelled seq 6 may enter room.log during lagging ensureRoomLog')
+    assert.deepEqual(rt.roomCursorSnapshot(room), { watermark: 6, gaps: [5] })
+
+    const opened = await rt.recoverPendingRoomLedgerDispatches(room.id)
+    assert.equal(opened, 1)
+    await waitFor(
+      () => delivered.length >= 1
+        && !rt.roomActive(room.id)
+        && rt.ledger.records(book).some(r => r.event === 'dispatched' && r.targetSeq === 5),
+      5000,
+      'open seq 5 delivery without cancelled seq 6',
+    )
+    assert.ok(delivered[0].text.includes('OPEN-PENDING-5'))
+    assert.equal(delivered[0].text.includes('CANCELLED-BEHIND-OPEN-6'), false, 'cancelled seq 6 must never leak into open seq 5 prompt')
+    assert.equal(room.log.some(line => line.seq === 6), false, 'cancelled seq 6 must never enter room.log after seq 5 settles')
+    await ctx.dispose()
+  }
+
+  // Subcase C: Read-only host replay must also discard cancelled pending records consistently.
+  {
+    const { ctx, rt } = makeHarness(t)
+    await rt.load()
+    const admin = { id: 'b1', name: 'Chief', role: 'Admin', sessionId: 'b1-own' }
+    rt.state.bots = { [admin.id]: admin }
+    rt.state.mainBotId = admin.id
+
+    const room = {
+      id: 'r-cancel-ro',
+      name: 'CancelledReadOnlyRoom',
+      sessionId: 'room-s-cancel-ro',
+      admin: admin.id,
+      mode: 'admin',
+      members: [admin.id],
+      sessions: { [admin.id]: 'm-b1-cro' },
+      seen: {},
+      seq: 5,
+      log: [],
+    }
+    rt.state.rooms = { [room.id]: room }
+    rt.indexSessions?.()
+
+    const book = `group-${room.id}`
+    const now = Date.now()
+    rt.ledger.append(book, {
+      seq: 6,
+      who: 'User',
+      text: '@Chief CANCELLED-READONLY-6',
+      rpcId: 'rpc-cro-6',
+      messageId: 'msg-cro-6',
+      dispatch: 'pending',
+      time: now,
+    })
+    rt.ledger.append(book, {
+      event: 'dispatched',
+      targetSeq: 6,
+      all: true,
+      cancelled: true,
+      rpcId: 'rpc-cro-6',
+      messageId: 'msg-cro-6',
+      time: now + 5,
+    })
+    await rt.ledger.written(book)
+
+    rt.readOnly = () => 'secondary'
+    rt.ensureRoomLog(room)
+    assert.equal(room.seq, 6)
+    assert.equal(room.log.some(line => line.seq === 6), false, 'read-only ensureRoomLog must also discard cancelled pending seq 6')
+    await ctx.dispose()
+  }
+})
+
+test('in-flight appendLine write for deferred pending record stays active in roomCursorSnapshot until flushed, and EIO rejection clears tracking and prunes cursor gaps', async (t) => {
+  // Subcase A: In-flight pending write succeeds — concurrent cursor snapshots & /new-part
+  // must hold back trailing watermark and preserve interior gap so the message is never lost.
+  {
+    const { ctx, rt, delivered } = makeHarness(t)
+    await rt.load()
+    attachDurableMemberDelivery(ctx, rt, delivered)
+
+    const admin = { id: 'b1', name: 'Chief', role: 'Admin', sessionId: 'b1-own' }
+    const worker = { id: 'b2', name: 'Writer', role: 'Writer', sessionId: 'b2-own' }
+    rt.state.bots = { [admin.id]: admin, [worker.id]: worker }
+    rt.state.mainBotId = admin.id
+
+    const room = {
+      id: 'r-inflight-ok',
+      name: 'InFlightFlushOkRoom',
+      sessionId: 'room-s-ifok',
+      admin: admin.id,
+      mode: 'admin',
+      members: [admin.id, worker.id],
+      sessions: { [admin.id]: 'm-b1-ifok' },
+      seen: { [admin.id]: 1 },
+      seq: 1,
+      log: [{ seq: 1, who: 'User', text: '@Chief initial 1', time: Date.now() - 20 }],
+    }
+    rt.state.rooms = { [room.id]: room }
+    rt.indexSessions?.()
+    await rt.save()
+    rt.ensureRoomLog(room)
+
+    const book = `group-${room.id}`
+    let inFlightRec
+    let releasePendingWrite
+    let pendingWriteEnteredResolve
+    const pendingWriteEntered = new Promise((resolve) => { pendingWriteEnteredResolve = resolve })
+    let pendingFlushed = false
+
+    const origAppend = rt.ledger.append.bind(rt.ledger)
+    const origWritten = rt.ledger.written.bind(rt.ledger)
+    const origIsPersisted = rt.ledger.isPersisted.bind(rt.ledger)
+    const origPersistedSnapshot = rt.ledger.persistedSnapshot.bind(rt.ledger)
+
+    rt.ledger.append = (key, record) => {
+      const res = origAppend(key, record)
+      if (key === book && record?.dispatch === 'pending' && inFlightRec === undefined) {
+        inFlightRec = record
+      }
+      return res
+    }
+    let heldWritePromise
+    rt.ledger.written = (key) => {
+      if (key === book && inFlightRec !== undefined && !pendingFlushed) {
+        if (heldWritePromise === undefined) {
+          pendingWriteEnteredResolve()
+          heldWritePromise = new Promise((resolve) => {
+            releasePendingWrite = async () => {
+              await origWritten(key)
+              pendingFlushed = true
+              resolve()
+            }
+          })
+        }
+        return heldWritePromise
+      }
+      return origWritten(key)
+    }
+    rt.ledger.isPersisted = (key, record) => {
+      if (key === book && record === inFlightRec && !pendingFlushed) return false
+      return origIsPersisted(key, record)
+    }
+    rt.ledger.persistedSnapshot = (key) => {
+      const snap = origPersistedSnapshot(key)
+      if (key !== book) return snap
+      return record => (record === inFlightRec && !pendingFlushed ? false : snap(record))
+    }
+
+    // Trigger cold reconstruction via an orphaned native user turn in room.sessionId so
+    // `appendLine` bumps `room.seq` to 2 and pauses awaiting `write`.
+    const now = Date.now()
+    const origReadEv = rt.readSessionEvidence
+    rt.readSessionEvidence = async (sid, ...rest) => {
+      if (sid === room.sessionId) {
+        return {
+          status: 'ok',
+          persisted: true,
+          events: [{
+            seq: 1,
+            type: 'user/message',
+            time: now,
+            data: {
+              id: 'msg-ifok-2',
+              content: [{ type: 'text', text: '@Chief INFLIGHT-PENDING-SEQ-2' }],
+              source: { kind: 'user', rpcId: 'rpc-ifok-2' },
+            },
+          }],
+        }
+      }
+      return origReadEv(sid, ...rest)
+    }
+
+    const recoveryPromise = rt.recoverPendingRoomLedgerDispatches(room.id)
+    await pendingWriteEntered
+
+    // While seq 2's async write is STILL in flight (`persisted === false`, `lineWrites` holds it):
+    assert.equal(room.seq, 2)
+    assert.equal(rt.ledger.isPersisted(book, inFlightRec), false)
+    assert.deepEqual(
+      rt.roomCursorSnapshot(room),
+      { watermark: 1, gaps: [] },
+      'in-flight trailing pending seq 2 must hold back roomCursorSnapshot watermark',
+    )
+
+    // Simulate a concurrent logged reply at seq 3 while seq 2's write is still in flight, then
+    // run sessionless `/new-part` for idle Writer (b2).
+    room.log.push({ seq: 3, who: 'Chief', botId: admin.id, text: 'CONCURRENT-REPLY-3', time: now + 5 })
+    room.seq = 3
+    assert.deepEqual(
+      rt.roomCursorSnapshot(room),
+      { watermark: 3, gaps: [2] },
+      'in-flight interior pending seq 2 behind logged seq 3 must be recorded as a cursor gap',
+    )
+    const npRes = await rt.recoverGroupNewPart(room.id, { botIds: [worker.id] })
+    assert.equal(npRes.switched.length, 1)
+    assert.equal(room.seen[worker.id], 3)
+    assert.deepEqual(room.seenGaps?.[worker.id], [2], '/new-part during in-flight write must record seq 2 in seenGaps')
+    assert.equal(room.cleanFloor?.[worker.id], 3)
+    assert.deepEqual(room.cleanFloorGaps?.[worker.id], [2], '/new-part during in-flight write must record seq 2 in cleanFloorGaps')
+
+    // Now release the in-flight ledger flush and let seq 2 recover.
+    await releasePendingWrite()
+    await recoveryPromise
+    await waitFor(
+      () => delivered.length >= 1
+        && !rt.roomActive(room.id)
+        && rt.ledger.records(book).some(r => r.event === 'dispatched' && r.targetSeq === 2),
+      5000,
+      'in-flight pending seq 2 recovery after flush completes',
+    )
+    assert.ok(delivered[0].text.includes('INFLIGHT-PENDING-SEQ-2'))
+
+    // Follow-up turn for Writer must see seq 2 (not silently dropped!) and must NOT replay seq 3.
+    const nextSeq = room.seq + 1
+    origAppend(book, {
+      seq: nextSeq,
+      who: 'User',
+      text: '@Writer post-inflight check',
+      rpcId: 'rpc-ifok-post',
+      messageId: 'msg-ifok-post',
+      dispatch: 'pending',
+      time: now + 20,
+    })
+    await origWritten(book)
+    assert.equal(await rt.recoverPendingRoomLedgerDispatches(room.id), 1)
+    await waitFor(
+      () => delivered.some(d => d.toId === worker.id)
+        && !rt.roomActive(room.id)
+        && rt.ledger.records(book).some(r => r.event === 'dispatched' && r.targetSeq === nextSeq),
+      5000,
+      'Writer follow-up seeing previously in-flight seq 2',
+    )
+    const writerTurn = delivered.find(d => d.toId === worker.id)
+    assert.ok(writerTurn.text.includes('INFLIGHT-PENDING-SEQ-2'), 'Writer must see seq 2 that was in-flight during /new-part')
+    assert.equal(writerTurn.text.includes('CONCURRENT-REPLY-3'), false, 'Writer must not replay pre-reset logged seq 3')
+    assert.equal(room.seenGaps?.[worker.id], undefined)
+    await ctx.dispose()
+  }
+
+  // Subcase B: In-flight pending write rejects with EIO — rejection handler must clear
+  // deferredRoomLogSeqs, prune recorded cursor gaps, and schedule persistence.
+  {
+    const { ctx, rt, delivered } = makeHarness(t)
+    await rt.load()
+    attachDurableMemberDelivery(ctx, rt, delivered)
+
+    const admin = { id: 'b1', name: 'Chief', role: 'Admin', sessionId: 'b1-own' }
+    const worker = { id: 'b2', name: 'Writer', role: 'Writer', sessionId: 'b2-own' }
+    rt.state.bots = { [admin.id]: admin, [worker.id]: worker }
+    rt.state.mainBotId = admin.id
+
+    const room = {
+      id: 'r-inflight-eio',
+      name: 'InFlightFlushEioRoom',
+      sessionId: 'room-s-ifeio',
+      admin: admin.id,
+      mode: 'admin',
+      members: [admin.id, worker.id],
+      sessions: { [admin.id]: 'm-b1-ifeio' },
+      seen: { [admin.id]: 1 },
+      seq: 1,
+      log: [{ seq: 1, who: 'User', text: '@Chief initial 1', time: Date.now() - 20 }],
+    }
+    rt.state.rooms = { [room.id]: room }
+    rt.indexSessions?.()
+    await rt.save()
+    rt.ensureRoomLog(room)
+
+    const book = `group-${room.id}`
+    let inFlightRec
+    let rejectPendingWrite
+    let pendingWriteEnteredResolve
+    const pendingWriteEntered = new Promise((resolve) => { pendingWriteEnteredResolve = resolve })
+
+    const origAppend = rt.ledger.append.bind(rt.ledger)
+    const origWritten = rt.ledger.written.bind(rt.ledger)
+    const origIsPersisted = rt.ledger.isPersisted.bind(rt.ledger)
+    const origPersistedSnapshot = rt.ledger.persistedSnapshot.bind(rt.ledger)
+
+    rt.ledger.append = (key, record) => {
+      const res = origAppend(key, record)
+      if (key === book && record?.dispatch === 'pending' && inFlightRec === undefined) {
+        inFlightRec = record
+      }
+      return res
+    }
+    let heldWritePromise
+    rt.ledger.written = (key) => {
+      if (key === book && inFlightRec !== undefined) {
+        if (heldWritePromise === undefined) {
+          pendingWriteEnteredResolve()
+          heldWritePromise = new Promise((_, reject) => { rejectPendingWrite = reject })
+        }
+        return heldWritePromise
+      }
+      return origWritten(key)
+    }
+    rt.ledger.isPersisted = (key, record) => {
+      if (key === book && record === inFlightRec) return false
+      return origIsPersisted(key, record)
+    }
+    rt.ledger.persistedSnapshot = (key) => {
+      const snap = origPersistedSnapshot(key)
+      if (key !== book) return snap
+      return record => (record === inFlightRec ? false : snap(record))
+    }
+
+    const now = Date.now()
+    const origReadEv = rt.readSessionEvidence
+    rt.readSessionEvidence = async (sid, ...rest) => {
+      if (sid === room.sessionId) {
+        return {
+          status: 'ok',
+          persisted: true,
+          events: [{
+            seq: 1,
+            type: 'user/message',
+            time: now,
+            data: {
+              id: 'msg-ifeio-2',
+              content: [{ type: 'text', text: '@Chief EIO-PENDING-SEQ-2' }],
+              source: { kind: 'user', rpcId: 'rpc-ifeio-2' },
+            },
+          }],
+        }
+      }
+      return origReadEv(sid, ...rest)
+    }
+
+    const recoveryPromise = rt.recoverPendingRoomLedgerDispatches(room.id)
+    await pendingWriteEntered
+
+    // Record interior gap [2] in Writer's seenGaps & cleanFloorGaps while seq 2 is in flight.
+    room.log.push({ seq: 3, who: 'Chief', botId: admin.id, text: 'CONCURRENT-EIO-REPLY-3', time: now + 5 })
+    room.seq = 3
+    rt.advanceRoomCursor(room, worker.id, undefined, { cleanFloor: true })
+    assert.equal(room.seen[worker.id], 3)
+    assert.deepEqual(room.seenGaps?.[worker.id], [2])
+    assert.equal(room.cleanFloor?.[worker.id], 3)
+    assert.deepEqual(room.cleanFloorGaps?.[worker.id], [2])
+
+    // Fail the async ledger write with EIO: rejection handler must clear deferred tracking & prune gaps.
+    rejectPendingWrite(Object.assign(new Error('simulated appendFile EIO'), { code: 'EIO' }))
+    await recoveryPromise
+    await delay(20)
+
+    assert.equal(room.seenGaps, undefined, 'failed pending write must prune phantom seq 2 from room.seenGaps')
+    assert.equal(room.cleanFloorGaps, undefined, 'failed pending write must prune phantom seq 2 from room.cleanFloorGaps')
+    assert.deepEqual(
+      rt.roomCursorSnapshot(room),
+      { watermark: 3, gaps: [] },
+      'failed pending write must be cleared from deferredRoomLogSeqs',
+    )
+    await ctx.dispose()
+  }
+})
+
 test('recovered logged image-only and file-bearing posts enrich room.log and member prompts with rt.imagesForGroup readings and fileLine summaries without duplicating existing text (#3719)', async (t) => {
   const { ctx, rt, delivered } = makeHarness(t)
   await rt.load()

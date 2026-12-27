@@ -741,7 +741,7 @@ test('group-new-part (live-session moveOn, sessionless, missing-session) and con
   assert.equal(room.seen.b4, 3, 'contentBlocked switch must anchor room.seen at logged seq 3')
   assert.deepEqual(room.seenGaps?.b4, [2], 'contentBlocked switch must preserve withheld seq 2 in room.seenGaps')
 
-  // Verify persistence in state.json.
+  // Verify persistence in state.json AND that channel room view strips internal cursor/gap fields.
   const persisted = JSON.parse(readFileSync(join(home, 'state.json'), 'utf8'))
   assert.equal(persisted.rooms.r1.seen.b1, 3)
   assert.deepEqual(persisted.rooms.r1.seenGaps.b1, [2])
@@ -749,6 +749,15 @@ test('group-new-part (live-session moveOn, sessionless, missing-session) and con
   assert.deepEqual(persisted.rooms.r1.cleanFloorGaps.b2, [2])
   assert.equal(persisted.rooms.r1.seen.b4, 3)
   assert.deepEqual(persisted.rooms.r1.seenGaps.b4, [2])
+
+  const stateRes = await rt.channelCall('state', {})
+  assert.equal(stateRes.ok, true)
+  const roomView = stateRes.value.rooms.find(entry => entry.id === 'r1')
+  assert.ok(roomView, 'room view must include r1')
+  assert.equal('seen' in roomView, false, 'room view must omit internal seen')
+  assert.equal('seenGaps' in roomView, false, 'room view must omit internal seenGaps')
+  assert.equal('cleanFloor' in roomView, false, 'room view must omit internal cleanFloor')
+  assert.equal('cleanFloorGaps' in roomView, false, 'room view must omit internal cleanFloorGaps')
 
   // Calling `/new-part` again for sessionless b2 while seq 2 is STILL withheld reports alreadyClean.
   const repeatClean = await rt.channelCall('group-new-part', { roomId: 'r1', botIds: ['b2'] })

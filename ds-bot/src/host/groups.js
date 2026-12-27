@@ -586,6 +586,9 @@ export function install(rt) {
             || legacySkippedAll?.has(record.seq) === true
             || isPermanentlyUnverifiablePendingSeq(room.id, record.seq)
             || isRoomIdentityCancelled(room, { inboxId: record.messageId, rpcId: record.rpcId, cancelledIndex })
+          // Discard cancelled / terminally skipped pending records before deferment or
+          // appending to `tail` so lagging restarts never resurrect them into `room.log`.
+          if (record.dispatch === 'pending' && isTerminalExcluded) continue
           const isOpenPending = openPendingBySeq.has(record.seq) && dispatchedAll?.has(record.seq) !== true
           // Also withhold any later pending record (even if already `dispatchedAll`) behind an
           // earlier still-open pending record so isolated attachments never leak into the earlier
@@ -593,11 +596,8 @@ export function install(rt) {
           const isBehindOpenPending = earliestOpenSeq !== undefined
             && Number.isInteger(record.seq)
             && record.seq > earliestOpenSeq
-            && !isTerminalExcluded
           if (writable && record.dispatch === 'pending' && (isOpenPending || isBehindOpenPending)) {
-            if (!isTerminalExcluded) {
-              trackDeferredRoomLogSeqs(room.id, [record.seq])
-            }
+            trackDeferredRoomLogSeqs(room.id, [record.seq])
             continue
           }
           if (superseded?.has(record.seq)) continue
@@ -912,7 +912,8 @@ export function install(rt) {
       room.seq -= 1
       throw error
     }
-    if (record.dispatch === 'pending' && memberLine(record)) {
+    const isPendingDeferred = record.dispatch === 'pending' && memberLine(record)
+    if (isPendingDeferred) {
       trackDeferredRoomLogSeqs(room.id, [record.seq])
     }
     // The write this record queued is the last one of the book right now: `append` returned
@@ -927,7 +928,25 @@ export function install(rt) {
       const key = lineWriteKey(room, record.seq)
       lineWrites.set(key, write)
       if (lineWrites.size > ROOM_LOG_MAX) lineWrites.delete(lineWrites.keys().next().value)
-      void write.then(() => lineWrites.delete(key), () => lineWrites.delete(key))
+      const clearFailedPendingWrite = () => {
+        if (!isPendingDeferred) return
+        clearDeferredRoomLogSeqs(room.id, [record.seq])
+        if (pruneRoomCursorGaps(room, [record.seq]) && !disposed && rt.readOnly?.() === undefined && rt.roomOf(room.id) === room) {
+          saveSoon()
+        }
+      }
+      void write.then(
+        () => {
+          if (lineWrites.get(key) === write) lineWrites.delete(key)
+          if (isPendingDeferred && !persistedCheck(bookOf(room.id))(record)) {
+            clearFailedPendingWrite()
+          }
+        },
+        () => {
+          if (lineWrites.get(key) === write) lineWrites.delete(key)
+          clearFailedPendingWrite()
+        },
+      )
     }
     return record
   }
@@ -2309,11 +2328,13 @@ export function install(rt) {
         if (!inLog) prunedTerminal.push(seq)
         continue
       }
-      // Only treat durably persisted pending rows as active deferred gaps so an unpersisted
-      // appendFile EIO row cannot pin member cursors or create phantom unread gaps. Keep
+      // Treat durably persisted pending rows AND pending rows whose async ledger write is
+      // still in flight (`lineWrites`) as active deferred gaps: this closes the TOCTOU window
+      // after `appendLine` synchronously bumps `room.seq`, while failed writes (e.g. EIO)
+      // clear `deferredRoomLogSeqs` and prune any recorded cursor gaps on rejection. Keep
       // settled (non-cancelled) deferred seqs active until `backfillSettledDeferredRoomLog`
       // actually inserts them into `room.log`, so earlier rounds never skip a withheld record.
-      if (!persisted(rec)) continue
+      if (!persisted(rec) && !lineWrites.has(lineWriteKey(room, seq))) continue
       if (ceilingSeq === undefined || seq <= ceilingSeq) active.add(seq)
     }
     if (deferredSet.size === 0) deferredRoomLogSeqs.delete(room.id)
