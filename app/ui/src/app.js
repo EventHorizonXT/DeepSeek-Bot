@@ -1020,6 +1020,7 @@ export function App({ initialTeam } = {}) {
   const needsRightPanelTabs = Boolean(rightPanel?.tab || (Array.isArray(rightPanel?.tabs) && rightPanel.tabs.length > 0) || rightPluginEntries.length > 0)
   const [rightPanelTabsMod, setRightPanelTabsMod] = useState(null)
   const [rightPanelTabsWave, setRightPanelTabsWave] = useState({ attempt: 0, limit: 2, exhausted: false, retryQueued: false })
+  const startedRightPanelAttemptRef = useRef(-1)
   const rightPanelTab = rightPanel?.tab ?? null
   const rightPanelTabsCount = Array.isArray(rightPanel?.tabs) ? rightPanel.tabs.length : 0
   const rightPanelTabsTriggerRef = useRef({
@@ -1043,15 +1044,24 @@ export function App({ initialTeam } = {}) {
     rightPanelTabsTriggerRef.current = next
     if (rightPanelTabsMod !== null) return
     if (!needsRightPanelTabs) {
-      setRightPanelTabsWave(wave => (wave.retryQueued ? { ...wave, retryQueued: false } : wave))
+      setRightPanelTabsWave((wave) => {
+        // If the panel/tabs stopped needing the chunk while an attempt was already started
+        // (e.g. closing mid-final-attempt `attempt === limit`), advance past the detached
+        // `?retry=N` attempt now so reopening immediately starts a fresh wave instead of
+        // reusing a cached/in-flight failed module URL.
+        if (prev.needs && !wave.exhausted && startedRightPanelAttemptRef.current >= wave.attempt) {
+          return { attempt: wave.attempt + 1, limit: wave.attempt + 3, exhausted: false, retryQueued: false }
+        }
+        return wave.retryQueued ? { ...wave, retryQueued: false } : wave
+      })
       return
     }
     const openedPanel = next.panelOpen && !prev.panelOpen
     const closedPanel = !next.panelOpen && prev.panelOpen
     const becameNeeded = next.needs && !prev.needs
-    const tabChanged = next.tab !== prev.tab && next.tab !== null
-    const tabsChanged = next.tabsCount > prev.tabsCount
-    const refreshed = next.refreshNonce !== prev.refreshNonce
+    const tabChanged = next.panelOpen && next.tab !== prev.tab && next.tab !== null
+    const tabsChanged = next.panelOpen && next.tabsCount > prev.tabsCount
+    const refreshed = next.panelOpen && next.refreshNonce !== prev.refreshNonce
     const pluginsChanged = next.pluginCount > prev.pluginCount
     const userTrigger = openedPanel || tabChanged || tabsChanged || refreshed
     if (closedPanel) {
@@ -1059,6 +1069,9 @@ export function App({ initialTeam } = {}) {
     } else if (userTrigger || pluginsChanged || becameNeeded) {
       setRightPanelTabsWave(wave => {
         if (wave.exhausted) {
+          return { attempt: wave.attempt + 1, limit: wave.attempt + 3, exhausted: false, retryQueued: false }
+        }
+        if (becameNeeded && startedRightPanelAttemptRef.current >= wave.attempt) {
           return { attempt: wave.attempt + 1, limit: wave.attempt + 3, exhausted: false, retryQueued: false }
         }
         // If an earlier wave was already running in flight (e.g. background plugin registration)
@@ -1077,6 +1090,7 @@ export function App({ initialTeam } = {}) {
     let active = true
     const attempt = rightPanelTabsWave.attempt
     const limit = rightPanelTabsWave.limit
+    startedRightPanelAttemptRef.current = Math.max(startedRightPanelAttemptRef.current, attempt)
     void loadRightPanelTabs(attempt).then((mod) => {
       if (active) setRightPanelTabsMod(mod)
     }).catch(() => {

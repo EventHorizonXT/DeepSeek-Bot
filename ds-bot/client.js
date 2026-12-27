@@ -85405,13 +85405,13 @@ function useDisclosureBox(viewKey, contentDep) {
   }, [contentDep, open]);
   return { box, open, fade, measure, toggle };
 }
-function ThinkingRow({ text, live: live2, at: at3, ms, viewKey, textInteractionSource }) {
+function ThinkingRow({ text, live: live2, at: at3, ms, viewKey, textInteractionSource, dataAttrs = null }) {
   const { box, open, fade, measure, toggle } = useDisclosureBox(viewKey, text);
   const title = live2 ? t("Thinking") : t("Thought it through");
   const safeText = typeof text === "string" ? text : "";
   return (0, import_react72.createElement)(
     "details",
-    { className: "bt-think", open, onToggle: toggle },
+    { className: "bt-think", open, onToggle: toggle, ...dataAttrs },
     (0, import_react72.createElement)(
       "summary",
       null,
@@ -85426,13 +85426,13 @@ function ThinkingRow({ text, live: live2, at: at3, ms, viewKey, textInteractionS
     )
   );
 }
-function AgentActivityRow({ lines, viewKey }) {
+function AgentActivityRow({ lines, viewKey, dataAttrs = null }) {
   const signature = lines.join("\n");
   const { box, open, fade, measure, toggle } = useDisclosureBox(viewKey, signature);
   const title = lines.length === 1 ? t("1 action") : t("{count} actions", { count: lines.length });
   return (0, import_react72.createElement)(
     "details",
-    { className: "bt-think bt-agent-acts", open, onToggle: toggle },
+    { className: "bt-think bt-agent-acts", open, onToggle: toggle, ...dataAttrs },
     (0, import_react72.createElement)("summary", null, title),
     (0, import_react72.createElement)(
       "div",

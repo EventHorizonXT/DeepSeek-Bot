@@ -28,8 +28,8 @@ const stubs = {
       'data-bt-message-id': messageId,
       'data-bt-message-session': sessionId,
     }, h('div', { className: 'bt-bubble' }, texts?.join(' ') ?? ''))
-    export const ThinkingRow = () => null
-    export const AgentActivityRow = () => null
+    export const ThinkingRow = ({ text, dataAttrs = null }) => h('details', { className: 'bt-think', ...dataAttrs }, text ?? '')
+    export const AgentActivityRow = ({ lines, dataAttrs = null }) => h('details', { className: 'bt-think bt-agent-acts', ...dataAttrs }, (lines ?? []).join(' '))
     export const EarlierParts = () => null
     export const PartLine = () => null
     export const ReadAloudButton = () => null
@@ -3468,5 +3468,497 @@ test('PR #4710 R9 review: useTurnFacts layout subscription hydrates non-virtuali
   } finally {
     flushSync(() => { rootH.unmount() })
     domH.cleanup()
+  }
+})
+
+test('PR #4710 R10 blockers & cleanups: thinking toggle without prepend, stale firstBelow offset, sessionRowHeights LRU delete, off-screen tool approval prune, and vrow->msgKey msgOffset alignment', async () => {
+  // 1. [Block-1] Toggling Show thinking splits a leading event-group (prevFirstKey disappears)
+  // WITHOUT a head prepend (earliestSeq unchanged) -> livePrependDelta must stay 0 and viewport stays at scrollTop=0!
+  {
+    const records = []
+    let seq = 1
+    // Turn 1: foldable event + reasoning-only assistant + foldable event -> folds into event-group:ev:2 when showThinking=false!
+    records.push({ type: 'event', event: { type: 'turn/start', seq: seq++, time: 1700000000000, data: { turn: 1 } } })
+    records.push({ type: 'event', event: { type: 'user/message', seq: seq++, time: 1700000000010, data: { turn: 1, source: { kind: 'bot', role: 'update' }, content: [{ type: 'text', text: 'u1' }] } } })
+    records.push({ type: 'event', event: { type: 'assistant/message', seq: seq++, time: 1700000000020, data: { turn: 1, step: 1, message: { content: [{ type: 'reasoning', text: 'Deep internal reasoning' }] } } } })
+    records.push({ type: 'event', event: { type: 'turn/end', seq: seq++, time: 1700000000030, data: { turn: 1, reason: { kind: 'completed' } } } })
+    records.push({ type: 'event', event: { type: 'turn/start', seq: seq++, time: 1700000001000, data: { turn: 2 } } })
+    records.push({ type: 'event', event: { type: 'user/message', seq: seq++, time: 1700000001010, data: { turn: 2, source: { kind: 'bot', role: 'resume' }, content: [{ type: 'text', text: 'u2' }] } } })
+    records.push({ type: 'event', event: { type: 'turn/end', seq: seq++, time: 1700000001030, data: { turn: 2, reason: { kind: 'completed' } } } })
+    for (let turn = 3; turn <= 35; turn += 1) {
+      const base = 1700000000000 + turn * 10000
+      records.push({ type: 'event', event: { type: 'turn/start', seq: seq++, time: base, data: { turn } } })
+      records.push({ type: 'event', event: { type: 'user/message', seq: seq++, time: base + 10, data: { turn, source: { kind: 'user' }, content: [{ type: 'text', text: `Prompt ${turn}` }] } } })
+      records.push({ type: 'event', event: { type: 'assistant/message', seq: seq++, time: base + 20, data: { turn, step: 1, message: { content: [{ type: 'text', text: `Reply ${turn}` }] } } } })
+      records.push({ type: 'event', event: { type: 'turn/end', seq: seq++, time: base + 30, data: { turn, reason: { kind: 'completed' } } } })
+    }
+    const logThink = applyFrame(emptyLog(), {
+      type: 'snapshot',
+      header: { id: 's-r10-think', cwd: '/repo' },
+      cursor: seq - 1,
+      hasMore: false,
+      records,
+    }).log
+    const domT = setupVirtualDom({ clientHeight: 600, defaultRowHeight: 120 })
+    const rootT = createRoot(domT.flow)
+    const botT = { id: 's-r10-think', name: 'Bot', sessionId: 's-r10-think', parts: [] }
+    const renderT = (showThinking) => flushSync(() => {
+      const rosterT = {
+        ready: true,
+        bots: [botT],
+        byId: { 's-r10-think': botT },
+        rooms: [],
+        roomsById: {},
+        prefs: { thinking: showThinking },
+      }
+      rootT.render(h(SessionTranscript, {
+        log: logThink,
+        sessionId: 's-r10-think',
+        bot: botT,
+        roster: rosterT,
+        actions: { openSession() {}, noteTurnTime() {} },
+        scrollerRef: { current: domT.scroller },
+        following: false,
+        followRef: { current: false },
+      }))
+    })
+    try {
+      renderT(false)
+      domT.runRafs()
+      await flushPassive()
+      domT.scroller.scrollTop = 0
+      domT.scroller.dispatchEvent({ type: 'scroll', bubbles: false })
+      domT.runRafs()
+      await flushPassive()
+      assert.ok(domT.flow.querySelector('[data-bt-vrow="event-group:ev:2"]'), 'showThinking=false merges ev:2 and ev:6 into leading event-group:ev:2')
+      assert.equal(domT.scroller.scrollTop, 0, 'reader parked at top on leading event-group')
+
+      // Toggle Show thinking ON without changing log -> event-group splits, viewport MUST stay at top!
+      renderT(true)
+      domT.runRafs()
+      await flushPassive()
+      assert.ok(domT.flow.querySelector('[data-bt-vrow="ev:2"]'), 'showThinking=true splits leading event-group back into ev:2')
+      assert.equal(domT.scroller.scrollTop, 0, `Block-1: toggling Show thinking without prepend must keep scrollTop at 0 (got ${domT.scroller.scrollTop})`)
+    } finally {
+      flushSync(() => { rootT.unmount() })
+      domT.cleanup()
+    }
+  }
+
+  // 2. [Block-2] syncScrollAfterHydration must refresh a stale `firstBelow` anchor (`offset >= clientHeight`)
+  // even when mounting shorter rows brings that same element into the viewport at the same `scrollTop`.
+  {
+    const prevAct = globalThis.IS_REACT_ACT_ENVIRONMENT
+    const prevRaf = globalThis.requestAnimationFrame
+    const prevCancelRaf = globalThis.cancelAnimationFrame
+    const prevRo = globalThis.ResizeObserver
+    const prevFetch = globalThis.fetch
+    const prevCall = globalThis.__vsFixCall
+    globalThis.IS_REACT_ACT_ENVIRONMENT = false
+    let rafSeq = 1
+    const rafQueue = new Map()
+    globalThis.requestAnimationFrame = (cb) => { const id = rafSeq++; rafQueue.set(id, cb); return id }
+    globalThis.cancelAnimationFrame = (id) => { rafQueue.delete(id) }
+    const runRafs = () => {
+      const pending = [...rafQueue.values()]
+      rafQueue.clear()
+      for (const cb of pending) cb(16)
+    }
+    globalThis.ResizeObserver = class MockRO { observe() {} unobserve() {} disconnect() {} }
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const elProto = Object.getPrototypeOf(host)
+    const origGetBCR = elProto.getBoundingClientRect
+    const origSetAttr = elProto.setAttribute
+    const hadFEC = 'firstElementChild' in elProto
+    const hadNES = 'nextElementSibling' in elProto
+    const hadIC = 'isConnected' in elProto
+    const hadPE = 'parentElement' in elProto
+    const hadCl = 'closest' in elProto
+    if (!hadFEC) Object.defineProperty(elProto, 'firstElementChild', { get() { return this.childNodes?.find(n => n.nodeType === 1) ?? null }, configurable: true })
+    if (!hadNES) Object.defineProperty(elProto, 'nextElementSibling', { get() { const s = this.parentNode?.childNodes; if (!s) return null; const i = s.indexOf(this); if (i < 0) return null; for (let j = i + 1; j < s.length; j += 1) if (s[j].nodeType === 1) return s[j]; return null }, configurable: true })
+    if (!hadPE) Object.defineProperty(elProto, 'parentElement', { get() { return this.parentNode?.nodeType === 1 ? this.parentNode : null }, configurable: true })
+    if (!hadCl) elProto.closest = function (sel) { let cur = this; while (cur && cur.nodeType === 1) { if (typeof cur.matches === 'function' && cur.matches(sel)) return cur; const m = /^\[([a-zA-Z0-9_-]+)\]$/.exec(sel); if (m && cur.hasAttribute?.(m[1])) return cur; cur = cur.parentNode } return null }
+    if (!hadIC) Object.defineProperty(elProto, 'isConnected', { get() { let n = this; while (n.parentNode) n = n.parentNode; return n === document || n === document.documentElement || n === document.body }, configurable: true })
+
+    const clientHeight = 600
+    const scrollMap = new WeakMap()
+    // Make rows shorter (50px) than estimate (~80px) so jumping upward into topSpacer captures
+    // a `firstBelow` row (offset >= 600) which then shifts UP into the viewport once shorter rows mount!
+    const scrollerOf = (el) => { let cur = el; while (cur && cur.nodeType === 1) { if (cur.hasAttribute?.('data-bt-scroll')) return cur; cur = cur.parentNode } return null }
+    const heightOfChild = (child) => {
+      if (child.getAttribute?.('data-bt-vspacer')) return Number.parseFloat(child.style?.height || child.style?.getPropertyValue?.('height') || '0') || 0
+      if (child.hasAttribute?.('data-bt-running') || child.querySelector?.('[data-bt-empty]')) return 0
+      return 50
+    }
+    const flowHeightOf = (scroller) => {
+      const flow = scroller?.querySelector?.('[data-bt-flow]')
+      if (!flow) return clientHeight
+      let docY = 0
+      for (let c = flow.firstElementChild; c; c = c.nextElementSibling) {
+        const hPx = heightOfChild(c)
+        if (hPx > 0) docY += hPx + (c.getAttribute?.('data-bt-vspacer') ? 0 : 6)
+      }
+      return Math.max(clientHeight, docY)
+    }
+    const getScrollTop = (scroller) => Math.max(0, Math.min(scrollMap.get(scroller) ?? 0, Math.max(0, flowHeightOf(scroller) - clientHeight)))
+    elProto.getBoundingClientRect = function () {
+      const scroller = scrollerOf(this)
+      if (!scroller) return origGetBCR.call(this)
+      if (this === scroller) return { top: 0, bottom: clientHeight, left: 0, right: 600, width: 600, height: clientHeight }
+      const flow = scroller.querySelector?.('[data-bt-flow]')
+      const curTop = getScrollTop(scroller)
+      if (this === flow) return { top: -curTop, bottom: flowHeightOf(scroller) - curTop, left: 0, right: 600, width: 600, height: flowHeightOf(scroller) }
+      let docY = 0
+      for (let c = flow?.firstElementChild; c; c = c.nextElementSibling) {
+        const hPx = heightOfChild(c)
+        if (c === this || (typeof c.contains === 'function' && c.contains(this))) {
+          return { top: docY - curTop, bottom: docY + hPx - curTop, left: 0, right: 600, width: 600, height: hPx }
+        }
+        if (hPx > 0) docY += hPx + (c.getAttribute?.('data-bt-vspacer') ? 0 : 6)
+      }
+      return origGetBCR.call(this)
+    }
+    const patchScroller = (node) => {
+      if (!node || node.__patched) return
+      node.__patched = true
+      Object.defineProperty(node, 'scrollTop', { get: () => getScrollTop(node), set: (v) => { scrollMap.set(node, Math.max(0, Math.min(v, Math.max(0, flowHeightOf(node) - clientHeight)))) }, configurable: true })
+      Object.defineProperty(node, 'scrollHeight', { get: () => flowHeightOf(node), configurable: true })
+      Object.defineProperty(node, 'clientHeight', { get: () => clientHeight, configurable: true })
+      Object.defineProperty(node, 'clientWidth', { get: () => 600, configurable: true })
+    }
+    elProto.setAttribute = function (name, value) {
+      origSetAttr.call(this, name, value)
+      if (name === 'data-bt-scroll') patchScroller(this)
+      if (name === 'data-bt-flow' && !this.__flowPatched) {
+        this.__flowPatched = true
+        Object.defineProperty(this, 'clientWidth', { get: () => 600, configurable: true })
+      }
+    }
+
+    const logUp = makeTurnLog(80, { sessionId: 's-r10-up' })
+    const recsUp = logUp.events.map(event => ({ type: 'event', event }))
+    globalThis.__vsFixCall = async () => ({})
+    globalThis.fetch = async (url) => {
+      const id = new URL(url, 'http://localhost/').searchParams.get('id')
+      const frame = { type: 'snapshot', header: { id, cwd: '/repo' }, records: recsUp, cursor: recsUp.at(-1).event.seq, hasMore: false }
+      return new Response(new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode(`event: frame\ndata: ${JSON.stringify(frame)}\n\n`)) } }), { headers: { 'Content-Type': 'text/event-stream' } })
+    }
+
+    clearScrollPositionCache()
+    const root = createRoot(host)
+    const scrollerRef = { current: null }
+    const bot = { id: 's-r10-up', name: 'Bot', sessionId: 's-r10-up', parts: [] }
+    const roster = { ready: true, bots: [bot], byId: { 's-r10-up': bot }, rooms: [], roomsById: {}, prefs: {}, exchangeTurns: {}, questions: {} }
+    const hooks = { useRoster: p => p(roster), useUi: p => p({ messageJump: null, reactions: {}, visits: {} }), useSessionStatus: p => p(new Map()) }
+    const actions = { openSession() {}, openFile() {}, revealFolder() {}, noteTurnTime() {}, noteLive() {} }
+    try {
+      flushSync(() => {
+        root.render(h(Transcript, {
+          key: 'up-1',
+          sessionId: 's-r10-up',
+          activeSessionId: 's-r10-up',
+          viewedSessionId: 's-r10-up',
+          isRoom: false,
+          isAgent: false,
+          isClassic: false,
+          bot,
+          roster,
+          actions,
+          scrollerRef,
+          hooks,
+          feed: { on: () => () => {} },
+          pending: [],
+          transcriptPending: [],
+          name: 'Bot',
+        }))
+      })
+      await flushPassive()
+      runRafs()
+      await flushPassive()
+
+      // Jump upward into topSpacer just above the first mounted row so pre-rAF captureScrollAnchor
+      // captures that row as `firstBelow` with offset >= clientHeight (600), and after rAF mounts
+      // shorter rows the cached anchor MUST refresh to a fresh visible offset (< 600)!
+      const topSpacer = scrollerRef.current.querySelector('[data-bt-vspacer="top"]')
+      assert.ok(topSpacer, 'tail slice has topSpacer')
+      const spacerH = Number.parseFloat(topSpacer.style.height)
+      const jumpTop = Math.max(0, spacerH - clientHeight - 50)
+      scrollerRef.current.scrollTop = jumpTop
+      scrollerRef.current.dispatchEvent({ type: 'scroll', bubbles: false })
+      const preCached = getCachedScrollPosition('s-r10-up')
+      assert.ok(
+        preCached?.anchor && preCached.anchor.offset >= clientHeight,
+        `expected pre-rAF upward jump into topSpacer to save firstBelow anchor with offset >= ${clientHeight}: ${JSON.stringify(preCached)}`,
+      )
+      runRafs()
+      await flushPassive()
+      runRafs()
+      await flushPassive()
+      const postCached = getCachedScrollPosition('s-r10-up')
+      assert.ok(
+        postCached?.anchor && postCached.anchor.offset < clientHeight && postCached.anchor.offset > -60,
+        `Block-2: syncScrollAfterHydration must replace stale firstBelow offset >= ${clientHeight} with real visible offset (got ${JSON.stringify(postCached)})`,
+      )
+    } finally {
+      clearScrollPositionCache()
+      flushSync(() => { root.unmount() })
+      host.remove()
+      elProto.setAttribute = origSetAttr
+      elProto.getBoundingClientRect = origGetBCR
+      if (!hadFEC) delete elProto.firstElementChild
+      if (!hadNES) delete elProto.nextElementSibling
+      if (!hadIC) delete elProto.isConnected
+      if (!hadPE) delete elProto.parentElement
+      if (!hadCl) delete elProto.closest
+      globalThis.IS_REACT_ACT_ENVIRONMENT = prevAct
+      globalThis.requestAnimationFrame = prevRaf
+      globalThis.cancelAnimationFrame = prevCancelRaf
+      globalThis.ResizeObserver = prevRo
+      globalThis.fetch = prevFetch
+      globalThis.__vsFixCall = prevCall
+    }
+  }
+
+  // 3. [Block-3 + Cleanup-4] Pruning stale `turn-tail` AND off-screen resolved tool approval heights
+  // deletes them from module-level `sessionRowHeights` LRU so re-entering the session never rehydrates stale heights!
+  {
+    const sid = 's-r10-lru-prune'
+    const bot = { id: sid, name: 'Bot', sessionId: sid, parts: [] }
+    const makeApprovalLog = () => {
+      const recs = []
+      let seq = 1
+      for (let turn = 1; turn <= 35; turn += 1) {
+        const base = 1700000000000 + turn * 10000
+        recs.push({ type: 'event', event: { type: 'turn/start', seq: seq++, time: base, data: { turn } } })
+        recs.push({ type: 'event', event: { type: 'user/message', seq: seq++, time: base + 10, data: { turn, source: { kind: 'user' }, content: [{ type: 'text', text: `Prompt ${turn}` }] } } })
+        if (turn === 2) {
+          recs.push({ type: 'event', event: { type: 'tool/call', seq: seq++, time: base + 15, data: { turn, step: 1, callId: 'bash-r10-offscreen', name: 'bash', arguments: { command: 'sleep 10' } } } })
+        }
+        recs.push({ type: 'event', event: { type: 'assistant/message', seq: seq++, time: base + 20, data: { turn, step: 2, message: { content: [{ type: 'text', text: `Reply ${turn}` }] } } } })
+        if (turn !== 2) {
+          recs.push({ type: 'event', event: { type: 'turn/end', seq: seq++, time: base + 30, data: { turn, reason: { kind: 'completed' } } } })
+        }
+      }
+      return applyFrame(emptyLog(), { type: 'snapshot', header: { id: sid, cwd: '/repo' }, cursor: seq - 1, hasMore: false, records: recs }).log
+    }
+    const logLru = makeApprovalLog()
+    const approvalEntry = { id: 'appr-r10', sessionId: sid, botId: sid, callId: 'bash-r10-offscreen', callTurn: 2, answerable: true }
+
+    // Direct unit check on resolveVirtualRowHeight with live approvals array:
+    const bashRow = { kind: 'tool', key: 'call:bash-r10-offscreen', turn: 2, block: { callId: 'bash-r10-offscreen', name: 'bash', kind: 'tool-call' } }
+    const baseCtx = { classic: false, showThinking: false, roster: { ready: true, byId: { [sid]: bot }, rooms: [] }, sessionId: sid, rooms: [] }
+    assert.equal(resolveVirtualRowHeight(bashRow, 216, { ...baseCtx, approvals: [approvalEntry] }), 216, 'Cleanup-4: pending matching approval retains measured height')
+    assert.equal(resolveVirtualRowHeight(bashRow, 216, { ...baseCtx, approvals: [] }), 0, 'Cleanup-4: resolved approval on still-running tool immediately drops stale 216px height to 0')
+
+    // Full React mount -> measure -> scroll off-screen -> dismiss BTW & resolve approval -> unmount -> remount re-entry check!
+    const rowHeights = new Map([['turn-tail:1', 220], ['call:bash-r10-offscreen', 210]])
+    const domL = setupVirtualDom({ clientHeight: 600, defaultRowHeight: 120, rowHeights })
+    let rootL = createRoot(domL.flow)
+    const resolveAnchorRef = { current: null }
+    const factsStore = (() => {
+      const m = new Map()
+      const ls = new Map()
+      const empty = { turns: new Map(), openTurn: undefined, closingReplies: new Map(), userMessages: [] }
+      return {
+        noteTurnFacts(s, f) { if (f) m.set(s, f); else m.delete(s); for (const fn of ls.get(s) ?? []) fn() },
+        turnFacts: s => m.get(s) ?? empty,
+        watchTurns(s, fn) { let set = ls.get(s); if (!set) { set = new Set(); ls.set(s, set) } set.add(fn); return () => set.delete(fn) },
+      }
+    })()
+    let currentWork = { bots: {}, approvals: [approvalEntry] }
+    const useWork = sel => sel(currentWork)
+    const renderL = (btwCards, approvals, initialScrollTop = undefined) => {
+      currentWork = { bots: {}, approvals }
+      const rosterL = {
+        ready: true,
+        bots: [bot],
+        byId: { [sid]: bot },
+        rooms: [],
+        roomsById: {},
+        prefs: {},
+        btwCards: btwCards ? { [sid]: btwCards } : {},
+      }
+      flushSync(() => {
+        rootL.render(h(SessionTranscript, {
+          log: logLru,
+          sessionId: sid,
+          bot,
+          roster: rosterL,
+          actions: { openSession() {}, noteTurnTime() {}, ...factsStore },
+          useWork,
+          scrollerRef: { current: domL.scroller },
+          following: false,
+          followRef: { current: false },
+          initialScrollTop,
+          resolveAnchorRef,
+        }))
+      })
+    }
+    try {
+      globalThis.__testApprovalCallIds.add('bash-r10-offscreen')
+      const btwList = [{ id: 'btw-r10', partId: sid, anchorSeq: 2, status: 'done', question: 'Q?', answer: 'A!' }]
+      // 1. Mount at top (`initialScrollTop: 0`) so both turn-tail:1 (226px) and call:bash-r10-offscreen (216px)
+      // actually mount, measure, and persist into module-level `sessionRowHeights` LRU!
+      renderL(btwList, [approvalEntry], 0)
+      domL.runRafs()
+      await flushPassive()
+      assert.ok(domL.flow.querySelector('[data-bt-vrow="turn-tail:1"]'), 'turn-tail:1 mounted & measured at top')
+      assert.ok(domL.flow.querySelector('[data-bt-vrow="call:bash-r10-offscreen"]'), 'bash approval row mounted & measured at top')
+      assert.equal(resolveAnchorRef.current?.({ kind: 'vrow', key: 'turn-tail:1', offset: 0 })?.found, true)
+      assert.equal(resolveAnchorRef.current?.({ kind: 'vrow', key: 'call:bash-r10-offscreen', offset: 0 })?.found, true)
+
+      // 2. Scroll to bottom so both rows unmount off-screen.
+      domL.scroller.scrollTop = Math.max(0, domL.scroller.scrollHeight - 600)
+      domL.scroller.dispatchEvent({ type: 'scroll', bubbles: false })
+      domL.runRafs()
+      await flushPassive()
+      assert.equal(domL.flow.querySelector('[data-bt-vrow="turn-tail:1"]'), null, 'turn-tail:1 unmounted off-screen')
+      assert.equal(domL.flow.querySelector('[data-bt-vrow="call:bash-r10-offscreen"]'), null, 'bash approval row unmounted off-screen')
+
+      // 3. Dismiss BTW card AND approve bash while BOTH are off-screen (bash still running, no tool/result!).
+      globalThis.__testApprovalCallIds.clear()
+      renderL([], [])
+      domL.runRafs()
+      await flushPassive()
+      assert.equal(resolveAnchorRef.current?.({ kind: 'vrow', key: 'turn-tail:1', offset: 0 })?.collapsed, true, 'dismissed off-screen turn-tail collapses immediately')
+      assert.equal(resolveAnchorRef.current?.({ kind: 'vrow', key: 'call:bash-r10-offscreen', offset: 0 })?.collapsed, true, 'Cleanup-4: approved off-screen running tool collapses immediately')
+
+      // 4. Unmount and remount fresh SessionTranscript (simulating session switch-back) to prove
+      // `deleteCachedRowHeights` actually removed both keys from module-level `sessionRowHeights` LRU!
+      flushSync(() => { rootL.unmount() })
+      rootL = createRoot(domL.flow)
+      // Remount scrolled at the bottom (`initialScrollTop: 20000`, so turn-tail:1 is unmounted off-screen!)
+      // WITH a newly created BTW card on turn 1: if stale 226px had stayed in sessionRowHeights,
+      // turn-tail:1's offset span while off-screen would rehydrate as 226 instead of fresh 126 estimate!
+      renderL(btwList, [], 20000)
+      domL.runRafs()
+      await flushPassive()
+      assert.equal(domL.flow.querySelector('[data-bt-vrow="turn-tail:1"]'), null, 'remounted turn-tail:1 stays off-screen')
+      const tailSpanRes1 = resolveAnchorRef.current?.({ kind: 'vrow', key: 'turn-tail:1', offset: 0 })
+      const nextRowRes = resolveAnchorRef.current?.({ kind: 'vrow', key: 'user:6', offset: 0 })
+      assert.ok(tailSpanRes1?.found && nextRowRes?.found, 'remounted turn-tail:1 and next row resolve')
+      const spanPx = nextRowRes.top - tailSpanRes1.top
+      assert.equal(
+        spanPx,
+        126,
+        `Block-3: remounted session must use fresh estimate (126px), NOT rehydrated stale 226px from sessionRowHeights (got ${spanPx}px)`,
+      )
+      // And remounted bash tool WITHOUT useWork (so isDynamicallySelfMeasuringRow would return `real` if it were still in LRU!)
+      // at the bottom (`initialScrollTop: 20000`) must STILL be collapsed (0px), proving `call:bash-r10-offscreen` was genuinely deleted from `sessionRowHeights`!
+      flushSync(() => { rootL.unmount() })
+      rootL = createRoot(domL.flow)
+      flushSync(() => {
+        rootL.render(h(SessionTranscript, {
+          log: logLru,
+          sessionId: sid,
+          bot,
+          roster: { ready: true, bots: [bot], byId: { [sid]: bot }, rooms: [], roomsById: {}, prefs: {}, btwCards: {} },
+          actions: { openSession() {}, noteTurnTime() {}, ...factsStore },
+          scrollerRef: { current: domL.scroller },
+          following: false,
+          followRef: { current: false },
+          initialScrollTop: 20000,
+          resolveAnchorRef,
+        }))
+      })
+      domL.runRafs()
+      await flushPassive()
+      assert.equal(
+        resolveAnchorRef.current?.({ kind: 'vrow', key: 'call:bash-r10-offscreen', offset: 0 })?.collapsed,
+        true,
+        'Block-3 + Cleanup-4: deleted tool row height must not rehydrate from sessionRowHeights on session re-entry',
+      )
+    } finally {
+      globalThis.__testApprovalCallIds.clear()
+      flushSync(() => { rootL.unmount() })
+      domL.cleanup()
+    }
+  }
+
+  // 4. [Cleanup-3] AssistantRow with ThinkingRow above Bubbles: virtual `[data-bt-vrow]` captures
+  // inner `msgOffset` / `msgViewportTop` so cross-mode fallback to `[data-bt-message-id]` has 0px drift,
+  // AND thinking-only non-virtual AssistantRow emits `data-bt-row-key` + `data-bt-row-session`!
+  {
+    const domA = setupVirtualDom({ clientHeight: 600, defaultRowHeight: 120 })
+    try {
+      const vrow = document.createElement('div')
+      vrow.setAttribute('data-bt-vrow', 'asst:55')
+      vrow.setAttribute('data-bt-row-session', 's-r10-asst')
+      const think = document.createElement('details')
+      think.className = 'bt-think'
+      const bubbles = document.createElement('div')
+      bubbles.className = 'bt-astack'
+      bubbles.setAttribute('data-bt-message-id', 'event:55')
+      bubbles.setAttribute('data-bt-message-session', 's-r10-asst')
+      vrow.appendChild(think)
+      vrow.appendChild(bubbles)
+      domA.flow.appendChild(vrow)
+
+      vrow.getBoundingClientRect = () => ({ top: 40, bottom: 320, height: 280, width: 600, left: 0, right: 600 })
+      think.getBoundingClientRect = () => ({ top: 40, bottom: 220, height: 180, width: 600, left: 0, right: 600 })
+      bubbles.getBoundingClientRect = () => ({ top: 220, bottom: 320, height: 100, width: 600, left: 0, right: 600 })
+
+      const capturedScroll = captureScrollAnchor(domA.scroller)
+      assert.equal(capturedScroll?.key, 'asst:55')
+      assert.equal(capturedScroll?.offset, 40)
+      assert.equal(capturedScroll?.msgKey, 'event:55')
+      assert.equal(capturedScroll?.msgOffset, 220, 'Cleanup-3: captureScrollAnchor must record inner msgOffset when Bubbles sits below ThinkingRow')
+
+      const capturedVp = captureViewportAnchor(domA.scroller, domA.flow)
+      assert.equal(capturedVp?.msgViewportTop, 220, 'Cleanup-3: captureViewportAnchor must record inner msgViewportTop')
+
+      // Simulate virtual -> non-virtual remount (no [data-bt-vrow] wrapper; Think + Bubbles are direct flow children).
+      domA.flow.removeChild(vrow)
+      const thinkNV = document.createElement('details')
+      thinkNV.className = 'bt-think'
+      const bubblesNV = document.createElement('div')
+      bubblesNV.className = 'bt-astack'
+      bubblesNV.setAttribute('data-bt-message-id', 'event:55')
+      bubblesNV.setAttribute('data-bt-message-session', 's-r10-asst')
+      domA.flow.appendChild(thinkNV)
+      domA.flow.appendChild(bubblesNV)
+      thinkNV.getBoundingClientRect = () => ({ top: 40, bottom: 220, height: 180, width: 600, left: 0, right: 600 })
+      bubblesNV.getBoundingClientRect = () => ({ top: 220, bottom: 320, height: 100, width: 600, left: 0, right: 600 })
+
+      const drift = computeAnchorDrift(capturedVp, domA.scroller)
+      assert.equal(drift, 0, `Cleanup-3: virtual->non-virtual msgKey fallback must compute 0px drift instead of -180px (got ${drift})`)
+
+      // Thinking-only non-virtual AssistantRow emits data-bt-row-key + data-bt-row-session on ThinkingRow!
+      const thinkOnlyLog = applyFrame(emptyLog(), {
+        type: 'snapshot',
+        header: { id: 's-r10-think-only', cwd: '/repo' },
+        cursor: 4,
+        hasMore: false,
+        records: [
+          { type: 'event', event: { type: 'turn/start', seq: 1, time: 1700000000000, data: { turn: 1 } } },
+          { type: 'event', event: { type: 'user/message', seq: 2, time: 1700000000010, data: { turn: 1, source: { kind: 'user' }, content: [{ type: 'text', text: 'Think please' }] } } },
+          { type: 'event', event: { type: 'assistant/message', seq: 3, time: 1700000000020, data: { turn: 1, step: 1, message: { content: [{ type: 'reasoning', text: 'Quiet thought' }] } } } },
+          { type: 'event', event: { type: 'turn/end', seq: 4, time: 1700000000030, data: { turn: 1, reason: { kind: 'completed' } } } },
+        ],
+      }).log
+      const rootTO = createRoot(domA.flow)
+      try {
+        flushSync(() => {
+          rootTO.render(h(SessionTranscript, {
+            log: thinkOnlyLog,
+            sessionId: 's-r10-think-only',
+            bot: { id: 's-r10-think-only', name: 'Bot', sessionId: 's-r10-think-only', parts: [] },
+            roster: { ready: true, bots: [{ id: 's-r10-think-only', name: 'Bot', sessionId: 's-r10-think-only', parts: [] }], byId: { 's-r10-think-only': { id: 's-r10-think-only', name: 'Bot', sessionId: 's-r10-think-only', parts: [] } }, rooms: [], roomsById: {}, prefs: { thinking: true } },
+            actions: { openSession() {}, noteTurnTime() {} },
+            scrollerRef: { current: domA.scroller },
+            following: false,
+            followRef: { current: false },
+          }))
+        })
+        const thinkEl = [...domA.flow.querySelectorAll('[data-bt-row-key]')].find(el => el.className === 'bt-think')
+        assert.ok(thinkEl, 'Cleanup-3: thinking-only non-virtual AssistantRow must emit data-bt-row-key on ThinkingRow')
+        assert.equal(thinkEl.getAttribute('data-bt-row-session'), 's-r10-think-only')
+      } finally {
+        flushSync(() => { rootTO.unmount() })
+      }
+    } finally {
+      domA.cleanup()
+    }
   }
 })

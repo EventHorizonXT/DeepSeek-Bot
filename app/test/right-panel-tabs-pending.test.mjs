@@ -538,4 +538,64 @@ test('PR #4710 review: opening the right panel while Wave 1 is still in flight q
     appCloseRace.render()
   }
   assert.deepEqual(callsCloseRace, [0, 1, 2], 'closing panel cancels retryQueued even if pluginsChanged in the same render')
+
+  // While panel is CLOSED (needsRightPanelTabs kept true only by rightPluginEntries),
+  // background rightPanel.tab / tabs / refreshNonce updates must NOT launch a fresh retry wave.
+  const uiClosedBg = { details: null, view: 'workspace', rightPanel: { tab: 'files', tabs: ['files'] }, rightPanelRefreshNonce: 0 }
+  const callsClosedBg = []
+  const appClosedBg = mountApp((attempt) => {
+    callsClosedBg.push(attempt)
+    return Promise.reject(new Error(`fail #${attempt}`))
+  }, { ui: uiClosedBg, roster, slotEntries: [{ id: 'p1', meta: { label: 'P1' } }] })
+  for (let i = 0; i < 6; i += 1) {
+    appClosedBg.render()
+    await flush()
+  }
+  assert.deepEqual(callsClosedBg, [0, 1, 2])
+  uiClosedBg.rightPanel = { tab: 'terminal', tabs: ['files', 'terminal'] }
+  uiClosedBg.rightPanelRefreshNonce = 1
+  for (let i = 0; i < 6; i += 1) {
+    appClosedBg.render()
+    await flush()
+  }
+  assert.deepEqual(callsClosedBg, [0, 1, 2], 'tab/tabs/refresh mutations while panelOpen=false must not restart retry wave')
+  // Opening the panel DOES launch one fresh wave (3, 4, 5).
+  uiClosedBg.details = 'b1'
+  for (let i = 0; i < 6; i += 1) {
+    appClosedBg.render()
+    await flush()
+  }
+  assert.deepEqual(callsClosedBg, [0, 1, 2, 3, 4, 5], 'opening panel after closed-state updates starts a fresh wave')
+
+  // Closing the panel mid-final-attempt (attempt === limit === 2, no rightPluginEntries so needs flips false)
+  // and reopening must advance directly to attempt=3 (never reusing the detached/failed ?retry=2 URL).
+  const uiMidFinal = { details: 'b1', view: 'workspace', rightPanel: { tab: 'files', tabs: ['files'] } }
+  const callsMidFinal = []
+  let rejectAttempt2 = null
+  const appMidFinal = mountApp((attempt) => {
+    callsMidFinal.push(attempt)
+    if (attempt < 2) return Promise.reject(new Error(`fail #${attempt}`))
+    if (attempt === 2) return new Promise((_, reject) => { rejectAttempt2 = () => reject(new Error('fail #2 after close')) })
+    return Promise.resolve(mod)
+  }, { ui: uiMidFinal, roster, slotEntries: [] })
+  for (let i = 0; i < 6; i += 1) {
+    appMidFinal.render()
+    await flush()
+  }
+  assert.deepEqual(callsMidFinal, [0, 1, 2], 'wave reaches final attempt=2 in flight')
+  // Close panel (needsRightPanelTabs -> false) while attempt=2 is still pending.
+  uiMidFinal.details = null
+  uiMidFinal.rightPanel = null
+  appMidFinal.render()
+  // Detached attempt=2 fails after panel closed.
+  rejectAttempt2()
+  await flush()
+  // Reopen panel -> must immediately request fresh attempt=3 (NOT reuse attempt=2!) and recover.
+  uiMidFinal.details = 'b1'
+  uiMidFinal.rightPanel = { tab: 'files', tabs: ['files'] }
+  let treeMidFinal = appMidFinal.render()
+  await flush()
+  treeMidFinal = appMidFinal.render()
+  assert.deepEqual(callsMidFinal, [0, 1, 2, 3], 'reopening after closing mid-final-attempt must advance to fresh attempt=3 without reusing attempt=2')
+  assert.equal(appMidFinal.workspaceOf(treeMidFinal).tabs[0].label, 'REAL:files')
 })

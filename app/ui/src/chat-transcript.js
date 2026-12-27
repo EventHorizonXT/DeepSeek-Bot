@@ -106,6 +106,7 @@ function normalizeScrollAnchor(value) {
     if (typeof value.rowSession === 'string' && value.rowSession !== '') out.rowSession = value.rowSession
     if (typeof value.msgKey === 'string' && value.msgKey !== '') out.msgKey = value.msgKey
     if (typeof value.msgSession === 'string' && value.msgSession !== '') out.msgSession = value.msgSession
+    if (Number.isFinite(value.msgOffset)) out.msgOffset = value.msgOffset
   } else if (typeof value.session === 'string' && value.session !== '') {
     out.session = value.session
   }
@@ -165,6 +166,13 @@ export function captureScrollAnchor(node) {
     if (rowSession) out.rowSession = rowSession
     if (msgKey) out.msgKey = msgKey
     if (msgSession) out.msgSession = msgSession
+    if (virtual && msgEl && msgEl !== picked.el && typeof msgEl.getBoundingClientRect === 'function') {
+      const msgRect = msgEl.getBoundingClientRect()
+      if (msgRect.height > 0) {
+        const msgOffset = msgRect.top - top
+        if (Math.abs(msgOffset - out.offset) > 0.5) out.msgOffset = msgOffset
+      }
+    }
     return out
   }
   const session = picked.el.getAttribute?.('data-bt-message-session') || undefined
@@ -250,14 +258,38 @@ export function findAnchorElement(root, anchor) {
   return null
 }
 
-function isAnchorVisibleInViewport(node, anchor) {
+function anchorOffsetForElement(el, anchor) {
+  if (
+    anchor?.kind === 'vrow'
+    && el
+    && !el.hasAttribute?.('data-bt-vrow')
+    && !el.hasAttribute?.('data-bt-row-key')
+    && Number.isFinite(anchor.msgOffset)
+  ) {
+    return anchor.msgOffset
+  }
+  return anchor?.offset
+}
+
+function isAnchorVisibleInViewport(node, anchor, checkSavedOffset = false) {
   if (!node || !anchor || typeof node.getBoundingClientRect !== 'function') return false
   const el = findAnchorElement(node, anchor)
   if (!el || typeof el.getBoundingClientRect !== 'function') return false
   const sr = node.getBoundingClientRect()
   const rect = el.getBoundingClientRect()
   const bottom = Number.isFinite(sr.bottom) ? sr.bottom : sr.top + (node.clientHeight || 0)
-  return rect.height > 0 && rect.bottom > sr.top && rect.top < bottom
+  if (!(rect.height > 0 && rect.bottom > sr.top && rect.top < bottom)) return false
+  if (checkSavedOffset) {
+    const savedOffset = anchorOffsetForElement(el, anchor)
+    if (!Number.isFinite(savedOffset)) return false
+    const viewHeight = node.clientHeight > 0 ? node.clientHeight : (bottom - sr.top)
+    // Reject stale `firstBelow` offsets (>= viewport height) and stale `last` offsets
+    // strictly above the viewport (savedOffset + rect.height <= 0), while keeping valid
+    // tall rows spanning across the top edge (savedOffset < 0 && savedOffset + rect.height > 0).
+    if (viewHeight > 0 && savedOffset >= viewHeight) return false
+    if (savedOffset + rect.height <= 0) return false
+  }
+  return true
 }
 
 const EMPTY_OBJ = {}
@@ -1429,7 +1461,7 @@ export const Transcript = memo(function Transcript({
         let nextTop
         if (found.el) {
           const currentOffset = found.el.getBoundingClientRect().top - node.getBoundingClientRect().top
-          nextTop = (node.scrollTop ?? 0) + currentOffset - target.anchor.offset
+          nextTop = (node.scrollTop ?? 0) + currentOffset - anchorOffsetForElement(found.el, target.anchor)
         } else if (Number.isFinite(found.top)) {
           nextTop = found.top
         }
@@ -2235,10 +2267,10 @@ export const Transcript = memo(function Transcript({
       const existing = scrollPositionCache.get(activeSessionId)
       const needsRefresh = entry => entry?.atBottom === false
         && Math.abs(entry.scrollTop - curTop) <= 1
-        && (!entry.anchor || !isAnchorVisibleInViewport(node, entry.anchor))
+        && (!entry.anchor || !isAnchorVisibleInViewport(node, entry.anchor, true))
       if (needsRefresh(snap) || needsRefresh(existing)) {
         const anchor = captureScrollAnchor(node)
-        if (anchor && isAnchorVisibleInViewport(node, anchor)) {
+        if (anchor && isAnchorVisibleInViewport(node, anchor, true)) {
           saveSnap(false, curTop, anchor)
           if (needsRefresh(existing)) {
             rememberScrollPosition(activeSessionId, { atBottom: false, scrollTop: curTop, anchor })

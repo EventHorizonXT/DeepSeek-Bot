@@ -6,6 +6,7 @@
 // compaction markers, Bot/schedule events, and failed turns (`FailureCell`).
 import { createElement as h, Fragment, memo, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { call } from '../../../ds-bot/src/client/api.js'
+import { matchCallApprovals } from '../../../ds-bot/src/client/approval-match.js'
 import { BtwTurnTail } from '../../../ds-bot/src/client/btw.js'
 import { AgentActivityRow, Bubbles, EarlierParts, NewDivider, PartLine, ReadAloudButton, ThinkingRow, ToolCell, isBotTool, unseenSince } from '../../../ds-bot/src/client/cells.js'
 import { primeEarlierPages } from '../../../ds-bot/src/client/earlier-cache.js'
@@ -144,6 +145,15 @@ function writeCachedRowHeights(sessionId, width, measuredMap, modeKey = '') {
     const oldest = sessionRowHeights.keys().next().value
     if (oldest === undefined) break
     sessionRowHeights.delete(oldest)
+  }
+}
+
+function deleteCachedRowHeights(sessionId, keys) {
+  if (!sessionId || !Array.isArray(keys) || keys.length === 0) return
+  const prefix = `${sessionId}\u0000`
+  for (const [sessionKey, entry] of sessionRowHeights) {
+    if (!sessionKey.startsWith(prefix)) continue
+    for (const key of keys) entry.map.delete(key)
   }
 }
 
@@ -1323,14 +1333,17 @@ const AssistantRow = memo(function AssistantRow({
           onRetract: onRetractFeedback,
         }) : null) : null) : null)
   }
+  const rowAttr = rowKey ? { 'data-bt-row-key': rowKey, ...(sessionId ? { 'data-bt-row-session': sessionId } : {}) } : null
+  const firstAttr = !hasTexts ? rowAttr : null
   return h(Fragment, null,
     showSpeaker && flat && bot ? h(SpeakerHead, { bot, time: row.time }) : null,
-    hasActivity ? h(AgentActivityRow, { lines: row.activity, viewKey: activityViewKey }) : null,
+    hasActivity ? h(AgentActivityRow, { lines: row.activity, viewKey: activityViewKey, dataAttrs: firstAttr }) : null,
     hasThinking ? h(ThinkingRow, {
       text: row.reasoning,
       live: row.thinkingLive,
       viewKey: `${sessionId}:${row.turn ?? 't'}:${row.step ?? row.seq ?? row.attemptId ?? 'live'}`,
       textInteractionSource: !row.streaming,
+      dataAttrs: !hasActivity ? firstAttr : null,
       ...(row.thinkingLive ? { at: liveAt } : { ms: settledThinkingMs }),
     }) : null,
     hasTexts ? h(MarkdownImageSession.Provider, { value: sessionId }, h(Bubbles, {
@@ -1356,8 +1369,7 @@ const AssistantRow = memo(function AssistantRow({
     })) : null,
     imageNodes ? h('div', {
       className: 'bt-astack dsb-asst-img-stack',
-      'data-bt-row-key': !hasTexts ? (rowKey || undefined) : undefined,
-      'data-bt-row-session': !hasTexts && rowKey && sessionId ? sessionId : undefined,
+      ...(!hasActivity && !hasThinking ? firstAttr : null),
       title: !row.streaming && Number.isFinite(row.time) ? clockLabel(row.time) : undefined,
     }, imageNodes) : null)
 })
@@ -1894,18 +1906,35 @@ function countLines(text) {
   return n
 }
 
-function isDynamicallySelfMeasuringRow(row, classic) {
-  if (!row) return false
-  if (row.kind === 'tool' && !classic) {
-    return row.block?.kind !== 'tool-result'
+function hasPendingToolApproval(row, ctx) {
+  const approvals = ctx?.approvals
+  if (!Array.isArray(approvals) || approvals.length === 0) return false
+  const botId = ctx?.roster?.byId?.[ctx.sessionId]?.id
+  if (!botId) return false
+  for (const call of walkCallTree(row.block)) {
+    if (call?.kind === 'tool-result' || call?.phase === 'result' || !call?.callId) continue
+    if (matchCallApprovals(approvals, { sessionId: ctx.sessionId, botId, callId: call.callId, turn: row.turn }).length > 0) {
+      return true
+    }
   }
   return false
 }
 
-function estimateCommittedRowHeight(row, { classic, showThinking, roster, sessionId, rooms, visibleTurnTails = null }) {
+function isDynamicallySelfMeasuringRow(row, ctx) {
+  if (!row || ctx?.classic) return false
+  if (row.kind === 'tool') {
+    if (row.block?.kind === 'tool-result') return false
+    return Array.isArray(ctx?.approvals) ? hasPendingToolApproval(row, ctx) : true
+  }
+  return false
+}
+
+function estimateCommittedRowHeight(row, { classic, showThinking, roster, sessionId, rooms, visibleTurnTails = null, approvals }) {
   if (!row) return 0
   if ((row.kind === 'compaction' || row.kind === 'context') && !classic) return 0
-  if (row.kind === 'tool' && !classic && !hasBotToolInTree(row.block, true, { roster, sessionId, rooms })) return 0
+  if (row.kind === 'tool' && !classic && !hasBotToolInTree(row.block, true, { roster, sessionId, rooms })) {
+    return hasPendingToolApproval(row, { roster, sessionId, approvals }) ? 120 + VIRTUAL_ROW_GAP_PX : 0
+  }
   let base = 0
   switch (row.kind) {
     case 'user': {
@@ -1968,11 +1997,11 @@ function estimateCommittedRowHeight(row, { classic, showThinking, roster, sessio
 export function resolveVirtualRowHeight(row, real, ctx) {
   const est = estimateCommittedRowHeight(row, ctx)
   if (est === 0) {
-    return isDynamicallySelfMeasuringRow(row, Boolean(ctx?.classic)) && real !== undefined ? real : 0
+    return isDynamicallySelfMeasuringRow(row, ctx) && real !== undefined ? real : 0
   }
-  // An expected-visible `turn-tail` (card present in `visibleTurnTails`) must never collapse
-  // to a stale `0px` cache entry or a transient pre-effect / Suspense `0px` measurement.
-  if (row?.kind === 'turn-tail') {
+  // An expected-visible `turn-tail` or non-Bot tool with a pending inline approval must never
+  // collapse to a stale `0px` cache entry or a transient pre-effect / Suspense `0px` measurement.
+  if (row?.kind === 'turn-tail' || (row?.kind === 'tool' && !ctx?.classic && hasPendingToolApproval(row, ctx))) {
     return real !== undefined && real > 0 ? real : est
   }
   return real !== undefined ? real : est
@@ -2149,10 +2178,19 @@ function resolveAnchorTarget(anchor, scroller) {
       : (findMatchingAnchorNode(root, 'data-bt-vrow', baseKey, 'data-bt-row-session', anchor.rowSession)
         ?? findMatchingAnchorNode(root, 'data-bt-row-key', anchor.rowKey, 'data-bt-row-session', anchor.rowSession))
   }
+  let usedMsgFallback = false
   if (!el && anchor.msgKey) {
     el = findMatchingAnchorNode(root, 'data-bt-message-id', anchor.msgKey, 'data-bt-message-session', anchor.msgSession)
+    usedMsgFallback = Boolean(el)
   }
   if (!el) return null
+  if (usedMsgFallback && Number.isFinite(anchor.msgViewportTop)) {
+    return {
+      el,
+      docTop: Number.isFinite(anchor.msgDocTop) ? anchor.msgDocTop : rowDocTop,
+      viewportTop: anchor.msgViewportTop,
+    }
+  }
   return { el, docTop: rowDocTop, viewportTop: rowViewportTop }
 }
 
@@ -2190,6 +2228,16 @@ export function captureViewportAnchor(scroller, flow) {
       const inner = rect.top < scrollerTop - 1 ? pickInnerAnchor(child, scrollerTop, scrollerBottom) : null
       const el = inner ? inner.el : child
       const viewportTop = inner ? (inner.rect.top - scrollerTop) : rowViewportTop
+      const msgEl = child.hasAttribute?.('data-bt-message-id') ? child : child.querySelector?.('[data-bt-message-id]')
+      let msgViewportTop
+      let msgDocTop
+      if (msgEl && msgEl !== child && typeof msgEl.getBoundingClientRect === 'function') {
+        const msgRect = msgEl.getBoundingClientRect()
+        if (msgRect.height > 0) {
+          msgViewportTop = msgRect.top - scrollerTop
+          msgDocTop = scrollTop + msgViewportTop
+        }
+      }
       return {
         el,
         docTop: scrollTop + viewportTop,
@@ -2197,6 +2245,7 @@ export function captureViewportAnchor(scroller, flow) {
         scrollTop,
         scrollHeight: scroller.scrollHeight || 0,
         ...anchorIdentityOf(child),
+        ...(Number.isFinite(msgViewportTop) ? { msgViewportTop, msgDocTop } : {}),
         ...(inner ? { rowEl: child, rowDocTop: scrollTop + rowViewportTop, rowViewportTop } : {}),
       }
     }
@@ -2306,6 +2355,30 @@ export function SessionTranscript({
   }, [log, roster, sessionId, classic])
   const showThinking = thinkingShown(roster?.prefs)
   const resolvedUseUi = fnOr(useUi, NO_OBJECT_HOOK)
+  const resolvedUseWork = fnOr(useWork, NO_WORK_HOOK)
+  const hasWorkHook = typeof useWork === 'function'
+  const sessionApprovalsJson = resolvedUseWork((work) => {
+    if (classic || !hasWorkHook) return ''
+    const list = work?.approvals
+    const botId = roster?.byId?.[sessionId]?.id
+    if (!Array.isArray(list) || list.length === 0 || !sessionId || !botId) return ''
+    const matched = []
+    for (const entry of list) {
+      if (!entry || entry.answerable === false || entry.roomId || entry.taskId) continue
+      if (entry.sessionId !== sessionId || entry.botId !== botId || !entry.callId) continue
+      matched.push({
+        callId: entry.callId,
+        sessionId: entry.sessionId,
+        botId: entry.botId,
+        ...(typeof entry.callTurn === 'number' ? { callTurn: entry.callTurn } : {}),
+      })
+    }
+    return matched.length > 0 ? JSON.stringify(matched) : ''
+  })
+  const sessionApprovals = useMemo(
+    () => (hasWorkHook ? (sessionApprovalsJson ? JSON.parse(sessionApprovalsJson) : EMPTY_WORK.approvals) : undefined),
+    [hasWorkHook, sessionApprovalsJson],
+  )
   const visit = resolvedUseUi(state => state?.visits?.[sessionId])
   const firstUnreadIn = (rows) => {
     for (const row of rows) {
@@ -2344,7 +2417,7 @@ export function SessionTranscript({
   // anchors scroll position to the first visible DOM element before/after window slides, and
   // keeps only rows near the viewport (plus generous overscan) mounted in the DOM.
   const emptyShift = (sid = null) => ({ sessionId: sid, deltaPx: 0, applied: false })
-  const emptyPrevTop = () => ({ sessionId: null, start: 0, topPx: 0, firstKey: null, markers: [] })
+  const emptyPrevTop = () => ({ sessionId: null, start: 0, topPx: 0, firstKey: null, earliestSeq: null, markers: [] })
   const rowModeKey = `${classic ? 1 : 0}:${showThinking ? 1 : 0}`
   const measuredHeightsRef = useRef({ sessionId: null, width: 0, modeKey: '', map: new Map(), needsHydrate: true })
   const pendingShrinkKeysRef = useRef(new Set())
@@ -2738,26 +2811,29 @@ export function SessionTranscript({
   )
   const visibleTurnTailsRef = useRef(visibleTurnTails)
   visibleTurnTailsRef.current = visibleTurnTails
+  const earliestSeq = Number.isFinite(log?.events?.[0]?.seq) ? log.events[0].seq : null
   const virtualLayout = useMemo(() => {
     if (!virtualActive) return null
     const rows = displayCommitted
     const n = rows.length
     const measured = measuredHeightsRef.current.map
-    const rowHeightCtx = { classic, showThinking, roster, sessionId, rooms: roster?.rooms, visibleTurnTails }
+    const rowHeightCtx = { classic, showThinking, roster, sessionId, rooms: roster?.rooms, visibleTurnTails, approvals: sessionApprovals }
     const offsets = new Float64Array(n + 1)
-    const staleTurnTailKeys = []
+    const staleHeightKeys = []
     let acc = 0
     for (let i = 0; i < n; i += 1) {
       offsets[i] = acc
       if (skipLeadingPartStartKey !== null && rows[i].key === skipLeadingPartStartKey) continue
       const real = measured.get(rows[i].key)
-      // Structurally hidden rows and dismissed off-screen `turn-tail` rows collapse to 0;
-      // newly visible `turn-tail` rows ignore stale `real === 0` via `resolveVirtualRowHeight`,
-      // and stale cache entries are pruned in `useLayoutEffect` so this `useMemo` stays pure.
+      // Structurally hidden rows, dismissed off-screen `turn-tail` rows, and off-screen
+      // non-Bot tool rows whose inline approval resolved collapse to 0; newly visible
+      // `turn-tail` rows ignore stale `real === 0` via `resolveVirtualRowHeight`, and
+      // stale cache entries are pruned in `useLayoutEffect` so this `useMemo` stays pure.
       const resolvedH = resolveVirtualRowHeight(rows[i], real, rowHeightCtx)
-      if (rows[i].kind === 'turn-tail' && real !== undefined) {
-        if ((resolvedH === 0 && real > 0) || (resolvedH > 0 && real === 0)) {
-          staleTurnTailKeys.push(rows[i].key)
+      if (real !== undefined) {
+        if ((rows[i].kind === 'turn-tail' || (rows[i].kind === 'tool' && !classic))
+          && ((resolvedH === 0 && real > 0) || (resolvedH > 0 && real === 0))) {
+          staleHeightKeys.push(rows[i].key)
         }
       }
       acc += resolvedH
@@ -2768,6 +2844,10 @@ export function SessionTranscript({
     const prevFirstKey = !enteringVirtual && prevTopRef.current.sessionId === sessionId
       ? prevTopRef.current.firstKey
       : null
+    const prevEarliestSeq = !enteringVirtual && prevTopRef.current.sessionId === sessionId
+      ? prevTopRef.current.earliestSeq
+      : null
+    const headPrepended = earliestSeq !== null && prevEarliestSeq !== null && earliestSeq < prevEarliestSeq
     let livePrependDelta = 0
     if (!following && prevFirstKey !== null && prevFirstKey !== firstKey) {
       let matched = false
@@ -2779,9 +2859,10 @@ export function SessionTranscript({
         }
       }
       // If the old first row was absorbed into a merged leading `event-group`, `computerGroup`,
-      // or repeated `turn-error` during `loadEarlier`, locate the earliest surviving marker row
+      // or repeated `turn-error` during a confirmed `loadEarlier` head prepend (`earliestSeq`
+      // strictly decreased in the same session), locate the earliest surviving marker row
       // from the previous commit and shift by its offset delta so the reading anchor stays mounted.
-      if (!matched && Array.isArray(prevTopRef.current.markers) && prevTopRef.current.markers.length > 0) {
+      if (!matched && headPrepended && Array.isArray(prevTopRef.current.markers) && prevTopRef.current.markers.length > 0) {
         const rowOffsetByKey = new Map()
         for (let i = 0; i < n; i += 1) rowOffsetByKey.set(rows[i].key, offsets[i])
         for (const marker of prevTopRef.current.markers) {
@@ -2911,12 +2992,13 @@ export function SessionTranscript({
       bottomPx: Math.max(0, acc - offsets[end]),
       totalPx: acc,
       firstKey,
+      earliestSeq,
       markers,
-      staleTurnTailKeys,
+      staleHeightKeys,
       livePrependDelta,
       offsets,
     }
-  }, [sessionId, virtualActive, displayCommitted, skipLeadingPartStartKey, classic, showThinking, roster, visibleTurnTails, activeMetrics.height, activeMetrics.scrollTop, activeMetrics.flowTop, activeMetrics.scrollTopSynced, following, heightTick, forceEarlierParts])
+  }, [sessionId, virtualActive, displayCommitted, earliestSeq, skipLeadingPartStartKey, classic, showThinking, roster, visibleTurnTails, sessionApprovals, activeMetrics.height, activeMetrics.scrollTop, activeMetrics.flowTop, activeMetrics.scrollTopSynced, following, heightTick, forceEarlierParts])
   // Resolve a persisted scroll anchor to a scrollTop inside the current virtual row
   // list. The anchor row may be in `displayCommitted` while far outside the mounted
   // window, so callers cannot rely on finding it in the DOM until we position there.
@@ -3149,14 +3231,16 @@ export function SessionTranscript({
         start: virtualLayout.start,
         topPx: virtualLayout.topPx,
         firstKey: virtualLayout.firstKey,
+        earliestSeq: virtualLayout.earliestSeq,
         markers: virtualLayout.markers,
       }
-      if (virtualLayout.staleTurnTailKeys.length > 0) {
+      if (virtualLayout.staleHeightKeys.length > 0) {
         const bucket = measuredHeightsRef.current
         let pruned = false
-        for (const key of virtualLayout.staleTurnTailKeys) {
+        for (const key of virtualLayout.staleHeightKeys) {
           if (bucket.map.delete(key)) pruned = true
         }
+        deleteCachedRowHeights(sessionId, virtualLayout.staleHeightKeys)
         if (pruned && bucket.width > 0) {
           writeCachedRowHeights(sessionId, bucket.width, bucket.map, rowModeKey)
         }
@@ -3165,13 +3249,14 @@ export function SessionTranscript({
       if (
         pendingPrependShiftRef.current.sessionId === sessionId
         && pendingPrependShiftRef.current.deltaPx !== 0
-        && (anchored || (scroller && Math.abs(scroller.scrollTop - scrollTopBefore) > 0.5))
       ) {
-        // When `setViewportMetrics` already incorporated the post-drift `curTop`, clear the
-        // pending shift immediately so the synchronous follow-up render never double-adds `deltaPx`.
-        pendingPrependShiftRef.current = syncedPrependMetrics
-          ? emptyShift(sessionId)
-          : { ...pendingPrependShiftRef.current, applied: true }
+        if (syncedPrependMetrics) {
+          // `setViewportMetrics` already synced the post-prepend `curTop`, so clear
+          // `pendingPrependShiftRef` immediately even if anchor drift was <= 0.5px (`anchored === false`).
+          pendingPrependShiftRef.current = emptyShift(sessionId)
+        } else if (anchored || (scroller && Math.abs(scroller.scrollTop - scrollTopBefore) > 0.5)) {
+          pendingPrependShiftRef.current = { ...pendingPrependShiftRef.current, applied: true }
+        }
       }
       if (!hidden) {
         if (!followingNow && scroller && flow) {
@@ -3287,7 +3372,6 @@ export function SessionTranscript({
   }), [roster])
   const fallbackUseRoster = useCallback(selector => selector(safeRoster), [safeRoster])
   const resolvedUseRoster = fnOr(useRoster, fallbackUseRoster)
-  const resolvedUseWork = fnOr(useWork, NO_WORK_HOOK)
   const resolvedUseHeldCards = fnOr(useHeldCards, NO_HELD_CARDS_HOOK)
   const resolvedUseBrowserHolds = fnOr(useBrowserHolds, NO_OBJECT_HOOK)
   const resolvedUseBrowserTabs = fnOr(useBrowserTabs, NO_OBJECT_HOOK)
