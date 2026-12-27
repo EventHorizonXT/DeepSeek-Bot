@@ -2267,13 +2267,13 @@ test('computer_handoff: the hold answers done, skip and takeover', async (t) => 
   const wanted = (id, callId) => id === 'w1' && callId === 'call-9'
   rt.callSeq = (id, callId) => (wanted(id, callId) ? 9 : undefined)
   rt.callTime = (id, callId) => (wanted(id, callId) ? 2000 : undefined)
-  const placeOf = ({ callId, callSeq, callTime }) => ({ callId, callSeq, callTime })
+  const placeOf = ({ callId, callSeq, callTime, sessionId }) => ({ callId, callSeq, callTime, sessionId })
   await handoff.execute({ reason: 'login', note: 'needs a sign-in' }, { agent: { id: 'w1' }, callId: 'call-9' })
   // the call shows the hold in the Bot's own chat
   const hold = Object.entries(rt.computerLive().holds ?? {})[0]
   assert.notEqual(hold, undefined)
   assert.equal(hold[1].fromBot, true)
-  assert.deepEqual(placeOf(hold[1]), { callId: 'call-9', callSeq: 9, callTime: 2000 })
+  assert.deepEqual(placeOf(hold[1]), { callId: 'call-9', callSeq: 9, callTime: 2000, sessionId: 'w1' })
   // taking over a Bot handoff preserves fromBot, id, and at until the user settles it
   await rt.computerEndpoint('hold-answer', { botId: 'w1', outcome: 'takeover' })
   const taken = rt.computerLive().holds?.w1

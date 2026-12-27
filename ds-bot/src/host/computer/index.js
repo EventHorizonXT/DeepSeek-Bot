@@ -3438,6 +3438,7 @@ export function install(rt) {
       at: Number.isFinite(hold?.at) ? hold.at : Date.now(),
       ...(fromBot ? { fromBot: true } : {}),
       ...(hold?.callId !== undefined ? { callId: hold.callId } : {}),
+      ...(hold?.sessionId !== undefined ? { sessionId: hold.sessionId } : {}),
       ...(typeof hold?.rootCallId === 'string' && hold.rootCallId !== '' ? { rootCallId: hold.rootCallId } : {}),
       ...(hold?.callSeq !== undefined ? { callSeq: hold.callSeq } : {}),
       ...(hold?.callTime !== undefined ? { callTime: hold.callTime } : {}),
@@ -3490,7 +3491,8 @@ export function install(rt) {
         by: 'bot', fromBot: true, surface: 'computer',
         reason: HANDOFF_REASONS.includes(args.reason) ? args.reason : 'other',
         note: String(args.note ?? '').slice(0, 500),
-        ...(callId !== undefined ? { callId } : {}),
+        // Numbers and ids of calls count per Session, and a Bot's chat has more than one over time.
+        ...(callId !== undefined ? { callId, sessionId } : {}),
         ...(rootCallId !== undefined ? { rootCallId } : {}),
         ...callMark(rt, sessionId, callId),
         at: Date.now(),

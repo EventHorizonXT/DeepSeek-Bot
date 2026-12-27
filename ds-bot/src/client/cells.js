@@ -2442,7 +2442,7 @@ export function ToolCell({ node, sessionId, openFile, useRoster, useUi, useWork,
   useLiveNote(actions, sessionId, `tool:${safeRoot?.callId ?? node?.key ?? ''}`, note)
   const waitingHere = (call) => {
     const marks = callMarks(call)
-    const single = record => (record && isWaitingCall(record, marks) ? record : undefined)
+    const single = record => (record && (record.callSessionId ?? sessionId) === sessionId && isWaitingCall(record, marks) ? record : undefined)
     switch (toolName(call)) {
       case 'ask_user': return single(roster?.questions?.[sessionId])
       case 'show_view': return single(roster?.views?.[sessionId])

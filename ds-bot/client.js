@@ -87025,7 +87025,7 @@ function ToolCell({ node, sessionId, openFile, useRoster, useUi, useWork, useHel
   useLiveNote(actions, sessionId, `tool:${safeRoot?.callId ?? node?.key ?? ""}`, note);
   const waitingHere = (call2) => {
     const marks2 = callMarks(call2);
-    const single = (record) => record && isWaitingCall(record, marks2) ? record : void 0;
+    const single = (record) => record && (record.callSessionId ?? sessionId) === sessionId && isWaitingCall(record, marks2) ? record : void 0;
     switch (toolName(call2)) {
       case "ask_user":
         return single(roster?.questions?.[sessionId]);
