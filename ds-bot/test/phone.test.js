@@ -2856,12 +2856,18 @@ test('P2-18: plugin-mode paired browsers filter Classic DSH Agent owners and row
     }
     installPhone(rt)
     let releaseUsage
+    const usageMetaCalls = []
     const usageStarted = new Promise(resolve => {
       rt.phoneServe(async (endpoint, _payload, _signal, meta) => {
         if (endpoint === 'usage') {
-          assert.equal(meta?.allowBrowserAgents, true, 'RPC started while browser agent access was allowed')
-          resolve()
-          await new Promise(r => { releaseUsage = r })
+          usageMetaCalls.push(meta?.allowBrowserAgents)
+          if (usageMetaCalls.length === 1) {
+            assert.equal(meta?.allowBrowserAgents, true, 'initial RPC started while browser agent access was allowed')
+            resolve()
+            await new Promise(r => { releaseUsage = r })
+            return { ok: true, value: usageFixture }
+          }
+          assert.equal(meta?.allowBrowserAgents, false, 'mid-flight revocation must re-query usage with allowBrowserAgents: false')
           return { ok: true, value: usageFixture }
         }
         return { ok: true, value: { revision: 1 } }
@@ -2882,11 +2888,106 @@ test('P2-18: plugin-mode paired browsers filter Classic DSH Agent owners and row
     releaseUsage()
     const res = await pendingUsage
     assert.equal(res.ok, true)
+    assert.deepEqual(usageMetaCalls, [true, false])
     assert.deepEqual(res.value.owners.map(o => o.key), ['m1', 'room:r1'])
     assert.deepEqual(res.value.rows, sanitized.rows)
     assert.equal(res.value.metaFocus, null)
     assert.equal(JSON.stringify(res.value).includes('Secret Classic Agent'), false)
 
     await browserLink.client.close()
+  }
+
+  // Narrowed window (>7d old agent usage, 0 agent rows inside [sinceMs, now]):
+  // 1) sanitizeUsageForBrowser(..., { forceRecomputeMeta: true }) strips >7d agent metadata even
+  //    when view.owners contains zero agent:* entries;
+  // 2) mid-flight revocation re-queries usage with allowBrowserAgents: false (preserving full
+  //    non-agent 52w history without agent metadata), and falls back to forceRecomputeMeta when
+  //    re-query fails.
+  {
+    const narrowUnfiltered = {
+      owners: [{ key: 'm1', kind: 'bot', id: 'm1', name: 'Chief' }],
+      models: [{ key: 'deepseek/chat', provider: 'deepseek', model: 'chat', name: 'DeepSeek Chat' }],
+      kinds: ['chat'],
+      rows: [['2026-12-25 10', 0, 0, 0, 200, 10, 0, 80, 2]],
+      firstHour: '2026-11-01 08',
+      modelTotals: { 'anthropic/agent-secret-old': 999, 'deepseek/chat': 290 },
+      dailyTotals: { '2026-11-01': 999, '2026-12-25': 290 },
+      activeDays: ['2026-11-01', '2026-12-25'],
+      metaFocus: null,
+      now: '2026-12-25 12',
+      scanning: false,
+    }
+    const narrowFiltered52w = {
+      ...narrowUnfiltered,
+      firstHour: '2026-12-01 09',
+      modelTotals: { 'deepseek/chat': 590 },
+      dailyTotals: { '2026-12-01': 300, '2026-12-25': 290 },
+      activeDays: ['2026-12-01', '2026-12-25'],
+    }
+    const forced = sanitizeUsageForBrowser(narrowUnfiltered, { forceRecomputeMeta: true })
+    assert.equal(forced.firstHour, '2026-12-25 10')
+    assert.deepEqual({ ...forced.modelTotals }, { 'deepseek/chat': 290 })
+    assert.deepEqual({ ...forced.dailyTotals }, { '2026-12-25': 290 })
+    assert.deepEqual(forced.activeDays, ['2026-12-25'])
+
+    for (const requerySucceeds of [true, false]) {
+      const home = mkdtempSync(join(tmpdir(), `dsb-browser-usage-narrow-${requerySucceeds ? 'ok' : 'fail'}-`))
+      const ctx = fakeContext()
+      const rt = {
+        home,
+        ctx,
+        config: { ownWindow: true },
+        state: { revision: 1 },
+        load: async () => {},
+        readOnly: () => undefined,
+      }
+      installPhone(rt)
+      let releaseFirst
+      let calls = 0
+      const firstStarted = new Promise(resolve => {
+        rt.phoneServe(async (endpoint, _payload, _signal, meta) => {
+          if (endpoint === 'usage') {
+            calls += 1
+            if (calls === 1) {
+              assert.equal(meta?.allowBrowserAgents, true)
+              resolve()
+              await new Promise(r => { releaseFirst = r })
+              return { ok: true, value: narrowUnfiltered }
+            }
+            assert.equal(meta?.allowBrowserAgents, false)
+            return requerySucceeds
+              ? { ok: true, value: narrowFiltered52w }
+              : { ok: false, error: { code: 'bot/busy', message: 'busy' } }
+          }
+          return { ok: true, value: { revision: 1 } }
+        })
+      })
+      t.after(async () => { await ctx.dispose(); rmSync(home, { recursive: true, force: true, maxRetries: 5 }) })
+      await rt.phoneEndpoint('phone-set', { server: server.url, on: true })
+      await until(async () => rt.phoneView(), view => view.status === 'online')
+
+      const pairBrowser = await rt.phoneEndpoint('phone-pair', {})
+      const browserLink = phone(parsePairingUri(pairBrowser.pairing.browserUri), { pairingCode: parsePairingUri(pairBrowser.pairing.browserUri).code, name: 'Web' })
+      await browserLink.client.connect()
+
+      const pending = browserLink.client.rpc('bot', { endpoint: 'usage', payload: { sinceMs: Date.UTC(2026, 11, 20), includeMeta: true } })
+      await firstStarted
+      rt.config.ownWindow = false
+      releaseFirst()
+      const res = await pending
+      assert.equal(res.ok, true)
+      assert.equal(calls, 2)
+      assert.equal(res.value.modelTotals['anthropic/agent-secret-old'], undefined, 'old >7d agent model must never leak')
+      assert.equal(res.value.dailyTotals['2026-11-01'], undefined, 'old >7d agent day must never leak')
+      assert.equal(res.value.activeDays.includes('2026-11-01'), false)
+      if (requerySucceeds) {
+        assert.deepEqual(res.value.activeDays, ['2026-12-01', '2026-12-25'], 'successful re-query preserves full 52w non-agent history')
+        assert.equal(res.value.firstHour, '2026-12-01 09')
+      } else {
+        assert.deepEqual(res.value.activeDays, ['2026-12-25'], 'failed re-query fails closed via forceRecomputeMeta')
+        assert.equal(res.value.firstHour, '2026-12-25 10')
+      }
+      await browserLink.client.close()
+    }
   }
 })

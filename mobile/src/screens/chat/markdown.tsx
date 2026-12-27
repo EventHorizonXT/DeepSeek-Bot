@@ -377,14 +377,29 @@ function MarkdownImage({ href, alt, linkHref, p, ink, sessionId, botId }: {
   const [epoch, setEpoch] = useState(mdImageEpoch)
   const [cacheGen, setCacheGen] = useState(getImageCacheGeneration)
   const lastKeyRef = useRef(cacheKey)
+  const loadedHoldRef = useRef<{ entry: CachedImage; release: () => void } | null>(null)
+  const fullHoldRef = useRef<{ entry: CachedImage; release: () => void } | null>(null)
   const insets = useSafeAreaInsets()
 
-  // Hold Web Blob URLs alive while this image is mounted, even if LRU evicts them.
-  useEffect(() => retainImageEntry(loaded), [loaded])
-  useEffect(() => retainImageEntry(fullLoaded), [fullLoaded])
+  // Synchronously retain/release Web Blob URLs so handoff refs never drop before React
+  // commits `useEffect` (preventing concurrent LRU eviction from revoking in-flight entries).
+  const holdEntry = (ref: { current: { entry: CachedImage; release: () => void } | null }, next: CachedImage | null) => {
+    if (ref.current?.entry === next) return
+    const prev = ref.current
+    ref.current = next !== null ? { entry: next, release: retainImageEntry(next) } : null
+    prev?.release()
+  }
+
+  useEffect(() => () => {
+    holdEntry(loadedHoldRef, null)
+    holdEntry(fullHoldRef, null)
+  }, [])
   useEffect(() => subscribeImageCacheGeneration(setCacheGen), [])
   // Drop stale lightbox full-res URI whenever the underlying file rev or cache generation updates.
-  useEffect(() => { setFullLoaded(null) }, [loaded?.rev, cacheKey, cacheGen])
+  useEffect(() => {
+    holdEntry(fullHoldRef, null)
+    setFullLoaded(null)
+  }, [loaded?.rev, cacheKey, cacheGen])
 
   useEffect(() => {
     const sync = (next: number) => setEpoch(next)
@@ -396,15 +411,20 @@ function MarkdownImage({ href, alt, linkHref, p, ink, sessionId, botId }: {
   useEffect(() => {
     setFailed(false)
     if (remote) {
+      holdEntry(loadedHoldRef, null)
+      holdEntry(fullHoldRef, null)
       setLoaded(remoteEntry)
       return
     }
     const cached = markdownImageCache.get(cacheKey)
     if (lastKeyRef.current !== cacheKey) {
       lastKeyRef.current = cacheKey
+      holdEntry(loadedHoldRef, cached ?? null)
+      holdEntry(fullHoldRef, null)
       setLoaded(cached ?? null)
       setFullLoaded(null)
     } else if (cached !== undefined) {
+      holdEntry(loadedHoldRef, cached)
       setLoaded(cached)
     }
     if (cached !== undefined && Date.now() - cached.at < MD_IMAGE_TTL_MS) return
@@ -413,18 +433,28 @@ function MarkdownImage({ href, alt, linkHref, p, ink, sessionId, botId }: {
     void fetchMarkdownImage(call, callBinary, { sessionId, path: href, botId, preview: true, knownRev: cached?.rev }, cacheKey)
       .then(entry => {
         if (!active) return
-        if (entry === null) { setFailed(true); return }
-        setLoaded(prev => (prev?.rev !== undefined && prev.rev === entry.rev && prev.uri === entry.uri && prev.svg === entry.svg ? prev : entry))
+        if (entry === null || (entry.uri === undefined && entry.svg === undefined)) {
+          holdEntry(loadedHoldRef, null)
+          setLoaded(null)
+          setFailed(true)
+          return
+        }
+        holdEntry(loadedHoldRef, entry)
+        setLoaded(prev => (prev === entry ? prev : entry))
       })
       .catch((err: unknown) => {
         if (!active || isImageCacheInvalidatedError(err)) return
         const code = (err as { code?: string })?.code
         if (code === 'bot/not-found' || code === 'bot/forbidden' || code === 'bot/invalid' || code === 'bot/refused') {
+          holdEntry(loadedHoldRef, null)
           setLoaded(null)
           setFailed(true)
           return
         }
-        if (markdownImageCache.get(cacheKey) === undefined) setFailed(true)
+        if (markdownImageCache.get(cacheKey) === undefined) {
+          holdEntry(loadedHoldRef, null)
+          setFailed(true)
+        }
       })
     return () => { active = false }
   }, [call, callBinary, cacheKey, href, remote, remoteEntry, sessionId, botId, epoch, cacheGen])
@@ -435,7 +465,9 @@ function MarkdownImage({ href, alt, linkHref, p, ink, sessionId, botId }: {
     let active = true
     void fetchMarkdownImage(call, callBinary, { sessionId, path: href, botId, preview: false }, `${cacheKey}:full`)
       .then(entry => {
-        if (active && entry?.uri !== undefined) setFullLoaded(entry)
+        if (!active || entry === null || entry.uri === undefined) return
+        holdEntry(fullHoldRef, entry)
+        setFullLoaded(entry)
       })
       .catch(() => {})
     return () => { active = false }

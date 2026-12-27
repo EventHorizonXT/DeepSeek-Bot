@@ -636,7 +636,7 @@ function remoteFolders(value) {
   return copy
 }
 
-export function sanitizeUsageForBrowser(view) {
+export function sanitizeUsageForBrowser(view, { forceRecomputeMeta = false } = {}) {
   if (!isPlainObject(view) || !Array.isArray(view.owners) || !Array.isArray(view.rows)) return view
   const ownerMap = new Map()
   const owners = []
@@ -658,7 +658,7 @@ export function sanitizeUsageForBrowser(view) {
     (view.metaFocus.startsWith('owner:') && (view.metaFocus.startsWith('owner:agent:') || !keptOwnerKeys.has(view.metaFocus.slice('owner:'.length))))
     || (view.metaFocus.startsWith('model:') && Array.isArray(view.models) && !initialModelKeys.has(view.metaFocus.slice('model:'.length)))
   )
-  if (!strippedAgents && !focusInvalid) return view
+  if (!strippedAgents && !focusInvalid && !forceRecomputeMeta) return view
   const rows = []
   const usedModels = new Set()
   const usedKinds = new Set()
@@ -717,7 +717,7 @@ export function sanitizeUsageForBrowser(view) {
   // the queried `rows` window (clearing metaFocus whenever it points at a stripped owner
   // or model). Normal browser callers pass `excludeAgents: true` into `usageView` whenever
   // `!allowBrowserAgents()` so full 52-week non-agent metadata is filtered at the source.
-  const recomputeMeta = strippedAgents || focusInvalid
+  const recomputeMeta = strippedAgents || focusInvalid || forceRecomputeMeta
   if (recomputeMeta && ('dailyTotals' in view || 'activeDays' in view || 'modelTotals' in view || 'firstHour' in view || 'metaFocus' in view)) {
     let nextMetaFocus = view.metaFocus ?? null
     if (typeof nextMetaFocus === 'string') {
@@ -1638,15 +1638,33 @@ export function install(rt, {
     const wanted = params?.state !== null && typeof params?.state === 'object' && !Array.isArray(params.state) ? params.state : undefined
     const before = rt.state.revision
     const browserAgentsAllowed = allowBrowserAgents()
-    const answer = await serve(endpoint, params?.payload ?? null, signal, {
+    let answer = await serve(endpoint, params?.payload ?? null, signal, {
       deviceId: device.deviceId,
       ...(binary !== undefined ? { binary } : {}),
       supportsBinary,
       ...(browser ? { browser: true, allowBrowserAgents: browserAgentsAllowed } : {}),
     })
-    // Re-evaluate browser agent access AFTER awaiting `serve(...)` so an in-flight
-    // `usage` RPC cannot bypass sanitization if access was revoked mid-flight.
+    // Re-evaluate browser agent access AFTER awaiting `serve(...)`: if access was revoked
+    // mid-flight during a `usage` RPC, re-query with `allowBrowserAgents: false` so `usageView`
+    // filters out agent sessions at the source (including 52-week `includeMeta` summaries even
+    // when the queried rows window has zero agent rows); if re-query fails, force fail-closed
+    // metadata recomputation in `sanitizeUsageForBrowser`.
     const browserAgentsStillAllowed = browser ? allowBrowserAgents() : false
+    let forceUsageMetaRecompute = false
+    if (browser && browserAgentsAllowed && !browserAgentsStillAllowed && endpoint === 'usage' && answer?.ok === true && isPlainObject(answer.value)) {
+      const requery = await serve(endpoint, params?.payload ?? null, signal, {
+        deviceId: device.deviceId,
+        ...(binary !== undefined ? { binary } : {}),
+        supportsBinary,
+        browser: true,
+        allowBrowserAgents: false,
+      })
+      if (requery?.ok === true && isPlainObject(requery.value)) {
+        answer = requery
+      } else {
+        forceUsageMetaRecompute = true
+      }
+    }
     const result = STATE_VIEW_ENDPOINTS.has(endpoint) && answer?.ok === true && isPlainObject(answer.value)
       ? { ...answer, value: remoteState(answer.value, remoteStateOpts(browser)) }
       : endpoint === 'folders' && answer?.ok === true
@@ -1654,7 +1672,7 @@ export function install(rt, {
         : browser && endpoint === 'hello' && answer?.ok === true && isPlainObject(answer.value)
           ? { ...answer, value: sanitizeHelloForBrowser(answer.value) }
           : browser && !browserAgentsStillAllowed && endpoint === 'usage' && answer?.ok === true && isPlainObject(answer.value)
-            ? { ...answer, value: sanitizeUsageForBrowser(answer.value) }
+            ? { ...answer, value: sanitizeUsageForBrowser(answer.value, { forceRecomputeMeta: forceUsageMetaRecompute }) }
             : browser && endpoint === 'notices' && answer?.ok === true && isPlainObject(answer.value) && Array.isArray(answer.value.notices)
               ? {
                   ...answer,

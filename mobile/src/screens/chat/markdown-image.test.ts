@@ -10,6 +10,7 @@ import {
   isImageCacheInvalidatedError,
   markdownImageCache,
   photoFromCachedImage,
+  retainImageEntry as realRetainImageEntry,
   subscribeImageCacheGeneration,
   type CachedImage,
 } from '../../team/image-cache.ts'
@@ -135,7 +136,7 @@ function mountMarkdownImage(options?: {
     getImageCacheGeneration,
     subscribeImageCacheGeneration,
     isImageCacheInvalidatedError,
-    retainImageEntry: () => () => {},
+    retainImageEntry: realRetainImageEntry,
     fetchMarkdownImage: options?.fetchMarkdownImage ?? (async () => { throw new Error('no computer call in this test') }),
     photoFromCachedImage,
     canSaveToGallery: () => true,
@@ -164,6 +165,12 @@ function mountMarkdownImage(options?: {
     },
     // The tap on the image in the text, which opens the viewer.
     open: (tree: unknown) => elementsOf(tree).find(node => node.props.accessibilityRole === 'imagebutton')!.props.onPress(),
+    unmount: () => {
+      for (const store of stores.values()) {
+        for (const effect of store.effects) effect?.cleanup?.()
+      }
+      stores.clear()
+    },
   }
 }
 
@@ -392,5 +399,96 @@ test('MarkdownImage recovers cleanly when clearAllImageCaches() races in-flight 
   const lightboxRecovered = chat.render(href, { sessionId: 's-race' })
   assert.ok(fullCalls >= 2, 'lightbox must re-fetch full-resolution image after cacheGen advances')
   assert.equal(button(lightboxRecovered, 'Save to gallery')!.props.disabled, false, 'recovered full-res image must re-enable Save to gallery')
+  chat.unmount()
   clearAllImageCaches()
+})
+
+test('MarkdownImage synchronously retains Web Blob URLs in .then() before handoff drains and releases on unmount', async () => {
+  clearAllImageCaches()
+  const prevDoc = (globalThis as Record<string, unknown>).document
+  const origCreate = URL.createObjectURL
+  const origRevoke = URL.revokeObjectURL
+  let seq = 0
+  const revoked: string[] = []
+  ;(globalThis as Record<string, unknown>).document = {}
+  URL.createObjectURL = () => `blob:md-sync-${++seq}`
+  URL.revokeObjectURL = (url: string) => { revoked.push(url) }
+
+  const origSet = markdownImageCache.set.bind(markdownImageCache)
+  let flooding = false
+  let evictedPreview = false
+  let evictedFull = false
+  ;(markdownImageCache as { set: typeof markdownImageCache.set }).set = (k, v) => {
+    origSet(k, v)
+    if (!flooding && (k === 's-web::charts/live.png' || k === 's-web::charts/live.png:full')) {
+      flooding = true
+      for (let i = 1; i <= 64; i += 1) {
+        origSet(`s-web::flood-${k}-${i}.png`, {
+          uri: `blob:md-flood-${k}-${i}`,
+          mime: 'image/png',
+          bytes: 16,
+          objectUrl: true,
+          isPreview: false,
+          at: Date.now(),
+        })
+      }
+      if (k.endsWith(':full')) evictedFull = v.evicted === true
+      else evictedPreview = v.evicted === true
+      flooding = false
+    }
+  }
+
+  try {
+    const chat = mountMarkdownImage({
+      platform: 'web',
+      fetchMarkdownImage: (_call, _callBinary, params, cacheKey) =>
+        realFetchMarkdownImage(
+          async (_ep, payload) => {
+            const req = payload as { preview?: boolean }
+            return {
+              mime: 'image/png',
+              preview: req.preview === true,
+              rev: req.preview === true ? 'rev-web:p' : 'rev-web',
+              bytes: Buffer.from(req.preview === true ? 'WEB_PREVIEW' : 'WEB_FULL').toString('base64'),
+            }
+          },
+          undefined,
+          { sessionId: 's-web', path: params.path, preview: params.preview },
+          cacheKey,
+        ),
+    })
+
+    const href = 'charts/live.png'
+    // 1. Mount & let fetchMarkdownImage resolve + LRU evict + handoff microtasks completely drain
+    //    BEFORE React re-renders or commits any subsequent effects!
+    chat.render(href, { sessionId: 's-web' })
+    await new Promise(resolve => setTimeout(resolve, 15))
+    assert.equal(evictedPreview, true, 'preview entry must be LRU-evicted immediately after cache.set')
+    assert.equal(revoked.includes('blob:md-sync-1'), false, 'synchronous .then() retain must keep evicted preview Blob URL alive after handoff drains')
+
+    const renderedPreview = chat.render(href, { sessionId: 's-web' })
+    assert.ok(imagesOf(renderedPreview).some(img => img.props.source.uri === 'blob:md-sync-1'), 'rendered preview must bind live Blob URL')
+
+    // 2. Open lightbox -> full-res fetch resolves + LRU evicts + handoff drains BEFORE re-render.
+    chat.open(renderedPreview)
+    chat.render(href, { sessionId: 's-web' })
+    await new Promise(resolve => setTimeout(resolve, 15))
+    assert.equal(evictedFull, true, 'full-res entry must be LRU-evicted immediately after cache.set')
+    assert.equal(revoked.includes('blob:md-sync-2'), false, 'synchronous .then() retain must keep evicted full-res Blob URL alive after handoff drains')
+
+    const renderedFull = chat.render(href, { sessionId: 's-web' })
+    assert.ok(imagesOf(renderedFull).some(img => img.props.source.uri === 'blob:md-sync-2'), 'lightbox must bind live full-res Blob URL')
+
+    // 3. Unmounting releases BOTH synchronous holds and revokes the already-evicted Blob URLs cleanly (refCount -> 0).
+    chat.unmount()
+    assert.equal(revoked.includes('blob:md-sync-1'), true, 'unmount must release preview hold and revoke evicted Blob URL')
+    assert.equal(revoked.includes('blob:md-sync-2'), true, 'unmount must release full-res hold and revoke evicted Blob URL')
+  } finally {
+    ;(markdownImageCache as { set: typeof markdownImageCache.set }).set = origSet
+    URL.createObjectURL = origCreate
+    URL.revokeObjectURL = origRevoke
+    if (prevDoc === undefined) delete (globalThis as Record<string, unknown>).document
+    else (globalThis as Record<string, unknown>).document = prevDoc
+    clearAllImageCaches()
+  }
 })
