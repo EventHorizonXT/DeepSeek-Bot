@@ -43,7 +43,7 @@ export function browserRoutes(rt, ch) {
         // Taking over a handoff keeps its reason, note, and call, so its card stays up.
         const asked = rt.browserChannel.holdOf(botId)
         rt.browserChannel.setHold(botId, asked?.callId !== undefined
-          ? { by: 'user', reason: asked.reason, note: asked.note, callId: asked.callId, ...(typeof asked.rootCallId === 'string' && asked.rootCallId !== '' ? { rootCallId: asked.rootCallId } : {}), ...(Number.isFinite(asked.at) ? { at: asked.at } : {}), ...(asked.sessionId !== undefined ? { sessionId: asked.sessionId } : {}) }
+          ? { ...asked, by: 'user' }
           : { by: 'user', reason: 'takeover', note: 'The user is controlling this browser.' })
         return true
       },

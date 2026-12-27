@@ -2264,11 +2264,16 @@ test('computer_handoff: the hold answers done, skip and takeover', async (t) => 
   ctx.sessions = { flush: async () => {} }
   rt.resolveAgent = async () => ({ followup: message => followups.push(message), session: { id: 'w1' } })
   rt.chatOf = () => 'w1'
+  const wanted = (id, callId) => id === 'w1' && callId === 'call-9'
+  rt.callSeq = (id, callId) => (wanted(id, callId) ? 9 : undefined)
+  rt.callTime = (id, callId) => (wanted(id, callId) ? 2000 : undefined)
+  const placeOf = ({ callId, callSeq, callTime }) => ({ callId, callSeq, callTime })
   await handoff.execute({ reason: 'login', note: 'needs a sign-in' }, { agent: { id: 'w1' }, callId: 'call-9' })
   // the call shows the hold in the Bot's own chat
   const hold = Object.entries(rt.computerLive().holds ?? {})[0]
   assert.notEqual(hold, undefined)
   assert.equal(hold[1].fromBot, true)
+  assert.deepEqual(placeOf(hold[1]), { callId: 'call-9', callSeq: 9, callTime: 2000 })
   // taking over a Bot handoff preserves fromBot, id, and at until the user settles it
   await rt.computerEndpoint('hold-answer', { botId: 'w1', outcome: 'takeover' })
   const taken = rt.computerLive().holds?.w1
@@ -2276,6 +2281,7 @@ test('computer_handoff: the hold answers done, skip and takeover', async (t) => 
   assert.equal(taken?.fromBot, true)
   assert.equal(taken?.id, hold[1].id)
   assert.equal(taken?.at, hold[1].at)
+  assert.deepEqual(placeOf(taken), placeOf(hold[1]))
   // done: the Bot gets the handback message and clears the hold
   await rt.computerEndpoint('hold-answer', { botId: 'w1', outcome: 'done' })
   assert.equal(rt.computerLive().holds?.w1, undefined)

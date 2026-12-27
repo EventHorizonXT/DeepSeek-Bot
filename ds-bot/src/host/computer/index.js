@@ -12,6 +12,7 @@ import { classify, isComputerTool, levelAllows, LEVELS, DRIVER_GLOBAL, DRIVER_LI
 import { createLeases } from './leases.js'
 import { prepareComputerHelper } from './mac-helper.js'
 import { createTargetIconResolver } from './target-icons.js'
+import { callMark } from '../call-mark.js'
 import { REPLY_KIND, SOURCE_KIND } from '../constants.js'
 import { createTrackedMap, createTrackedObject } from '../live-versions.js'
 import { output, toolNamesOf } from '../tools.js'
@@ -2455,6 +2456,7 @@ export function install(rt) {
       ...(roomId !== undefined ? { roomId } : {}),
       ...(app.icon !== undefined ? { icon: app.icon } : {}),
       ...(callId !== undefined ? { callId } : {}),
+      ...callMark(rt, sessionId, callId),
       resolve: (answer, { cancelled = false } = {}) => {
         if (!pendingAsks.delete(id)) return
         signal?.removeEventListener?.('abort', onAbort)
@@ -3437,6 +3439,8 @@ export function install(rt) {
       ...(fromBot ? { fromBot: true } : {}),
       ...(hold?.callId !== undefined ? { callId: hold.callId } : {}),
       ...(typeof hold?.rootCallId === 'string' && hold.rootCallId !== '' ? { rootCallId: hold.rootCallId } : {}),
+      ...(hold?.callSeq !== undefined ? { callSeq: hold.callSeq } : {}),
+      ...(hold?.callTime !== undefined ? { callTime: hold.callTime } : {}),
     })
     rt.inboxChanged?.()
     return true
@@ -3488,6 +3492,7 @@ export function install(rt) {
         note: String(args.note ?? '').slice(0, 500),
         ...(callId !== undefined ? { callId } : {}),
         ...(rootCallId !== undefined ? { rootCallId } : {}),
+        ...callMark(rt, sessionId, callId),
         at: Date.now(),
       })
       const ctl = controlOf(bot.id)
@@ -4053,6 +4058,8 @@ export function install(rt) {
       ...(ask.roomId !== undefined ? { roomId: ask.roomId } : {}),
       ...(ask.icon !== undefined ? { icon: ask.icon } : {}),
       ...(ask.callId !== undefined ? { callId: ask.callId } : {}),
+      ...(ask.callSeq !== undefined ? { callSeq: ask.callSeq } : {}),
+      ...(ask.callTime !== undefined ? { callTime: ask.callTime } : {}),
     }])),
     holds: Object.fromEntries(holds),
   })
