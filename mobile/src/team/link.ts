@@ -147,6 +147,9 @@ export function useTeamLink(computer: SavedComputer, identity: PhoneIdentity, ho
   // Revision last advanced directly by a phone-originated write RPC response; lets the
   // trailing `revision` feed echo of that same save skip a redundant full-state rebuild.
   const localAppliedRevision = useRef<number>(-1)
+  // Highest revision already observed via the live `revision` feed on this connection,
+  // so an RPC reply arriving after its own feed event never arms `localAppliedRevision`.
+  const lastFeedRevision = useRef<number>(-1)
   // Set when the phone may show a guess the computer never took (a refused write, or
   // a write still on the wire when the link dropped): every read asks for the whole
   // state until a full answer to a read sent after that point lands. Each such point
@@ -179,6 +182,7 @@ export function useTeamLink(computer: SavedComputer, identity: PhoneIdentity, ho
     clientRef.current = undefined
     revision.current = -1
     localAppliedRevision.current = -1
+    lastFeedRevision.current = -1
     forceFull.current = false
     forceFullGen.current += 1
     hostBoot.current = undefined
@@ -256,6 +260,9 @@ export function useTeamLink(computer: SavedComputer, identity: PhoneIdentity, ho
       forceFullGen.current += 1
       baselineGen.current = forceFullGen.current
     }
+    if (next.revision > revision.current) {
+      localAppliedRevision.current = -1
+    }
     revision.current = next.revision
     if (freshFull) forceFull.current = false
     if (typeof next.liveKey === 'string') liveKey.current = next.liveKey
@@ -280,6 +287,7 @@ export function useTeamLink(computer: SavedComputer, identity: PhoneIdentity, ho
   // to an older read and let the whole state take the phone back down.
   const rebuild = () => {
     localAppliedRevision.current = -1
+    lastFeedRevision.current = -1
     requireFull()
     baselineGen.current = forceFullGen.current
   }
@@ -338,7 +346,11 @@ export function useTeamLink(computer: SavedComputer, identity: PhoneIdentity, ho
           if (answer.state !== undefined) {
             const prevRevision = revision.current
             if (apply(answer.state, asked)) {
-              if (typeof answer.state.revision === 'number' && answer.state.revision > prevRevision) {
+              if (
+                typeof answer.state.revision === 'number'
+                && answer.state.revision > prevRevision
+                && answer.state.revision > lastFeedRevision.current
+              ) {
                 localAppliedRevision.current = answer.state.revision
               }
             } else if (isOptimistic) {
@@ -434,6 +446,7 @@ export function useTeamLink(computer: SavedComputer, identity: PhoneIdentity, ho
     let bgTimer: ReturnType<typeof setTimeout> | undefined
     revision.current = -1
     localAppliedRevision.current = -1
+    lastFeedRevision.current = -1
     forceFull.current = false
     forceFullGen.current += 1
     hostBoot.current = undefined
@@ -623,6 +636,7 @@ export function useTeamLink(computer: SavedComputer, identity: PhoneIdentity, ho
           // strictly advance `revision`; a trailing echo of this phone's own write RPC
           // response is consumed once without triggering a redundant full-state rebuild.
           if (event === 'revision' && typeof data?.revision === 'number') {
+            if (data.revision > lastFeedRevision.current) lastFeedRevision.current = data.revision
             if (data.revision < revision.current) {
               rebuild()
             } else if (data.revision === revision.current) {

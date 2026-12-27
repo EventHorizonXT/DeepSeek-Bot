@@ -7833,13 +7833,33 @@ test('Cascade fails closed on unattributed post-user turnless replies (zero-text
     assert.equal(bfPhases.at(-1), 'speaking')
 
     // Direct isFinal echo (no preceding interim) arrives during 'speaking':
-    // must tear down playback, reject echo, recover to 'listening', and flush queued announcements.
+    // must NOT cut off active Bot speech, reject the echo, and flush queued announcements once speech ends.
     bfSession.notifyWorkEvent('Task update ready.')
     bfRec.onresult({ resultIndex: 0, results: [{ isFinal: true, 0: { transcript: 'The deployment finished cleanly' } }] })
     await tick()
     await tick()
     assert.equal(bfSends.length, 0, 'direct-final echo must not call actions.send')
-    assert.ok(bfSpoken.includes('Task update ready.'), 'recovering from direct-final echo must flush queued work announcements')
+    assert.equal(bfPhases.at(-1), 'speaking', 'direct-final echo without interim barge-in must not interrupt active Bot playback')
+    FakeAudio.all.at(-1)?.end()
+    await tick()
+    await tick()
+    assert.ok(bfSpoken.includes('Task update ready.'), 'finishing Bot speech after direct-final echo must flush queued work announcements')
+    FakeAudio.all.at(-1)?.end()
+    await tick()
+    assert.equal(bfPhases.at(-1), 'listening')
+
+    // Interim barge-in during 'speaking' followed by an echo final must recover to 'listening' and flush announcements.
+    emitBf('message', { sessionId: 'b-browser-fallback-recover', item: { kind: 'bot', seq: 302, text: 'The cache rebuild completed.' } })
+    await tick()
+    assert.equal(bfPhases.at(-1), 'speaking')
+    bfSession.notifyWorkEvent('Backup check ready.')
+    bfRec.onresult({ resultIndex: 0, results: [{ isFinal: false, 0: { transcript: 'The cache' } }] })
+    assert.equal(bfPhases.at(-1), 'hearing')
+    bfRec.onresult({ resultIndex: 0, results: [{ isFinal: true, 0: { transcript: 'The cache rebuild completed' } }] })
+    await tick()
+    await tick()
+    assert.equal(bfSends.length, 0, 'interim barge-in echo final must not call actions.send')
+    assert.ok(bfSpoken.includes('Backup check ready.'), 'recovering from barge-in echo must flush queued work announcements')
     FakeAudio.all.at(-1)?.end()
     await tick()
     assert.equal(bfPhases.at(-1), 'listening')

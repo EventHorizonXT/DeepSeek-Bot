@@ -220,10 +220,20 @@ export function install(rt) {
     const now = Date.now()
     const candidates = []
     const seenIds = new Set()
+    let hasAmbiguousPrior = false
     for (const [id, entry] of writing) {
       if (entry.sessionId !== sessionId) continue
       if (entry.matchedSeq !== undefined) continue
-      if (entry.afterUserMessage && !(entry.turn !== undefined && eventTurn !== undefined && entry.turn === eventTurn)) continue
+      if (entry.afterUserMessage) {
+        if (entry.turn !== undefined && eventTurn !== undefined && entry.turn === eventTurn) {
+          if (!compatible(entry)) continue
+          seenIds.add(id)
+          candidates.push({ attemptId: id, entry })
+        } else if (compatible(entry)) {
+          hasAmbiguousPrior = true
+        }
+        continue
+      }
       if (!compatible(entry)) continue
       seenIds.add(id)
       candidates.push({ attemptId: id, entry })
@@ -235,13 +245,16 @@ export function install(rt) {
         if (now - entry.endedAt > WRITING_TTL_MS) continue
         if (entry.committedSeq !== undefined) continue
         if (entry.matchedSeq !== undefined) continue
-        if (entry.afterUserMessage) continue
+        if (entry.afterUserMessage) {
+          if (compatible(entry)) hasAmbiguousPrior = true
+          continue
+        }
         if (!compatible(entry)) continue
         seenIds.add(entry.attemptId)
         candidates.push({ attemptId: entry.attemptId, entry })
       }
     }
-    if (candidates.length === 1) {
+    if (!hasAmbiguousPrior && candidates.length === 1) {
       if (seq !== undefined) candidates[0].entry.matchedSeq = seq
       return candidates[0].attemptId
     }

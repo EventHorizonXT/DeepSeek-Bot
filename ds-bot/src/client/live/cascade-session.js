@@ -612,6 +612,7 @@ export function createCascadeLiveSession({
             const fullSpoken = splitter.spokenSoFar()
             const leftover = earlySettledEnd > 0 ? fullSpoken.slice(earlySettledEnd).trim() : (streamedCoverText || plainSpeakableText(lastStreamRaw))
             recordEndedAttemptCover(activeAttemptId, leftover, activeAttemptMeta, { unspoken: false })
+            if (speechQueue?.isActive?.()) pendingEndedFinish = true
           } else {
             retireAttempt(activeAttemptId, plainSpeakableText(lastStreamRaw), activeAttemptMeta)
             stopPlayback()
@@ -755,6 +756,7 @@ export function createCascadeLiveSession({
             const fullSpoken = splitter.spokenSoFar()
             const leftover = earlySettledEnd > 0 ? fullSpoken.slice(earlySettledEnd).trim() : (streamedCoverText || plainSpeakableText(lastStreamRaw))
             recordEndedAttemptCover(activeAttemptId, leftover, activeAttemptMeta, { unspoken: false })
+            if (speechQueue?.isActive?.()) pendingEndedFinish = true
           } else {
             retireAttempt(activeAttemptId, plainSpeakableText(lastStreamRaw), activeAttemptMeta)
             stopPlayback()
@@ -899,10 +901,14 @@ export function createCascadeLiveSession({
       const cleanPreview = text && !SILENT_SENTINEL.test(text) ? plainSpeakableText(text) : ''
       const canonicalPreview = canonicalSpoken(cleanPreview)
       // Never match a retired or prior-ended attempt against the currently active or just-streamed reply.
+      const activeMetaConflicts = activeAttemptId !== null && (
+        (msgTurn !== null && activeAttemptMeta.turn !== null && msgTurn !== activeAttemptMeta.turn)
+        || (msgStep !== null && activeAttemptMeta.step !== null && msgStep !== activeAttemptMeta.step)
+      )
       const activeClean = activeReplyTurn ? plainSpeakableText(lastStreamRaw) : ''
-      const belongsToCurrent = Boolean(cleanPreview) && (
-        (activeClean && (cleanPreview.startsWith(activeClean) || activeClean.includes(cleanPreview)))
-        || (Boolean(canonicalPreview) && Boolean(streamedCoverText) && (streamedCoverText.includes(canonicalPreview) || canonicalPreview.startsWith(streamedCoverText)))
+      const belongsToCurrent = Boolean(cleanPreview) && !activeMetaConflicts && (
+        (Boolean(activeClean) && matchesRetiredCover(activeClean, cleanPreview))
+        || (Boolean(canonicalPreview) && Boolean(streamedCoverText) && matchesRetiredCover(streamedCoverText, cleanPreview))
       )
       let matchedEndedId = itemAttemptId !== null && endedAttemptCovers.has(itemAttemptId) ? itemAttemptId : null
       if (matchedEndedId === null && itemAttemptId === null && !belongsToCurrent && endedAttemptCovers.size > 0) {
