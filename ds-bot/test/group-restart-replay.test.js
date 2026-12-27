@@ -1026,6 +1026,7 @@ test('image-bearing recovery enforces FIFO prefix truncation, bidirectional isol
     )
     assert.ok(delivered[0].text.includes('plain first A'))
     assert.deepEqual(delivered[0].images ?? [], [], 'plainA round must not include imageB')
+    assert.equal(room.seen[worker.id], 1, 'Writer read cursor must not advance past deferred seq 2 during plainA')
 
     await delay(30)
     if (delivered.length < 2) {
@@ -1040,6 +1041,30 @@ test('image-bearing recovery enforces FIFO prefix truncation, bidirectional isol
     await waitFor(() => delivered.length >= 2, 3000, 'delivery of imageB')
     await waitFor(() => ![...rt.roomProgress.values()].some(r => r.roomId === room.id), 3000, 'imageB round finish')
     assert.deepEqual(delivered[1].images, [imgB])
+
+    // Subsequent turn for Writer after Chief's seq 2 round finishes must include imageB in history.
+    rt.ledger.append(book, {
+      seq: 3,
+      who: 'User',
+      text: '@Writer follow-up after imageB in Part B',
+      rpcId: 'rpc-followup-b',
+      messageId: 'msg-followup-b',
+      dispatch: 'pending',
+      time: now + 20,
+    })
+    await rt.ledger.written(book)
+    const openedFollowupB = await rt.recoverPendingRoomLedgerDispatches(room.id)
+    assert.equal(openedFollowupB, 1)
+    await waitFor(
+      () => delivered.length >= 3
+        && ![...rt.roomProgress.values()].some(r => r.roomId === room.id)
+        && rt.ledger.records(book).some(r => r.event === 'dispatched' && r.targetSeq === 3),
+      5000,
+      'Writer follow-up delivery after Part B imageB',
+    )
+    assert.equal(delivered[2].toId, worker.id)
+    assert.ok(delivered[2].text.includes('image second B'), 'Writer must see previously deferred imageB in later group history')
+    assert.deepEqual(delivered[2].images, [imgB], 'Writer follow-up must carry deferred imageB attachment from history')
     await ctx.dispose()
   }
 
@@ -1157,6 +1182,7 @@ test('image-bearing recovery enforces FIFO prefix truncation, bidirectional isol
     )
     assert.equal(delivered[2].toId, worker.id)
     assert.ok(delivered[2].text.includes('image second C'), 'Writer must see previously deferred imageB in later group history')
+    assert.deepEqual(delivered[2].images, [imgB], 'Writer follow-up must carry deferred imageB attachment')
     await ctx.dispose()
   }
 
@@ -1237,6 +1263,28 @@ test('image-bearing recovery enforces FIFO prefix truncation, bidirectional isol
       'isolated imageB delivery from lagging state.json',
     )
     assert.deepEqual(delivered[1].images, [imgB])
+    rt.ledger.append(book, {
+      seq: 3,
+      who: 'User',
+      text: '@Writer follow-up after crash imageB',
+      rpcId: 'rpc-lag-followup',
+      messageId: 'msg-lag-followup',
+      dispatch: 'pending',
+      time: now + 20,
+    })
+    await rt.ledger.written(book)
+    const openedFollowupD = await rt.recoverPendingRoomLedgerDispatches(room.id)
+    assert.equal(openedFollowupD, 1)
+    await waitFor(
+      () => delivered.length >= 3
+        && ![...rt.roomProgress.values()].some(r => r.roomId === room.id)
+        && rt.ledger.records(book).some(r => r.event === 'dispatched' && r.targetSeq === 3),
+      5000,
+      'Writer follow-up delivery after lagging crash imageB',
+    )
+    assert.equal(delivered[2].toId, worker.id)
+    assert.ok(delivered[2].text.includes('image crash B'), 'Writer must see deferred crash imageB in follow-up history')
+    assert.deepEqual(delivered[2].images, [imgB])
     await ctx.dispose()
   }
 
@@ -1482,7 +1530,7 @@ test('image-bearing recovery enforces FIFO prefix truncation, bidirectional isol
 
     rt.ensureRoomLog(room)
     assert.equal(room.seq, 2)
-    assert.equal(rt.roomVisibleSeq(room), 0, 'roomVisibleSeq must stay before withheld seq 1')
+    assert.deepEqual(rt.roomCursorSnapshot(room), { watermark: 0, gaps: [] }, 'roomCursorSnapshot must stay before withheld seq 1')
 
     const opened = await rt.recoverPendingRoomLedgerDispatches(room.id)
     assert.equal(opened, 1, 'only seq 1 should open while seq 2 is reconciled as consumed')
@@ -1565,7 +1613,7 @@ test('image-bearing recovery enforces FIFO prefix truncation, bidirectional isol
       },
     }])
     h2.rt.ensureRoomLog(room2)
-    assert.equal(h2.rt.roomVisibleSeq(room2), 0, 'second restart must reconstruct deferred tracking for seq <= room.seq')
+    assert.deepEqual(h2.rt.roomCursorSnapshot(room2), { watermark: 0, gaps: [] }, 'second restart must reconstruct deferred tracking for seq <= room.seq')
     const opened2 = await h2.rt.recoverPendingRoomLedgerDispatches(room2.id)
     assert.equal(opened2, 0)
     assert.equal(
@@ -1574,6 +1622,809 @@ test('image-bearing recovery enforces FIFO prefix truncation, bidirectional isol
       'second restart reconciliation must still backfill consumed seq 1 into room.log',
     )
     await h2.ctx.dispose()
+  }
+
+  // Part H: `ensureRoomLog` ahead pass (`room.seq = 0, log = []`) must withhold a later
+  // already-`dispatchedAll` pending record (seq 2 with isolated image) behind an earlier
+  // still-open pending record (seq 1), preventing image leak into seq 1's round and backfilling
+  // seq 2 in order once seq 1 settles.
+  {
+    const { ctx, rt, delivered } = makeHarness(t)
+    await rt.load()
+    attachDurableMemberDelivery(ctx, rt, delivered)
+
+    const admin = { id: 'b1', name: 'Chief', role: 'Admin', sessionId: 'b1-own' }
+    const worker = { id: 'b2', name: 'Writer', role: 'Writer', sessionId: 'b2-own' }
+    rt.state.bots = { [admin.id]: admin, [worker.id]: worker }
+    rt.state.mainBotId = admin.id
+
+    const room = {
+      id: 'r8h',
+      name: 'AheadSettledBehindOpenRoom',
+      sessionId: 'room-s8h',
+      admin: admin.id,
+      mode: 'admin',
+      members: [admin.id, worker.id],
+      sessions: { [admin.id]: 'm-b1-8h', [worker.id]: 'm-b2-8h' },
+      seen: {},
+      seq: 0,
+      log: [],
+    }
+    rt.state.rooms = { [room.id]: room }
+    rt.indexSessions?.()
+
+    const book = `group-${room.id}`
+    const imgB = { attachmentId: 'att-img-ahead-h', mimeType: 'image/png', name: 'ahead-h.png' }
+    const now = Date.now()
+    rt.ledger.append(book, {
+      seq: 1,
+      who: 'User',
+      text: '@Writer plain open ahead H',
+      rpcId: 'rpc-h-1',
+      messageId: 'msg-h-1',
+      dispatch: 'pending',
+      time: now,
+    })
+    rt.ledger.append(book, {
+      seq: 2,
+      who: 'User',
+      text: '@Chief settled image ahead H',
+      images: [imgB],
+      rpcId: 'rpc-h-2',
+      messageId: 'msg-h-2',
+      dispatch: 'pending',
+      time: now + 10,
+    })
+    rt.ledger.append(book, {
+      event: 'dispatched',
+      targetSeq: 2,
+      all: true,
+      time: now + 15,
+    })
+    await rt.ledger.written(book)
+
+    rt.ensureRoomLog(room)
+    assert.equal(room.seq, 2)
+    assert.equal(room.log.length, 0, 'ensureRoomLog ahead pass must withhold settled pending seq 2 behind open seq 1')
+    assert.deepEqual(rt.roomCursorSnapshot(room), { watermark: 0, gaps: [] })
+
+    const opened = await rt.recoverPendingRoomLedgerDispatches(room.id)
+    assert.equal(opened, 1, 'only open seq 1 should start')
+    await waitFor(
+      () => delivered.length >= 1
+        && ![...rt.roomProgress.values()].some(r => r.roomId === room.id)
+        && rt.ledger.records(book).some(r => r.event === 'dispatched' && r.targetSeq === 1)
+        && room.log.some(line => line.seq === 2),
+      5000,
+      'seq 1 delivery followed by ordered seq 2 backfill from ahead pass',
+    )
+    assert.ok(delivered[0].text.includes('plain open ahead H'))
+    assert.deepEqual(delivered[0].images ?? [], [], 'seq 1 round must not leak already-settled seq 2 image')
+    assert.deepEqual(room.log.slice(0, 2).map(line => line.seq), [1, 2], 'seq 2 must backfill in order right after seq 1 once seq 1 finishes')
+    assert.equal(room.log.some(line => line.seq === 2 && line.text.includes('settled image ahead H')), true)
+    assert.equal(room.seen[worker.id], 1)
+
+    const followupSeqH = room.seq + 1
+    rt.ledger.append(book, {
+      seq: followupSeqH,
+      who: 'User',
+      text: '@Writer follow-up after ahead backfill H',
+      rpcId: 'rpc-h-3',
+      messageId: 'msg-h-3',
+      dispatch: 'pending',
+      time: now + 30,
+    })
+    await rt.ledger.written(book)
+    const openedFollowup = await rt.recoverPendingRoomLedgerDispatches(room.id)
+    assert.equal(openedFollowup, 1)
+    await waitFor(
+      () => delivered.length >= 2
+        && ![...rt.roomProgress.values()].some(r => r.roomId === room.id)
+        && rt.ledger.records(book).some(r => r.event === 'dispatched' && r.targetSeq === followupSeqH),
+      5000,
+      'Writer follow-up after ahead backfill',
+    )
+    assert.ok(delivered[1].text.includes('settled image ahead H'))
+    assert.deepEqual(delivered[1].images, [imgB])
+    await ctx.dispose()
+  }
+
+  // Part I: When a deferred seq ages out below the `ROOM_LOG_MAX` floor before settling,
+  // `ensureRecordsInRoomLog` must return `changed = false` (no redundant `rt.save()`),
+  // leave `room.log` untouched, and still clear the aged-out seq from deferred tracking.
+  {
+    const { ctx, rt, delivered } = makeHarness(t)
+    await rt.load()
+    const memberEvents = attachDurableMemberDelivery(ctx, rt, delivered)
+
+    const admin = { id: 'b1', name: 'Chief', role: 'Admin', sessionId: 'b1-own' }
+    const worker = { id: 'b2', name: 'Writer', role: 'Writer', sessionId: 'b2-own' }
+    rt.state.bots = { [admin.id]: admin, [worker.id]: worker }
+    rt.state.mainBotId = admin.id
+
+    const room = {
+      id: 'r8i',
+      name: 'AgedOutFloorBackfillRoom',
+      sessionId: 'room-s8i',
+      admin: admin.id,
+      mode: 'admin',
+      members: [admin.id, worker.id],
+      sessions: { [admin.id]: 'm-b1-8i', [worker.id]: 'm-b2-8i' },
+      seen: {},
+      seq: 0,
+      log: [],
+    }
+    rt.state.rooms = { [room.id]: room }
+    rt.indexSessions?.()
+
+    const book = `group-${room.id}`
+    const now = Date.now()
+    rt.ledger.append(book, {
+      seq: 1,
+      who: 'User',
+      text: '@Writer aged out deferred seq 1',
+      rpcId: 'rpc-i-1',
+      messageId: 'msg-i-1',
+      dispatch: 'pending',
+      time: now,
+    })
+    await rt.ledger.written(book)
+    rt.ensureRoomLog(room)
+    assert.deepEqual(rt.roomCursorSnapshot(room), { watermark: 0, gaps: [] })
+
+    // Simulate 60 (ROOM_LOG_MAX) newer lines filling room.log so seq 1 is strictly below floor (seq 2).
+    for (let seq = 2; seq <= 61; seq += 1) {
+      room.log.push({ seq, who: 'Chief', botId: admin.id, text: `line ${seq}`, time: now + seq })
+    }
+    room.seq = 61
+    memberEvents.set('m-b2-8i', [{
+      seq: 1,
+      type: 'user/message',
+      time: now + 1,
+      data: {
+        content: [{ type: 'text', text: '@Writer aged out deferred seq 1' }],
+        source: {
+          kind: 'bot',
+          role: 'room',
+          roomId: room.id,
+          ledgerDispatchSeqs: [1],
+          roomMessageIdentities: ['rpc:rpc-i-1', 'inbox:msg-i-1'],
+        },
+      },
+    }])
+
+    let saveCalls = 0
+    const origSave = rt.save.bind(rt)
+    rt.save = async (...args) => {
+      saveCalls += 1
+      return origSave(...args)
+    }
+
+    const opened = await rt.recoverPendingRoomLedgerDispatches(room.id)
+    assert.equal(opened, 0)
+    assert.equal(room.log.length, 60)
+    assert.equal(room.log[0].seq, 2, 'aged-out seq 1 must not be inserted below ROOM_LOG_MAX floor')
+    assert.equal(room.log.some(line => line.seq === 1), false)
+    assert.equal(saveCalls, 0, 'ensureRecordsInRoomLog must return changed=false and skip redundant rt.save() when below ROOM_LOG_MAX floor')
+    assert.deepEqual(rt.roomCursorSnapshot(room), { watermark: 61, gaps: [] }, 'aged-out seq 1 must be cleared from deferred tracking')
+    await ctx.dispose()
+  }
+})
+
+test('deferred pending seq behind logged replies preserves room.seen/spokeThisRound in multi-turn rounds without replaying answered lines and delivers deferred seq once recovered', async (t) => {
+  const { ctx, rt, delivered } = makeHarness(t)
+  await rt.load()
+
+  const admin = { id: 'b1', name: 'Chief', role: 'Admin', sessionId: 'b1-own' }
+  const worker = { id: 'b2', name: 'Writer', role: 'Writer', sessionId: 'b2-own' }
+  const reviewer = { id: 'b3', name: 'Reviewer', role: 'Reviewer', sessionId: 'b3-own' }
+  rt.state.bots = { [admin.id]: admin, [worker.id]: worker, [reviewer.id]: reviewer }
+  rt.state.mainBotId = admin.id
+
+  const room = {
+    id: 'r-multiturn-gap',
+    name: 'MultiTurnDeferredGapRoom',
+    sessionId: 'room-s-mt',
+    admin: admin.id,
+    mode: 'admin',
+    members: [admin.id, worker.id, reviewer.id],
+    sessions: { [admin.id]: 'm-b1-mt', [worker.id]: 'm-b2-mt', [reviewer.id]: 'm-b3-mt' },
+    seen: {},
+    seq: 0,
+    log: [],
+  }
+  rt.state.rooms = { [room.id]: room }
+  rt.indexSessions?.()
+
+  const book = `group-${room.id}`
+  const imgB = { attachmentId: 'att-img-mt-2', mimeType: 'image/png', name: 'mt-secret.png' }
+  const now = Date.now()
+  rt.ledger.append(book, {
+    seq: 1,
+    who: 'User',
+    text: '@Chief start multi-turn round',
+    rpcId: 'rpc-mt-1',
+    messageId: 'msg-mt-1',
+    dispatch: 'pending',
+    time: now,
+  })
+  rt.ledger.append(book, {
+    seq: 2,
+    who: 'User',
+    text: '@Reviewer deferred isolated chart seq 2',
+    images: [imgB],
+    rpcId: 'rpc-mt-2',
+    messageId: 'msg-mt-2',
+    dispatch: 'pending',
+    time: now + 10,
+  })
+  await rt.ledger.written(book)
+
+  const delegateTool = rt.teamTools.find(tool => tool.name === 'delegate_work')
+  assert.ok(delegateTool, 'delegate_work tool must exist')
+
+  let chiefTurnCount = 0
+  let writerTurnCount = 0
+  const memberEvents = attachDurableMemberDelivery(ctx, rt, delivered, {
+    onDeliver: async (args) => {
+      if (args.toId === admin.id) {
+        chiefTurnCount += 1
+        const { agent: chiefAgent } = await ctx.sessionController.resolveAgent(args.sessionId)
+        if (chiefTurnCount === 1) {
+          await delegateTool.execute({ to: 'Writer', goal: 'FIRST-HANDOFF-SEQ-3' }, { agent: chiefAgent })
+        } else if (chiefTurnCount === 2) {
+          const match = /follow_up_to "([^"]+)"/.exec(args.text)
+          assert.ok(match, 'Chief synthesis prompt must include follow_up_to ref')
+          await delegateTool.execute({ to: 'Writer', goal: 'SECOND-HANDOFF-SEQ-5', follow_up_to: match[1] }, { agent: chiefAgent })
+        }
+      } else if (args.toId === worker.id) {
+        writerTurnCount += 1
+      }
+    },
+  })
+  // Override waiter resolution so Writer posts concrete replies (`seq = 4` then `seq = 6`)
+  // and Chief's delegation turns complete cleanly without closing prematurely.
+  const origDeliver = rt.deliver
+  rt.deliver = async (args) => {
+    const res = await origDeliver(args)
+    const waiter = rt.roomWaiters.get(args.exchangeId)
+    if (waiter !== undefined) {
+      const reply = args.toId === worker.id
+        ? (writerTurnCount === 1 ? 'WRITER-REPLY-1' : 'WRITER-REPLY-2')
+        : (args.toId === admin.id ? (chiefTurnCount === 1 ? 'CHIEF-DELEGATED-1' : chiefTurnCount === 2 ? 'CHIEF-DELEGATED-2' : 'CHIEF-FINAL') : 'REVIEWER-ACK')
+      waiter.resolve(reply)
+    }
+    return res
+  }
+
+  const opened = await rt.recoverPendingRoomLedgerDispatches(room.id)
+  assert.equal(opened, 1, 'seq 1 must start alone while isolated seq 2 remains deferred')
+
+  await waitFor(
+    () => writerTurnCount >= 2
+      && ![...rt.roomProgress.values()].some(r => r.roomId === room.id)
+      && rt.ledger.records(book).some(r => r.event === 'dispatched' && r.targetSeq === 1),
+    6000,
+    'multi-turn Round 1 completion while seq 2 is deferred',
+  )
+
+  const writerDeliveries = delivered.filter(d => d.toId === worker.id)
+  assert.equal(writerDeliveries.length, 2, 'Writer must have taken 2 turns in Round 1')
+  assert.ok(writerDeliveries[0].text.includes('FIRST-HANDOFF-SEQ-3'), 'Writer Turn 1 must see first handoff')
+  assert.equal(writerDeliveries[0].text.includes('deferred isolated chart seq 2'), false, 'Writer Turn 1 must not see deferred seq 2')
+  assert.deepEqual(writerDeliveries[0].images ?? [], [], 'Writer Turn 1 must not leak deferred imgB')
+  assert.ok(writerDeliveries[0].text.includes('This round so far, starting with the new message'), 'Writer Turn 1 must have spokeThisRound=false')
+
+  assert.ok(writerDeliveries[1].text.includes('SECOND-HANDOFF-SEQ-5'), 'Writer Turn 2 must see second handoff')
+  assert.equal(writerDeliveries[1].text.includes('FIRST-HANDOFF-SEQ-3'), false, 'Writer Turn 2 must NOT replay already-answered seq 3 while seq 2 is deferred')
+  assert.ok(writerDeliveries[1].text.includes('This round so far, since your last message'), 'Writer Turn 2 must have spokeThisRound=true even while seq 2 is deferred')
+  assert.equal(writerDeliveries[1].text.includes('deferred isolated chart seq 2'), false, 'Writer Turn 2 must still not see deferred seq 2')
+  assert.deepEqual(writerDeliveries[1].images ?? [], [])
+
+  // After Round 1 finishes (before seq 2 recovers), Writer's watermark is at/above the logged
+  // replies while seq 2 is preserved as an explicit unseen gap.
+  if (!room.log.some(line => line.seq === 2)) {
+    assert.ok((room.seen[worker.id] ?? 0) >= 3, 'Writer watermark must advance to logged post-gap seq')
+    assert.deepEqual(room.seenGaps?.[worker.id], [2], 'deferred seq 2 must be recorded in room.seenGaps[Writer]')
+  }
+
+  // Now let Round 2 recover seq 2 for Reviewer.
+  if (!rt.ledger.records(book).some(r => r.event === 'dispatched' && r.targetSeq === 2)) {
+    await rt.recoverPendingRoomLedgerDispatches(room.id)
+  }
+  await waitFor(
+    () => ![...rt.roomProgress.values()].some(r => r.roomId === room.id)
+      && rt.ledger.records(book).some(r => r.event === 'dispatched' && r.targetSeq === 2)
+      && room.log.some(line => line.seq === 2),
+    5000,
+    'Round 2 recovery of deferred seq 2',
+  )
+  const reviewerDeliveries = delivered.filter(d => d.toId === reviewer.id)
+  assert.equal(reviewerDeliveries.length, 1)
+  assert.deepEqual(reviewerDeliveries[0].images, [imgB])
+  assert.equal(reviewerDeliveries[0].text.includes('This round so far, starting with the new message'), true)
+
+  // Round 3: Writer takes a new turn and MUST now see previously deferred seq 2 + imgB, and
+  // clear seq 2 from room.seenGaps so Round 4 does NOT replay it.
+  const followupSeq = room.seq + 1
+  rt.ledger.append(book, {
+    seq: followupSeq,
+    who: 'User',
+    text: '@Writer post-recovery check',
+    rpcId: 'rpc-mt-post',
+    messageId: 'msg-mt-post',
+    dispatch: 'pending',
+    time: now + 100,
+  })
+  await rt.ledger.written(book)
+  const openedPost = await rt.recoverPendingRoomLedgerDispatches(room.id)
+  assert.equal(openedPost, 1)
+  await waitFor(
+    () => delivered.filter(d => d.toId === worker.id).length >= 3
+      && ![...rt.roomProgress.values()].some(r => r.roomId === room.id)
+      && rt.ledger.records(book).some(r => r.event === 'dispatched' && r.targetSeq === followupSeq),
+    5000,
+    'Writer post-recovery turn seeing deferred seq 2',
+  )
+  const writerTurn3 = delivered.filter(d => d.toId === worker.id)[2]
+  assert.ok(writerTurn3.text.includes('deferred isolated chart seq 2'), 'Writer must see recovered seq 2 via seenGaps')
+  assert.deepEqual(writerTurn3.images, [imgB])
+  assert.equal(room.seenGaps?.[worker.id], undefined, 'seenGaps[Writer] must be cleared after seeing seq 2')
+
+  // Round 4: next turn for Writer must NOT re-deliver seq 2.
+  const followupSeq2 = room.seq + 1
+  rt.ledger.append(book, {
+    seq: followupSeq2,
+    who: 'User',
+    text: '@Writer second post-recovery check',
+    rpcId: 'rpc-mt-post-2',
+    messageId: 'msg-mt-post-2',
+    dispatch: 'pending',
+    time: now + 200,
+  })
+  await rt.ledger.written(book)
+  const openedPost2 = await rt.recoverPendingRoomLedgerDispatches(room.id)
+  assert.equal(openedPost2, 1)
+  await waitFor(
+    () => delivered.filter(d => d.toId === worker.id).length >= 4
+      && ![...rt.roomProgress.values()].some(r => r.roomId === room.id)
+      && rt.ledger.records(book).some(r => r.event === 'dispatched' && r.targetSeq === followupSeq2),
+    5000,
+    'Writer second post-recovery turn without replaying seq 2',
+  )
+  const writerTurn4 = delivered.filter(d => d.toId === worker.id)[3]
+  assert.equal(writerTurn4.text.includes('deferred isolated chart seq 2'), false, 'seq 2 must not replay once consumed from seenGaps')
+  assert.deepEqual(writerTurn4.images ?? [], [])
+  assert.ok(memberEvents.size > 0)
+  await ctx.dispose()
+
+  // Subcase B: A round starting with `round.startSeq >= 3` while earlier `seq = 2` remains
+  // deferred must STILL set `spokeThisRound = true` on Turn 2 (and never replay Turn 1's opener).
+  {
+    const h = makeHarness(t)
+    await h.rt.load()
+    const a = { id: 'b1', name: 'Chief', role: 'Admin', sessionId: 'b1-own' }
+    const w = { id: 'b2', name: 'Writer', role: 'Writer', sessionId: 'b2-own' }
+    const rev = { id: 'b3', name: 'Reviewer', role: 'Reviewer', sessionId: 'b3-own' }
+    h.rt.state.bots = { [a.id]: a, [w.id]: w, [rev.id]: rev }
+    h.rt.state.mainBotId = a.id
+    const r = {
+      id: 'r-mt-start3',
+      name: 'StartSeq3DeferredRoom',
+      sessionId: 'room-s-mt3',
+      admin: a.id,
+      mode: 'admin',
+      members: [a.id, w.id, rev.id],
+      sessions: { [a.id]: 'm-b1-mt3', [w.id]: 'm-b2-mt3', [rev.id]: 'm-b3-mt3' },
+      seen: {},
+      seq: 0,
+      log: [],
+    }
+    h.rt.state.rooms = { [r.id]: r }
+    h.rt.indexSessions?.()
+    await h.rt.save()
+
+    const b = `group-${r.id}`
+    const t0 = Date.now()
+    h.rt.ledger.append(b, { seq: 1, who: 'User', text: '@Chief earlier 1', rpcId: 'rpc-mt3-1', dispatch: 'pending', time: t0 })
+    h.rt.ledger.append(b, { event: 'dispatched', targetSeq: 1, all: true, time: t0 + 1 })
+    h.rt.ledger.append(b, { seq: 2, who: 'User', text: '@Reviewer DEFERRED-SEQ-2-BEHIND-START3', rpcId: 'rpc-mt3-2', dispatch: 'pending', time: t0 + 2 })
+    await h.rt.ledger.written(b)
+    h.rt.ensureRoomLog(r)
+    assert.deepEqual(h.rt.roomCursorSnapshot(r), { watermark: 1, gaps: [] })
+
+    const delTool = h.rt.teamTools.find(tool => tool.name === 'delegate_work')
+    let cTurns = 0
+    let wTurns = 0
+    attachDurableMemberDelivery(h.ctx, h.rt, h.delivered, {
+      onDeliver: async (args) => {
+        if (args.toId === a.id) {
+          cTurns += 1
+          const { agent: cAgent } = await h.ctx.sessionController.resolveAgent(args.sessionId)
+          if (cTurns === 1) {
+            await delTool.execute({ to: 'Writer', goal: 'START3-TASK-ONE' }, { agent: cAgent })
+          } else if (cTurns === 2) {
+            const match = /follow_up_to "([^"]+)"/.exec(args.text)
+            assert.ok(match)
+            await delTool.execute({ to: 'Writer', goal: 'START3-TASK-TWO', follow_up_to: match[1] }, { agent: cAgent })
+          }
+        } else if (args.toId === w.id) {
+          wTurns += 1
+        }
+      },
+    })
+    const baseDeliver = h.rt.deliver
+    h.rt.deliver = async (args) => {
+      const res = await baseDeliver(args)
+      h.rt.roomWaiters.get(args.exchangeId)?.resolve(args.toId === w.id ? `W-ANS-${wTurns}` : `C-ANS-${cTurns}`)
+      return res
+    }
+    // Hold seq 2 unreadably on Reviewer while a live bot-triggered round starts at `round.startSeq = 3`.
+    const origEv = h.rt.readSessionEvidence
+    h.rt.readSessionEvidence = async (sid, ...rest) => (
+      sid === 'm-b3-mt3' ? { status: 'error', error: new Error('held') } : origEv(sid, ...rest)
+    )
+    const { agent: rAgent } = await h.ctx.sessionController.resolveAgent(r.sessionId)
+    const relayTool = h.rt.teamTools.find(tool => tool.name === 'group_relay')
+    // Park a leading bot invite ahead of deferred seq 2 so recovery starts a round at startSeq = 3.
+    const fakeK = `closed-mt3-${randomUUID()}`
+    h.rt.roomProgress.set(fakeK, { roomId: r.id, starting: false, closed: true, slots: [], started: [], abort: new AbortController(), nudge: () => {} })
+    h.rt.roomInbox.set(r.id, [
+      { botId: rev.id, text: '@Chief round opening at seq 3', route: { kind: 'invite', to: [a.id] } },
+      { text: '@Reviewer DEFERRED-SEQ-2-BEHIND-START3', rpcId: 'rpc-mt3-2' },
+    ])
+    await relayTool.execute({ roundId: 'mt3-start3' }, { agent: rAgent })
+    h.rt.roomProgress.delete(fakeK)
+    // Make Reviewer's receipt readable ONLY for Chief/Writer? Actually `leadingBotPosts` runs
+    // BEFORE seq 2 when seq 2 is runnable too; keep origEv so recovery enters `leadingBotPosts`!
+    h.rt.readSessionEvidence = origEv
+    assert.equal(await h.rt.recoverPendingRoomLedgerDispatches(r.id), 1, 'leading bot invite must open round at startSeq=3 while seq 2 stays deferred')
+    await waitFor(
+      () => wTurns >= 2 && !h.rt.roomActive(r.id),
+      6000,
+      'startSeq>=3 multi-turn round completion',
+    )
+    const wDel = h.delivered.filter(d => d.toId === w.id)
+    assert.equal(wDel.length, 2)
+    assert.ok(wDel[0].text.includes('START3-TASK-ONE'))
+    assert.ok(wDel[0].text.includes('This round so far, starting with the new message'))
+    assert.ok(wDel[1].text.includes('START3-TASK-TWO'))
+    assert.equal(wDel[1].text.includes('START3-TASK-ONE'), false, 'startSeq>=3 round must not replay answered task while seq 2 is deferred')
+    assert.ok(wDel[1].text.includes('This round so far, since your last message'), 'spokeThisRound must stay true for startSeq>=3 while seq 2 is deferred')
+    await h.ctx.dispose()
+  }
+})
+
+test('recoverPendingRoomLedgerDispatchesInner tracks deferredRoomLogSeqs across all four deferral and truncation branches', async (t) => {
+  // Branch 1: `pending = runnable` truncation (unreadable member receipt hold drops suffix).
+  {
+    const { ctx, rt, delivered } = makeHarness(t)
+    await rt.load()
+    const memberEvents = attachDurableMemberDelivery(ctx, rt, delivered)
+
+    const admin = { id: 'b1', name: 'Chief', role: 'Admin', sessionId: 'b1-own' }
+    const worker = { id: 'b2', name: 'Writer', role: 'Writer', sessionId: 'b2-own' }
+    rt.state.bots = { [admin.id]: admin, [worker.id]: worker }
+    rt.state.mainBotId = admin.id
+    const room = {
+      id: 'r-br-1',
+      name: 'BranchRunnableRoom',
+      sessionId: 'room-s-br1',
+      admin: admin.id,
+      mode: 'admin',
+      members: [admin.id, worker.id],
+      sessions: { [admin.id]: 'm-b1-br1', [worker.id]: 'm-b2-br1' },
+      seen: {},
+      seq: 0,
+      log: [],
+    }
+    rt.state.rooms = { [room.id]: room }
+    rt.indexSessions?.()
+
+    // Reconcile room once while empty so subsequent ensureRoomLog does not re-scan.
+    rt.ensureRoomLog(room)
+
+    const book = `group-${room.id}`
+    const now = Date.now()
+    rt.ledger.append(book, {
+      seq: 1, who: 'User', text: '@Chief held seq 1', rpcId: 'rpc-br1-1', messageId: 'msg-br1-1', dispatch: 'pending', time: now,
+    })
+    rt.ledger.append(book, {
+      seq: 2, who: 'User', text: '@Writer tail seq 2', rpcId: 'rpc-br1-2', messageId: 'msg-br1-2', dispatch: 'pending', time: now + 5,
+    })
+    await rt.ledger.written(book)
+    room.seq = 2
+
+    const origRead = rt.readSessionEvidence
+    rt.readSessionEvidence = async (sid, ...rest) => {
+      if (sid === 'm-b1-br1') return { status: 'error', error: new Error('transient EIO') }
+      return origRead(sid, ...rest)
+    }
+
+    const opened = await rt.recoverPendingRoomLedgerDispatches(room.id)
+    assert.equal(opened, 0, 'transient unknown receipt hold must defer seq 1 and seq 2')
+    room.log.push({ seq: 3, who: 'Chief', botId: admin.id, text: 'later reply 3', time: now + 10 })
+    room.seq = 3
+    assert.deepEqual(
+      rt.roomCursorSnapshot(room),
+      { watermark: 3, gaps: [1, 2] },
+      'pending = runnable truncation must track all dropped unlogged pending seqs',
+    )
+
+    // Restore receipts as consumed and verify backfillSettledDeferredRoomLog inserts both.
+    rt.readSessionEvidence = origRead
+    memberEvents.set('m-b1-br1', [{
+      seq: 1, type: 'user/message', time: now + 2,
+      data: { content: [{ type: 'text', text: '@Chief held seq 1' }], source: { kind: 'bot', role: 'room', roomId: room.id, ledgerDispatchSeqs: [1], roomMessageIdentities: ['rpc:rpc-br1-1'] } },
+    }])
+    memberEvents.set('m-b2-br1', [{
+      seq: 1, type: 'user/message', time: now + 6,
+      data: { content: [{ type: 'text', text: '@Writer tail seq 2' }], source: { kind: 'bot', role: 'room', roomId: room.id, ledgerDispatchSeqs: [2], roomMessageIdentities: ['rpc:rpc-br1-2'] } },
+    }])
+    const opened2 = await rt.recoverPendingRoomLedgerDispatches(room.id)
+    assert.equal(opened2, 0)
+    assert.deepEqual(room.log.map(line => line.seq), [1, 2, 3], 'tracked runnable-truncated seqs must backfill once reconciled')
+    await ctx.dispose()
+  }
+
+  // Branch 2: `leadingBotPosts` preemption tracks deferred pending batch in `deferredRoomLogSeqs`.
+  {
+    const { ctx, rt, delivered } = makeHarness(t)
+    await rt.load()
+    let releaseBotDelivery
+    let botDeliveryReached = false
+    const memberEvents = attachDurableMemberDelivery(ctx, rt, delivered, {
+      onDeliver: async (args) => {
+        if (args.text.includes('leading bot trigger')) {
+          botDeliveryReached = true
+          await new Promise((resolve) => { releaseBotDelivery = resolve })
+        }
+      },
+    })
+
+    const admin = { id: 'b1', name: 'Chief', role: 'Admin', sessionId: 'b1-own' }
+    const worker = { id: 'b2', name: 'Writer', role: 'Writer', sessionId: 'b2-own' }
+    rt.state.bots = { [admin.id]: admin, [worker.id]: worker }
+    rt.state.mainBotId = admin.id
+    const room = {
+      id: 'r-br-2',
+      name: 'BranchLeadingBotRoom',
+      sessionId: 'room-s-br2',
+      admin: admin.id,
+      mode: 'admin',
+      members: [admin.id, worker.id],
+      sessions: { [admin.id]: 'm-b1-br2', [worker.id]: 'm-b2-br2' },
+      seen: {},
+      seq: 0,
+      log: [],
+    }
+    rt.state.rooms = { [room.id]: room }
+    rt.indexSessions?.()
+    await rt.save()
+    rt.ensureRoomLog(room)
+
+    const book = `group-${room.id}`
+    const now = Date.now()
+    rt.ledger.append(book, {
+      seq: 1, who: 'User', text: '@Writer pending behind leading bot', rpcId: 'rpc-br2-1', messageId: 'msg-br2-1', dispatch: 'pending', time: now,
+    })
+    await rt.ledger.written(book)
+    room.seq = 1
+
+    // Park `[leadingBotPost, userPost(rpc-br2-1)]` into `laterPosts` via a closed running round.
+    const fakeKey = `closed-br2-${randomUUID()}`
+    rt.roomProgress.set(fakeKey, { roomId: room.id, starting: false, closed: true, slots: [], started: [], abort: new AbortController(), nudge: () => {} })
+    const { agent: roomAgent } = await ctx.sessionController.resolveAgent(room.sessionId)
+    const relay = rt.teamTools.find(tool => tool.name === 'group_relay')
+    rt.roomInbox.set(room.id, [
+      { botId: admin.id, text: '@Writer leading bot trigger', route: { kind: 'invite', to: [worker.id] } },
+      { text: '@Writer pending behind leading bot', rpcId: 'rpc-br2-1', messageId: 'msg-br2-1' },
+    ])
+    const relayRes2 = await relay.execute({ roundId: 'park-leading-bot' }, { agent: roomAgent })
+    assert.equal(JSON.parse(relayRes2).error, undefined, `group_relay failed: ${relayRes2}`)
+    rt.roomProgress.delete(fakeKey)
+
+    const opened = await rt.recoverPendingRoomLedgerDispatches(room.id)
+    assert.equal(opened, 1, 'leadingBotPosts must preempt pending seq 1')
+    await waitFor(
+      () => botDeliveryReached,
+      5000,
+      `leading bot round delivery start (delivered=${delivered.length}, texts=${JSON.stringify(delivered.map(d => d.text.slice(0, 120)))}, log=${JSON.stringify(room.log.map(l => [l.seq, l.text]))})`,
+    )
+    // The leading bot post was logged at seq 2 while pending seq 1 stays absent from room.log.
+    assert.equal(room.log.some(line => line.seq === 1), false)
+    assert.equal(room.log.some(line => line.seq === 2), true)
+    assert.deepEqual(
+      rt.roomCursorSnapshot(room),
+      { watermark: 2, gaps: [1] },
+      'leadingBotPosts preemption must track deferred pending batch seq 1',
+    )
+
+    // Reconcile seq 1 as consumed once the preempting bot round finishes and verify backfill.
+    memberEvents.set('m-b2-br2', [{
+      seq: 1, type: 'user/message', time: now + 1,
+      data: { content: [{ type: 'text', text: '@Writer pending behind leading bot' }], source: { kind: 'bot', role: 'room', roomId: room.id, ledgerDispatchSeqs: [1], roomMessageIdentities: ['rpc:rpc-br2-1'] } },
+    }])
+    releaseBotDelivery()
+    await waitFor(
+      () => !rt.roomActive(room.id),
+      3000,
+      'leading bot round completion',
+    )
+    if (!room.log.some(line => line.seq === 1)) {
+      await rt.recoverPendingRoomLedgerDispatches(room.id)
+    }
+    await waitFor(
+      () => !rt.roomActive(room.id) && room.log.some(line => line.seq === 1),
+      4000,
+      `tracked preempted seq 1 backfill (log=${JSON.stringify(room.log.map(l => l.seq))}, records=${JSON.stringify(rt.ledger.records(book).map(r => r.event ?? r.seq))})`,
+    )
+    assert.equal(room.log.some(line => line.seq === 1), true, 'tracked preempted seq 1 must backfill on reconciliation')
+    await ctx.dispose()
+  }
+
+  // Branch 3: `keptBatch` truncation (interleaved bot post splits `[seq 1, seq 2]`) tracks dropped seq 2.
+  {
+    const { ctx, rt, delivered } = makeHarness(t)
+    await rt.load()
+    let releaseFirstDelivery
+    let firstDeliveryReached = false
+    const memberEvents = attachDurableMemberDelivery(ctx, rt, delivered, {
+      onDeliver: async (args) => {
+        if (args.text.includes('kept batch first')) {
+          firstDeliveryReached = true
+          await new Promise((resolve) => { releaseFirstDelivery = resolve })
+        }
+      },
+    })
+
+    const admin = { id: 'b1', name: 'Chief', role: 'Admin', sessionId: 'b1-own' }
+    const worker = { id: 'b2', name: 'Writer', role: 'Writer', sessionId: 'b2-own' }
+    rt.state.bots = { [admin.id]: admin, [worker.id]: worker }
+    rt.state.mainBotId = admin.id
+    const room = {
+      id: 'r-br-3',
+      name: 'BranchKeptBatchRoom',
+      sessionId: 'room-s-br3',
+      admin: admin.id,
+      mode: 'admin',
+      members: [admin.id, worker.id],
+      sessions: { [admin.id]: 'm-b1-br3', [worker.id]: 'm-b2-br3' },
+      seen: {},
+      seq: 0,
+      log: [],
+    }
+    rt.state.rooms = { [room.id]: room }
+    rt.indexSessions?.()
+    await rt.save()
+    rt.ensureRoomLog(room)
+
+    const book = `group-${room.id}`
+    const now = Date.now()
+    rt.ledger.append(book, {
+      seq: 1, who: 'User', text: '@Writer kept batch first', rpcId: 'rpc-br3-1', messageId: 'msg-br3-1', dispatch: 'pending', time: now,
+    })
+    rt.ledger.append(book, {
+      seq: 2, who: 'User', text: '@Chief kept batch dropped second', rpcId: 'rpc-br3-2', messageId: 'msg-br3-2', dispatch: 'pending', time: now + 5,
+    })
+    await rt.ledger.written(book)
+    room.seq = 2
+
+    const fakeKey = `closed-br3-${randomUUID()}`
+    rt.roomProgress.set(fakeKey, { roomId: room.id, starting: false, closed: true, slots: [], started: [], abort: new AbortController(), nudge: () => {} })
+    const { agent: roomAgent } = await ctx.sessionController.resolveAgent(room.sessionId)
+    const relay = rt.teamTools.find(tool => tool.name === 'group_relay')
+    rt.roomInbox.set(room.id, [
+      { text: '@Writer kept batch first', rpcId: 'rpc-br3-1', messageId: 'msg-br3-1' },
+      { botId: admin.id, text: 'interleaved bot post' },
+      { text: '@Chief kept batch dropped second', rpcId: 'rpc-br3-2', messageId: 'msg-br3-2' },
+    ])
+    await relay.execute({ roundId: 'park-kept-batch' }, { agent: roomAgent })
+    rt.roomProgress.delete(fakeKey)
+
+    const opened = await rt.recoverPendingRoomLedgerDispatches(room.id)
+    assert.equal(opened, 1, 'keptBatch must truncate interleaved [seq 1, seq 2] to [seq 1]')
+    await waitFor(() => firstDeliveryReached, 5000, 'keptBatch seq 1 delivery start')
+    assert.equal(room.log.some(line => line.seq === 1), true)
+    assert.equal(room.log.some(line => line.seq === 2), false)
+    assert.deepEqual(
+      rt.roomCursorSnapshot(room),
+      { watermark: 1, gaps: [] },
+      'keptBatch truncation must track dropped seq 2 in deferredRoomLogSeqs',
+    )
+
+    // Pre-mark seq 2 as consumed in Chief's receipt so finishing seq 1 backfills seq 2 without re-dispatching.
+    memberEvents.set('m-b1-br3', [{
+      seq: 1, type: 'user/message', time: now + 6,
+      data: { content: [{ type: 'text', text: '@Chief kept batch dropped second' }], source: { kind: 'bot', role: 'room', roomId: room.id, ledgerDispatchSeqs: [2], roomMessageIdentities: ['rpc:rpc-br3-2'] } },
+    }])
+    releaseFirstDelivery()
+    await waitFor(
+      () => !rt.roomActive(room.id)
+        && rt.ledger.records(book).some(r => r.event === 'dispatched' && r.targetSeq === 1),
+      4000,
+      'seq 1 round completion after keptBatch truncation',
+    )
+    if (!room.log.some(line => line.seq === 2)) {
+      await rt.recoverPendingRoomLedgerDispatches(room.id)
+    }
+    await waitFor(
+      () => !rt.roomActive(room.id) && room.log.some(line => line.seq === 2),
+      4000,
+      'tracked keptBatch-dropped seq 2 backfill',
+    )
+    assert.equal(room.log.some(line => line.seq === 2), true, 'tracked keptBatch-dropped seq 2 must backfill once reconciled')
+    await ctx.dispose()
+  }
+
+  // Branch 4: Early `return 0` when `finalizing || running` has isolated round (`runningHasIsolated`).
+  {
+    const { ctx, rt, delivered } = makeHarness(t)
+    await rt.load()
+    const memberEvents = attachDurableMemberDelivery(ctx, rt, delivered)
+
+    const admin = { id: 'b1', name: 'Chief', role: 'Admin', sessionId: 'b1-own' }
+    const worker = { id: 'b2', name: 'Writer', role: 'Writer', sessionId: 'b2-own' }
+    rt.state.bots = { [admin.id]: admin, [worker.id]: worker }
+    rt.state.mainBotId = admin.id
+    const room = {
+      id: 'r-br-4',
+      name: 'BranchEarlyReturnIsolatedRoom',
+      sessionId: 'room-s-br4',
+      admin: admin.id,
+      mode: 'admin',
+      members: [admin.id, worker.id],
+      sessions: { [admin.id]: 'm-b1-br4', [worker.id]: 'm-b2-br4' },
+      seen: {},
+      seq: 0,
+      log: [],
+    }
+    rt.state.rooms = { [room.id]: room }
+    rt.indexSessions?.()
+    await rt.save()
+    rt.ensureRoomLog(room)
+
+    const book = `group-${room.id}`
+    const now = Date.now()
+    rt.ledger.append(book, {
+      seq: 2, who: 'User', text: '@Writer deferred behind isolated starting round', rpcId: 'rpc-br4-2', messageId: 'msg-br4-2', dispatch: 'pending', time: now,
+    })
+    await rt.ledger.written(book)
+    room.seq = 2
+
+    // Active starting isolated round (`canJoinRunning === false`, `runningHasIsolated === true`):
+    // `pending = [seq 2]`, `batch = [seq 2]` (`batch.length === pending.length`), hitting early `return 0` at `if (hasAnyIsolated && runningHasIsolated)`.
+    const isoKey = `iso-starting-${randomUUID()}`
+    rt.roomProgress.set(isoKey, {
+      roomId: room.id,
+      starting: true,
+      closed: false,
+      hasImages: true,
+      slots: [],
+      started: [],
+      abort: new AbortController(),
+      nudge: () => {},
+    })
+
+    const opened = await rt.recoverPendingRoomLedgerDispatches(room.id)
+    assert.equal(opened, 0, 'isolated starting round must reject parking batch via early return 0')
+    room.log.push({ seq: 3, who: 'Chief', botId: admin.id, text: 'isolated round reply 3', time: now + 5 })
+    room.seq = 3
+    assert.deepEqual(
+      rt.roomCursorSnapshot(room),
+      { watermark: 3, gaps: [2] },
+      'early return 0 behind isolated running round must track batch seq 2 in deferredRoomLogSeqs',
+    )
+
+    rt.roomProgress.delete(isoKey)
+    memberEvents.set('m-b2-br4', [{
+      seq: 1, type: 'user/message', time: now + 1,
+      data: { content: [{ type: 'text', text: '@Writer deferred behind isolated starting round' }], source: { kind: 'bot', role: 'room', roomId: room.id, ledgerDispatchSeqs: [2], roomMessageIdentities: ['rpc:rpc-br4-2'] } },
+    }])
+    const opened2 = await rt.recoverPendingRoomLedgerDispatches(room.id)
+    assert.equal(opened2, 0)
+    assert.deepEqual(room.log.map(line => line.seq), [2, 3], 'tracked early-return seq 2 must backfill once reconciled')
+    await ctx.dispose()
   }
 })
 
