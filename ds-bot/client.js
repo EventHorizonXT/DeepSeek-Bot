@@ -91598,6 +91598,7 @@ function AboutPage({ useUpdate, actions, run: run2, Section: Section2, Row: Row4
     dshPhase === "installing" ? t("Updating…") : dshPhase === "failed" ? t("Try again") : t("Update")
   ) : null;
   const repo = update.repoUrl;
+  const hasBotRow = Boolean((ownRow?.hint ?? botHint(update)) || botControl || update.available && update.notesUrl);
   return [
     (0, import_react82.createElement)(
       "div",
@@ -91625,8 +91626,8 @@ function AboutPage({ useUpdate, actions, run: run2, Section: Section2, Row: Row4
     ),
     (0, import_react82.createElement)(
       Section2,
-      { key: "about", settingId: "about-updates" },
-      (ownRow?.hint ?? botHint(update)) || botControl || update.available && update.notesUrl ? (0, import_react82.createElement)(Row4, { label: "DS Bot", hint: ownRow?.hint ?? botHint(update) }, botControl, update.available && update.notesUrl ? (0, import_react82.createElement)("a", linkProps(update.notesUrl), t("What's new")) : null) : null,
+      { key: "about" },
+      hasBotRow ? (0, import_react82.createElement)(Row4, { label: "DS Bot", hint: ownRow?.hint ?? botHint(update), settingId: "about-updates" }, botControl, update.available && update.notesUrl ? (0, import_react82.createElement)("a", linkProps(update.notesUrl), t("What's new")) : null) : null,
       ownRow !== null && Switch2 && typeof update.ownApp?.autoUpdate === "boolean" ? (0, import_react82.createElement)(
         Row4,
         { label: t("Automatic updates"), settingId: "auto-update" },
@@ -91648,8 +91649,9 @@ function AboutPage({ useUpdate, actions, run: run2, Section: Section2, Row: Row4
           }
         })
       ) : null,
-      // At rest the version is a value at the row's end, like any other row's control.
-      dsh?.current ? dshControl === null && dshPhase === "idle" && !dshNew ? (0, import_react82.createElement)(Row4, { label: "DeepSeek Harness" }, (0, import_react82.createElement)("span", { className: "bt-set-value" }, dsh.current)) : (0, import_react82.createElement)(Row4, { label: "DeepSeek Harness", hint: dshHint(dsh, dshShown) }, dshControl) : null,
+      // At rest the version is a value at the row's end, like any other row's control. The row
+      // stands for "Updates" where DS Bot has none of its own.
+      dsh?.current ? dshControl === null && dshPhase === "idle" && !dshNew && !(dsh.available === false && dsh.blockedBy) ? (0, import_react82.createElement)(Row4, { label: "DeepSeek Harness", settingId: hasBotRow ? null : "about-updates" }, (0, import_react82.createElement)("span", { className: "bt-set-value" }, dsh.current)) : (0, import_react82.createElement)(Row4, { label: "DeepSeek Harness", hint: dshHint(dsh, dshShown), settingId: hasBotRow ? null : "about-updates" }, dshControl) : null,
       onStartTour ? (0, import_react82.createElement)(Row4, { label: t("Settings guide"), settingId: "settings-guide" }, (0, import_react82.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: onStartTour }, t("Start"))) : null,
       repo ? (0, import_react82.createElement)(Row4, { label: t("Source code") }, (0, import_react82.createElement)("a", linkProps(repo), t("Open"))) : null,
       typeof actions.openReleaseNotes === "function" ? (0, import_react82.createElement)(Row4, { label: t("Release notes"), settingId: "release-notes" }, (0, import_react82.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: () => actions.openReleaseNotes({ current: update.current ?? null, notesUrl: update.notesUrl ?? null }) }, t("Open"))) : update.notesUrl ? (0, import_react82.createElement)(Row4, { label: t("Release notes"), settingId: "release-notes" }, (0, import_react82.createElement)("a", linkProps(update.notesUrl), t("Open"))) : null,
@@ -101689,7 +101691,7 @@ function PrivacyPage({ actions, run: run2, Section: Section2, Row: Row4, readOnl
       state?.dshSessionLogWritable === false ? (0, import_react101.createElement)(
         "div",
         { className: "bt-set-row", role: "status" },
-        (0, import_react101.createElement)("span", { className: "bt-set-hint" }, t("Engine settings are read-only in this profile."))
+        (0, import_react101.createElement)("div", { className: "bt-set-copy" }, (0, import_react101.createElement)("span", { className: "bt-set-hint" }, t("Engine settings are read-only in this profile.")))
       ) : null,
       (0, import_react101.createElement)(
         Row4,
@@ -114329,7 +114331,8 @@ var FOCUSABLE = 'button:not(:disabled),input:not(:disabled),[tabindex="0"]';
 var PLAIN_BUTTON = "button:not([aria-haspopup]):not([aria-pressed]):not([role]),[role=switch]";
 var firstFocusable = (item) => {
   const all = [...item.querySelectorAll(FOCUSABLE)];
-  return all.find((node) => node.getClientRects().length > 0) ?? all[0];
+  const shown = all.filter((node) => node.getClientRects().length > 0);
+  return shown.find((node) => !node.classList.contains("bt-info-btn")) ?? shown[0] ?? all[0];
 };
 function SettingsIntent({ context: base, useUpdate, leaving = false, onOpen, onClose, pages = null, frameRef, pagesRef }) {
   ensureIntentStyles();

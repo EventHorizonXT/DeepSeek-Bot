@@ -118,6 +118,7 @@ export function AboutPage({ useUpdate, actions, run, Section, Row, Switch = null
             dshPhase === 'installing' ? t('Updating…') : dshPhase === 'failed' ? t('Try again') : t('Update'))
         : null
   const repo = update.repoUrl
+  const hasBotRow = Boolean((ownRow?.hint ?? botHint(update)) || botControl || (update.available && update.notesUrl))
   return [
     h('div', { key: 'hero', className: 'bt-about-hero' },
       h('span', { className: 'bt-about-mark bt-pet-zone' }, h(BotMark, { look: MAIN_LOOK, bot: { id: 'about' }, size: 52, state: markState, live: true, gaze: true, pokeable: true })),
@@ -130,9 +131,9 @@ export function AboutPage({ useUpdate, actions, run, Section, Row, Switch = null
       },
       h('span', { className: 'bt-star-main' }, h('span', { className: 'bt-star-icon' }, h(StarLineIcon)), 'Star'),
       stars === null ? null : h('span', { className: 'bt-star-count' }, starCount(stars))) : null),
-    h(Section, { key: 'about', settingId: 'about-updates' },
-      (ownRow?.hint ?? botHint(update)) || botControl || (update.available && update.notesUrl)
-        ? h(Row, { label: 'DS Bot', hint: ownRow?.hint ?? botHint(update) }, botControl, update.available && update.notesUrl ? h('a', linkProps(update.notesUrl), t("What's new")) : null)
+    h(Section, { key: 'about' },
+      hasBotRow
+        ? h(Row, { label: 'DS Bot', hint: ownRow?.hint ?? botHint(update), settingId: 'about-updates' }, botControl, update.available && update.notesUrl ? h('a', linkProps(update.notesUrl), t("What's new")) : null)
         : null,
       ownRow !== null && Switch && typeof update.ownApp?.autoUpdate === 'boolean'
         ? h(Row, { label: t('Automatic updates'), settingId: 'auto-update' },
@@ -153,11 +154,12 @@ export function AboutPage({ useUpdate, actions, run, Section, Row, Switch = null
               },
             }))
         : null,
-      // At rest the version is a value at the row's end, like any other row's control.
+      // At rest the version is a value at the row's end, like any other row's control. The row
+      // stands for "Updates" where DS Bot has none of its own.
       dsh?.current
-        ? dshControl === null && dshPhase === 'idle' && !dshNew
-          ? h(Row, { label: 'DeepSeek Harness' }, h('span', { className: 'bt-set-value' }, dsh.current))
-          : h(Row, { label: 'DeepSeek Harness', hint: dshHint(dsh, dshShown) }, dshControl)
+        ? dshControl === null && dshPhase === 'idle' && !dshNew && !(dsh.available === false && dsh.blockedBy)
+          ? h(Row, { label: 'DeepSeek Harness', settingId: hasBotRow ? null : 'about-updates' }, h('span', { className: 'bt-set-value' }, dsh.current))
+          : h(Row, { label: 'DeepSeek Harness', hint: dshHint(dsh, dshShown), settingId: hasBotRow ? null : 'about-updates' }, dshControl)
         : null,
       onStartTour ? h(Row, { label: t('Settings guide'), settingId: 'settings-guide' }, h('button', { type: 'button', className: 'bt-soft bt-soft-sm', onClick: onStartTour }, t('Start'))) : null,
       repo ? h(Row, { label: t('Source code') }, h('a', linkProps(repo), t('Open'))) : null,

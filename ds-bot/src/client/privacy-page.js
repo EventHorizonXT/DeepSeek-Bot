@@ -93,7 +93,7 @@ export function PrivacyPage({ actions, run, Section, Row, readOnly = false }) {
     h(Section, { key: 'dsh', title: t('DeepSeek Harness') },
       state?.dshSessionLogWritable === false
         ? h('div', { className: 'bt-set-row', role: 'status' },
-          h('span', { className: 'bt-set-hint' }, t('Engine settings are read-only in this profile.')))
+          h('div', { className: 'bt-set-copy' }, h('span', { className: 'bt-set-hint' }, t('Engine settings are read-only in this profile.'))))
         : null,
       h(Row, {
         label: h(InfoLabel, { label: t('Upload Session Log to DeepSeek API'), info: t('Sends incremental session logs to DeepSeek when using the official DeepSeek API. Private Bots are always excluded.') }),
