@@ -425,17 +425,34 @@ describe('code-mode sandbox host and worker', () => {
     const asyncMethodCaught = await start(`
       class Base { tag() { return "base" } }
       class Runner extends Base {
-        async go(n)
+        async go(n, extra, opt = 1)
         {
           try { await tools.save({ n }) } catch { return super.tag() + ":" + this.tag() + ":" + arguments.length }
         }
       }
+      const strictObj = {
+        async check(a, b) {
+          'use strict'
+          return this === undefined
+        },
+      }
+      const detached = strictObj.check
       const res = await new Runner().go(13)
       new Runner().go(13)
-      return res
+      return {
+        res,
+        goLen: Runner.prototype.go.length,
+        checkLen: strictObj.check.length,
+        detachedStrict: await detached(),
+      }
     `)
     assert.equal(asyncMethodCaught.status, 'completed', JSON.stringify(asyncMethodCaught.error))
-    assert.equal(asyncMethodCaught.returnValue, 'base:base:1')
+    assert.deepEqual(asyncMethodCaught.returnValue, {
+      res: 'base:base:1',
+      goLen: 2,
+      checkLen: 2,
+      detachedStrict: true,
+    })
     assert.equal(asyncMethodCaught.lateErrors, undefined)
 
     const resolveWrapCaught = await start('Promise.resolve(tools.save({ n: 13 })).catch(() => {}); return "ok"')
@@ -492,6 +509,13 @@ describe('code-mode sandbox host and worker', () => {
     const asyncMethodUncaught = await start('const obj = { async go() { await tools.save({ n: 13 }) } }; obj.go(); return "ok"')
     assert.equal(asyncMethodUncaught.lateErrors?.length, 1)
     assert.match(asyncMethodUncaught.lateErrors[0], /disk full/)
+
+    const asyncGenUncaught = await start('async function* gen() { yield await tools.save({ n: 13 }) }; gen().next(); return "ok"')
+    assert.equal(asyncGenUncaught.lateErrors?.length, 1)
+    assert.match(asyncGenUncaught.lateErrors[0], /disk full/)
+
+    const asyncGenCaught = await start('async function* gen() { yield await tools.save({ n: 13 }) }; gen().next().catch(() => {}); return "ok"')
+    assert.equal(asyncGenCaught.lateErrors, undefined)
 
     // Custom [Symbol.species] returning a non-Promise object must not crash .then().
     const customSpecies = await start(`

@@ -564,13 +564,192 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
   const FORBIDDEN_DOMAIN_RE = /[\u0000-\u001f\u007f #%/:<>?@[\\\]^|]/
   const ASCII_ONLY_RE = /^[\u0000-\u007f]*$/
 
+  // WHATWG URL Standard §3.5 IPv4 parsing and serialization.
+  function endsInNumber(domain) {
+    const parts = domain.split('.')
+    if (parts[parts.length - 1] === '') {
+      if (parts.length === 1) return false
+      parts.pop()
+    }
+    const last = parts[parts.length - 1]
+    if (last === '') return false
+    if (/^\d+$/.test(last)) return true
+    if (/^0[xX][0-9a-fA-F]*$/.test(last)) return true
+    return false
+  }
+
+  function parseIpv4Number(part) {
+    if (part === '') return null
+    if (/^0[xX]/.test(part)) {
+      const hex = part.slice(2)
+      if (hex === '') return 0
+      if (!/^[0-9a-fA-F]+$/.test(hex)) return null
+      return Number.parseInt(hex, 16)
+    }
+    if (part.length >= 2 && part[0] === '0') {
+      const oct = part.slice(1)
+      if (!/^[0-7]+$/.test(oct)) return null
+      return Number.parseInt(oct, 8)
+    }
+    if (!/^\d+$/.test(part)) return null
+    return Number.parseInt(part, 10)
+  }
+
+  function parseIpv4(domain) {
+    const parts = domain.split('.')
+    if (parts[parts.length - 1] === '') {
+      if (parts.length > 1) parts.pop()
+    }
+    if (parts.length > 4) throw new TypeError('Invalid URL')
+    const numbers = []
+    for (let i = 0; i < parts.length; i++) {
+      const n = parseIpv4Number(parts[i])
+      if (n === null || !Number.isFinite(n)) throw new TypeError('Invalid URL')
+      numbers.push(n)
+    }
+    for (let i = 0; i < numbers.length - 1; i++) {
+      if (numbers[i] > 255) throw new TypeError('Invalid URL')
+    }
+    const maxLast = Math.pow(256, 5 - numbers.length)
+    if (numbers[numbers.length - 1] >= maxLast) throw new TypeError('Invalid URL')
+    let ipv4 = numbers.pop()
+    for (let i = 0; i < numbers.length; i++) {
+      ipv4 += numbers[i] * Math.pow(256, 3 - i)
+    }
+    return [
+      (ipv4 >>> 24) & 255,
+      (ipv4 >>> 16) & 255,
+      (ipv4 >>> 8) & 255,
+      ipv4 & 255,
+    ].join('.')
+  }
+
+  // WHATWG URL Standard §3.5 IPv6 parsing and RFC 5952 compression.
+  function parseAndSerializeIpv6(input) {
+    const address = [0, 0, 0, 0, 0, 0, 0, 0]
+    let pieceIndex = 0
+    let compress = null
+    let i = 0
+    const len = input.length
+    if (len === 0) throw new TypeError('Invalid URL')
+    if (input[i] === ':') {
+      if (input[i + 1] !== ':') throw new TypeError('Invalid URL')
+      i += 2
+      pieceIndex += 1
+      compress = pieceIndex
+    }
+    while (i < len) {
+      if (pieceIndex === 8) throw new TypeError('Invalid URL')
+      if (input[i] === ':') {
+        if (compress !== null) throw new TypeError('Invalid URL')
+        i += 1
+        pieceIndex += 1
+        compress = pieceIndex
+        continue
+      }
+      let value = 0
+      let length = 0
+      const start = i
+      while (length < 4 && i < len) {
+        const d = hexDigit(input.charCodeAt(i))
+        if (d < 0) break
+        value = (value << 4) | d
+        i += 1
+        length += 1
+      }
+      if (input[i] === '.') {
+        if (length === 0) throw new TypeError('Invalid URL')
+        i = start
+        if (pieceIndex > 6) throw new TypeError('Invalid URL')
+        let numbersSeen = 0
+        while (i < len) {
+          let ipv4Piece = null
+          if (numbersSeen > 0) {
+            if (input[i] === '.' && numbersSeen < 4) i += 1
+            else throw new TypeError('Invalid URL')
+          }
+          if (i >= len || input.charCodeAt(i) < 0x30 || input.charCodeAt(i) > 0x39) {
+            throw new TypeError('Invalid URL')
+          }
+          while (i < len && input.charCodeAt(i) >= 0x30 && input.charCodeAt(i) <= 0x39) {
+            const digit = input.charCodeAt(i) - 0x30
+            if (ipv4Piece === null) ipv4Piece = digit
+            else if (ipv4Piece === 0) throw new TypeError('Invalid URL')
+            else ipv4Piece = ipv4Piece * 10 + digit
+            if (ipv4Piece > 255) throw new TypeError('Invalid URL')
+            i += 1
+          }
+          address[pieceIndex] = (address[pieceIndex] << 8) + ipv4Piece
+          numbersSeen += 1
+          if (numbersSeen === 2 || numbersSeen === 4) pieceIndex += 1
+        }
+        if (numbersSeen !== 4) throw new TypeError('Invalid URL')
+        break
+      } else if (input[i] === ':') {
+        i += 1
+        if (i >= len) throw new TypeError('Invalid URL')
+      } else if (i < len) {
+        throw new TypeError('Invalid URL')
+      }
+      address[pieceIndex] = value
+      pieceIndex += 1
+    }
+    if (compress !== null) {
+      let swaps = pieceIndex - compress
+      pieceIndex = 7
+      while (pieceIndex !== 0 && swaps > 0) {
+        const tmp = address[pieceIndex]
+        address[pieceIndex] = address[compress + swaps - 1]
+        address[compress + swaps - 1] = tmp
+        pieceIndex -= 1
+        swaps -= 1
+      }
+    } else if (pieceIndex !== 8) {
+      throw new TypeError('Invalid URL')
+    }
+
+    let bestStart = -1
+    let bestLen = 1
+    let curStart = -1
+    let curLen = 0
+    for (let idx = 0; idx < 8; idx++) {
+      if (address[idx] === 0) {
+        if (curStart === -1) curStart = idx
+        curLen += 1
+        if (curLen > bestLen) {
+          bestStart = curStart
+          bestLen = curLen
+        }
+      } else {
+        curStart = -1
+        curLen = 0
+      }
+    }
+    let out = ''
+    let ignore0 = false
+    for (let idx = 0; idx < 8; idx++) {
+      if (ignore0 && address[idx] === 0) continue
+      ignore0 = false
+      if (idx === bestStart) {
+        out += idx === 0 ? '::' : ':'
+        ignore0 = true
+        continue
+      }
+      out += address[idx].toString(16)
+      if (idx !== 7) out += ':'
+    }
+    return '[' + out + ']'
+  }
+
   function domainToAscii(rawHost) {
     const decoded = percentDecodeString(rawHost)
     if (decoded.length === 0 || FORBIDDEN_DOMAIN_RE.test(decoded)) {
       throw new TypeError('Invalid URL')
     }
-    const normalized = ASCII_ONLY_RE.test(decoded) ? decoded.toLowerCase() : decoded.toLowerCase().normalize('NFC')
-    if (FORBIDDEN_DOMAIN_RE.test(normalized)) {
+    const normalized = ASCII_ONLY_RE.test(decoded)
+      ? decoded.toLowerCase()
+      : decoded.normalize('NFKC').toLowerCase()
+    if (normalized.length === 0 || FORBIDDEN_DOMAIN_RE.test(normalized)) {
       throw new TypeError('Invalid URL')
     }
     const labels = normalized.split(/[\u002e\u3002\uff0e\uff61]/)
@@ -583,7 +762,50 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
         out.push(punycodeEncodeLabel(label))
       }
     }
-    return out.join('.')
+    const ascii = out.join('.')
+    if (endsInNumber(ascii)) {
+      return parseIpv4(ascii)
+    }
+    return ascii
+  }
+
+  function toUSVString(str) {
+    const s = String(str)
+    let hasLone = false
+    for (let i = 0; i < s.length; i++) {
+      const c = s.charCodeAt(i)
+      if (c >= 0xd800 && c <= 0xdbff) {
+        const next = i + 1 < s.length ? s.charCodeAt(i + 1) : 0
+        if (next >= 0xdc00 && next <= 0xdfff) {
+          i += 1
+        } else {
+          hasLone = true
+          break
+        }
+      } else if (c >= 0xdc00 && c <= 0xdfff) {
+        hasLone = true
+        break
+      }
+    }
+    if (!hasLone) return s
+    const out = []
+    for (let i = 0; i < s.length; i++) {
+      const c = s.charCodeAt(i)
+      if (c >= 0xd800 && c <= 0xdbff) {
+        const next = i + 1 < s.length ? s.charCodeAt(i + 1) : 0
+        if (next >= 0xdc00 && next <= 0xdfff) {
+          out.push(s[i], s[i + 1])
+          i += 1
+        } else {
+          out.push('\uFFFD')
+        }
+      } else if (c >= 0xdc00 && c <= 0xdfff) {
+        out.push('\uFFFD')
+      } else {
+        out.push(s[i])
+      }
+    }
+    return out.join('')
   }
 
   function formEncode(str) {
@@ -673,9 +895,9 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
           }
           if (valTainted) {
             this._taintedValues = true
-            this._list.push([String(items[0]), makeTainted()])
+            this._list.push([toUSVString(items[0]), makeTainted()])
           } else {
-            this._list.push([String(items[0]), String(items[1])])
+            this._list.push([toUSVString(items[0]), toUSVString(items[1])])
           }
         }
       } else if (typeof init === 'object') {
@@ -690,9 +912,9 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
           }
           if (isTaintedValue && isTaintedValue(val)) {
             this._taintedValues = true
-            this._list.push([String(k), makeTainted()])
+            this._list.push([toUSVString(k), makeTainted()])
           } else {
-            this._list.push([String(k), String(val)])
+            this._list.push([toUSVString(k), toUSVString(val)])
           }
         }
       } else {
@@ -722,24 +944,32 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
       }
       if (isTaintedValue && isTaintedValue(value)) {
         this._taintedValues = true
-        this._list.push([String(name), makeTainted()])
+        this._list.push([toUSVString(name), makeTainted()])
         this._syncUrl()
         return
       }
-      this._list.push([String(name), String(value)])
+      this._list.push([toUSVString(name), toUSVString(value)])
       this._syncUrl()
     }
     delete(name, value) {
       if (arguments.length < 1) throw new TypeError("Failed to execute 'delete' on 'URLSearchParams': 1 argument required.")
-      if (isTaintedValue && (isTaintedValue(name) || (value !== undefined && isTaintedValue(value)))) {
+      if (isTaintedValue && isTaintedValue(name)) {
+        this._list = []
         this._taintedKeys = true
         this._taintedValues = true
         this._syncUrl()
         return
       }
-      const k = String(name)
+      const k = toUSVString(name)
+      if (value !== undefined && isTaintedValue && isTaintedValue(value)) {
+        this._list = this._list.filter(entry => entry[0] !== k)
+        this._taintedKeys = true
+        this._taintedValues = true
+        this._syncUrl()
+        return
+      }
       const hasVal = value !== undefined
-      const v = hasVal ? String(value) : ''
+      const v = hasVal ? toUSVString(value) : ''
       const next = []
       for (let i = 0; i < this._list.length; i++) {
         const entry = this._list[i]
@@ -752,7 +982,7 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
     get(name) {
       if (arguments.length < 1) throw new TypeError("Failed to execute 'get' on 'URLSearchParams': 1 argument required.")
       if (isTaintedValue && isTaintedValue(name)) return makeTainted()
-      const k = String(name)
+      const k = toUSVString(name)
       for (let i = 0; i < this._list.length; i++) {
         if (this._list[i][0] === k) return this._list[i][1]
       }
@@ -761,7 +991,7 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
     getAll(name) {
       if (arguments.length < 1) throw new TypeError("Failed to execute 'getAll' on 'URLSearchParams': 1 argument required.")
       if (isTaintedValue && isTaintedValue(name)) return [makeTainted()]
-      const k = String(name)
+      const k = toUSVString(name)
       const out = []
       for (let i = 0; i < this._list.length; i++) {
         if (this._list[i][0] === k) out.push(this._list[i][1])
@@ -771,13 +1001,14 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
     }
     has(name, value) {
       if (arguments.length < 1) throw new TypeError("Failed to execute 'has' on 'URLSearchParams': 1 argument required.")
-      if (isTaintedValue && (isTaintedValue(name) || (value !== undefined && isTaintedValue(value)))) return true
-      const k = String(name)
+      if (isTaintedValue && isTaintedValue(name)) return true
+      const k = toUSVString(name)
       const hasVal = value !== undefined
-      const v = hasVal ? String(value) : ''
+      const valTainted = hasVal && Boolean(isTaintedValue && isTaintedValue(value))
+      const v = hasVal && !valTainted ? toUSVString(value) : ''
       for (let i = 0; i < this._list.length; i++) {
         if (this._list[i][0] === k) {
-          if (!hasVal) return true
+          if (!hasVal || valTainted) return true
           if (isTaintedValue && isTaintedValue(this._list[i][1])) return true
           if (this._list[i][1] === v) return true
         }
@@ -789,13 +1020,17 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
       if (isTaintedValue && isTaintedValue(name)) {
         this._taintedKeys = true
         this._taintedValues = true
+        // A dynamic key may overwrite any existing entry's value at runtime.
+        for (let i = 0; i < this._list.length; i++) {
+          this._list[i][1] = makeTainted()
+        }
         this._syncUrl()
         return
       }
-      const k = String(name)
+      const k = toUSVString(name)
       const valTainted = Boolean(isTaintedValue && isTaintedValue(value))
       if (valTainted) this._taintedValues = true
-      const v = valTainted ? makeTainted() : String(value)
+      const v = valTainted ? makeTainted() : toUSVString(value)
       let replaced = false
       const next = []
       for (let i = 0; i < this._list.length; i++) {
@@ -819,34 +1054,30 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
     }
     forEach(callback, thisArg) {
       if (typeof callback !== 'function') throw new TypeError('Callback must be a function.')
-      if (this._taintedKeys && this._list.length === 0 && makeTainted) {
-        callback.call(thisArg, makeTainted(), makeTainted(), this)
-        return
-      }
       for (let i = 0; i < this._list.length; i++) {
         callback.call(thisArg, this._list[i][1], this._list[i][0], this)
       }
+      if (this._taintedKeys && makeTainted) {
+        callback.call(thisArg, makeTainted(), makeTainted(), this)
+      }
     }
     *entries() {
-      if (this._taintedKeys && this._list.length === 0 && makeTainted) {
-        yield [makeTainted(), makeTainted()]
-        return
-      }
       for (let i = 0; i < this._list.length; i++) yield [this._list[i][0], this._list[i][1]]
+      if (this._taintedKeys && makeTainted) {
+        yield [makeTainted(), makeTainted()]
+      }
     }
     *keys() {
-      if (this._taintedKeys && this._list.length === 0 && makeTainted) {
-        yield makeTainted()
-        return
-      }
       for (let i = 0; i < this._list.length; i++) yield this._list[i][0]
+      if (this._taintedKeys && makeTainted) {
+        yield makeTainted()
+      }
     }
     *values() {
-      if (this._taintedKeys && this._list.length === 0 && makeTainted) {
-        yield makeTainted()
-        return
-      }
       for (let i = 0; i < this._list.length; i++) yield this._list[i][1]
+      if (this._taintedKeys && makeTainted) {
+        yield makeTainted()
+      }
     }
     toString() {
       if ((this._taintedKeys || this._taintedValues) && makeTainted) return makeTainted()
@@ -959,9 +1190,8 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
     if (hostPort.startsWith('[')) {
       const closeIdx = hostPort.indexOf(']')
       if (closeIdx === -1) throw new TypeError('Invalid URL')
-      const ipv6Body = hostPort.slice(1, closeIdx).toLowerCase()
-      if (!/^[0-9a-f:.]+$/.test(ipv6Body)) throw new TypeError('Invalid URL')
-      hostname = '[' + ipv6Body + ']'
+      const ipv6Body = hostPort.slice(1, closeIdx)
+      hostname = parseAndSerializeIpv6(ipv6Body)
       const rest = hostPort.slice(closeIdx + 1)
       if (rest.length > 0) {
         if (!rest.startsWith(':')) throw new TypeError('Invalid URL')
@@ -983,7 +1213,7 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
       if (special) {
         hostname = hostname.length === 0 ? '' : domainToAscii(hostname)
       } else {
-        if (/[\u0000\t\n\r #%/:<>?@[\\\]^|]/.test(hostname)) {
+        if (/[\u0000\t\n\r #/:<>?@[\\\]^|]/.test(hostname)) {
           throw new TypeError('Invalid URL')
         }
         hostname = percentEncodeBytes(hostname, b => b > 0x1f && b < 0x7f)
@@ -1003,8 +1233,10 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
     return { username, password, hostname, port, hasPort }
   }
 
-  function parseUrlRecord(rawInput, baseRecord, allowScheme = true) {
-    const trimmed = String(rawInput).replace(/^[\u0000-\u0020]+|[\u0000-\u0020]+$/g, '').replace(/[\t\n\r]/g, '')
+  function parseUrlRecord(rawInput, baseRecord, allowScheme = true, fromSameSchemeRelative = false) {
+    const trimmed = fromSameSchemeRelative
+      ? String(rawInput)
+      : String(rawInput).replace(/^[\u0000-\u0020]+|[\u0000-\u0020]+$/g, '').replace(/[\t\n\r]/g, '')
     const schemeMatch = allowScheme ? FULL_SCHEME_RE.exec(trimmed) : null
     let protocol = ''
     let rest = ''
@@ -1021,27 +1253,30 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
       protocol = schemeMatch[1].toLowerCase() + ':'
       rest = schemeMatch[2]
       const special = isSpecialProtocol(protocol)
+      let rawHash = null
+      let rawQuery = null
       const hashIdx = rest.indexOf('#')
       if (hashIdx !== -1) {
-        const rawHash = rest.slice(hashIdx + 1)
+        rawHash = rest.slice(hashIdx + 1)
         fragment = percentEncodeBytes(rawHash, keepHashByte)
         rest = rest.slice(0, hashIdx)
       }
       const queryIdx = rest.indexOf('?')
       if (queryIdx !== -1) {
-        const rawQuery = rest.slice(queryIdx + 1)
+        rawQuery = rest.slice(queryIdx + 1)
         query = percentEncodeBytes(rawQuery, b => keepQueryByte(b, special))
         rest = rest.slice(0, queryIdx)
       }
       if (special && protocol !== 'file:') {
         rest = rest.replace(/\\/g, '/')
         if (rest.startsWith('//')) {
-          rest = rest.slice(2)
+          rest = rest.replace(/^\/+/, '')
         } else if (baseRecord && baseRecord.protocol === protocol) {
-          // Special relative URL with the same scheme as base (e.g. "http:foo:bar" against
-          // "http://a/b"): disable scheme re-parsing so colons in rest stay relative path chars.
-          const relSuffix = (query !== null ? '?' + query : '') + (fragment !== null ? '#' + fragment : '')
-          return parseUrlRecord(rest + relSuffix, baseRecord, false)
+          // Special relative URL with the same scheme as base (e.g. "http:foo:bar" or
+          // "https: //evil.com/x"): disable scheme re-parsing, C0/space trimming, and '//'
+          // authority switching so it stays strictly relative to baseRecord.
+          const relSuffix = (rawQuery !== null ? '?' + rawQuery : '') + (rawHash !== null ? '#' + rawHash : '')
+          return parseUrlRecord(rest + relSuffix, baseRecord, false, true)
         } else {
           rest = rest.replace(/^\/+/, '')
         }
@@ -1101,11 +1336,14 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
     protocol = baseRecord.protocol
     const special = isSpecialProtocol(protocol)
     const isFile = protocol === 'file:'
-    rest = special ? trimmed.replace(/\\/g, '/') : trimmed
+    rest = trimmed
 
+    // Extract raw #fragment and ?query BEFORE converting '\\' to '/' on special schemes,
+    // per WHATWG URL Standard §4.3 so backslashes in query/hash are never rewritten.
+    let rawHash = null
     const hashIdx = rest.indexOf('#')
     if (hashIdx !== -1) {
-      const rawHash = rest.slice(hashIdx + 1)
+      rawHash = rest.slice(hashIdx + 1)
       fragment = percentEncodeBytes(rawHash, keepHashByte)
       rest = rest.slice(0, hashIdx)
     }
@@ -1124,16 +1362,22 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
       }
     }
 
-    if (rest.startsWith('//')) {
-      const fragSuffix = fragment !== null ? '#' + fragment : ''
-      return parseUrlRecord(protocol + rest + fragSuffix, null, true)
-    }
-
+    let rawQuery = null
     const queryIdx = rest.indexOf('?')
     if (queryIdx !== -1) {
-      const rawQuery = rest.slice(queryIdx + 1)
-      query = percentEncodeBytes(rawQuery, b => keepQueryByte(b, special))
+      rawQuery = rest.slice(queryIdx + 1)
       rest = rest.slice(0, queryIdx)
+    }
+
+    const normPrefix = special ? rest.replace(/\\/g, '/') : rest
+
+    if (!fromSameSchemeRelative && normPrefix.startsWith('//')) {
+      const suffix = (rawQuery !== null ? '?' + rawQuery : '') + (rawHash !== null ? '#' + rawHash : '')
+      return parseUrlRecord(protocol + normPrefix + suffix, null, true, false)
+    }
+
+    if (rawQuery !== null) {
+      query = percentEncodeBytes(rawQuery, b => keepQueryByte(b, special))
     }
 
     hasAuthority = baseRecord.hasAuthority
@@ -1142,27 +1386,31 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
     hostname = baseRecord.hostname
     port = baseRecord.port
 
-    if (rest === '') {
+    if (normPrefix === '') {
       pathname = baseRecord.pathname
-    } else if (rest.startsWith('/')) {
+    } else if (normPrefix.startsWith('/')) {
       if (isFile) {
         const baseDrive = extractWindowsDrivePrefix(baseRecord.pathname)
-        if (baseDrive && !/^\/[A-Za-z][:|](?:\/|$)/.test(rest)) {
-          pathname = normalizePathSegments('/' + baseDrive + rest, true, true)
+        if (baseDrive && !/^\/[A-Za-z][:|](?:\/|$)/.test(normPrefix)) {
+          pathname = normalizePathSegments('/' + baseDrive + normPrefix, true, true)
         } else {
-          pathname = normalizePathSegments(rest, true, true)
+          pathname = normalizePathSegments(normPrefix, true, true)
         }
       } else {
-        pathname = normalizePathSegments(rest, true, false)
+        pathname = normalizePathSegments(normPrefix, true, false)
       }
     } else {
       const basePath = baseRecord.pathname || '/'
       const lastSlash = basePath.lastIndexOf('/')
       const baseDir = lastSlash >= 0 ? basePath.slice(0, lastSlash + 1) : '/'
-      pathname = normalizePathSegments(baseDir + rest, true, isFile)
+      pathname = normalizePathSegments(baseDir + normPrefix, true, isFile)
     }
 
     return { protocol, hasAuthority, username, password, hostname, port, pathname, query, fragment }
+  }
+
+  function isTaintedUrlInput(v) {
+    return Boolean((isTaintedValue && isTaintedValue(v)) || (v instanceof URL && v._tainted))
   }
 
   class URL {
@@ -1170,14 +1418,14 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
       if (arguments.length === 0) {
         throw new TypeError("Failed to construct 'URL': 1 argument required, but only 0 present.")
       }
-      if (isTaintedValue && (isTaintedValue(input) || (base !== undefined && isTaintedValue(base)))) {
+      if (isTaintedUrlInput(input) || (base !== undefined && isTaintedUrlInput(base))) {
         return makeTainted()
       }
       let baseRecord = null
       if (base !== undefined) {
-        baseRecord = base instanceof URL ? base._toRecord() : parseUrlRecord(base, null, true)
+        baseRecord = base instanceof URL ? base._toRecord() : parseUrlRecord(base, null, true, false)
       }
-      const rec = parseUrlRecord(input, baseRecord, true)
+      const rec = parseUrlRecord(input, baseRecord, true, false)
       this._tainted = false
       this._applyRecord(rec)
       this._searchParams = new URLSearchParams(this._query ?? '')
@@ -1230,15 +1478,16 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
       return out
     }
     set href(val) {
-      if (isTaintedValue && isTaintedValue(val)) {
+      if (isTaintedUrlInput(val)) {
         this._tainted = true
         if (this._searchParams) {
+          this._searchParams._list = []
           this._searchParams._taintedKeys = true
           this._searchParams._taintedValues = true
         }
         return
       }
-      const rec = parseUrlRecord(val, null, true)
+      const rec = parseUrlRecord(val, null, true, false)
       this._tainted = false
       this._applyRecord(rec)
     }
@@ -1261,7 +1510,9 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
         this._tainted = true
         return
       }
-      const raw = String(val).replace(/:$/, '').toLowerCase()
+      const str = String(val)
+      const colonIdx = str.indexOf(':')
+      const raw = (colonIdx === -1 ? str : str.slice(0, colonIdx)).toLowerCase()
       if (!SCHEME_RE.test(raw)) return
       const next = raw + ':'
       if (isSpecialProtocol(this._protocol) !== isSpecialProtocol(next)) return
@@ -1365,6 +1616,7 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
       if (isTaintedValue && isTaintedValue(val)) {
         this._tainted = true
         if (this._searchParams) {
+          this._searchParams._list = []
           this._searchParams._taintedKeys = true
           this._searchParams._taintedValues = true
         }
@@ -1403,7 +1655,7 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
     toString() { return this.href }
     toJSON() { return this.href }
     static canParse(input, base) {
-      if (isTaintedValue && (isTaintedValue(input) || (base !== undefined && isTaintedValue(base)))) {
+      if (isTaintedUrlInput(input) || (base !== undefined && isTaintedUrlInput(base))) {
         return true
       }
       try {
@@ -1414,7 +1666,7 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
       }
     }
     static parse(input, base) {
-      if (isTaintedValue && (isTaintedValue(input) || (base !== undefined && isTaintedValue(base)))) {
+      if (isTaintedUrlInput(input) || (base !== undefined && isTaintedUrlInput(base))) {
         return makeTainted()
       }
       try {
@@ -1612,7 +1864,7 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
     for (let i = 0; i < transferList.length; i++) {
       const buf = transferList[i]
       if (!buf.detached && typeof buf.transfer === 'function') {
-        buf.transfer()
+        buf.transfer(0)
       }
     }
     return result

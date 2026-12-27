@@ -244,6 +244,28 @@ function findParamsCloseOffset(code, from, to) {
   return lastEnd
 }
 
+function hasUseStrictDirective(statements) {
+  if (!Array.isArray(statements)) return false
+  for (const stmt of statements) {
+    if (stmt && stmt.type === 'ExpressionStatement' && typeof stmt.directive === 'string') {
+      if (stmt.directive === 'use strict') return true
+      continue
+    }
+    break
+  }
+  return false
+}
+
+function expectedParamCount(params) {
+  if (!Array.isArray(params)) return 0
+  let count = 0
+  for (const p of params) {
+    if (!p || p.type === 'AssignmentPattern' || p.type === 'RestElement') break
+    count += 1
+  }
+  return count
+}
+
 function directiveEndOffset(statements, fallbackStart) {
   let offset = fallbackStart
   for (const stmt of statements) {
@@ -276,6 +298,8 @@ function instrumentAsyncFunctions(code) {
 
   let trackFnName = '__t'
   while (code.includes(trackFnName)) trackFnName += '_'
+  let paramPrefix = '__p'
+  while (code.includes(paramPrefix)) paramPrefix += '_'
 
   const edits = []
   let hasAsync = false
@@ -332,8 +356,13 @@ function instrumentAsyncFunctions(code) {
         : -1
       if (span && paramsClose >= 0) {
         hasAsync = true
+        const strictPrefix = hasUseStrictDirective(node.value.body.body) ? "'use strict';" : ''
+        const paramCount = expectedParamCount(node.value.params)
+        const outerParams = paramCount > 0
+          ? Array.from({ length: paramCount }, (_, i) => `${paramPrefix}${i}`).join(',')
+          : ''
         edits.push({ pos: span.start, delLen: span.end - span.start, text: ' '.repeat(span.end - span.start), order: 0 })
-        edits.push({ pos: node.value.start, delLen: 0, text: `(){return ${trackFnName}(async`, order: 1 })
+        edits.push({ pos: node.value.start, delLen: 0, text: `(${outerParams}){${strictPrefix}return ${trackFnName}(async`, order: 1 })
         edits.push({ pos: paramsClose, delLen: 0, text: '=>', order: 1 })
         edits.push({ pos: node.value.body.end, delLen: 0, text: ',arguments)}', order: 0 })
       }
@@ -831,6 +860,28 @@ const BOOTSTRAP_SOURCE = `(function bootstrapSandbox(bridge, config) {
     enumerable: false,
     configurable: true,
   })
+
+  // Track Promises returned by async generators (.next/.return/.throw) so unawaited
+  // generator steps surface lateErrors even though 'await' inside them handles inner Promises.
+  const asyncGenProto = Object.getPrototypeOf((async function* () {}).prototype)
+  if (asyncGenProto) {
+    for (const methodName of ['next', 'return', 'throw']) {
+      const origMethod = asyncGenProto[methodName]
+      if (typeof origMethod === 'function') {
+        const wrappedMethod = function () {
+          return trackPromise(reflectApply(origMethod, this, arguments))
+        }
+        defineProp(wrappedMethod, 'name', { value: methodName, configurable: true })
+        defineProp(wrappedMethod, 'length', { value: origMethod.length, configurable: true })
+        defineProp(asyncGenProto, methodName, {
+          value: wrappedMethod,
+          writable: true,
+          enumerable: false,
+          configurable: true,
+        })
+      }
+    }
+  }
 
   function throwBridgeError(res) {
     if (res && typeof res === 'object' && res.__dsbErr === true) {

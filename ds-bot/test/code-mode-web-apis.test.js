@@ -44,10 +44,67 @@ describe('code-mode guest Web APIs (real sandbox + dry-run parity)', () => {
       u.search = '?fresh=yes'
       const afterSearchSet = u.searchParams.get('fresh')
 
-      // Same-scheme relative URLs with colons must stay on base origin and never recurse infinitely
+      // Same-scheme relative URLs with colons, leading spaces/C0, or backslashes stay on base origin
       const sameSchemeEvil = new URL('http:https://evil.com/x', 'http://trusted.example/a')
       const sameSchemeColon = new URL('http:foo:bar', 'http://trusted.example/a')
       const sameSchemeMany = new URL('http:'.repeat(300) + 'x', 'http://trusted.example/a')
+      const sameSchemeSpaceSlash = new URL('https: //evil.com/x', 'https://trusted.example/a')
+      const sameSchemeSpaceBackslash = new URL('https: \\\\\\\\evil.com/x', 'https://trusted.example/a')
+      const sameSchemeCtrlSlash = new URL('http:\\u0001//evil.com/x', 'http://trusted.example/a')
+      const sameSchemeSpaceAdmin = new URL('https: /admin', 'https://trusted.example/a')
+      const sameSchemeSpaceQuery = new URL('https: ?a=1', 'https://trusted.example/a')
+
+      // Relative URLs preserve backslashes in ?query and #fragment (WHATWG §4.3)
+      const relBackslash = new URL('/api?path=C:\\\\Users\\\\Alice&re=\\\\d+#sec\\\\1', 'https://example.com')
+      const sameSchemeBackslash = new URL('https:api?path=C:\\\\Users\\\\Alice#sec\\\\1', 'https://example.com/dir/p')
+      const schemeRelSlashBackslash = new URL('/\\\\evil.com/a?x=\\\\1#y\\\\2', 'https://example.com')
+      const schemeRelDoubleBackslash = new URL('\\\\\\\\evil.com/a?x=\\\\1#y\\\\2', 'https://example.com')
+
+      // Triple-slash special URLs ignore extra leading slashes (WHATWG §4.3)
+      const tripleSlashAbs = new URL('https:///example.com/x')
+      const tripleSlashRel = new URL('///example.com/x', 'https://trusted.example/a')
+
+      // WHATWG IPv4 canonicalization + IPv6 validation & RFC 5952 compression
+      const ipv4Cases = [
+        'http://2130706433/',
+        'http://0x7f000001/',
+        'http://127.1/',
+        'http://127.0.0.1./',
+        'http://0177.0.0.1/',
+        'http://127.0.0.1../',
+      ].map(s => new URL(s).href)
+      const ipv4Rejects = ['http://256.0.0.1/', 'http://1.2.3.4.5/'].map(s => {
+        try { new URL(s); return 'ok' } catch (e) { return e.name }
+      })
+      const ipv6Cases = [
+        'http://[2001:0db8:0000:0000::1]/',
+        'http://[0:0:0:0:0:0:0:1]/',
+        'http://[1:0:0:2:0:0:0:3]/',
+        'http://[1:0:2:3:4:5:6:7]/',
+        'http://[::ffff:127.0.0.1]/',
+      ].map(s => new URL(s).href)
+      const ipv6Rejects = [
+        'http://[1:2:3:4:5:6:7:8:9]/',
+        'http://[1::2::3]/',
+        'http://[1:2:3]/',
+      ].map(s => {
+        try { new URL(s); return 'ok' } catch (e) { return e.name }
+      })
+
+      // Protocol setter truncates at first ':'
+      const protoTrail = new URL('http://x.com/a')
+      protoTrail.protocol = 'https:foo'
+
+      // URLSearchParams USVString surrogate normalization and sort parity
+      const spLone = new URLSearchParams()
+      spLone.append('\uD800', '1')
+      spLone.append('\uE000', '2')
+      spLone.sort()
+      const spLoneRes = {
+        str: spLone.toString(),
+        getFffd: spLone.get('\uFFFD'),
+        getLone: spLone.get('\uD800'),
+      }
 
       // Setting URL.host without a port (or trailing ':') preserves existing non-default port; explicit non-empty port updates/clears it
       const hostPort = new URL('https://example.org:8443/data')
@@ -77,9 +134,12 @@ describe('code-mode guest Web APIs (real sandbox + dry-run parity)', () => {
       const winRootRel = new URL('/d/e', 'file:///C:/a/f')
       const winPipe = new URL('file:///C|/a/../b')
 
-      // IDNA / Punycode + percent-decoded special hostnames
+      // IDNA / Punycode + fullwidth NFKC + percent-decoded special hostnames + non-special % host
       const idna = new URL('https://bücher.example/path')
+      const idnaFullwidth = new URL('https://ｅｘａｍｐｌｅ.com/a')
+      const idnaSharpS = new URL('https://straße.example/a')
       const pctHost = new URL('https://%65xample.com/ok')
+      const customPctHost = new URL('custom://foo%20bar/baz')
 
       return {
         href: u.href,
@@ -115,6 +175,23 @@ describe('code-mode guest Web APIs (real sandbox + dry-run parity)', () => {
         sameSchemeEvil: { href: sameSchemeEvil.href, origin: sameSchemeEvil.origin },
         sameSchemeColon: { href: sameSchemeColon.href, origin: sameSchemeColon.origin },
         sameSchemeManyOrigin: sameSchemeMany.origin,
+        sameSchemeSpaceSlash: { href: sameSchemeSpaceSlash.href, origin: sameSchemeSpaceSlash.origin },
+        sameSchemeSpaceBackslash: sameSchemeSpaceBackslash.href,
+        sameSchemeCtrlSlash: sameSchemeCtrlSlash.href,
+        sameSchemeSpaceAdmin: sameSchemeSpaceAdmin.href,
+        sameSchemeSpaceQuery: sameSchemeSpaceQuery.href,
+        relBackslash: { href: relBackslash.href, path: relBackslash.searchParams.get('path'), re: relBackslash.searchParams.get('re') },
+        sameSchemeBackslash: sameSchemeBackslash.href,
+        schemeRelSlashBackslash: schemeRelSlashBackslash.href,
+        schemeRelDoubleBackslash: schemeRelDoubleBackslash.href,
+        tripleSlashAbs: tripleSlashAbs.href,
+        tripleSlashRel: tripleSlashRel.href,
+        ipv4Cases,
+        ipv4Rejects,
+        ipv6Cases,
+        ipv6Rejects,
+        protoTrail: protoTrail.href,
+        spLoneRes,
         hostKeptPort,
         hostTrailingColonKeptPort,
         ipv6KeptPort,
@@ -128,16 +205,24 @@ describe('code-mode guest Web APIs (real sandbox + dry-run parity)', () => {
         winRootRel: winRootRel.href,
         winPipe: winPipe.href,
         idnaHost: idna.hostname,
+        idnaFullwidth: idnaFullwidth.hostname,
+        idnaSharpS: idnaSharpS.hostname,
         pctHost: pctHost.hostname,
+        customPctHost: customPctHost.href,
       }
     `)
     assert.equal(res.status, 'completed', JSON.stringify(res.error))
     // Cross-check key URL invariants directly against Node's native WHATWG URL implementation
     const nativeSameSchemeEvil = new URL('http:https://evil.com/x', 'http://trusted.example/a')
+    const nativeSameSchemeSpace = new URL('https: //evil.com/x', 'https://trusted.example/a')
+    const nativeRelBackslash = new URL('/api?path=C:\\Users\\Alice&re=\\d+#sec\\1', 'https://example.com')
     const nativeEmptyMarkers = new URL('https://example.org/a?#')
     const nativeWinUp = new URL('../../b', 'file:///C:/a/f')
     const nativeIdna = new URL('https://bücher.example/path')
+    const nativeIdnaFw = new URL('https://ｅｘａｍｐｌｅ.com/a')
+    const nativeIdnaSharp = new URL('https://straße.example/a')
     const nativePctHost = new URL('https://%65xample.com/ok')
+    const nativeCustomPct = new URL('custom://foo%20bar/baz')
     assert.deepEqual(res.returnValue, {
       href: 'https://user:p%40ss@example.com/a/c?fresh=yes#sec',
       origin: 'https://example.com',
@@ -172,6 +257,44 @@ describe('code-mode guest Web APIs (real sandbox + dry-run parity)', () => {
       sameSchemeEvil: { href: nativeSameSchemeEvil.href, origin: nativeSameSchemeEvil.origin },
       sameSchemeColon: { href: 'http://trusted.example/foo:bar', origin: 'http://trusted.example' },
       sameSchemeManyOrigin: 'http://trusted.example',
+      sameSchemeSpaceSlash: { href: nativeSameSchemeSpace.href, origin: nativeSameSchemeSpace.origin },
+      sameSchemeSpaceBackslash: new URL('https: \\\\evil.com/x', 'https://trusted.example/a').href,
+      sameSchemeCtrlSlash: new URL('http:\u0001//evil.com/x', 'http://trusted.example/a').href,
+      sameSchemeSpaceAdmin: new URL('https: /admin', 'https://trusted.example/a').href,
+      sameSchemeSpaceQuery: new URL('https: ?a=1', 'https://trusted.example/a').href,
+      relBackslash: {
+        href: nativeRelBackslash.href,
+        path: nativeRelBackslash.searchParams.get('path'),
+        re: nativeRelBackslash.searchParams.get('re'),
+      },
+      sameSchemeBackslash: new URL('https:api?path=C:\\Users\\Alice#sec\\1', 'https://example.com/dir/p').href,
+      schemeRelSlashBackslash: new URL('/\\evil.com/a?x=\\1#y\\2', 'https://example.com').href,
+      schemeRelDoubleBackslash: new URL('\\\\evil.com/a?x=\\1#y\\2', 'https://example.com').href,
+      tripleSlashAbs: 'https://example.com/x',
+      tripleSlashRel: 'https://example.com/x',
+      ipv4Cases: [
+        'http://127.0.0.1/',
+        'http://127.0.0.1/',
+        'http://127.0.0.1/',
+        'http://127.0.0.1/',
+        'http://127.0.0.1/',
+        'http://127.0.0.1../',
+      ],
+      ipv4Rejects: ['TypeError', 'TypeError'],
+      ipv6Cases: [
+        'http://[2001:db8::1]/',
+        'http://[::1]/',
+        'http://[1:0:0:2::3]/',
+        'http://[1:0:2:3:4:5:6:7]/',
+        'http://[::ffff:7f00:1]/',
+      ],
+      ipv6Rejects: ['TypeError', 'TypeError', 'TypeError'],
+      protoTrail: 'https://x.com/a',
+      spLoneRes: {
+        str: '%EE%80%80=2&%EF%BF%BD=1',
+        getFffd: '1',
+        getLone: '1',
+      },
       hostKeptPort: 'https://mirror.example:8443/data',
       hostTrailingColonKeptPort: 'https://mirror.example:8443/data',
       ipv6KeptPort: 'https://[::1]:8443/data',
@@ -185,7 +308,10 @@ describe('code-mode guest Web APIs (real sandbox + dry-run parity)', () => {
       winRootRel: 'file:///C:/d/e',
       winPipe: 'file:///C:/b',
       idnaHost: nativeIdna.hostname,
+      idnaFullwidth: nativeIdnaFw.hostname,
+      idnaSharpS: nativeIdnaSharp.hostname,
       pctHost: nativePctHost.hostname,
+      customPctHost: nativeCustomPct.href,
     })
   })
 
@@ -484,6 +610,60 @@ describe('code-mode guest Web APIs (real sandbox + dry-run parity)', () => {
     assert.ok(paramsToObjDry.calls[1].input.taintedPaths.includes('url'))
     assert.ok(paramsToObjDry.calls[2].input.taintedPaths.includes('url'))
     assert.ok(paramsToObjDry.calls[3].input.taintedPaths.includes('url'))
+
+    // Dry-run: mutated tainted URL reused as base or input preserves taint; non-empty
+    // URLSearchParams mutated with tainted key/search yields taint in iterators/Object.fromEntries;
+    // has(absentKey, taintedValue) returns false when keys are known.
+    const strictSchemas = new Map([
+      ...toolSchemas,
+      ['env_check', {
+        type: 'object',
+        required: ['env'],
+        additionalProperties: false,
+        properties: { env: { type: 'string', enum: ['prod', 'staging'] } },
+      }],
+    ])
+    const strictBindings = [
+      ...bindings,
+      { path: ['env_check'], toolName: 'env_check', dotPath: 'env_check' },
+    ]
+    const advancedTaintDry = await dryRunScript({
+      workerPool: pool,
+      code: `
+        const dyn = await tools.get_slug({})
+
+        // 1. Mutated tainted URL reused as base / cloned input stays tainted (no stale placeholder)
+        const base = new URL('https://example.com/v1?env=placeholder')
+        base.searchParams.set('env', dyn)
+        const derived = new URL('#frag', base)
+        const cloned = new URL(base)
+        const parsed = URL.parse('./sub', base)
+        await tools.env_check({ env: derived.searchParams.get('env') })
+        await tools.web_fetch({ url: cloned.href })
+        await tools.web_fetch({ url: parsed.href })
+
+        // 2. Non-empty URLSearchParams mutated with tainted u.search or tainted key preserves taint in iterators
+        const u2 = new URL('https://api.example.com/?mode=strict')
+        u2.search = dyn
+        await tools.web_fetch(Object.fromEntries(u2.searchParams))
+
+        const sp2 = new URLSearchParams('url=https://a.example')
+        sp2.set(dyn, dyn)
+        const fromSp2 = Object.fromEntries(sp2)
+        await tools.web_fetch(fromSp2)
+
+        // 3. has(absentKey, taintedValue) does NOT spuriously match absent keys
+        const spKnown = new URLSearchParams('mode=strict')
+        if (spKnown.has('page', dyn)) {
+          await tools.web_fetch({ url: 12345 })
+        }
+      `,
+      bindings: strictBindings,
+      toolSchemas: strictSchemas,
+    })
+    assert.equal(advancedTaintDry.ok, true, JSON.stringify(advancedTaintDry))
+    assert.equal(advancedTaintDry.truncated, undefined, JSON.stringify(advancedTaintDry))
+    assert.equal(advancedTaintDry.calls.length, 6)
   })
 
   it('end-to-end: primitive false/0/null tool returns stay falsy inside script logic', async () => {
