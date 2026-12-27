@@ -592,7 +592,7 @@ test('Main Router guidance matches scoped management tools without Direct execut
   for (const name of ['mcp_call', 'bash', 'run_code', 'read', 'write', 'browser_exec']) assert.equal(rt.workerToolAllowed('a', name), false)
   rt.workerOwners.set('research', { id: 'w', sessionId: 'research', botId: 'a', status: 'running', model: 'test/model' })
   await host.agentCreated('research')
-  for (const name of ['watch', 'unwatch', 'list_watches', 'read_event']) {
+  for (const name of ['watch', 'unwatch', 'list_watches', 'read_event', 'come_back']) {
     assert.ok(tools.includes(name), `Router manages ${name}`)
     assert.equal(rt.workerToolAllowed('research', name), false)
   }

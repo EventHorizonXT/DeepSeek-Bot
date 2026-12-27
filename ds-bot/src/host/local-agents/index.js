@@ -10,6 +10,7 @@ import { satisfies } from 'semver'
 import { serviceOf } from '../services.js'
 import { splitRef } from '../text.js'
 import { executionRoomId } from '../threads.js'
+import { activeWorker, waitingWorker } from '../worker-journal.js'
 import { output, toolSchemasByName, toolSchemasOf } from '../tools.js'
 import { LocalAgentAdapter } from './adapter.js'
 import { AcpEngine } from './acp.js'
@@ -999,7 +1000,7 @@ export function install(rt, {
     ...Object.values(state.bots ?? {}).flatMap(bot => [bot.model, bot.appliedModel, bot.workerModel]),
     state.prefs?.workerConfig?.defaultModel,
     ...(state.prefs?.workerConfig?.profiles ?? []).map(profile => profile.model),
-    ...Array.from(rt.workerOwners?.values() ?? [], w => w.model),
+    ...Array.from(rt.workerOwners?.values() ?? [], w => activeWorker(w) || waitingWorker(w) ? w.model : undefined),
   ].filter(Boolean))]
   // A route a Bot runs on stays registered when its CLI goes away: the turn then fails
   // with the repair card, and nothing moves the Bot to another run mode by itself.

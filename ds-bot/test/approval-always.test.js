@@ -332,7 +332,7 @@ test('a Worker folder grant stays with the running model and the room that reque
   const env = setup(t, { withRoom: true, existingExtraDirs: ['dm-only'] })
   const { rt, extraDir, ws } = env
   const agent = { id: 'ws', session: { id: 'ws', header: { id: 'ws', cwd: ws } } }
-  const worker = { botId: 'b1', roomId: 'r1', id: 'worker', runId: 'first', status: 'running' }
+  const worker = { botId: 'b1', roomId: 'r1', id: 'worker', runId: 'first', status: 'running', model: 'test/worker' }
   rt.workerOwners = new Map([[agent.id, worker]])
   rt.selfOf = id => rt.workerOwners.get(id)?.botId
   rt.resolveAgent = async () => agent
@@ -350,6 +350,7 @@ test('a Worker folder grant stays with the running model and the room that reque
   const answer = env.requestApproval({ agent, callId: 'write', toolName: 'write', reason: `${ESCALATION} write design` })
   const offer = await waitFor(() => rt.approvalsView()[0]?.alwaysAllow)
   assert.equal(offer.scope, 'group')
+  rt.engineOfBot = () => 'local-codex-cli'
   await rt.answerApproval(rt.approvalsView()[0].id, 'always')
   assert.equal(await answer, 'allowed-once')
   assert.deepEqual(rt.extraDirsOfSession(agent.id), [extraDir])

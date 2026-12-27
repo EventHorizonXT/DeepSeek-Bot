@@ -677,6 +677,15 @@ test('manual /new-part keeps an in-flight Worker and delivers to the new private
   assert.equal(notes[0].payload.foregroundGeneration, rt.botOf('w1').foregroundNoteGeneration)
 })
 
+test('clearing the Router model cannot fall back to a local CLI', async t => {
+  const { rt, stop } = start(structuredClone(TEAM_WITH_ROOM_PARTS))
+  t.after(stop)
+  await rt.load()
+  Object.assign(rt.botOf('w1'), { workMode: 'router', model: 'test/model', appliedModel: 'local-codex-cli/default' })
+  await assert.rejects(rt.updateBot('w1', { model: null }), /Router/)
+  assert.equal(rt.botOf('w1').model, 'test/model')
+})
+
 test('a pending CLI model switch cannot land after a concurrent switch to Router', async t => {
   const { rt, ctx, stop } = start(structuredClone(TEAM_WITH_ROOM_PARTS))
   t.after(stop)

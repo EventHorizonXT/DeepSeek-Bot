@@ -59,9 +59,10 @@ export function workerReceipt(turn, candidate, redact, { answerOnly, job } = {})
   const clean = value => typeof value === 'string' ? redact(stripReasoning(value)).trim().slice(0, 1200) : ''
   // A failed command can be exactly why the Worker needs a decision. It
   // contradicts a success claim, not a question from a completed model turn.
-  if (job && !(job.status === 'failed' && end?.kind === 'completed'
-    && ['blocked', 'needs_input'].includes(candidate?.status) && clean(candidate.summary))) return job
+  const waiting = job?.status === 'failed' && end?.kind === 'completed'
+    && ['blocked', 'needs_input'].includes(candidate?.status) && clean(candidate.summary)
   if (end?.kind !== 'completed') {
+    if (job) return job
     if (end?.kind === 'error') return { status: 'failed', summary: clean(end.error?.code) || 'Worker failed' }
     return { status: 'needs_verification', summary: 'Execution interrupted. Check for partial changes before continuing.' }
   }
@@ -86,14 +87,15 @@ export function workerReceipt(turn, candidate, redact, { answerOnly, job } = {})
     // Count nested operations once, but never drop a failing script wrapper.
     if (e.type === 'tool/ptc-dispatch' && e.data?.rootCallId) dispatchRoots.add(e.data.rootCallId)
     if (ok && e.type === 'tool/result' && name === 'run_code' && dispatchRoots.has(callId)) continue
-    if ((name === 'worker_report' || name === 'worker_ask_router') && (ok || candidate)) continue
+    if (ok && (name === 'worker_report' || name === 'worker_ask_router')) continue
     results.push({ seq: e.seq, name, ok, ...(Number.isInteger(exit) ? { exit } : {}) })
   }
   const failures = results.filter(r => !r.ok)
-  let gap = [job?.summary, clean(candidate?.gap)].filter(Boolean).join(' ')
+  let gap = [waiting && job.summary, clean(candidate?.gap)].filter(Boolean).join(' ')
   const artifacts = clean(candidate?.artifacts)
   const verification = clean(candidate?.verification)
-  const status = !summary ? 'needs_verification'
+  const status = job && !waiting ? job.status
+    : !summary ? 'needs_verification'
     : candidate?.status === 'needs_input' ? 'needs_input'
     : candidate?.status === 'blocked' ? 'blocked'
     : candidate?.status === 'failed' ? 'failed'
@@ -106,12 +108,12 @@ export function workerReceipt(turn, candidate, redact, { answerOnly, job } = {})
   return {
     status, tools: results.length, errors: failures.length + (job?.errors ?? 0), evidence: results,
     ...(job?.status === 'failed' ? { failedJobs: job.errors } : {}),
-    summary: summary || 'No result was returned. Check the execution before continuing.',
+    summary: job && !waiting ? job.summary : summary || 'No result was returned. Check the execution before continuing.',
     ...(gap ? { gap } : {}),
     ...(candidate?.askRouter && status === 'blocked' ? { askRouter: true } : {}),
     ...(verification ? { verification } : {}),
     ...(artifacts ? { artifacts } : {}),
-    reported: !!summary,
+    reported: !!summary && (!job || !!waiting),
   }
 }
 

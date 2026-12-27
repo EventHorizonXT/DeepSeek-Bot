@@ -252,7 +252,9 @@ export function install(rt) {
     const cwd = session?.header?.cwd
     const base = rt.sessionFolder(session)
     if (base === undefined) return undefined
-    return { mode: policy.mode, workspaceRoot: policy.workspaceRoot ?? cwd, cwd, base, engine: rt.engineOfBot?.(bot) }
+    const worker = rt.workerOwners?.get(session.id)
+    const engine = worker ? worker.model : rt.engineOfBot?.(bot)
+    return { mode: policy.mode, workspaceRoot: policy.workspaceRoot ?? cwd, cwd, base, engine }
   }
   const sameGrantContext = (expected, session, botId) => {
     if (expected === undefined) return true

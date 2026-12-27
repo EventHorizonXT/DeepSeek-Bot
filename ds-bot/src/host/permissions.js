@@ -473,6 +473,11 @@ export function install(rt) {
       if (owner !== undefined) {
         const configured = configuredPermissionOf(owner.room, owner.bot)
         if (configured !== undefined && configured !== 'danger-full-access') return false
+        // A Worker has its own live knobs, independent of the Router's chat.
+        if (rt.workerOwners?.has(id)) {
+          const worker = agents?.get?.(id)?.session
+          return worker !== undefined && sessionHasFullAccessKnobs(worker)
+        }
         const ownerSid = owner.room?.sessions?.[owner.bot?.id] ?? owner.bot?.sessionId ?? id
         const ownerAgent = agents?.get?.(ownerSid) ?? agents?.get?.(id)
         if (ownerAgent?.session !== undefined) {

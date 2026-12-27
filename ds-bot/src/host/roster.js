@@ -1032,7 +1032,8 @@ export function install(rt) {
       : await checkLookup(() => rt.resolveModel(patch.model, lookupScope))
     const workerModel = patch.workerModel ? await checkLookup(() => rt.resolveModel(patch.workerModel, lookupScope)) : undefined
     const checkRouterModel = () => {
-      if ((patch.workMode ?? bot.workMode) === 'router' && rt.isLocalAgentRef?.(modelRef ?? bot.model ?? bot.appliedModel)) {
+      const nextModel = modelRef === undefined ? bot.model ?? bot.appliedModel : modelRef ?? bot.appliedModel
+      if ((patch.workMode ?? bot.workMode) === 'router' && rt.isLocalAgentRef?.(nextModel)) {
         throw new Error('Choose a model for the Router and use the local agent as its Worker')
       }
     }

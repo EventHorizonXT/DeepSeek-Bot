@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { mkdtempDisposableSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { test } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { Context } from '@deepseek-ai/cordis'
@@ -12,7 +13,7 @@ import { openCoordinationDb } from '../src/host/coordination-db.js'
 import { bookFile } from '../src/host/ledger.js'
 import { AcpEngine } from '../src/host/local-agents/acp.js'
 import { LocalAgentAdapter } from '../src/host/local-agents/adapter.js'
-import { WORKER_LIMITS } from '../src/host/worker-journal.js'
+import { WORKER_LIMITS, WORKER_SCHEMA, workerJournal } from '../src/host/worker-journal.js'
 import { workerEnvelope, workerJobOutcome, workerReceipt, workerTurn } from '../src/host/worker-receipt.js'
 import { normalizeWorkerConfig, workerRoute } from '../src/host/worker-routing.js'
 import { install } from '../src/host/worker-sessions.js'
@@ -58,7 +59,9 @@ test('a waiting sibling survives restart, a late result cannot wake twice, and a
   try {
     const tasks = [{ ...brief, title: 'A' }, { ...brief, title: 'B' }]
     const { workers: [first, second] } = db.workers.acceptBatch(tasks, 'batch-1')
-    assert.equal(db.workers.acceptBatch(tasks, 'batch-1').created, false)
+    const replay = db.workers.acceptBatch(tasks, 'batch-1')
+    assert.equal(replay.created, false)
+    assert.deepEqual(replay.workers.map(w => w.id), [first.id, second.id])
     const waiting = db.workers.settle(first, { status: 'needs_input', summary: 'Which one?' }, () => {})
     db.workers.settle(second, done, assert.fail)
     const follow = db.workers.amend(waiting, 'B', 'answer').worker
@@ -269,6 +272,19 @@ test('a late Router decision cannot restart a Worker stopped while the answer wa
     await ctx.fiber.dispose()
     db.close()
   }
+})
+
+test('a group decision cannot be overwritten by a later report in the same turn', async t => {
+  const db = openCoordinationDb({ path: ':memory:' })
+  const ctx = new Context()
+  t.after(async () => { await ctx.fiber.dispose(); db.close() })
+  const { worker } = db.workers.accept({ ...brief, roomId: 'r' }, 'question')
+  db.workers.change(worker, ['queued'], { status: 'running', sessionId: 'ws' })
+  const rt = runtime(ctx, db, { onAdopted: index => { index() }, roomOf: () => ({ id: 'r', members: [bot.id] }) })
+  const call = (name, args) => rt.teamTools.find(tool => tool.name === name).execute(args, { agent: { id: 'ws' } })
+  await call('worker_ask_router', { question: 'Which file?' })
+  await assert.rejects(call('worker_report', done), /decision/)
+  assert.equal(db.workers.get(worker.id).candidate.summary, 'Which file?')
 })
 
 test('a Worker decision wakes the Router once only after turn end; a late direct answer stays silent at the newest turn', async () => {
@@ -743,7 +759,7 @@ test('an in-turn nonzero exit contradicts a successful job launch and an optimis
   const ctx = new Context()
   try {
     const w = begin(db, 'early-exit', 'ws')
-    db.workers.change(w, ['running'], { candidate: { ...done, summary: 'Build succeeded.' } })
+    db.workers.change(w, ['running'], { candidate: { ...done, summary: 'Build succeeded.', artifacts: 'build.log', verification: 'Ran build' } })
     const events = [
       { type: 'user/message', data: { source: { idempotencyKey: w.runId } } },
       { type: 'job/registered', data: { jobId: 'build' } },
@@ -757,6 +773,10 @@ test('an in-turn nonzero exit contradicts a successful job launch and an optimis
     assert.equal(report.status, 'failed')
     assert.equal(report.errors, 1)
     assert.doesNotMatch(report.summary, /succeeded/)
+    assert.equal(report.artifacts, 'build.log')
+    assert.equal(report.verification, 'Ran build')
+    assert.equal(report.tools, 1)
+    assert.equal(report.evidence[0].name, 'bash')
   } finally {
     await ctx.fiber.dispose()
     db.close()
@@ -1167,6 +1187,19 @@ test('cold adoption shares one team budget across Bots, skipping a saturated own
     gate.resolve(bot.model)
     db.close()
   }
+})
+
+test('a read-only window discovers the Worker tables after another window upgrades the database', () => {
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'dsb-worker-reader-'))
+  const path = join(dir.path, 'shared.sqlite')
+  using writer = new DatabaseSync(path)
+  using reader = new DatabaseSync(path, { readOnly: true })
+  const view = workerJournal(reader, assert.fail)
+  assert.deepEqual(view.page(bot.id), [])
+  writer.exec(WORKER_SCHEMA)
+  const { worker } = workerJournal(writer, fn => fn()).accept(brief, 'accepted')
+  assert.equal(view.page(bot.id)[0].id, worker.id)
+  assert.equal(view.get(worker.id).status, 'queued')
 })
 
 test('read-only group history pages by visible members, even with a full page of former members', async t => {

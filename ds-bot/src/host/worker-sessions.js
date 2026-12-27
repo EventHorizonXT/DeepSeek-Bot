@@ -17,7 +17,7 @@ const routerTools = new Set([
   'list_bots', 'delegate_work', 'cancel_work', 'ask_back', 'answer_work', 'note_bot', 'stop_bot',
   'create_bot', 'update_bot', 'list_bot_models', 'create_group', 'update_group', 'delete_group',
   'delete_section', 'group_goal', 'group_todo', 'post_to_group', 'list_capabilities', 'list_connectors',
-  'watch', 'unwatch', 'list_watches', 'read_event',
+  'watch', 'unwatch', 'list_watches', 'read_event', 'come_back',
 ])
 const privateTools = new Set(TEAM_TOOLS.filter(name => ![
   ...workerOnly, ...LAZY_MCP_TOOLS, 'read_browser', 'open_browser', 'read_document', 'list_capabilities', 'use_pack', 'drop_pack',
@@ -368,7 +368,7 @@ export function install(rt) {
 
   ctx.on('session/event', function trackWorkerTurn(session, event) {
     // DSH captures declarations before pre-step and commits user/message later.
-    // Preview only the first waking source; execution still requires the live claim.
+    // DSH drains nextStep but claims just the head of nextTurn, even for a silent note.
     if (event.type === 'turn/start') {
       pendingPeerTurns.delete(session.id)
       if (router(session.id) && !rt.live?.get(session.id)?.info) {
@@ -737,7 +737,7 @@ export function install(rt) {
         if (workerOnly.has(name)) {
           const w = workerOf(sid)
           if (!w || w.status !== 'running' || !current(w)) throw new Error('No active Worker here')
-          if (w.candidate?.askRouter) throw new Error('A decision was already requested. End this turn.')
+          if (waitingWorker(w.candidate)) throw new Error('A decision was already requested. End this turn.')
           const candidate = name === 'worker_ask_router'
             ? { status: 'blocked', summary: args.question, gap: args.context, askRouter: !w.roomId }
             : { ...args, askRouter: false }

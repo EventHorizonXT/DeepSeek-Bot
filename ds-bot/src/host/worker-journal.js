@@ -42,7 +42,9 @@ function retainUnapplied(w) {
 
 export function workerJournal(db, transaction) {
   // A read-only window can precede the first writer that installs the additive tables.
-  const available = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='worker_sessions'").get()
+  const schema = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='worker_sessions'")
+  let installed = false
+  const available = () => installed ||= Boolean(schema.get())
   const read = row => {
     if (!row) return undefined
     const w = JSON.parse(row.body)
@@ -50,8 +52,8 @@ export function workerJournal(db, transaction) {
     if (w.edits && !activeWorker(w) && !waitingWorker(w)) retainUnapplied(w)
     return w
   }
-  const get = id => available ? read(db.prepare('SELECT body FROM worker_sessions WHERE id=?').get(id)) : undefined
-  const list = botId => !available ? [] : (botId === undefined
+  const get = id => available() ? read(db.prepare('SELECT body FROM worker_sessions WHERE id=?').get(id)) : undefined
+  const list = botId => !available() ? [] : (botId === undefined
     ? db.prepare('SELECT body FROM worker_sessions ORDER BY rowid DESC').all()
     : db.prepare('SELECT body FROM worker_sessions WHERE bot_id=? ORDER BY rowid DESC').all(botId)).map(read)
   const byRequest = key => key && read(db.prepare(`SELECT body FROM worker_actions a
@@ -62,22 +64,23 @@ export function workerJournal(db, transaction) {
   // the last visible row and take the page cursor with it.
   const addressFilter = `${scope}=? AND (? IS NULL OR bot_id=?)
     AND (? IS NULL OR bot_id IN (SELECT value FROM json_each(?)))`
-  const pendingFor = available && db.prepare(`SELECT body FROM worker_sessions WHERE ${addressFilter} AND ${pending}`)
-  const pendingRoom = roomId => available ? pendingFor.all(`room:${roomId}`, null, null, null, null).map(read) : []
-  const history = available && db.prepare(`SELECT body FROM worker_sessions
-    WHERE ${addressFilter} AND NOT (${pending}) AND status <> 'retired' AND (${finished}, id) < (?, ?)
-    ORDER BY ${finished} DESC, id DESC LIMIT ?`)
+  let pendingRows, history
+  const pendingFor = () => pendingRows ??= db.prepare(`SELECT body FROM worker_sessions WHERE ${addressFilter} AND ${pending}`)
+  const pendingRoom = roomId => available() ? pendingFor().all(`room:${roomId}`, null, null, null, null).map(read) : []
   function page(botId, roomId, before, members) {
-    if (!available) return []
+    if (!available()) return []
+    history ??= db.prepare(`SELECT body FROM worker_sessions
+      WHERE ${addressFilter} AND NOT (${pending}) AND status <> 'retired' AND (${finished}, id) < (?, ?)
+      ORDER BY ${finished} DESC, id DESC LIMIT ?`)
     const visible = members ? JSON.stringify(members) : null
     const address = [roomId ? `room:${roomId}` : `dm:${botId}`, botId ?? null, botId ?? null, visible, visible]
     if (before && (!Number.isSafeInteger(before.finishedAt) || typeof before.id !== 'string')) throw new Error('Invalid Worker history cursor')
     const rows = history.all(...address, before?.finishedAt ?? Number.MAX_SAFE_INTEGER, before?.id ?? '', pageSize + 1)
     const recent = rows.slice(0, pageSize).map(read)
     if (rows.length > pageSize) recent.at(-1).hasOlder = true
-    return before ? recent : [...pendingFor.all(...address).map(read), ...recent]
+    return before ? recent : [...pendingFor().all(...address).map(read), ...recent]
   }
-  const hasPending = botId => available && Boolean(db.prepare(`SELECT 1 FROM worker_sessions WHERE bot_id=? AND ${pending} LIMIT 1`).get(botId))
+  const hasPending = botId => available() && Boolean(db.prepare(`SELECT 1 FROM worker_sessions WHERE bot_id=? AND ${pending} LIMIT 1`).get(botId))
 
   function put(w) {
     w.updatedAt = Date.now()
@@ -107,7 +110,7 @@ export function workerJournal(db, transaction) {
     checkBatchSize(briefs)
     return transaction(() => {
       const existing = byRequest(key)
-      if (existing) return { created: false, workers: list(existing.botId).filter(w => w.batchId === existing.batchId) }
+      if (existing) return { created: false, workers: list(existing.botId).filter(w => w.batchId === existing.batchId).reverse() }
       const batchId = randomUUID()
       const workers = briefs.map((brief, index) => accept({ ...brief, batchId, delivery: 'aggregate' }, index ? undefined : key).worker)
       return { created: true, workers }
@@ -267,13 +270,11 @@ export function workerJournal(db, transaction) {
     WHERE worker_id=? AND json_extract(body, '$.imText') IS NULL ORDER BY rowid LIMIT 1`).get(id))
   const stageRoomIm = (runId, text) => db.prepare(`UPDATE worker_room_receipts
     SET body=json_set(body, '$.imText', ?) WHERE run_id=?`).run(text, runId)
-  const pendingRoomIm = () => available ? db.prepare(`SELECT body FROM worker_room_receipts
+  const pendingRoomIm = () => available() ? db.prepare(`SELECT body FROM worker_room_receipts
     WHERE json_extract(body, '$.imText') IS NOT NULL ORDER BY rowid`).all().map(read) : []
   const parkRoomIm = runId => db.prepare(`UPDATE worker_room_receipts SET body=json_set(body, '$.imRetry', 1)
     WHERE run_id=?`).run(runId)
-  const retryRoomIm = connId => db.prepare(`UPDATE worker_room_receipts SET body=json_remove(body, '$.imRetry')
-    WHERE json_extract(body, '$.imRetry')=1 AND json_extract(body, '$.imOrigin.connId')=?`).run(connId)
   const ackRoom = runId => db.prepare('DELETE FROM worker_room_receipts WHERE run_id=?').run(runId)
   return { get, list, page, hasPending, pendingRoom, accept, acceptBatch, claimReady, amend, change, settle, retire, forget,
-    pendingRooms, nextRoom, stageRoomIm, stageDirectIm, pendingRoomIm, parkRoomIm, retryRoomIm, ackRoom }
+    pendingRooms, nextRoom, stageRoomIm, stageDirectIm, pendingRoomIm, parkRoomIm, ackRoom }
 }

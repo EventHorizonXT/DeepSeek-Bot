@@ -1606,6 +1606,42 @@ for (const restart of [false, true]) test(`IM retry recovers evicted Worker rece
   assert.equal(s.rt.imStatusView()[one.id].state, 'ready')
 })
 
+test('only Worker receipts handed to the IM adapter need manual retry after a disconnect', async t => {
+  const adapter = fakeAdapter()
+  const connect = adapter.connect
+  const hold = Promise.withResolvers()
+  const entered = Promise.withResolvers()
+  adapter.connect = (...args) => {
+    const handle = connect(...args)
+    return { ...handle, async send(chat, job) {
+      if (job.deliveryKey && !adapter.sent.length) {
+        entered.resolve(job.deliveryKey)
+        await hold.promise
+      }
+      return handle.send(chat, job)
+    } }
+  }
+  const s = await start({ adapter })
+  t.after(() => { hold.resolve(); return s.stop() })
+  const { one } = await pairedConn(s)
+  one.chats.g1 = { kind: 'group', title: 'G', target: { roomId: 'r1' }, at: 1 }
+  await s.rt.save()
+  const saved = { connId: one.id, chatKey: 'g1', senderId: 'u1', binding: 'room:r1' }
+  const first = queueGroupReceipt(s.rt, saved, 'in-flight')
+  const second = queueGroupReceipt(s.rt, saved, 'unsent')
+  await s.rt.recoverWorkers()
+  assert.equal(await entered.promise, first.runId)
+  const rows = () => s.rt.coordDb.workers.pendingRoomIm()
+  assert.deepEqual(rows().filter(r => r.imRetry).map(r => r.runId), [first.runId])
+  await s.rt.imEndpoint('im-update', { id: one.id, enabled: false })
+  hold.resolve()
+  await s.rt.imWhenIdle()
+  assert.equal(rows().find(r => r.runId === second.runId)?.imRetry, undefined)
+  await s.rt.imEndpoint('im-update', { id: one.id, enabled: true })
+  await s.rt.imWhenIdle()
+  assert.deepEqual(adapter.sent.map(job => job.deliveryKey), [first.runId, second.runId])
+})
+
 test('an unconfirmed group Worker send stays parked across restart until explicit retry', async t => {
   let s = await start()
   t.after(() => s.stop())

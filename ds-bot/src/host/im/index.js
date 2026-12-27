@@ -2218,7 +2218,6 @@ export function install(rt) {
       inFlightCards.delete(job.inFlightCard)
     }
     const list = failedFor(id, chatKey)
-    job.onPark?.()
     const idx = insertBefore !== undefined ? list.indexOf(insertBefore) : -1
     if (idx !== -1) list.splice(idx, 0, job)
     else list.push(job)
@@ -2494,7 +2493,7 @@ export function install(rt) {
       || (roomId && (!rt.roomOf(roomId)?.members.includes(botId) || rt.deletingRooms?.has(roomId)))) return
     return conn
   }
-  function flushWorkerIm() {
+  function flushWorkerIm(retryConnId) {
     if (stopped || !hasWriteLease()) return
     try {
       const outbox = readableCoordDb()?.workers
@@ -2512,7 +2511,7 @@ export function install(rt) {
           continue
         }
         seen.add(id)
-        if (w.imRetry && !workerSends.has(runId)) {
+        if (w.imRetry && conn.id !== retryConnId && !workerSends.has(runId)) {
           manualWorkerRetries.add(conn.id)
           continue
         }
@@ -2528,14 +2527,7 @@ export function install(rt) {
           workerSends.set(runId, 'settled')
           flushWorkerIm()
         }
-        const park = () => {
-          if (!current()) return
-          try {
-            outbox.parkRoomIm(runId)
-          } catch (error) {
-            rt.warn('ds-bot: could not persist Worker IM retry: %s', error.message)
-          }
-        }
+        let attempted = false
         workerSends.set(runId, 'queued')
         enqueueAfterStage(conn, saved.chatKey, {
           chat: { ...conn.chats[saved.chatKey], key: saved.chatKey },
@@ -2543,10 +2535,26 @@ export function install(rt) {
           beforeSend: () => {
             if (!current() || workerSends.get(runId) !== 'queued') return false
             const live = workerTarget(w)
-            return live !== undefined && live.enabled !== false
+            if (!live || live.enabled === false) return false
+            // Persist uncertainty before handing off to the adapter. A new
+            // writer cannot tell whether an interrupted send reached the chat.
+            try {
+              outbox.parkRoomIm(runId)
+              attempted = true
+              return true
+            } catch (error) {
+              rt.warn('ds-bot: could not persist Worker IM retry: %s', error.message)
+              return false
+            }
           },
           after: finish,
-          onPark: park,
+          // A queued receipt that never entered send() stays in SQLite for
+          // reconnect, not in the manual retry queue as well.
+          releaseUnsent: () => {
+            if (attempted) return false
+            if (current()) workerSends.delete(runId)
+            return true
+          },
           // Only the in-memory job was evicted, not the user's receipt.
           onEvict: () => {
             if (!current()) return
@@ -2560,7 +2568,7 @@ export function install(rt) {
             // A dropped transport job is not a delivery confirmation. Only
             // discard an invalid destination; never auto-repeat an unknown send.
             if (!workerTarget(w)) return flushWorkerIm()
-            park()
+            if (!attempted) return
             manualWorkerRetries.add(conn.id)
             rt.warn('ds-bot: Worker IM receipt awaiting manual retry for run %s', runId)
           },
@@ -5011,7 +5019,7 @@ export function install(rt) {
     const dropped = []
     for (const [chatKey, queue] of runner.queues) {
       clearSendRetry(queue)
-      const rest = queue.jobs.splice(queue.sending ? 1 : 0)
+      const rest = queue.jobs.splice(queue.sending ? 1 : 0).filter(job => !job.releaseUnsent?.())
       const pending = pendingSends.get(id)?.get(chatKey)
       if (!dropOnly && queue.sending && queue.stoppedSend === undefined) {
         let resolve
@@ -5035,7 +5043,6 @@ export function install(rt) {
       if (pending !== undefined) pending.firstRetained ??= rest[0]
       for (const job of rest) {
         if (job.inFlightCard !== undefined) inFlightCards.delete(job.inFlightCard)
-        job.onPark?.()
       }
       failedFor(id, chatKey).push(...rest)
       trimFailedSends(id, chatKey)
@@ -6160,8 +6167,7 @@ export function install(rt) {
         await sync({ retryRecoveryId: conn.id })
       }
       if (!isRunnerEpochLive(conn.id, runners.get(conn.id))) return true
-      readableCoordDb()?.workers?.retryRoomIm(conn.id)
-      flushWorkerIm()
+      flushWorkerIm(conn.id)
       const chats = failedSends.get(conn.id)
       failedSends.delete(conn.id)
       const runner = runners.get(conn.id)

@@ -52,6 +52,24 @@ function runtime({ presets = true, auto = false, fail = false, hold = false, mor
   return { rt, writes, releases, bots, settle, settleAt, drop, control }
 }
 
+for (const roomId of [undefined, 'r']) test(`a delegated child checks the live Worker, not its Router (${roomId ?? 'DM'})`, () => {
+  const { rt, bots } = runtime({ presets: false })
+  const full = 'danger-full-access'
+  bots.b1 = { id: 'b1', sessionId: 'dm', permission: full }
+  const room = { id: 'r', members: ['b1'], sessions: { b1: 'member' }, permission: full }
+  rt.roomOf = () => room
+  rt.workerOwners = new Map([['worker', { botId: 'b1', roomId, status: 'running' }]])
+  const agents = new Map(['dm', 'member', 'worker'].map(id => [id, { session: { id, mode: full } }]))
+  const services = { agents, sandboxPolicy: { resolve: ({ session }) => session }, approval: { config: { policy: 'never' } } }
+  rt.ctx.get = name => services[name]
+  const child = { session: { id: 'child', mode: full, header: { origin: 'subagent', parentSession: 'worker' } } }
+  assert.equal(rt.isFullAccessSession(child), true)
+  agents.get('worker').session.mode = 'workspace-write'
+  assert.equal(rt.isFullAccessSession(child), false)
+  agents.delete('worker')
+  assert.equal(rt.isFullAccessSession(child), false)
+})
+
 test('a cold Worker reuses its session but not a revoked group preset', async () => {
   const { rt, bots, writes } = runtime()
   const bot = bots.b1 = { id: 'b1', name: 'Writer' }
