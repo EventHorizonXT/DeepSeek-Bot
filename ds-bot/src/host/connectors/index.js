@@ -2080,23 +2080,21 @@ export function install(rt) {
       if (!stopped) rt.warn?.('ds-bot: connectors sync failed: %s', reason(error))
     })
   }
-  const offSecretsChanged = rt.onSecretsChanged?.(() => {
-    if (!stopped) {
-      void sync().catch((error) => {
-        if (!stopped) rt.warn?.('ds-bot: connectors sync failed: %s', reason(error))
-      })
-    }
-  })
-  const offSaved = rt.onSaved?.(syncOnCapabilityCollisionChange)
-  const offRefresh = rt.onRefresh?.(syncOnCapabilityCollisionChange)
+  let offSecretsChanged
+  let offSaved
+  let offRefresh
+  let offShutdownDrain
 
   let disposePromise
   const stopConnectors = () => {
     if (disposePromise !== undefined) return disposePromise
     stopped = true
     offSecretsChanged?.()
+    offSecretsChanged = undefined
     offSaved?.()
+    offSaved = undefined
     offRefresh?.()
+    offRefresh = undefined
     const closeActiveResources = async () => {
       const released = [...pendings.values()].map(pending => {
         if (pending.timer !== undefined) clearTimeout(pending.timer)
@@ -2144,11 +2142,20 @@ export function install(rt) {
     })()
     return disposePromise
   }
-  const offShutdownDrain = rt.registerShutdownDrain?.(() => stopConnectors())
 
   ctx.effect(() => {
     stopped = false
     disposePromise = undefined
+    offSecretsChanged = rt.onSecretsChanged?.(() => {
+      if (!stopped) {
+        void sync().catch((error) => {
+          if (!stopped) rt.warn?.('ds-bot: connectors sync failed: %s', reason(error))
+        })
+      }
+    })
+    offSaved = rt.onSaved?.(syncOnCapabilityCollisionChange)
+    offRefresh = rt.onRefresh?.(syncOnCapabilityCollisionChange)
+    offShutdownDrain = rt.registerShutdownDrain?.(() => stopConnectors())
     void rt.load()
       .then(() => {
         if (stopped) return
@@ -2160,8 +2167,10 @@ export function install(rt) {
         if (!stopped) rt.warn?.('ds-bot: connectors startup failed: %s', reason(error))
       })
     return () => {
+      const unregisterDrain = offShutdownDrain
+      offShutdownDrain = undefined
       const pending = stopConnectors()
-      pending.then(() => offShutdownDrain?.(), () => offShutdownDrain?.())
+      pending.then(() => unregisterDrain?.(), () => unregisterDrain?.())
       return pending
     }
   }, 'ds-bot: connectors')

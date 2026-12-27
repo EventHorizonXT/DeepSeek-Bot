@@ -675,8 +675,9 @@ export function installReview(rt, memory) {
       const reachable = entry.seq > blockedThrough && hasText
       if (reachable) through = entry.seq
       const line = reachable ? (rt.projectRoomLine?.(rt.roomOf(room.id) ?? room, entry) ?? entry) : undefined
-      if (isEventEntry(entry) || entry.trust === 'external' || entry.trust === 'external_untrusted') {
-        if (entry.trust === 'internal' && entry.botId === undefined && entry.via === undefined && entry.imOrigin === undefined && !hasExternalRpcId(entry)) {
+      const hasExternalProvenance = entry.via !== undefined || entry.imOrigin !== undefined || hasExternalRpcId(entry)
+      if (isEventEntry(entry) || entry.trust === 'external' || entry.trust === 'external_untrusted' || hasExternalProvenance) {
+        if (entry.trust === 'internal' && entry.botId === undefined && !hasExternalProvenance) {
           // Automated Watch events — even `trust: 'internal'` — never clear an existing
           // `externalTurn` (only a verified direct owner post resets `externalTurn`).
           if (!externalTurn && line !== undefined) log.push(line)
@@ -684,8 +685,8 @@ export function installReview(rt, memory) {
           externalTurn = true
         }
       } else if (isDirectOwnerEntry(entry)) {
-        externalTurn = entry.via !== undefined || entry.imOrigin !== undefined || hasExternalRpcId(entry)
-        if (!externalTurn && line !== undefined) log.push(line)
+        externalTurn = false
+        if (line !== undefined) log.push(line)
       } else if (!externalTurn && line !== undefined) {
         log.push(line)
       }
