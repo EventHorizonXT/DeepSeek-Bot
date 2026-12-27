@@ -15,7 +15,7 @@ import {
 } from './draft-keep.js'
 import { lruGet, lruSet } from './memo.js'
 import { mergeRescuedDraft, readRescuedForChat } from './question-draft.js'
-import { openCapture, speechCatalog, transcribeWave } from './speech.js'
+import { openCapture, speechCatalog, transcribeOpenAiWave, transcribeWave } from './speech.js'
 import { isSameLiveTarget } from './live/target.js'
 
 // -------------------------------------------------------------------------
@@ -50,6 +50,8 @@ export function spacedDictation(text, beforeChar = '', afterChar = '') {
   const needAfter = Boolean(afterChar) && WORD_EDGE.test(last) && WORD_EDGE.test(afterChar) && !NON_SPACED.test(last) && !NON_SPACED.test(afterChar)
   return `${needBefore ? ' ' : ''}${text}${needAfter ? ' ' : ''}`
 }
+
+const DEFAULT_DICTATION_LIMIT_MS = 119_500
 
 function dictationLimitMs(catalog) {
   const byDuration = Number.isFinite(catalog?.maxDurationSeconds) ? catalog.maxDurationSeconds : 120
@@ -125,6 +127,7 @@ function formatDictationTime(seconds) {
 export function ComposerVoice({ sessionId, inputActions, actions, useUi, useRoster, voiceChat = true, disabled = false }) {
   const enterToSend = useRoster(state => sendsOnEnter(state.prefs))
   const allowDeepseekAsr = useRoster(state => state.prefs?.deepseekServices?.asr !== false)
+  const asrEngine = useRoster(state => state.prefs?.voice?.asrEngine ?? 'auto')
   const composerRoot = useRef(null)
   useEffect(() => {
     syncHostAncestors(composerRoot.current)
@@ -146,14 +149,22 @@ export function ComposerVoice({ sessionId, inputActions, actions, useUi, useRost
   const [levels, setLevels] = useState(DEFAULT_LEVELS)
   const hostCapture = useRef(undefined)
   const hostCatalog = useRef(undefined)
+  const hostMode = useRef('speech')
   const hostAbort = useRef(undefined)
   const hostTimer = useRef(undefined)
+  const browserTimer = useRef(undefined)
   const hostGen = useRef(0)
   const mounted = useRef(true)
   const clearHostTimer = () => {
     if (hostTimer.current !== undefined) {
       clearTimeout(hostTimer.current)
       hostTimer.current = undefined
+    }
+  }
+  const clearBrowserTimer = () => {
+    if (browserTimer.current !== undefined) {
+      clearTimeout(browserTimer.current)
+      browserTimer.current = undefined
     }
   }
   const cancelHostDictation = () => {
@@ -175,6 +186,7 @@ export function ComposerVoice({ sessionId, inputActions, actions, useUi, useRost
       mounted.current = false
       hostGen.current += 1
       clearHostTimer()
+      clearBrowserTimer()
       hostAbort.current?.abort?.()
       hostCapture.current?.cancel?.()
     }
@@ -219,39 +231,57 @@ export function ComposerVoice({ sessionId, inputActions, actions, useUi, useRost
       event.stopPropagation?.()
       cancelDictationRef.current?.()
     }
-    const onBlur = () => { cancelDictationRef.current?.() }
+    // Keep active dictation alive across window blur so clicking outside or brief
+    // OS popups never discard captured audio (#4630); hostTimer / browserTimer bound
+    // duration and Escape / Cancel / Stop end it explicitly.
     window.addEventListener?.('keydown', onKeyDown, true)
-    window.addEventListener?.('blur', onBlur)
     return () => {
       clearInterval(tickSec)
       if (rafId && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(rafId)
       window.removeEventListener?.('keydown', onKeyDown, true)
-      window.removeEventListener?.('blur', onBlur)
     }
   }, [listening])
+  useEffect(() => {
+    if (!dictation.listening) { clearBrowserTimer(); return undefined }
+    clearBrowserTimer()
+    browserTimer.current = setTimeout(() => {
+      dictation.stop()
+      if (mounted.current) actions.notice?.(t('That was too long to recognize'), { tone: 'warn' })
+    }, DEFAULT_DICTATION_LIMIT_MS)
+    return () => clearBrowserTimer()
+  }, [dictation.listening])
   const finishHostDictation = (limitReached = false) => {
     clearHostTimer()
     const cap = hostCapture.current
     const cat = hostCatalog.current
+    const mode = hostMode.current
     if (!cap) return
     hostCapture.current = undefined
     setHostListening(false)
     const speech = actions.speech?.()
-    if (!speech) {
+    if (mode !== 'openai' && !speech) {
+      cap.cancel?.()
+      return
+    }
+    if (mode === 'openai' && typeof actions.transcribeVoice !== 'function') {
       cap.cancel?.()
       return
     }
     setHostBusy(true)
     const ctl = new AbortController()
     hostAbort.current = ctl
-    const maxSec = Math.min(
-      Number.isFinite(cat?.maxDurationSeconds) ? cat.maxDurationSeconds : 120,
-      Number.isFinite(cat?.maxAudioBytes) ? Math.max(1, (cat.maxAudioBytes - 44) / 32000) : 120,
-    )
+    const maxSec = mode === 'openai'
+      ? 120
+      : Math.min(
+        Number.isFinite(cat?.maxDurationSeconds) ? cat.maxDurationSeconds : 120,
+        Number.isFinite(cat?.maxAudioBytes) ? Math.max(1, (cat.maxAudioBytes - 44) / 32000) : 120,
+      )
     void cap.finish(maxSec)
       .then(async (wave) => {
         if (!wave || ctl.signal.aborted || !mounted.current) return
-        const text = await transcribeWave(speech, cat, wave, ctl.signal, { allowDeepseekAsr })
+        const text = mode === 'openai'
+          ? await transcribeOpenAiWave(actions.transcribeVoice, wave, ctl.signal)
+          : await transcribeWave(speech, cat, wave, ctl.signal, { allowDeepseekAsr })
         if (text && inputActions && !ctl.signal.aborted && mounted.current) {
           const at = inputActions.captureInsertion()
           const area = composerRoot.current?.closest?.('[data-bt-composer]')?.querySelector?.('textarea')
@@ -278,7 +308,16 @@ export function ComposerVoice({ sessionId, inputActions, actions, useUi, useRost
       })
   }
   const openVoiceSettings = () => {
-    actions.openSettings?.('deepseek-services')
+    actions.openSettings?.('voice')
+  }
+  const notifyMicBlocked = () => {
+    const openSys = globalThis.dsBotApp?.microphone?.openSettings
+    actions.notice?.(t('Microphone access is blocked'), {
+      tone: 'warn',
+      ...(typeof openSys === 'function'
+        ? { action: { label: t('Open system settings'), run: () => { void openSys() } } }
+        : {}),
+    })
   }
   const notifyMissingSpeechModel = () => {
     actions.notice?.(t('Voice input needs its speech model'), {
@@ -292,6 +331,27 @@ export function ComposerVoice({ sessionId, inputActions, actions, useUi, useRost
     if (hostBusy) return
     if (dictation.listening) { dictation.stop(); return }
     if (hostListening && hostCapture.current) { finishHostDictation(false); return }
+    if (asrEngine === 'openai' && typeof actions.transcribeVoice === 'function') {
+      const gen = ++hostGen.current
+      setHostBusy(true)
+      void openCapture()
+        .then((cap) => {
+          if (!mounted.current || hostGen.current !== gen) { cap.cancel(); return }
+          hostMode.current = 'openai'
+          hostCatalog.current = null
+          hostCapture.current = cap
+          setHostListening(true)
+          clearHostTimer()
+          hostTimer.current = setTimeout(() => { finishHostDictation(true) }, DEFAULT_DICTATION_LIMIT_MS)
+        })
+        .catch((error) => {
+          if (!mounted.current || hostGen.current !== gen) return
+          if (error?.kind === 'blocked') notifyMicBlocked()
+          else actions.notice?.(t("Couldn't start dictation"), { tone: 'warn' })
+        })
+        .finally(() => { if (mounted.current && hostGen.current === gen) setHostBusy(false) })
+      return
+    }
     const speech = actions.speech?.()
     if (!speech) {
       // No host recognizer: in a plain browser the browser's own engine is all there
@@ -322,6 +382,7 @@ export function ComposerVoice({ sessionId, inputActions, actions, useUi, useRost
         }
         const cap = await openCapture()
         if (!mounted.current || hostGen.current !== gen) { cap.cancel(); return }
+        hostMode.current = 'speech'
         hostCatalog.current = catalog
         hostCapture.current = cap
         setHostListening(true)
@@ -330,8 +391,8 @@ export function ComposerVoice({ sessionId, inputActions, actions, useUi, useRost
       })
       .catch((error) => {
         if (!mounted.current || hostGen.current !== gen) return
-        const kind = error?.kind
-        actions.notice?.(kind === 'blocked' ? t('Microphone access is blocked') : t("Couldn't start dictation"), { tone: 'warn' })
+        if (error?.kind === 'blocked') notifyMicBlocked()
+        else actions.notice?.(t("Couldn't start dictation"), { tone: 'warn' })
       })
       .finally(() => { if (mounted.current && hostGen.current === gen) setHostBusy(false) })
   }

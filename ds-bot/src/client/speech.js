@@ -2,7 +2,7 @@
 // provider such as deepseek-asr). Its `speech` Remote exists only while that
 // plugin is on; the browser's own speech service stays the fallback. The
 // plugin takes one complete 16 kHz mono PCM16 WAV per request.
-export { speechController } from './speech-playback.js'
+export { listSystemVoices, onSystemVoicesChanged, replyTts, speechController } from './speech-playback.js'
 export const VOICE_BUNDLE = '@deepseek-ai/dsh-experimental-voice-input-bundle'
 const USABLE = new Set(['ready', 'standby', 'waking'])
 
@@ -110,15 +110,31 @@ export function base64Of(bytes) {
 }
 
 const captureError = (kind, cause) => Object.assign(new Error(kind), { kind, cause })
+const savedMicDeviceId = () => {
+  try {
+    const raw = globalThis.localStorage?.getItem?.('dsb.voice.inputDeviceId')
+    return typeof raw === 'string' ? raw.trim() : ''
+  } catch {
+    return ''
+  }
+}
 
 // One microphone recording. level() reads the live loudness (0–1); finish() returns
 // the WAV, or null when nothing was recorded; cancel() drops it.
-export async function openCapture() {
+export async function openCapture({ deviceId } = {}) {
   const devices = navigator.mediaDevices
   if (!devices?.getUserMedia || typeof MediaRecorder === 'undefined') throw captureError('unavailable')
+  const selected = typeof deviceId === 'string' ? deviceId.trim() : savedMicDeviceId()
   let stream
   try {
-    stream = await devices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true }, video: false })
+    stream = await devices.getUserMedia({
+      audio: {
+        echoCancellation: true,
+        noiseSuppression: true,
+        ...(selected ? { deviceId: { ideal: selected } } : {}),
+      },
+      video: false,
+    })
   } catch (error) {
     throw captureError(error?.name === 'NotAllowedError' ? 'blocked' : 'failed', error)
   }
@@ -202,6 +218,22 @@ export async function transcribeWave(speech, catalog, wave, signal, options = un
   const result = await speech.transcribe(request, signal)
   if (!result?.ok) throw Object.assign(new Error(result?.error?.message ?? 'Transcription failed'), { kind: 'service' })
   return String(result.value?.text ?? '').trim()
+}
+
+const OPENAI_ASR_MAX_BYTES = 8 * 1024 * 1024
+
+export async function transcribeOpenAiWave(transcribeVoice, wave, signal, options = undefined) {
+  if (typeof transcribeVoice !== 'function') throw captureError('service')
+  if (wave.byteLength > OPENAI_ASR_MAX_BYTES) throw captureError('too-long')
+  const language = typeof options?.language === 'string' && options.language.trim() !== '' && options.language !== 'auto'
+    ? options.language.trim()
+    : undefined
+  const result = await transcribeVoice({
+    audioBase64: base64Of(wave),
+    mediaType: 'audio/wav',
+    ...(language ? { language } : {}),
+  }, signal)
+  return String(result?.text ?? '').trim()
 }
 
 // The full closing Assistant text of a finished turn: what voice chat speaks.

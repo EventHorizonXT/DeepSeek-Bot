@@ -44,6 +44,17 @@ export const SEARCH_ENTRIES = [
   { id: 'background', label: 'Background commands after (seconds)', group: 'General', section: 'Advanced', page: 'general', icon: 'general', settingId: 'background-after', expandAdvanced: true, keywords: 'background work commands after seconds timeout 后台任务 后台命令 后台 运行 超时 秒' },
   { id: 'notifications', label: 'Notifications', group: 'General', section: 'Advanced', page: 'general', icon: 'general', settingId: 'notifications', expandAdvanced: true, requiresDshItem: 'notifications', keywords: 'notify alert desktop badge mute sound system notifications 通知 提醒 桌面通知 角标 静音 提示音' },
 
+  // Voice
+  { id: 'voice', label: 'Voice', group: 'General', page: 'voice', icon: 'deepseek-services', isPage: true, keywords: 'voice microphone mic dictation speech tts asr read aloud live realtime push to talk 语音 麦克风 语音输入 语音通话 实时语音 朗读 语速 按住说话' },
+  { id: 'voice-mic-device', label: 'Input device', group: 'General', section: 'Voice', page: 'voice', icon: 'deepseek-services', settingId: 'voice-mic-device', keywords: 'microphone input device mic audio source 麦克风 输入设备 音频输入' },
+  { id: 'voice-mic-test', label: 'Microphone test', group: 'General', section: 'Voice', page: 'voice', icon: 'deepseek-services', settingId: 'voice-mic-test', keywords: 'microphone test level meter check audio 麦克风测试 试麦 音量检测' },
+  { id: 'voice-asr-engine', label: 'Speech recognition engine', group: 'General', section: 'Voice', page: 'voice', icon: 'deepseek-services', settingId: 'voice-asr-engine', keywords: 'asr dictation stt speech recognition local sensevoice openai deepseek whisper 语音识别引擎 听写 本地模型 语音转文字' },
+  { id: 'voice-tts-engine', label: 'Read aloud engine', group: 'General', section: 'Voice', page: 'voice', icon: 'deepseek-services', settingId: 'voice-tts-engine', keywords: 'tts read aloud voice synthesis system openai deepseek 朗读引擎 语音合成' },
+  { id: 'voice-tts-voice', label: 'Read aloud voice', group: 'General', section: 'Voice', page: 'voice', icon: 'deepseek-services', settingId: 'voice-tts-voice', keywords: 'tts voice timbre speaker accent coral stella 朗读音色 声音' },
+  { id: 'voice-tts-rate', label: 'Speech speed', group: 'General', section: 'Voice', page: 'voice', icon: 'deepseek-services', settingId: 'voice-tts-rate', keywords: 'speech rate speed playback tempo faster slower 语速 朗读速度 播放速度' },
+  { id: 'voice-live-engine', label: 'Live voice engine', group: 'General', section: 'Voice', page: 'voice', icon: 'deepseek-services', settingId: 'voice-live-engine', keywords: 'live voice realtime openai gemini standard engine 实时语音 实时语音引擎 语音通话' },
+  { id: 'voice-live-input', label: 'Live input mode', group: 'General', section: 'Voice', page: 'voice', icon: 'deepseek-services', settingId: 'voice-live-input', keywords: 'push to talk ptt hands free vad spacebar live input 按住说话 自由对话 语音输入模式 空格' },
+
   // Shortcuts
   { id: 'shortcuts', label: 'Keyboard shortcuts', group: 'General', page: 'shortcuts', icon: 'shortcuts', isPage: true, keywords: 'shortcut hotkey keybind keyboard browser inbox switch bot mode 快捷键 热键 按键 绑定 键盘' },
 

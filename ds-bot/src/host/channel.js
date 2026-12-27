@@ -32,7 +32,12 @@ import { REMOTE_CORRUPT_SESSION_MESSAGE } from '../shared/session-corruption.js'
 import { sessionRecoveryRoutes } from './session-recovery.js'
 import { settingsIntentRoutes } from './settings-intent.js'
 import { inboxRoutes } from './inbox.js'
-import { formatLiveContextHeader, liveVoiceRoutes } from './live-realtime.js'
+import {
+  createLivePcmWorkletRoute,
+  createLiveRealtimeWsRelay,
+  formatLiveContextHeader,
+  liveVoiceRoutes,
+} from './live-realtime.js'
 
 // Remaining inline `switch (endpoint)` cases in `handle()` below. Kept in exact parity with
 // the AST of `switch (endpoint)` (guarded by `test/channel-registry.test.js`) and ratcheted
@@ -822,7 +827,9 @@ export function install(rt) {
   registerChannelRoutes('session-recovery', sessionRecoveryRoutes(rt))
   registerChannelRoutes('settings-intent', settingsIntentRoutes(rt))
   const liveVoiceLifetime = new AbortController()
-  registerChannelRoutes('live-voice', liveVoiceRoutes(rt, { signal: liveVoiceLifetime.signal }))
+  const liveVoiceRelay = createLiveRealtimeWsRelay(rt, { signal: liveVoiceLifetime.signal })
+  liveVoiceRelay.register()
+  registerChannelRoutes('live-voice', liveVoiceRoutes(rt, { signal: liveVoiceLifetime.signal, relay: liveVoiceRelay }))
 
   const modelRequests = { approvalModel: 0, auxiliaryModel: 0, defaultBotModel: 0, memoryReviewModel: 0 }
 
@@ -3641,6 +3648,7 @@ export function install(rt) {
         fetch: rt.workspaceMediaRequest,
       })
       : null
+    const stopWorkletRoute = ctx.connection.fetch.register(createLivePcmWorkletRoute())
     const stopRoute = ctx.connection.fetch.register({
       path: ROUTE,
       methods: ['POST'],
@@ -3665,6 +3673,7 @@ export function install(rt) {
       staged.clear()
       stagedFiles.clear()
       stopRoute?.()
+      stopWorkletRoute?.()
       stopMediaRoute?.()
       stopUploadRoute?.()
       return rt.terminalDispose?.()
@@ -3679,6 +3688,7 @@ export function install(rt) {
     return () => {
       disposed = true
       liveVoiceLifetime.abort()
+      liveVoiceRelay.dispose()
       for (const finish of Array.from(activeHandoffWaiters)) finish()
       stagedUploads.disposeSync()
       staged.clear()

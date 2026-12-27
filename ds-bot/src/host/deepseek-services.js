@@ -13,6 +13,7 @@ import { eventAttachmentBlocks, findReceivedAttachment, receivedAttachmentAtPath
 import { serviceOf } from './services.js'
 import { own } from './store.js'
 import { toolCallerBotId } from './threads.js'
+import { normalizeVoicePrefs } from '../shared/voice-prefs.js'
 
 // The text answer every team tool gives (tools.js exports the same shape).
 const output = { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: String(value) }] }
@@ -815,6 +816,7 @@ export function install(rt) {
       throw invalid('DeepSeek services config must be an object')
     }
     const previous = own(rt.state.prefs, 'deepseekServices')
+    const previousVoice = own(rt.state.prefs, 'voice')
     const current = previous ?? {}
     const next = { ...current }
     if (Object.hasOwn(body, 'ocr')) {
@@ -840,11 +842,32 @@ export function install(rt) {
     const cleaned = normalizeServices(next)
     if (Object.keys(cleaned).length === 0) delete rt.state.prefs.deepseekServices
     else rt.state.prefs.deepseekServices = cleaned
+    // Keep unified `prefs.voice` synchronized when DeepSeek TTS/voice changes here.
+    if (previousVoice && (Object.hasOwn(body, 'tts') || Object.hasOwn(body, 'voice'))) {
+      const syncedVoice = { ...previousVoice }
+      if (Object.hasOwn(body, 'tts')) {
+        if (cleaned.tts === 'deepseek') {
+          syncedVoice.ttsEngine = 'deepseek'
+          syncedVoice.ttsVoice = cleaned.voice ?? 'stella'
+        } else if (syncedVoice.ttsEngine === 'deepseek') {
+          syncedVoice.ttsEngine = 'system'
+          delete syncedVoice.ttsVoice
+        }
+      } else if (Object.hasOwn(body, 'voice') && syncedVoice.ttsEngine === 'deepseek') {
+        if (cleaned.voice) syncedVoice.ttsVoice = cleaned.voice
+        else delete syncedVoice.ttsVoice
+      }
+      const cleanedVoice = normalizeVoicePrefs(syncedVoice)
+      if (Object.keys(cleanedVoice).length === 0) delete rt.state.prefs.voice
+      else rt.state.prefs.voice = cleanedVoice
+    }
     try {
       await rt.save()
     } catch (error) {
       if (previous === undefined) delete rt.state.prefs.deepseekServices
       else rt.state.prefs.deepseekServices = previous
+      if (previousVoice === undefined) delete rt.state.prefs.voice
+      else rt.state.prefs.voice = previousVoice
       throw error
     }
     syncOcrTool()

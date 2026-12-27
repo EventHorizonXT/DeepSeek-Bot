@@ -22,7 +22,7 @@ export { dshPages, GeneralPage, settingsPageAvailable } from './settings-part.js
 const NAV_GROUPS = [
   { id: 'overview', label: 'Overview', icon: 'overview', pages: [['overview', 'Overview']], section: 'top' },
   { id: 'account', label: 'Account', icon: 'account', pages: [['account', 'Account']], section: 'app' },
-  { id: 'general', label: 'General', icon: 'general', pages: [['general', 'General'], ['shortcuts', 'Shortcuts']], tabbed: true, section: 'app' },
+  { id: 'general', label: 'General', icon: 'general', pages: [['general', 'General'], ['voice', 'Voice'], ['shortcuts', 'Shortcuts']], tabbed: true, section: 'app' },
   { id: 'appearance', label: 'Appearance', icon: 'appearance', pages: [['appearance', 'Appearance']], section: 'app' },
   {
     id: 'models',
@@ -58,7 +58,7 @@ const NAV_GROUPS = [
 ]
 
 const DSH_ICONS = { account: IconUserOutlineMedium, 'agent-presets': IconAgentPresetOutlineMedium, plugins: PuzzleIcon, 'archived-sessions': IconArchiveOutlineMedium }
-const PAGE_ICONS = { guide: CompassIcon, general: GearIcon, bots: PeopleIcon, groups: ChatsIcon, usage: GaugeIcon, overview: OverviewIcon, account: PersonIcon, shortcuts: KeyboardIcon, appearance: PaletteIcon, models: SlidersIcon, 'bot-models': LayersIcon, 'local-agents': TerminalIcon, connectors: ConnectorIcon, im: SendIcon, phone: PhoneIcon, api: ApiIcon, capabilities: BlocksIcon, 'deepseek-services': WaveIcon, browser: GlobeIcon, 'web-search': SearchIcon, plugins: PuzzleIcon, computer: MonitorIcon, schedules: ClockIcon, secrets: KeyIcon, privacy: ShieldIcon, feedback: FeedbackIcon, about: InfoIcon }
+const PAGE_ICONS = { guide: CompassIcon, general: GearIcon, voice: WaveIcon, bots: PeopleIcon, groups: ChatsIcon, usage: GaugeIcon, overview: OverviewIcon, account: PersonIcon, shortcuts: KeyboardIcon, appearance: PaletteIcon, models: SlidersIcon, 'bot-models': LayersIcon, 'local-agents': TerminalIcon, connectors: ConnectorIcon, im: SendIcon, phone: PhoneIcon, api: ApiIcon, capabilities: BlocksIcon, 'deepseek-services': WaveIcon, browser: GlobeIcon, 'web-search': SearchIcon, plugins: PuzzleIcon, computer: MonitorIcon, schedules: ClockIcon, secrets: KeyIcon, privacy: ShieldIcon, feedback: FeedbackIcon, about: InfoIcon }
 
 // Where a part of a scrolling page sits, for the anchor row: the last part whose top
 // has passed the top of the box, or the last one once the box is scrolled to its end.
@@ -205,6 +205,7 @@ export function SettingsPages({ page, id, roster, actions: hostActions, useUpdat
 
   const hasProviders = actions.providers !== undefined
   const hasServices = actions.deepseekServices !== undefined
+  const hasVoice = actions.voiceStatus !== undefined
   const hasAnyAccount = hasSection(dsh, 'account') || typeof actions.cloudAuthStatus === 'function'
   const hasWebSearch = hasSection(dsh, 'web-search')
   const ownWindow = dsh?.ownWindow ?? (dsh === undefined)
@@ -212,7 +213,7 @@ export function SettingsPages({ page, id, roster, actions: hostActions, useUpdat
   const groups = useMemo(() => NAV_GROUPS.map(group => ({
     ...group,
     pages: group.pages.filter(([key]) => pageAvailable(key)),
-  })).filter(group => group.pages.length > 0), [hasProviders, hasServices, hasAnyAccount, hasWebSearch, ownWindow])
+  })).filter(group => group.pages.length > 0), [hasProviders, hasServices, hasVoice, hasAnyAccount, hasWebSearch, ownWindow])
 
   const extra = dshPages(dsh)
   const opened = settingsRoute({ page, id, roster, actions, dsh })

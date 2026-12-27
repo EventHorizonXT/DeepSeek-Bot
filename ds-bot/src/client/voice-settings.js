@@ -1,0 +1,669 @@
+// Unified Voice settings page: microphone device & permission, speech recognition (ASR),
+// read aloud (TTS + voice + speed + live preview), and Live voice defaults.
+import { createElement as h, Fragment, useEffect, useMemo, useRef, useState } from 'react'
+import { hostText, t } from './i18n.js'
+import { Slider } from './ui/slider.js'
+import {
+  enumerateMicrophones,
+  openMicLevelProbe,
+  readSavedMicDeviceId,
+  saveMicDeviceId,
+} from './live/audio-engine.js'
+import { preparationStep, selectedSpeechProvider, speechCatalog } from './speech.js'
+import {
+  listSystemVoices,
+  onSystemVoicesChanged,
+  speechController,
+} from './speech-playback.js'
+import {
+  GEMINI_REALTIME_VOICES,
+  OPENAI_REALTIME_VOICES,
+  OPENAI_TTS_VOICES,
+  resolveVoicePrefs,
+} from '../shared/voice-prefs.js'
+
+export const VOICE_SETTINGS_CSS = `
+.bt-voice-set{display:grid;gap:20px}
+.bt-voice-set-state{display:inline-flex;align-items:center;gap:6px;font-size:12px;line-height:16px;color:var(--bt-ink-2);white-space:nowrap}
+.bt-voice-set-state[data-state=missing]{color:var(--bt-danger)}
+.bt-voice-set-dot{flex:none;width:7px;height:7px;border-radius:50%;corner-shape:round;background:var(--bt-ink-3)}
+.bt-voice-set-state[data-state=ready] .bt-voice-set-dot{background:var(--bt-green)}
+.bt-voice-set-state[data-state=warn] .bt-voice-set-dot{background:var(--bt-warn)}
+.bt-voice-set-state[data-state=missing] .bt-voice-set-dot{background:var(--bt-danger)}
+.bt-voice-set-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;min-width:0;max-width:100%}
+@container (max-width:440px){.bt-voice-set-actions{justify-content:flex-start}}
+.bt-voice-set-meter{width:96px;height:8px;border-radius:999px;background:var(--bt-hover);overflow:hidden;flex:none}
+.bt-voice-set-meter-fill{display:block;height:100%;width:100%;background:var(--bt-accent);transform-origin:left center;transform:scaleX(var(--bt-mic-level,0));transition:transform .08s linear}
+.bt-voice-set-slider{width:180px;max-width:100%}
+.bt-voice-set-note{font-size:12px;line-height:16px;color:var(--bt-ink-2)}
+.bt-voice-set :focus-visible{outline:2px solid var(--bt-accent);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){.bt-voice-set-meter-fill{transition:none}}
+`
+
+const PREVIEW_KEY = '__voice_settings_preview__'
+const voiceLabel = id => String(id).charAt(0).toUpperCase() + String(id).slice(1)
+const formatRate = rate => `${Number(Number(rate || 1).toFixed(2))}×`
+
+function Pill({ state, text }) {
+  return h('span', { className: 'bt-voice-set-state', 'data-state': state, role: 'status' },
+    h('span', { className: 'bt-voice-set-dot', 'aria-hidden': 'true' }),
+    h('span', null, text))
+}
+
+function Choice({ label, value, options, disabled, pick, Segmented }) {
+  return h(Segmented, { label, value }, options.map(([id, text]) => h('button', {
+    key: id,
+    type: 'button',
+    'aria-pressed': value === id,
+    disabled,
+    onClick: () => { if (value !== id) pick(id) },
+  }, text)))
+}
+
+function micPermissionPill(perm) {
+  if (!perm || !perm.status || perm.status === 'unknown') return null
+  if (perm.status === 'granted') return { state: 'ready', text: t('Granted') }
+  if (perm.status === 'denied' || perm.status === 'restricted') return { state: 'missing', text: t('Blocked') }
+  return { state: 'warn', text: t('Not requested') }
+}
+
+function asrStatusPill(engine, status, catalog, preparingPct) {
+  if (preparingPct !== null) {
+    return {
+      state: 'warn',
+      text: preparingPct >= 0
+        ? t('Downloading the speech model… {pct}%', { pct: preparingPct })
+        : t('Preparing voice input…'),
+    }
+  }
+  if (engine === 'openai') {
+    const cap = status?.asr?.openai
+    if (!cap) return null
+    return cap.configured
+      ? { state: 'ready', text: t('Ready') }
+      : { state: 'missing', text: hostText(cap.reason || t('Needs an API key')) }
+  }
+  if (engine === 'deepseek') {
+    const cap = status?.asr?.deepseek
+    if (!cap) return null
+    if (cap.configured && cap.available && cap.ready !== false) return { state: 'ready', text: t('Ready') }
+    return { state: 'missing', text: hostText(cap.reason || t('Not ready')) }
+  }
+  if (engine === 'local' || engine === 'auto') {
+    const localProvider = (catalog?.providers ?? []).find(p => p?.id && p.id !== 'deepseek-asr')
+    if (localProvider) {
+      const phase = localProvider.preparation?.phase
+      if (phase === 'ready' || phase === 'standby' || phase === 'waking' || (!phase && status?.asr?.local?.ready)) {
+        return { state: 'ready', text: t('Ready') }
+      }
+      if (phase === 'preparing') {
+        const pct = localProvider.preparation?.progress?.percent
+        return {
+          state: 'warn',
+          text: typeof pct === 'number'
+            ? t('Downloading the speech model… {pct}%', { pct: Math.round(pct) })
+            : t('Preparing voice input…'),
+        }
+      }
+      return { state: 'warn', text: t('Model not downloaded') }
+    }
+    if (status?.asr?.local?.available) {
+      return status.asr.local.ready
+        ? { state: 'ready', text: t('Ready') }
+        : { state: 'warn', text: t('Model not downloaded') }
+    }
+    if (engine === 'auto') {
+      const selected = selectedSpeechProvider(catalog, { allowDeepseekAsr: status?.asr?.deepseek?.enabled !== false })
+      const selPhase = selected?.preparation?.phase
+      if (selected && (selPhase === 'ready' || selPhase === 'standby' || selPhase === 'waking')) {
+        return { state: 'ready', text: t('Ready') }
+      }
+    }
+  }
+  return null
+}
+
+function ttsStatusPill(engine, status) {
+  if (engine === 'system') return null
+  if (engine === 'deepseek') {
+    const cap = status?.tts?.deepseek
+    if (!cap) return null
+    return cap.configured && cap.available !== false
+      ? { state: 'ready', text: t('Ready') }
+      : { state: 'missing', text: hostText(cap.reason || t('Needs an API key')) }
+  }
+  if (engine === 'openai') {
+    const cap = status?.tts?.openai
+    if (!cap) return null
+    return cap.configured
+      ? { state: 'ready', text: t('Ready') }
+      : { state: 'missing', text: hostText(cap.reason || t('Needs an API key')) }
+  }
+  return null
+}
+
+function liveEnginePill(engine, status) {
+  if (engine === 'cascade') return null
+  const cap = status?.realtime?.[engine]
+  if (!cap) return null
+  return cap.configured
+    ? { state: 'ready', text: t('Ready') }
+    : { state: 'missing', text: hostText(cap.reason || t('Needs an API key')) }
+}
+
+export function VoiceSettingsForm({
+  prefs,
+  status,
+  catalog,
+  micDevices,
+  micDeviceId,
+  micPerm,
+  micTesting,
+  micMeterRef,
+  micError,
+  systemVoices,
+  previewState,
+  preparingPct,
+  busy,
+  readOnly = false,
+  onPickMic,
+  onRequestMic,
+  onOpenSystemMic,
+  onToggleMicTest,
+  onSave,
+  onSelectAsr,
+  onDownloadLocalAsr,
+  onTogglePreview,
+  onOpenModels,
+  Section,
+  Row,
+  Segmented,
+  SelectMenu,
+}) {
+  const micPermView = micPermissionPill(micPerm)
+  const asrPill = asrStatusPill(prefs.asrEngine, status, catalog, preparingPct)
+  const ttsPill = ttsStatusPill(prefs.ttsEngine, status)
+  const livePill = liveEnginePill(prefs.liveEngine, status)
+
+  const localProvider = (catalog?.providers ?? []).find(p => p?.id && p.id !== 'deepseek-asr')
+  const localPhase = localProvider?.preparation?.phase
+  const localReady = localPhase === 'ready' || localPhase === 'standby' || localPhase === 'waking'
+  const showLocalDownload = Boolean(
+    localProvider
+    && !localReady
+    && localPhase !== 'preparing'
+    && preparingPct === null
+    && (prefs.asrEngine === 'local' || prefs.asrEngine === 'auto')
+    && typeof onDownloadLocalAsr === 'function',
+  )
+  const showAsrProviders = (prefs.asrEngine === 'openai' && status?.asr?.openai?.configured === false)
+    || (prefs.asrEngine === 'deepseek' && status?.asr?.deepseek?.configured === false)
+  const showTtsProviders = (prefs.ttsEngine === 'openai' && status?.tts?.openai?.configured === false)
+    || (prefs.ttsEngine === 'deepseek' && status?.tts?.deepseek?.configured === false)
+  const showLiveProviders = (prefs.liveEngine === 'openai' && status?.realtime?.openai?.configured === false)
+    || (prefs.liveEngine === 'gemini' && status?.realtime?.gemini?.configured === false)
+
+  const micOptions = [
+    { value: '', label: t('System default') },
+    ...(micDevices ?? []).map((dev, index) => ({
+      value: dev.deviceId,
+      label: dev.label || t('Microphone {n}', { n: index + 1 }),
+    })),
+  ]
+
+  const deepseekVoices = status?.tts?.deepseek?.voices?.length
+    ? status.tts.deepseek.voices
+    : ['stella', 'tide']
+  const openaiTtsVoices = status?.tts?.openai?.voices?.length
+    ? status.tts.openai.voices
+    : OPENAI_TTS_VOICES
+
+  const systemVoiceOptions = [
+    { value: '', label: t('System default') },
+    ...(systemVoices ?? []).map(voice => ({
+      value: voice.voiceURI,
+      label: voice.lang ? `${voice.name} (${voice.lang})` : voice.name,
+    })),
+  ]
+
+  const openaiTtsOptions = openaiTtsVoices.map(id => ({ value: id, label: voiceLabel(id) }))
+  const realtimeVoiceList = prefs.liveEngine === 'gemini'
+    ? (status?.realtime?.gemini?.voices?.length ? status.realtime.gemini.voices : GEMINI_REALTIME_VOICES)
+    : (status?.realtime?.openai?.voices?.length ? status.realtime.openai.voices : OPENAI_REALTIME_VOICES)
+  const realtimeVoiceValue = prefs.liveEngine === 'gemini' ? prefs.geminiRealtimeVoice : prefs.openaiRealtimeVoice
+  const realtimeVoiceOptions = realtimeVoiceList.map(id => ({ value: id, label: voiceLabel(id) }))
+
+  const previewBusy = previewState === 'loading'
+  const previewPlaying = previewState === 'speaking'
+
+  return h('div', { className: 'bt-voice-set' },
+    h('style', { 'data-ds-bot': 'voice-settings' }, VOICE_SETTINGS_CSS),
+
+    // 1. Microphone
+    h(Section, { key: 'mic', title: t('Microphone') },
+      h(Row, { label: t('Input device'), settingId: 'voice-mic-device' },
+        h(SelectMenu, {
+          label: t('Input device'),
+          value: micDeviceId,
+          options: micOptions,
+          onChange: onPickMic,
+        })),
+      micPermView ? h(Row, { label: t('Microphone access') },
+        h('div', { className: 'bt-voice-set-actions' },
+          h(Pill, micPermView),
+          micPerm?.status === 'not-determined' && typeof onRequestMic === 'function'
+            ? h('button', { type: 'button', className: 'bt-send bt-soft-sm', onClick: onRequestMic }, t('Allow'))
+            : null,
+          (micPerm?.status === 'denied' || micPerm?.status === 'restricted') && typeof onOpenSystemMic === 'function'
+            ? h('button', { type: 'button', className: 'bt-soft bt-soft-sm', onClick: onOpenSystemMic }, t('Open system settings'))
+            : null)) : null,
+      h(Row, { label: t('Microphone test'), hint: micError || undefined, settingId: 'voice-mic-test' },
+        h('div', { className: 'bt-voice-set-actions' },
+          h('span', { className: 'bt-voice-set-meter', 'aria-hidden': 'true' },
+            h('span', { ref: micMeterRef, className: 'bt-voice-set-meter-fill' })),
+          h('button', {
+            type: 'button',
+            className: micTesting ? 'bt-send bt-soft-sm' : 'bt-soft bt-soft-sm',
+            onClick: onToggleMicTest,
+          }, micTesting ? t('Stop') : t('Test'))))),
+
+    // 2. Speech recognition (ASR)
+    h(Section, { key: 'asr', title: t('Speech recognition') },
+      h(Row, { label: t('Engine'), settingId: 'voice-asr-engine' },
+        h('div', { className: 'bt-voice-set-actions' },
+          asrPill ? h(Pill, asrPill) : null,
+          h(Choice, {
+            label: t('Speech recognition engine'),
+            value: prefs.asrEngine,
+            disabled: readOnly || busy,
+            Segmented,
+            options: [
+              ['auto', t('Auto')],
+              ['local', t('Local')],
+              ['deepseek', t('DeepSeek')],
+              ['openai', 'OpenAI'],
+            ],
+            pick: onSelectAsr,
+          }),
+          showLocalDownload
+            ? h('button', { type: 'button', className: 'bt-soft bt-soft-sm', disabled: readOnly, onClick: () => onDownloadLocalAsr(localProvider.id) }, t('Set up voice input'))
+            : null,
+          showAsrProviders && typeof onOpenModels === 'function'
+            ? h('button', { type: 'button', className: 'bt-soft bt-soft-sm', onClick: onOpenModels }, t('Providers'))
+            : null))),
+
+    // 3. Read aloud (TTS)
+    h(Section, { key: 'tts', title: t('Read aloud') },
+      h(Row, { label: t('Engine'), settingId: 'voice-tts-engine' },
+        h('div', { className: 'bt-voice-set-actions' },
+          ttsPill ? h(Pill, ttsPill) : null,
+          h(Choice, {
+            label: t('Read aloud engine'),
+            value: prefs.ttsEngine,
+            disabled: readOnly || busy,
+            Segmented,
+            options: [
+              ['system', t('System')],
+              ['deepseek', t('DeepSeek')],
+              ['openai', 'OpenAI'],
+            ],
+            pick: (nextEngine) => {
+              const nextVoice = nextEngine === 'deepseek'
+                ? (deepseekVoices.includes(prefs.ttsVoice) ? prefs.ttsVoice : deepseekVoices[0])
+                : nextEngine === 'openai'
+                  ? (openaiTtsVoices.includes(prefs.ttsVoice) ? prefs.ttsVoice : 'coral')
+                  : ''
+              onSave({ ttsEngine: nextEngine, ttsVoice: nextVoice })
+            },
+          }),
+          showTtsProviders && typeof onOpenModels === 'function'
+            ? h('button', { type: 'button', className: 'bt-soft bt-soft-sm', onClick: onOpenModels }, t('Providers'))
+            : null)),
+      h(Row, { label: t('Voice'), settingId: 'voice-tts-voice' },
+        prefs.ttsEngine === 'deepseek'
+          ? h(Choice, {
+            label: t('Voice'),
+            value: deepseekVoices.includes(prefs.ttsVoice) ? prefs.ttsVoice : deepseekVoices[0],
+            disabled: readOnly || busy,
+            Segmented,
+            options: deepseekVoices.map(id => [id, voiceLabel(id)]),
+            pick: ttsVoice => onSave({ ttsVoice }),
+          })
+          : h(SelectMenu, {
+            label: t('Voice'),
+            value: prefs.ttsEngine === 'openai'
+              ? (openaiTtsVoices.includes(prefs.ttsVoice) ? prefs.ttsVoice : 'coral')
+              : prefs.ttsVoice,
+            options: prefs.ttsEngine === 'openai' ? openaiTtsOptions : systemVoiceOptions,
+            disabled: readOnly || busy,
+            onChange: ttsVoice => onSave({ ttsVoice }),
+          })),
+      h(Row, { label: t('Speech speed'), settingId: 'voice-tts-rate' },
+        h(Slider, {
+          label: t('Speech speed'),
+          value: prefs.ttsRate,
+          min: 0.75,
+          max: 1.75,
+          step: 0.05,
+          format: formatRate,
+          delay: 180,
+          disabled: readOnly || busy,
+          className: 'bt-voice-set-slider',
+          onCommit: ttsRate => onSave({ ttsRate }),
+        })),
+      h(Row, { label: t('Voice preview') },
+        h('button', {
+          type: 'button',
+          className: previewPlaying ? 'bt-send bt-soft-sm' : 'bt-soft bt-soft-sm',
+          disabled: previewBusy,
+          onClick: onTogglePreview,
+        }, previewBusy ? t('Loading…') : previewPlaying ? t('Stop') : t('Test voice')))),
+
+    // 4. Live voice
+    h(Section, { key: 'live', title: t('Live voice') },
+      h(Row, { label: t('Default engine'), settingId: 'voice-live-engine' },
+        h('div', { className: 'bt-voice-set-actions' },
+          livePill ? h(Pill, livePill) : null,
+          h(Choice, {
+            label: t('Live voice engine'),
+            value: prefs.liveEngine,
+            disabled: readOnly || busy,
+            Segmented,
+            options: [
+              ['cascade', t('Standard')],
+              ['openai', 'OpenAI Live'],
+              ['gemini', 'Gemini Live'],
+            ],
+            pick: liveEngine => onSave({ liveEngine }),
+          }),
+          showLiveProviders && typeof onOpenModels === 'function'
+            ? h('button', { type: 'button', className: 'bt-soft bt-soft-sm', onClick: onOpenModels }, t('Providers'))
+            : null)),
+      h(Row, { label: t('Input mode'), settingId: 'voice-live-input' },
+        h(Choice, {
+          label: t('Input mode'),
+          value: prefs.liveInputMode,
+          disabled: readOnly || busy,
+          Segmented,
+          options: [
+            ['vad', t('Hands-free')],
+            ['ptt', t('Push to talk')],
+          ],
+          pick: liveInputMode => onSave({ liveInputMode }),
+        })),
+      prefs.liveEngine !== 'cascade' ? h(Row, { label: t('Realtime voice') },
+        h(SelectMenu, {
+          label: t('Realtime voice'),
+          value: realtimeVoiceValue,
+          options: realtimeVoiceOptions,
+          disabled: readOnly || busy,
+          onChange: value => onSave(prefs.liveEngine === 'gemini' ? { geminiRealtimeVoice: value } : { openaiRealtimeVoice: value }),
+        })) : null,
+      prefs.liveEngine === 'openai' ? h(Row, { label: t('Connection') },
+        h(Choice, {
+          label: t('Connection'),
+          value: prefs.liveTransport,
+          disabled: readOnly || busy,
+          Segmented,
+          options: [
+            ['auto', t('Auto')],
+            ['webrtc', 'WebRTC'],
+            ['ws', t('Host relay')],
+          ],
+          pick: liveTransport => onSave({ liveTransport }),
+        })) : null))
+}
+
+export function VoiceSettingsPage({ roster, actions, run, Section, Row, Segmented, SelectMenu, readOnly = false }) {
+  const [status, setStatus] = useState(null)
+  const [catalog, setCatalog] = useState(null)
+  const [micDevices, setMicDevices] = useState([])
+  const [micDeviceId, setMicDeviceId] = useState(() => readSavedMicDeviceId())
+  const [micPerm, setMicPerm] = useState(null)
+  const [micTesting, setMicTesting] = useState(false)
+  const [micError, setMicError] = useState('')
+  const [systemVoices, setSystemVoices] = useState(() => listSystemVoices())
+  const [previewState, setPreviewState] = useState('idle')
+  const [preparingPct, setPreparingPct] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [loadError, setLoadError] = useState('')
+  const micMeterRef = useRef(null)
+  const probeRef = useRef(null)
+  const micTestGenRef = useRef(0)
+  const alive = useRef(true)
+
+  useEffect(() => () => {
+    alive.current = false
+    micTestGenRef.current += 1
+    probeRef.current?.close?.()
+    probeRef.current = null
+    if (speechController.getSnapshot().activeKey === PREVIEW_KEY) speechController.stop(PREVIEW_KEY)
+  }, [])
+
+  const prefs = useMemo(
+    () => resolveVoicePrefs(status?.prefs ? { ...roster?.prefs, voice: status.prefs } : roster?.prefs),
+    [status?.prefs, roster?.prefs],
+  )
+
+  const refreshMicDevices = () => {
+    void enumerateMicrophones().then((list) => {
+      if (alive.current) setMicDevices(list)
+    }).catch(() => {})
+  }
+
+  const refreshMicPermission = () => {
+    const bridge = globalThis.dsBotApp?.microphone
+    if (typeof bridge?.status !== 'function') return
+    void Promise.resolve(bridge.status()).then((perm) => {
+      if (alive.current && perm) setMicPerm(perm)
+    }).catch(() => {})
+  }
+
+  useEffect(() => {
+    refreshMicDevices()
+    refreshMicPermission()
+    const mediaDevices = globalThis.navigator?.mediaDevices
+    const onDeviceChange = () => refreshMicDevices()
+    mediaDevices?.addEventListener?.('devicechange', onDeviceChange)
+    const offVoices = onSystemVoicesChanged(() => { if (alive.current) setSystemVoices(listSystemVoices()) })
+    const offSpeech = speechController.subscribe(() => {
+      if (!alive.current) return
+      const snap = speechController.getSnapshot()
+      setPreviewState(snap.activeKey === PREVIEW_KEY ? snap.status : 'idle')
+    })
+    return () => {
+      mediaDevices?.removeEventListener?.('devicechange', onDeviceChange)
+      offVoices()
+      offSpeech()
+    }
+  }, [])
+
+  useEffect(() => {
+    if (typeof actions?.voiceStatus === 'function') {
+      void Promise.resolve().then(() => actions.voiceStatus()).then((value) => {
+        if (alive.current && value) setStatus(value)
+      }).catch((failure) => {
+        if (alive.current) setLoadError(hostText(failure?.message ?? String(failure)))
+      })
+    }
+    const speech = typeof actions?.speech === 'function' ? actions.speech() : undefined
+    if (speech) {
+      void speechCatalog(speech, { allowDeepseekAsr: roster?.prefs?.deepseekServices?.asr !== false })
+        .then(({ catalog: next }) => { if (alive.current && next) setCatalog(next) })
+        .catch(() => {})
+    }
+  }, [actions, roster?.prefs?.deepseekServices?.asr])
+
+  // Poll local speech model preparation while downloading.
+  useEffect(() => {
+    if (preparingPct === null) return undefined
+    const speech = typeof actions?.speech === 'function' ? actions.speech() : undefined
+    if (!speech) return undefined
+    let stopped = false
+    let timer
+    const tick = async () => {
+      try {
+        const { catalog: next } = await speechCatalog(speech, { allowDeepseekAsr: true })
+        if (stopped || !alive.current) return
+        setCatalog(next)
+        const step = preparationStep(next, { allowDeepseekAsr: true })
+        if (step.state === 'usable' || step.state === 'done') {
+          setPreparingPct(null)
+          return
+        }
+        setPreparingPct(typeof step.pct === 'number' ? step.pct : -1)
+      } catch {
+        if (!stopped && alive.current) setPreparingPct(null)
+        return
+      }
+      timer = setTimeout(tick, 1200)
+    }
+    timer = setTimeout(tick, 800)
+    return () => { stopped = true; clearTimeout(timer) }
+  }, [preparingPct !== null, actions])
+
+  const stopMicTest = () => {
+    micTestGenRef.current += 1
+    probeRef.current?.close?.()
+    probeRef.current = null
+    setMicTesting(false)
+    micMeterRef.current?.style?.setProperty('--bt-mic-level', '0')
+  }
+
+  const onToggleMicTest = () => {
+    if (micTesting) { stopMicTest(); return }
+    const ownGen = ++micTestGenRef.current
+    setMicError('')
+    setMicTesting(true)
+    micMeterRef.current?.style?.setProperty('--bt-mic-level', '0.06')
+    void openMicLevelProbe({
+      deviceId: micDeviceId || undefined,
+      onLevel: (level) => {
+        if (!alive.current || ownGen !== micTestGenRef.current) return
+        const scaled = Math.max(0.06, Math.min(1, level * 2.4))
+        micMeterRef.current?.style?.setProperty('--bt-mic-level', String(scaled))
+      },
+    }).then((probe) => {
+      if (!alive.current || ownGen !== micTestGenRef.current) { probe.close(); return }
+      probeRef.current = probe
+      refreshMicDevices()
+      refreshMicPermission()
+    }).catch((error) => {
+      if (!alive.current || ownGen !== micTestGenRef.current) return
+      setMicTesting(false)
+      micMeterRef.current?.style?.setProperty('--bt-mic-level', '0')
+      const name = String(error?.name ?? '')
+      if (error?.kind === 'blocked' || name === 'NotAllowedError' || name === 'SecurityError') setMicError(t('Microphone access is blocked'))
+      else if (name === 'NotFoundError') setMicError(t('No microphone found'))
+      else setMicError(hostText(error?.message ?? t('Could not access microphone')))
+      refreshMicPermission()
+    })
+  }
+
+  const onPickMic = (deviceId) => {
+    const next = typeof deviceId === 'string' ? deviceId : ''
+    saveMicDeviceId(next)
+    setMicDeviceId(next)
+    if (micTesting) stopMicTest()
+  }
+
+  const onRequestMic = () => {
+    const bridge = globalThis.dsBotApp?.microphone
+    if (typeof bridge?.request !== 'function') return
+    void Promise.resolve(bridge.request()).then((perm) => {
+      if (!alive.current) return
+      if (perm) setMicPerm(perm)
+      refreshMicDevices()
+    }).catch(() => {})
+  }
+
+  const onOpenSystemMic = () => {
+    void globalThis.dsBotApp?.microphone?.openSettings?.()
+  }
+
+  const save = (patch) => {
+    if (busy || typeof actions?.setVoiceConfig !== 'function') return
+    setBusy(true)
+    let next = null
+    void run(Promise.resolve().then(() => actions.setVoiceConfig(patch)).then((value) => { next = value }))
+      .then((ok) => {
+        if (alive.current && ok && next) setStatus(next)
+      })
+      .finally(() => { if (alive.current) setBusy(false) })
+  }
+
+  const onSelectAsr = (engine) => {
+    save({ asrEngine: engine })
+    const speech = typeof actions?.speech === 'function' ? actions.speech() : undefined
+    if (!speech) return
+    if (engine === 'local') {
+      const local = (catalog?.providers ?? []).find(p => p?.id && p.id !== 'deepseek-asr')
+      if (local) {
+        const langs = Array.isArray(local.languages) ? local.languages : []
+        const language = langs.length === 0 || langs.includes('auto') ? 'auto' : String(langs[0])
+        void speech.configure?.({ providerId: local.id, language }).catch(() => {})
+      }
+    } else if (engine === 'deepseek' && status?.asr?.deepseek?.available && status?.asr?.deepseek?.configured) {
+      void Promise.resolve(speech.configure?.({ providerId: 'deepseek-asr', language: 'auto' }))
+        .then(() => actions?.setDeepseekServices?.({ asr: true }))
+        .catch(() => {})
+    }
+  }
+
+  const onDownloadLocalAsr = (providerId) => {
+    const setup = typeof actions?.voiceSetup === 'function' ? actions.voiceSetup(providerId) : null
+    if (!setup || typeof setup.prepare !== 'function') return
+    setPreparingPct(-1)
+    void Promise.resolve(setup.prepare()).then((started) => {
+      if (alive.current && started === false) setPreparingPct(null)
+    }).catch(() => { if (alive.current) setPreparingPct(null) })
+  }
+
+  const onTogglePreview = () => {
+    setLoadError('')
+    speechController.toggleMessage({
+      key: PREVIEW_KEY,
+      text: t('Hello, this is how I will read replies aloud.'),
+      prefs: { ...roster?.prefs, voice: prefs },
+      synthesizeSpeech: actions?.synthesizeSpeech,
+      synthesizeVoice: actions?.synthesizeVoice,
+      onError: message => { if (alive.current) setLoadError(hostText(message)) },
+    })
+  }
+
+  return h(Fragment, null,
+    loadError ? h('div', { className: 'bt-error', role: 'alert' }, loadError) : null,
+    h(VoiceSettingsForm, {
+      prefs,
+      status,
+      catalog,
+      micDevices,
+      micDeviceId,
+      micPerm,
+      micTesting,
+      micMeterRef,
+      micError,
+      systemVoices,
+      previewState,
+      preparingPct,
+      busy,
+      readOnly,
+      onPickMic,
+      onRequestMic: typeof globalThis.dsBotApp?.microphone?.request === 'function' ? onRequestMic : undefined,
+      onOpenSystemMic: typeof globalThis.dsBotApp?.microphone?.openSettings === 'function' ? onOpenSystemMic : undefined,
+      onToggleMicTest,
+      onSave: save,
+      onSelectAsr,
+      onDownloadLocalAsr: typeof actions?.voiceSetup === 'function' ? onDownloadLocalAsr : undefined,
+      onTogglePreview,
+      onOpenModels: typeof actions?.openModels === 'function'
+        ? () => actions.openModels()
+        : typeof actions?.openSettings === 'function'
+          ? () => actions.openSettings('models')
+          : undefined,
+      Section,
+      Row,
+      Segmented,
+      SelectMenu,
+    }))
+}

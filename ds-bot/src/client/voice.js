@@ -2,7 +2,7 @@
 // Replaces the legacy full-pane voice overlay so the user can see and use
 // chat, code previews, terminal, and built-in browser while speaking naturally.
 import { createElement as h, useEffect, useMemo, useRef, useState } from 'react'
-import { CloseIcon, MicIcon, MicOffIcon, MonitorIcon, StopIcon } from './icons.js'
+import { CloseIcon, GearIcon, MicIcon, MicOffIcon, MonitorIcon, StopIcon } from './icons.js'
 import { Shimmer } from './cells.js'
 import { hostText, t } from './i18n.js'
 import { Segmented } from './ui/controls.js'
@@ -10,9 +10,11 @@ import { HoverTip } from './ui/hover.js'
 import { IslandPanel, IslandPod } from './ui/island.js'
 import { frameLayout } from './frame-layout.js'
 import { preparationStep, selectedSpeechProvider, speechCatalog, transcribeWave } from './speech.js'
+import { plainSpeakableText } from './speech-playback.js'
 import { createCascadeLiveSession } from './live/cascade-session.js'
 import { createRealtimeLiveSession } from './live/realtime-session.js'
 import { collectWorkspaceContext, resolveRosterBot } from './live/context-collector.js'
+import { resolveVoicePrefs } from '../shared/voice-prefs.js'
 
 const LIVE_LABELS = {
   connecting: 'Connecting…',
@@ -64,12 +66,24 @@ export function watchReply(read, watch, consume) {
 }
 
 const WAVE_BARS = [0.45, 0.9, 1, 0.78, 0.5]
+const MAX_CAPTION_HISTORY = 6
+const MAX_WORK_SUMMARY = 480
 const useNullHook = () => null
 const useFalseHook = () => false
 const useZeroHook = () => 0
 const isDesktopShell = () => {
   const scope = typeof window === 'undefined' ? globalThis : window
   return Boolean(scope?.dsBotApp ?? scope?.dshDesktop ?? globalThis.dsBotApp ?? globalThis.dshDesktop)
+}
+const isEditableTarget = (target) => {
+  if (!target || typeof target !== 'object') return false
+  const tag = String(target.tagName ?? '').toUpperCase()
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable === true
+}
+const clipWorkSummary = (text) => {
+  const clean = plainSpeakableText(text).replace(/\s+/g, ' ').trim()
+  if (!clean) return ''
+  return clean.length > MAX_WORK_SUMMARY ? `${clean.slice(0, MAX_WORK_SUMMARY - 1)}…` : clean
 }
 
 function LiveWaveform({ levelRef, phase }) {
@@ -106,21 +120,46 @@ export function LiveVoicePod({
   runningRef.current = running
   const prefsRef = useRef(roster?.prefs)
   prefsRef.current = roster?.prefs
+  const voicePrefs = useMemo(() => resolveVoicePrefs(roster?.prefs), [roster?.prefs])
 
   const [engine, setEngine] = useState('cascade')
+  const [inputMode, setInputMode] = useState(() => voicePrefs.liveInputMode)
+  const [pttActive, setPttActive] = useState(false)
   const [phase, setPhase] = useState('connecting')
-  const [caption, setCaption] = useState({ role: '', text: '' })
+  const [captions, setCaptions] = useState([])
   const [note, setNote] = useState('')
+  const [micBlocked, setMicBlocked] = useState(false)
   // Privacy-first: workspace file/browser/selection context is opt-in per Live session.
   const [attachWorkspace, setAttachWorkspace] = useState(false)
   const [setupCatalog, setSetupCatalog] = useState(null)
-  const [realtimeProviders, setRealtimeProviders] = useState({ openai: false, gemini: false })
+  const [realtimeProviders, setRealtimeProviders] = useState({ openai: false, gemini: false, wsRelay: false })
   const waveRef = useRef(null)
   const sessionRef = useRef(null)
   const attachRef = useRef(attachWorkspace)
   attachRef.current = attachWorkspace
+  const inputModeRef = useRef(inputMode)
+  inputModeRef.current = inputMode
+  const realtimeProvidersRef = useRef(realtimeProviders)
+  realtimeProvidersRef.current = realtimeProviders
+  const userChoseEngineRef = useRef(false)
+  const latestReplyRef = useRef('')
   // Persist explicit user mute across engine switches and automatic session restarts.
   const userMutedRef = useRef(false)
+
+  useEffect(() => {
+    setInputMode(voicePrefs.liveInputMode)
+  }, [voicePrefs.liveInputMode])
+
+  const appendCaption = (next) => {
+    if (!next?.text) return
+    setCaptions((prev) => {
+      const last = prev.at(-1)
+      if (last && last.role === next.role && (next.text.startsWith(last.text) || last.text === next.text)) {
+        return [...prev.slice(0, -1), { role: next.role, text: next.text }]
+      }
+      return [...prev.slice(-(MAX_CAPTION_HISTORY - 1)), { role: next.role, text: next.text }]
+    })
+  }
 
   // Read live workspace context snapshot (right panel file / browser page / selection).
   const uiSnap = useReadUi(state => state)
@@ -180,15 +219,25 @@ export function LiveVoicePod({
     ],
   )
 
-  // Watch pending approvals on this Bot so Live can verbally remind the user
-  // without ever auto-confirming permissions.
+  // Watch pending approvals & questions on this Bot so Live can verbally remind
+  // the user without ever auto-confirming permissions or answers.
   const approvalCount = useReadWork((work) => {
     if (!bot || !Array.isArray(work?.approvals)) return 0
     return work.approvals.filter(a => a.botId === bot.id && !a.roomId && a.answerable !== false).length
   }) ?? 0
+  const hasSessionQuestion = useReadStatus((map) => {
+    const pending = map?.get?.(sessionId)?.pendingInteraction
+    return Boolean(pending && (pending.kind === 'ask_user_question' || pending.type === 'ask_user_question' || Array.isArray(pending.questions)))
+  }) === true
+  const rosterQuestionCount = roster?.questions?.[sessionId] ? 1 : 0
+  const questionCount = rosterQuestionCount + (hasSessionQuestion ? 1 : 0)
   const approvalCountRef = useRef(approvalCount)
   approvalCountRef.current = approvalCount
+  const questionCountRef = useRef(questionCount)
+  questionCountRef.current = questionCount
   const prevApprovalsRef = useRef(approvalCount)
+  const prevQuestionsRef = useRef(questionCount)
+
   useEffect(() => {
     if (approvalCount > prevApprovalsRef.current && sessionRef.current) {
       sessionRef.current.notifyWorkEvent(t('A tool approval is waiting for your confirmation on screen.'))
@@ -197,8 +246,36 @@ export function LiveVoicePod({
   }, [approvalCount])
 
   useEffect(() => {
+    if (questionCount > prevQuestionsRef.current && sessionRef.current) {
+      sessionRef.current.notifyWorkEvent(t('The Bot asked a question on screen and is waiting for your answer.'))
+    }
+    prevQuestionsRef.current = questionCount
+  }, [questionCount])
+
+  useEffect(() => {
     sessionRef.current?.syncRunning?.(running)
   }, [running])
+
+  // In Realtime mode, watch the Bot's main chat stream so completed work, replies,
+  // and errors feed back to the Realtime voice front-end automatically.
+  useEffect(() => {
+    if (engine === 'cascade' || typeof actions?.watchStream !== 'function') return undefined
+    let lastNotified = ''
+    return actions.watchStream(sessionId, (event, data) => {
+      if (event !== 'message') return
+      const kind = data?.item?.kind
+      if (kind !== 'bot' && kind !== 'error') return
+      const summary = clipWorkSummary(data.item.text)
+      if (!summary || summary === lastNotified) return
+      lastNotified = summary
+      latestReplyRef.current = summary
+      sessionRef.current?.notifyWorkEvent(
+        kind === 'error'
+          ? `The Bot reported an error: ${summary}`
+          : `The Bot finished and replied: ${summary}`,
+      )
+    })
+  }, [engine, sessionId, actions])
 
   // Query host for optional Realtime provider availability (official keys only).
   useEffect(() => {
@@ -206,31 +283,45 @@ export function LiveVoicePod({
     let live = true
     void Promise.resolve(actions.liveRealtimeStatus()).then((res) => {
       if (!live || !res?.providers) return
-      setRealtimeProviders({
+      const nextProviders = {
         openai: res.providers.openai?.configured === true,
         gemini: res.providers.gemini?.configured === true,
-      })
+        wsRelay: res.wsRelay === true,
+      }
+      setRealtimeProviders(nextProviders)
+      if (!userChoseEngineRef.current) {
+        const preferred = resolveVoicePrefs(prefsRef.current).liveEngine
+        const desktop = isDesktopShell()
+        if (preferred === 'openai' && nextProviders.openai) setEngine('openai')
+        else if (preferred === 'gemini' && nextProviders.gemini && (!desktop || nextProviders.wsRelay)) setEngine('gemini')
+      }
     }).catch(() => {})
     return () => { live = false }
   }, [actions])
 
   useEffect(() => {
     if (!note) return undefined
-    const timer = setTimeout(() => setNote(''), 3200)
+    const timer = setTimeout(() => setNote(''), 4200)
     return () => clearTimeout(timer)
   }, [note])
 
   // Mount & drive the active LiveSession (cascade by default, or openai/gemini Realtime).
   useEffect(() => {
     let live = true
+    setPttActive(false)
+    setMicBlocked(false)
     const writeLevel = (val) => {
       waveRef.current?.style.setProperty('--bt-level', String(val))
     }
     const common = {
       sessionId,
+      botId: bot?.id ?? sessionId,
       actions,
       getPrefs: () => prefsRef.current,
       getRunning: () => runningRef.current,
+      getInputMode: () => inputModeRef.current,
+      getTransport: () => resolveVoicePrefs(prefsRef.current).liveTransport,
+      hasWsRelay: () => realtimeProvidersRef.current.wsRelay === true,
       getWorkspaceContext: () => collectWorkspaceContext({
         ui: uiSnapRef.current,
         roster: rosterRef.current,
@@ -240,11 +331,32 @@ export function LiveVoicePod({
       }),
       getAttachWorkspace: () => attachRef.current,
       getInitialMuted: () => userMutedRef.current,
-      getWorkSummary: () => (approvalCountRef.current > 0 ? 'Waiting for user approval' : runningRef.current ? 'Working' : 'Idle'),
+      getWorkSummary: () => (
+        approvalCountRef.current > 0 ? 'Waiting for user approval'
+          : questionCountRef.current > 0 ? 'Waiting for user answer'
+            : runningRef.current ? 'Working' : 'Idle'
+      ),
+      getWorkStatus: () => ({
+        running: runningRef.current === true,
+        pendingApprovals: approvalCountRef.current,
+        pendingQuestions: questionCountRef.current,
+        latestReply: latestReplyRef.current || null,
+        summary: approvalCountRef.current > 0
+          ? 'Waiting for user approval on screen'
+          : questionCountRef.current > 0
+            ? 'Waiting for user answer on screen'
+            : runningRef.current
+              ? 'Working'
+              : (latestReplyRef.current ? `Idle. Latest reply: ${latestReplyRef.current}` : 'Idle'),
+      }),
       onState: (next) => { if (live) setPhase(next) },
-      onCaption: (next) => { if (live) setCaption(next) },
+      onCaption: (next) => { if (live) appendCaption(next) },
       onLevel: (val) => { if (live) writeLevel(val) },
-      onNote: (msg) => { if (live) setNote(hostText(msg)) },
+      onNote: (msg) => {
+        if (!live) return
+        setMicBlocked(msg === 'Microphone access is blocked')
+        setNote(hostText(msg))
+      },
       onSetupNeeded: (cat) => { if (live) setSetupCatalog(cat ?? null) },
     }
     const session = engine === 'cascade'
@@ -258,7 +370,40 @@ export function LiveVoicePod({
       if (sessionRef.current === session) sessionRef.current = null
       writeLevel(0)
     }
-  }, [sessionId, engine, actions])
+  }, [sessionId, engine, inputMode, actions])
+
+  // Spacebar Push-to-Talk shortcut when inputMode is 'ptt' and focus is outside editable fields.
+  useEffect(() => {
+    if (inputMode !== 'ptt' || typeof window === 'undefined' || typeof window.addEventListener !== 'function') return undefined
+    const onKeyDown = (event) => {
+      if (event.code !== 'Space' || event.repeat || event.metaKey || event.ctrlKey || event.altKey) return
+      if (isEditableTarget(event.target)) return
+      event.preventDefault()
+      setPttActive(true)
+      sessionRef.current?.beginPushToTalk?.()
+    }
+    const onKeyUp = (event) => {
+      if (event.code !== 'Space') return
+      setPttActive((was) => {
+        if (was) sessionRef.current?.endPushToTalk?.()
+        return false
+      })
+    }
+    const onBlur = () => {
+      setPttActive((was) => {
+        if (was) sessionRef.current?.endPushToTalk?.()
+        return false
+      })
+    }
+    window.addEventListener('keydown', onKeyDown)
+    window.addEventListener('keyup', onKeyUp)
+    window.addEventListener('blur', onBlur)
+    return () => {
+      window.removeEventListener('keydown', onKeyDown)
+      window.removeEventListener('keyup', onKeyUp)
+      window.removeEventListener('blur', onBlur)
+    }
+  }, [inputMode])
 
   // Poll speech model preparation while in 'preparing' phase.
   const allowDeepseekAsr = roster?.prefs?.deepseekServices?.asr !== false
@@ -306,11 +451,27 @@ export function LiveVoicePod({
     event.stopPropagation()
     if (phase === 'muted') {
       userMutedRef.current = false
+      setMicBlocked(false)
       sessionRef.current?.unmute()
     } else {
       userMutedRef.current = true
+      setPttActive(false)
       sessionRef.current?.mute()
     }
+  }
+
+  const startPtt = (event) => {
+    event.stopPropagation()
+    if (blocked || muted) return
+    setPttActive(true)
+    sessionRef.current?.beginPushToTalk?.()
+  }
+
+  const endPtt = (event) => {
+    event.stopPropagation()
+    if (!pttActive) return
+    setPttActive(false)
+    sessionRef.current?.endPushToTalk?.()
   }
 
   const toggleAttach = (event) => {
@@ -321,6 +482,16 @@ export function LiveVoicePod({
   const interruptSpeech = (event) => {
     event.stopPropagation()
     sessionRef.current?.interrupt()
+  }
+
+  const openVoiceSettings = (event) => {
+    event?.stopPropagation?.()
+    actions?.openSettings?.('voice')
+  }
+
+  const openSystemMicSettings = (event) => {
+    event?.stopPropagation?.()
+    void globalThis.dsBotApp?.microphone?.openSettings?.()
   }
 
   const setupProviderId = selectedSpeechProvider(setupCatalog, { allowDeepseekAsr })?.id
@@ -339,16 +510,21 @@ export function LiveVoicePod({
   const blocked = phase === 'unsupported' || phase === 'setup' || phase === 'preparing' || phase === 'connecting'
   const muted = phase === 'muted'
   const speaking = phase === 'speaking'
-  const labelNode = phase === 'thinking' || phase === 'transcribing'
-    ? h(Shimmer, null, t(LIVE_LABELS[phase]))
+  const statusLabel = inputMode === 'ptt' && phase === 'listening'
+    ? t('Hold to talk')
     : t(LIVE_LABELS[phase] ?? 'Live voice')
+  const labelNode = phase === 'thinking' || phase === 'transcribing'
+    ? h(Shimmer, null, statusLabel)
+    : statusLabel
 
   const desktopShell = isDesktopShell()
+  const geminiUsable = realtimeProviders.gemini && (!desktopShell || realtimeProviders.wsRelay)
   const engineOptions = [
     ['cascade', t('Standard')],
     ...(realtimeProviders.openai ? [['openai', 'OpenAI Live']] : []),
-    ...(!desktopShell && realtimeProviders.gemini ? [['gemini', 'Gemini Live']] : []),
+    ...(geminiUsable ? [['gemini', 'Gemini Live']] : []),
   ]
+  const canOpenSystemMic = micBlocked && typeof globalThis.dsBotApp?.microphone?.openSettings === 'function'
 
   const barActions = h('span', { className: 'bt-live-acts', onClick: event => event.stopPropagation() },
     speaking ? h(HoverTip, { label: t('Stop speaking') },
@@ -358,16 +534,29 @@ export function LiveVoicePod({
         'aria-label': t('Stop speaking'),
         onClick: interruptSpeech,
       }, h(StopIcon))) : null,
-    h(HoverTip, { label: muted ? t('Unmute microphone') : t('Mute microphone') },
-      h('button', {
-        type: 'button',
-        className: 'bt-live-act',
-        'data-active': muted ? '' : undefined,
-        'aria-pressed': muted,
-        'aria-label': muted ? t('Unmute microphone') : t('Mute microphone'),
-        disabled: blocked,
-        onClick: toggleMute,
-      }, muted ? h(MicOffIcon) : h(MicIcon))),
+    inputMode === 'ptt' && !blocked && !muted
+      ? h(HoverTip, { label: t('Hold to talk') },
+        h('button', {
+          type: 'button',
+          className: 'bt-live-act',
+          'data-accent': pttActive ? '' : undefined,
+          'aria-pressed': pttActive,
+          'aria-label': t('Hold to talk'),
+          onPointerDown: startPtt,
+          onPointerUp: endPtt,
+          onPointerLeave: endPtt,
+          onPointerCancel: endPtt,
+        }, h(MicIcon)))
+      : h(HoverTip, { label: muted ? t('Unmute microphone') : t('Mute microphone') },
+        h('button', {
+          type: 'button',
+          className: 'bt-live-act',
+          'data-active': muted ? '' : undefined,
+          'aria-pressed': muted,
+          'aria-label': muted ? t('Unmute microphone') : t('Mute microphone'),
+          disabled: blocked,
+          onClick: toggleMute,
+        }, muted ? h(MicOffIcon) : h(MicIcon))),
     h(HoverTip, { label: attachWorkspace ? t('Workspace context attached') : t('Attach workspace context') },
       h('button', {
         type: 'button',
@@ -387,23 +576,17 @@ export function LiveVoicePod({
 
   const setupAutoOpened = useRef(false)
   useEffect(() => {
-    if (phase === 'setup' && !open && !setupAutoOpened.current) {
+    if ((phase === 'setup' || micBlocked) && !open && !setupAutoOpened.current) {
       setupAutoOpened.current = true
       onToggle?.()
     }
-    if (phase !== 'setup') setupAutoOpened.current = false
-  }, [phase, open, onToggle])
+    if (phase !== 'setup' && !micBlocked) setupAutoOpened.current = false
+  }, [phase, micBlocked, open, onToggle])
 
-  const hasPanelContent = Boolean(
-    caption.text
-    || (attachWorkspace && workspaceContext?.summary)
-    || engineOptions.length > 1
-    || openSetup
-    || note,
-  )
-
-  const panel = hasPanelContent ? h(IslandPanel, { label: t('Live voice'), className: 'bt-live-panel' },
-    caption.text ? h('div', { className: 'bt-live-caption', 'data-role': caption.role }, caption.text) : null,
+  const hasPanelContent = true
+  const panel = h(IslandPanel, { label: t('Live voice'), className: 'bt-live-panel' },
+    captions.length > 0 ? h('div', { className: 'bt-live-captions' },
+      captions.map((item, idx) => h('div', { key: `${item.role}-${idx}`, className: 'bt-live-caption', 'data-role': item.role }, item.text))) : null,
     attachWorkspace && workspaceContext?.summary
       ? h('div', { className: 'bt-live-ctx' },
         h(MonitorIcon),
@@ -416,12 +599,27 @@ export function LiveVoicePod({
             key: id,
             type: 'button',
             'aria-pressed': engine === id,
-            onClick: () => { if (engine !== id) setEngine(id) },
+            onClick: () => { if (engine !== id) { userChoseEngineRef.current = true; setEngine(id) } },
           }, text))))
       : null,
+    h('div', { className: 'bt-live-controls' },
+      h(Segmented, { label: t('Input mode'), value: inputMode },
+        h('button', { type: 'button', 'aria-pressed': inputMode === 'vad', onClick: () => setInputMode('vad') }, t('Hands-free')),
+        h('button', { type: 'button', 'aria-pressed': inputMode === 'ptt', onClick: () => setInputMode('ptt') }, t('Push to talk'))),
+      typeof actions?.openSettings === 'function'
+        ? h(HoverTip, { label: t('Voice settings') },
+          h('button', {
+            type: 'button',
+            className: 'bt-live-act',
+            'aria-label': t('Voice settings'),
+            onClick: openVoiceSettings,
+          }, h(GearIcon)))
+        : null),
     openSetup ? h('div', { className: 'bt-live-setup-row' },
       h('button', { type: 'button', className: 'bt-soft bt-soft-sm', onClick: startSetup }, t('Set up voice input'))) : null,
-    note ? h('div', { className: 'bt-live-note', role: 'alert' }, note) : null) : null
+    canOpenSystemMic ? h('div', { className: 'bt-live-setup-row' },
+      h('button', { type: 'button', className: 'bt-soft bt-soft-sm', onClick: openSystemMicSettings }, t('Open system settings'))) : null,
+    note ? h('div', { className: 'bt-live-note', role: 'alert' }, note) : null)
 
   return h(IslandPod, {
     icon: h(LiveWaveform, { levelRef: waveRef, phase }),

@@ -6,6 +6,8 @@ import {
   createStreamingSpeechQueue,
   detectSpeechLang,
   plainSpeakableText,
+  playSystemChunk,
+  replyTts,
   speechController,
 } from '../src/client/speech-playback.js'
 import {
@@ -15,12 +17,20 @@ import {
   downsampleTo16k,
   encodePcm16,
   isLikelyEcho,
+  resamplePcm,
 } from '../src/client/live/audio-engine.js'
 import { buildLiveContextPayload, collectWorkspaceContext, isSameLiveTarget, resolveRosterBot } from '../src/client/live/context-collector.js'
 import { createCascadeLiveSession } from '../src/client/live/cascade-session.js'
 import { createRealtimeLiveSession } from '../src/client/live/realtime-session.js'
 import { stripHeader, stripLiveVoiceHeader } from '../src/client/text.js'
-import { formatLiveContextHeader, liveVoiceRoutes } from '../src/host/live-realtime.js'
+import {
+  createLivePcmWorkletRoute,
+  createLiveRealtimeWsRelay,
+  formatLiveContextHeader,
+  LIVE_PCM_WORKLET_ROUTE,
+  LIVE_REALTIME_WS_ROUTE,
+  liveVoiceRoutes,
+} from '../src/host/live-realtime.js'
 
 class FakeAudio {
   static all = []
@@ -329,8 +339,8 @@ test('liveVoiceRoutes uses DSH credentials.describe/resolve, enforces official-o
   }), {
     fetchImpl: async (url, init) => {
       sdpCalls.push({ url, init })
-      if (url.includes('/v1/realtime/sessions')) {
-        return { ok: true, status: 200, json: async () => ({ client_secret: { value: 'eph-oai-sdp', expires_at: 999999 } }) }
+      if (url.includes('/v1/realtime/client_secrets') || url.includes('/v1/realtime/sessions')) {
+        return { ok: true, status: 200, json: async () => ({ value: 'eph-oai-sdp', client_secret: { value: 'eph-oai-sdp', expires_at: 999999 } }) }
       }
       return { ok: true, status: 201, text: async () => 'v=0\r\nanswer-sdp' }
     },
@@ -341,6 +351,8 @@ test('liveVoiceRoutes uses DSH credentials.describe/resolve, enforces official-o
   assert.equal(sdpRes.answerSdp, 'v=0\r\nanswer-sdp')
   assert.equal(sdpRes.token, undefined)
   assert.equal(sdpCalls.length, 2)
+  assert.ok(sdpCalls[0].url.includes('/v1/realtime/client_secrets'))
+  assert.ok(sdpCalls[1].url.includes('/v1/realtime/calls'))
   assert.equal(sdpCalls[0].init.redirect, 'error')
   assert.equal(sdpCalls[1].init.redirect, 'error')
   assert.equal(sdpCalls[1].init.headers.Authorization, 'Bearer eph-oai-sdp')
@@ -2676,5 +2688,479 @@ test('Cascade queued announcements keep speaking phase across queue reuse, late 
     globalThis.requestAnimationFrame = prevRaf
     globalThis.cancelAnimationFrame = prevCaf
     if (prevDsBotApp !== undefined) globalThis.dsBotApp = prevDsBotApp
+  }
+})
+
+// ---------------------------------------------------------------------------
+// Real Voice Stack: Host WS Relay, OpenAI GA+Fallback, OpenAI TTS/ASR,
+// Voice Config Sync, System TTS Keepalive, Resampler, AudioWorklet, PTT
+// ---------------------------------------------------------------------------
+
+test('createLiveRealtimeWsRelay enforces same-origin, owner auth, single-use tickets, and tunnels upstream WS without exposing API keys', async () => {
+  const { EventEmitter } = await import('node:events')
+  const { createServer } = await import('node:http')
+  const { WebSocket } = await import('ws')
+
+  const upstreamConns = []
+  class FakeUpstreamWs extends EventEmitter {
+    constructor(url, opts) {
+      super()
+      this.url = url
+      this.opts = opts
+      this.readyState = 0
+      this.sent = []
+      upstreamConns.push(this)
+      queueMicrotask(() => {
+        this.readyState = 1
+        this.emit('open')
+      })
+    }
+    send(data) { this.sent.push(data) }
+    close(code = 1000) {
+      if (this.readyState === 3) return
+      this.readyState = 3
+      this.emit('close', code, Buffer.from(''))
+    }
+    terminate() { this.close(1006) }
+  }
+
+  let admitMode = 'owner'
+  const rt = {
+    ctx: {
+      llm: { listConfigurableProviders: () => [] },
+      connection: {
+        admit: () => {
+          if (admitMode === 'owner') return { peer: { principal: { kind: 'owner' } } }
+          if (admitMode === 'guest') return { peer: { principal: { kind: 'paired-phone' } } }
+          return { rejection: 401 }
+        },
+      },
+      webServer: { registerUpgrade: () => () => {} },
+      get: (name) => {
+        if (name === 'credentials') {
+          return {
+            describe: async k => ({ configured: k === 'GEMINI_API_KEY' || k === 'OPENAI_API_KEY', source: 'file' }),
+            resolve: async k => (k === 'GEMINI_API_KEY' ? { value: 'gm-secret-host-only', source: 'file' }
+              : k === 'OPENAI_API_KEY' ? { value: 'sk-secret-host-only', source: 'file' }
+                : undefined),
+          }
+        }
+        if (name === 'settings') return { describe: () => [] }
+        return undefined
+      },
+    },
+    botOf: () => ({ id: 'b1', name: 'Coder' }),
+    selfOf: id => id,
+    load: async () => {},
+  }
+
+  const relay = createLiveRealtimeWsRelay(rt, { loadWsImpl: async () => FakeUpstreamWs })
+  const routes = liveVoiceRoutes(rt, { relay })
+
+  // Mint ticket for Gemini WS relay — permanent API key must NEVER appear in response.
+  const gemSession = await routes['live-realtime-session'].handler({ body: { provider: 'gemini', transport: 'ws', sessionId: 'b1' } })
+  assert.equal(gemSession.transport, 'ws')
+  assert.equal(gemSession.relayPath, LIVE_REALTIME_WS_ROUTE)
+  assert.ok(gemSession.ticket)
+  assert.equal(JSON.stringify(gemSession).includes('gm-secret-host-only'), false)
+
+  const server = createServer()
+  server.on('upgrade', (req, socket, head) => { void relay.handleUpgrade(req, socket, head) })
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  const port = server.address().port
+  const wsUrl = `ws://127.0.0.1:${port}${LIVE_REALTIME_WS_ROUTE}?ticket=${encodeURIComponent(gemSession.ticket)}`
+
+  try {
+    // 1. Cross-origin upgrade is rejected with 403 without consuming the ticket.
+    const crossOriginStatus = await new Promise((resolve) => {
+      const ws = new WebSocket(wsUrl, { headers: { Origin: 'https://evil.example' } })
+      ws.on('unexpected-response', (_req, res) => resolve(res.statusCode))
+      ws.on('error', () => {})
+    })
+    assert.equal(crossOriginStatus, 403)
+
+    // 2. Non-owner peer (e.g. paired phone) is rejected with 403 without consuming ticket.
+    admitMode = 'guest'
+    const guestStatus = await new Promise((resolve) => {
+      const ws = new WebSocket(wsUrl, { headers: { Origin: `http://127.0.0.1:${port}` } })
+      ws.on('unexpected-response', (_req, res) => resolve(res.statusCode))
+      ws.on('error', () => {})
+    })
+    assert.equal(guestStatus, 403)
+
+    // 3. Valid same-origin owner upgrade succeeds and tunnels bidirectional messages.
+    admitMode = 'owner'
+    const clientWs = new WebSocket(wsUrl, { headers: { Origin: `http://127.0.0.1:${port}` } })
+    await new Promise((resolve, reject) => { clientWs.once('open', resolve); clientWs.once('error', reject) })
+    assert.equal(upstreamConns.length, 1)
+    assert.equal(upstreamConns[0].opts.headers['x-goog-api-key'], 'gm-secret-host-only')
+
+    clientWs.send(JSON.stringify({ setup: { model: 'models/gemini-2.5-flash-native-audio-preview-12-2025' } }))
+    await tick()
+    assert.equal(upstreamConns[0].sent.length, 1)
+
+    const received = []
+    clientWs.on('message', buf => received.push(buf.toString('utf8')))
+    upstreamConns[0].emit('message', Buffer.from(JSON.stringify({ setupComplete: {} })), false)
+    await tick()
+    assert.deepEqual(received, [JSON.stringify({ setupComplete: {} })])
+
+    // 4. Reusing the same single-use ticket is rejected with 401.
+    const reuseStatus = await new Promise((resolve) => {
+      const ws = new WebSocket(wsUrl, { headers: { Origin: `http://127.0.0.1:${port}` } })
+      ws.on('unexpected-response', (_req, res) => resolve(res.statusCode))
+      ws.on('error', () => {})
+    })
+    assert.equal(reuseStatus, 401)
+
+    clientWs.close()
+    await tick()
+  } finally {
+    relay.dispose()
+    await new Promise(resolve => server.close(resolve))
+  }
+})
+
+test('liveVoiceRoutes supports OpenAI GA fallback to legacy beta, OpenAI TTS/ASR fail-closed, and voice-config/deepseekServices sync', async () => {
+  const saved = []
+  const dsCalls = []
+  const state = { prefs: {} }
+  const makeRt = ({ creds = {}, env = {} } = {}) => ({
+    state,
+    ctx: {
+      llm: { listConfigurableProviders: () => [] },
+      get: (name) => {
+        if (name === 'credentials') {
+          return {
+            describe: async k => ({ configured: Boolean(creds[k]), source: 'file' }),
+            resolve: async k => (creds[k] ? { value: creds[k], source: 'file' } : undefined),
+          }
+        }
+        if (name === 'settings') return { describe: () => [] }
+        if (name === 'launchEnvironment') return { get: k => (k in env ? { value: env[k] } : undefined) }
+        return undefined
+      },
+    },
+    botOf: () => ({ id: 'b1', name: 'Coder' }),
+    selfOf: id => id,
+    load: async () => {},
+    save: async () => { saved.push(JSON.parse(JSON.stringify(state.prefs))) },
+    servicesStatus: async () => ({
+      key: { configured: true },
+      tts: { configured: true, supported: true, voices: ['stella', 'tide'] },
+      speech: { configured: true, registered: true, enabled: true, ready: true },
+    }),
+    deepseekEndpoint: async (name, body) => {
+      dsCalls.push({ name, body })
+      if (name === 'deepseek-synthesize') return { audioBase64: 'RFM=', mediaType: 'audio/mp3' }
+      return {}
+    },
+  })
+
+  // 1. OpenAI Realtime GA 404 falls back cleanly to legacy /v1/realtime/sessions + /v1/realtime?model=...
+  const fallbackUrls = []
+  const fallbackRoutes = liveVoiceRoutes(makeRt({ creds: { OPENAI_API_KEY: 'sk-oai' } }), {
+    fetchImpl: async (url) => {
+      fallbackUrls.push(url)
+      if (url.includes('/v1/realtime/client_secrets')) return { ok: false, status: 404, text: async () => 'not found' }
+      if (url.includes('/v1/realtime/sessions')) return { ok: true, status: 200, json: async () => ({ client_secret: { value: 'eph-beta' } }) }
+      return { ok: true, status: 201, text: async () => 'v=0\r\nbeta-answer' }
+    },
+  })
+  const fbRes = await fallbackRoutes['live-realtime-session'].handler({ body: { provider: 'openai', sdp: 'v=0\r\noffer' } })
+  assert.equal(fbRes.answerSdp, 'v=0\r\nbeta-answer')
+  assert.ok(fallbackUrls[0].includes('/v1/realtime/client_secrets'))
+  assert.ok(fallbackUrls[1].includes('/v1/realtime/sessions'))
+  assert.ok(fallbackUrls[2].includes('/v1/realtime?model='))
+
+  // 2. OpenAI TTS & ASR enforce explicit opt-in first, then fail closed behind a custom gateway proxy.
+  const proxyRoutes = liveVoiceRoutes(makeRt({ creds: { OPENAI_API_KEY: 'sk-gw' }, env: { OPENAI_BASE_URL: 'https://gw.example/v1' } }), {
+    fetchImpl: async () => { throw new Error('must not call network') },
+  })
+  await assert.rejects(
+    () => proxyRoutes['voice-synthesize'].handler({ body: { engine: 'openai', text: 'hello' } }),
+    err => err?.code === 'bot/unavailable',
+  )
+  await assert.rejects(
+    () => proxyRoutes['voice-transcribe'].handler({ body: { engine: 'openai', audioBase64: 'AQID' } }),
+    err => err?.code === 'bot/refused',
+  )
+  state.prefs.voice = { ttsEngine: 'openai', asrEngine: 'openai' }
+  await assert.rejects(
+    () => proxyRoutes['voice-synthesize'].handler({ body: { engine: 'openai', text: 'hello' } }),
+    err => err?.code === 'bot/unavailable',
+  )
+  await assert.rejects(
+    () => proxyRoutes['voice-transcribe'].handler({ body: { engine: 'openai', audioBase64: 'AQID' } }),
+    err => err?.code === 'bot/unavailable',
+  )
+
+  // 3. Official OpenAI TTS (/v1/audio/speech) & ASR (/v1/audio/transcriptions with whisper-1 fallback) + voice-config sync.
+  const voiceCalls = []
+  const officialRoutes = liveVoiceRoutes(makeRt({ creds: { OPENAI_API_KEY: 'sk-oai-live' } }), {
+    fetchImpl: async (url, init) => {
+      voiceCalls.push({ url, init })
+      if (url.includes('/v1/audio/speech')) {
+        return { ok: true, status: 200, arrayBuffer: async () => new Uint8Array([1, 2, 3, 4]).buffer }
+      }
+      if (url.includes('/v1/audio/transcriptions')) {
+        if (voiceCalls.filter(c => c.url.includes('/v1/audio/transcriptions')).length === 1) {
+          return { ok: false, status: 404, text: async () => 'model not found' }
+        }
+        return { ok: true, status: 200, json: async () => ({ text: 'transcribed hello' }) }
+      }
+      throw new Error(`unexpected url ${url}`)
+    },
+  })
+
+  const synth = await officialRoutes['voice-synthesize'].handler({ body: { engine: 'openai', text: 'hi there', voice: 'coral', rate: 1.25 } })
+  assert.equal(synth.mediaType, 'audio/mpeg')
+  assert.equal(synth.audioBase64, Buffer.from([1, 2, 3, 4]).toString('base64'))
+  assert.equal(voiceCalls[0].init.redirect, 'error')
+  assert.equal(JSON.parse(voiceCalls[0].init.body).speed, 1.25)
+
+  const asr = await officialRoutes['voice-transcribe'].handler({ body: { engine: 'openai', audioBase64: Buffer.from('RIFF').toString('base64') } })
+  assert.equal(asr.text, 'transcribed hello')
+  assert.equal(voiceCalls.filter(c => c.url.includes('/v1/audio/transcriptions')).length, 2)
+
+  // DeepSeek delegation through voice-synthesize.
+  const dsSynth = await officialRoutes['voice-synthesize'].handler({ body: { engine: 'deepseek', text: 'hi', voice: 'tide' } })
+  assert.equal(dsSynth.audioBase64, 'RFM=')
+  assert.equal(dsCalls[0].name, 'deepseek-synthesize')
+
+  // voice-config persists prefs.voice AND syncs prefs.deepseekServices when ttsEngine changes.
+  const cfg1 = await officialRoutes['voice-config'].handler({ body: { ttsEngine: 'deepseek', ttsVoice: 'tide', ttsRate: 1.2, liveInputMode: 'ptt' } })
+  assert.equal(cfg1.prefs.ttsEngine, 'deepseek')
+  assert.equal(cfg1.prefs.ttsVoice, 'tide')
+  assert.equal(cfg1.prefs.ttsRate, 1.2)
+  assert.equal(cfg1.prefs.liveInputMode, 'ptt')
+  assert.equal(state.prefs.deepseekServices.tts, 'deepseek')
+  assert.equal(state.prefs.deepseekServices.voice, 'tide')
+  assert.equal(saved.length, 1)
+})
+
+test('createRealtimeLiveSession runs Gemini Live inside desktop via Host WS relay, handles stop_current_work, and falls back OpenAI WebRTC -> Host WS', async () => {
+  setupAudioEnv()
+  const prevNavDesc = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  const prevWin = globalThis.window
+  const prevAudioCtx = globalThis.AudioContext
+  const prevRtc = globalThis.RTCPeerConnection
+  const prevWs = globalThis.WebSocket
+  const prevRaf = globalThis.requestAnimationFrame
+  const prevCaf = globalThis.cancelAnimationFrame
+  const prevDsBotApp = globalThis.dsBotApp
+
+  globalThis.requestAnimationFrame = () => 1
+  globalThis.cancelAnimationFrame = () => {}
+  Object.defineProperty(globalThis, 'navigator', {
+    value: {
+      mediaDevices: {
+        getUserMedia: async () => ({ getTracks: () => [{ enabled: true, stop() {} }] }),
+      },
+    },
+    configurable: true,
+  })
+  globalThis.AudioContext = class FakeAudioContext {
+    constructor() { this.sampleRate = 16000; this.currentTime = 0; this.destination = {} }
+    createMediaStreamSource() { return { connect() {}, disconnect() {} } }
+    createGain() { return { gain: { value: 1 }, connect() {}, disconnect() {} } }
+    createScriptProcessor() { return { connect() {}, disconnect() {}, onaudioprocess: null } }
+    createBuffer(_ch, len) { return { copyToChannel() {}, duration: len / 24000 } }
+    createBufferSource() { return { connect() {}, start() {}, stop() {}, onended: null } }
+    close() { return Promise.resolve() }
+  }
+
+  const wsInstances = []
+  class FakeClientWs {
+    constructor(url) {
+      this.url = url
+      this.readyState = 0
+      this.sent = []
+      wsInstances.push(this)
+      queueMicrotask(() => {
+        if (this.readyState === 3) return
+        this.readyState = 1
+        this.onopen?.()
+      })
+    }
+    send(payload) { this.sent.push(JSON.parse(payload)) }
+    close() { this.readyState = 3 }
+  }
+  FakeClientWs.OPEN = 1
+  globalThis.WebSocket = FakeClientWs
+  globalThis.dsBotApp = { ready() {} }
+  globalThis.window = {
+    dsBotApp: globalThis.dsBotApp,
+    location: { protocol: 'http:', host: '127.0.0.1:4123' },
+  }
+
+  try {
+    // 1. Gemini Live on Desktop connects cleanly over same-origin Host WS relay and executes stop_current_work (using botId even across part rollovers)!
+    const aborted = []
+    const gemSession = createRealtimeLiveSession({
+      provider: 'gemini',
+      sessionId: 'part-2',
+      botId: 'bot-1',
+      hasWsRelay: () => true,
+      actions: {
+        createRealtimeSession: async (body) => {
+          assert.equal(body.transport, 'ws')
+          return {
+            provider: 'gemini',
+            transport: 'ws',
+            relayPath: LIVE_REALTIME_WS_ROUTE,
+            ticket: 'tkt-gem-1',
+            model: 'gemini-2.5-flash-native-audio-preview-12-2025',
+            instructions: 'Be brief',
+          }
+        },
+        stopChat: async (bid) => { aborted.push(bid) },
+      },
+      getRunning: () => true,
+      getWorkStatus: () => ({ running: true, pendingApprovals: 0, pendingQuestions: 1, summary: 'Waiting for user answer on screen' }),
+    })
+
+    await gemSession.start()
+    assert.equal(wsInstances.length, 1)
+    assert.equal(wsInstances[0].url, `ws://127.0.0.1:4123${LIVE_REALTIME_WS_ROUTE}?ticket=tkt-gem-1`)
+    assert.ok(wsInstances[0].sent[0].setup, 'Gemini setup frame sent on open')
+
+    // Gemini invokes stop_current_work tool call -> calls actions.stopChat('bot-1') and returns toolResponse.
+    wsInstances[0].onmessage({
+      data: JSON.stringify({
+        toolCall: {
+          functionCalls: [{ id: 'fc_1', name: 'stop_current_work', args: {} }],
+        },
+      }),
+    })
+    await tick()
+    assert.deepEqual(aborted, ['bot-1'])
+    const toolReply = wsInstances[0].sent.find(m => m.toolResponse)
+    assert.equal(toolReply.toolResponse.functionResponses[0].response.ok, true)
+    gemSession.stop()
+
+    // 2. OpenAI Realtime with transport:'auto' falls back from failing WebRTC to Host WS relay seamlessly.
+    globalThis.RTCPeerConnection = class FailingRtc {
+      addTrack() {}
+      createDataChannel() { return { close() {} } }
+      async createOffer() { throw new Error('ICE failed') }
+      close() {}
+    }
+    const oaiCalls = []
+    const oaiSession = createRealtimeLiveSession({
+      provider: 'openai',
+      sessionId: 'b1',
+      hasWsRelay: () => true,
+      getTransport: () => 'auto',
+      actions: {
+        createRealtimeSession: async (body) => {
+          oaiCalls.push(body)
+          return {
+            provider: 'openai',
+            transport: 'ws',
+            relayPath: LIVE_REALTIME_WS_ROUTE,
+            ticket: 'tkt-oai-ws',
+            model: 'gpt-realtime',
+            instructions: 'Be concise',
+          }
+        },
+      },
+    })
+    await oaiSession.start()
+    assert.equal(wsInstances.length, 2)
+    assert.equal(wsInstances[1].url, `ws://127.0.0.1:4123${LIVE_REALTIME_WS_ROUTE}?ticket=tkt-oai-ws`)
+    assert.equal(oaiCalls.at(-1).transport, 'ws')
+    assert.equal(wsInstances[1].sent[0].type, 'session.update')
+    oaiSession.stop()
+  } finally {
+    if (prevNavDesc) Object.defineProperty(globalThis, 'navigator', prevNavDesc)
+    globalThis.window = prevWin
+    globalThis.AudioContext = prevAudioCtx
+    globalThis.RTCPeerConnection = prevRtc
+    globalThis.WebSocket = prevWs
+    globalThis.requestAnimationFrame = prevRaf
+    globalThis.cancelAnimationFrame = prevCaf
+    if (prevDsBotApp === undefined) delete globalThis.dsBotApp
+    else globalThis.dsBotApp = prevDsBotApp
+  }
+})
+
+test('playSystemChunk runs keepalive + watchdog + rate + voiceURI, resamplePcm converts 48k->24k, and worklet route serves JS', async () => {
+  // 1. resamplePcm 48kHz -> 24kHz halves length cleanly.
+  const src48 = new Float32Array(480)
+  for (let i = 0; i < src48.length; i += 1) src48[i] = Math.sin(i / 8) * 0.4
+  const dst24 = resamplePcm(src48, 48000, 24000)
+  assert.equal(dst24.length, 240)
+
+  // 2. Static AudioWorklet route returns valid JS with no-cache.
+  const workletRoute = createLivePcmWorkletRoute()
+  assert.equal(workletRoute.path, LIVE_PCM_WORKLET_ROUTE)
+  const resp = await workletRoute.fetch()
+  assert.equal(resp.status, 200)
+  assert.match(resp.headers.get('content-type'), /javascript/)
+  assert.equal(resp.headers.get('cache-control'), 'no-cache')
+  const jsBody = await resp.text()
+  assert.match(jsBody, /registerProcessor\('ds-bot-live-pcm'/)
+
+  // 3. playSystemChunk applies rate, language-matched voiceURI, keepalive pause/resume, and watchdog recovery.
+  const prevWin = globalThis.window
+  const prevUtt = globalThis.SpeechSynthesisUtterance
+  const voices = [
+    { voiceURI: 'en-samantha', name: 'Samantha', lang: 'en-US' },
+    { voiceURI: 'zh-tingting', name: 'Tingting', lang: 'zh-CN' },
+  ]
+  let pauses = 0
+  let resumes = 0
+  let cancels = 0
+  let lastUtt = null
+  globalThis.SpeechSynthesisUtterance = class FakeUtt {
+    constructor(text) { this.text = text; this.lang = ''; this.rate = 1; this.voice = null }
+  }
+  globalThis.window = {
+    speechSynthesis: {
+      speaking: true,
+      paused: false,
+      getVoices: () => voices,
+      pause: () => { pauses += 1 },
+      resume: () => { resumes += 1 },
+      cancel: () => { cancels += 1 },
+      speak: (u) => { lastUtt = u },
+    },
+  }
+  try {
+    const outcome = await playSystemChunk('Hello world, testing watchdog.', {
+      rate: 1.3,
+      voiceURI: 'en-samantha',
+      keepaliveMs: 15,
+      watchdogMs: 55,
+    })
+    assert.equal(outcome, 'done')
+    assert.equal(lastUtt.rate, 1.3)
+    assert.equal(lastUtt.voice?.voiceURI, 'en-samantha')
+    assert.ok(pauses >= 1 && resumes >= 1, 'Chromium 15s keepalive pause/resume fired')
+    assert.equal(cancels, 1, 'watchdog cleanly recovered stalled utterance')
+
+    // Mismatched language voiceURI must NOT be forced on Chinese text.
+    const zhDone = playSystemChunk('你好世界。', {
+      rate: 1.1,
+      voiceURI: 'en-samantha',
+      keepaliveMs: 0,
+      watchdogMs: 500,
+    })
+    await tick()
+    assert.equal(lastUtt.voice, null)
+    lastUtt.onend()
+    assert.equal(await zhDone, 'done')
+
+    // replyTts resolves unified prefs.voice cleanly.
+    assert.deepEqual(replyTts({ voice: { ttsEngine: 'openai', ttsVoice: 'nova', ttsRate: 1.4 } }), {
+      engine: 'openai',
+      voice: 'nova',
+      rate: 1.4,
+    })
+  } finally {
+    globalThis.window = prevWin
+    if (prevUtt === undefined) delete globalThis.SpeechSynthesisUtterance
+    else globalThis.SpeechSynthesisUtterance = prevUtt
   }
 })
