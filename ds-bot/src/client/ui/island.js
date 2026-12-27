@@ -11,7 +11,7 @@ import { ESCAPE_PRIORITY, useEscape } from '../overlay-hooks.js'
 import { t } from '../i18n.js'
 
 // Transient horizontal stretch notice inside the main capsule (e.g. "Memory updated").
-// Measures its real scrollWidth so the capsule's SPRING_STRETCH runs between true widths.
+// Measures its real scrollWidth so the capsule's spring runs between true widths.
 export function IslandNotice({ shown, icon = null, label, className = '' }) {
   const inner = useRef(null)
   const [width, setWidth] = useState(0)

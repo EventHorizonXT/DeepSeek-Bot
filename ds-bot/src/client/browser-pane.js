@@ -9,7 +9,7 @@ import { createPortal } from 'react-dom'
 import { BotMark } from './mark.js'
 import { STORAGE } from './storage.js'
 import { chatRoom } from './chat-room.js'
-import { SPRING_LEAD, SPRING_POP, SPRING_SHAPE, SPRING_TAP, SPRING_TRAIL, reducedMotion, spring, stepMenuFocus, useMorph } from './motion.js'
+import { SPRING_LEAD, SPRING_POP, SPRING_SHAPE, SPRING_TAP, SPRING_TRAIL, glideHome, reducedMotion, spring, stepMenuFocus, useMorph } from './motion.js'
 import { FLIGHT_ENDS, INTENT_MS, createFlight, flightEnd, flightStart, planFlight, uniqueIds } from './mark-flight.js'
 import { DetailsDrawer } from './details-drawer.js'
 import { Favicon, GlobeIcon, PanelMenu, PlusTabIcon, menuItemFor, sideAppMenuItems } from './browser-menu.js'
@@ -228,9 +228,10 @@ export function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids,
     if (from === null || (from.left === to.left && from.right === to.right) || reducedMotion()) return undefined
     const ahead = to.left > from.left ? 'right' : 'left'
     const behind = ahead === 'right' ? 'left' : 'right'
-    const lead = capsule.animate([{ [ahead]: `${from[ahead]}px` }, { [ahead]: `${to[ahead]}px` }], { duration: SPRING_LEAD.duration, easing: SPRING_LEAD.easing })
-    const trail = capsule.animate([{ [behind]: `${from[behind]}px` }, { [behind]: `${to[behind]}px` }], { duration: SPRING_TRAIL.duration, easing: SPRING_TRAIL.easing })
-    return () => { lead.cancel(); trail.cancel() }
+    for (const [edge, curve] of [[ahead, SPRING_LEAD], [behind, SPRING_TRAIL]]) {
+      glideHome(capsule, from[edge] - to[edge], curve, x => ({ [edge]: `${to[edge] + x}px` }), { track: edge })
+    }
+    return undefined
   }, [view, active, side, wsActive, fileKey, stripKey])
   // A drag resizes the strip without a render; sibling tab widths can change too
   // (e.g. a title or font loading), shifting the active tab's offsetLeft.

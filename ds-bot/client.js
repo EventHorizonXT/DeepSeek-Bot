@@ -45043,9 +45043,10 @@ function disposeManagedStyles(doc = typeof document !== "undefined" ? document :
 var SPRINGS2 = {
   shape: { stiffness: 400, damping: 31.2 },
   tap: { stiffness: 900, damping: 48 },
-  list: { stiffness: 484, damping: 35.2 },
+  // Critically damped (ω=26, ζ=1): rows that change places never bob past their new one.
+  list: { stiffness: 676, damping: 52 },
   stretch: { stiffness: 320, damping: 20 },
-  pop: { stiffness: 500, damping: 22 },
+  pop: { stiffness: 500, damping: 31.3 },
   // A thumb's two edges: the front runs the fast spring (ω=28), the back the slower
   // one (ω=17), so the thumb stretches into the move and settles behind it.
   lead: { stiffness: 784, damping: 48.2 },
@@ -45059,20 +45060,41 @@ var micro = (value) => Math.round(value * 1e6) / 1e6;
 var springOf = (w, z2) => ({ mass: 1, stiffness: micro(w * w), damping: micro(2 * z2 * w) });
 
 // src/client/springs.js
-function springEasing(stiffness, damping) {
+function springEasing(stiffness, damping, velocity = 0) {
   const w0 = Math.sqrt(stiffness);
   const zeta = damping / (2 * w0);
   const at3 = (t2) => {
-    if (zeta >= 1) return 1 - (1 + w0 * t2) * Math.exp(-w0 * t2);
+    if (zeta >= 1) return 1 - (1 + (w0 - velocity) * t2) * Math.exp(-w0 * t2);
     const wd = w0 * Math.sqrt(1 - zeta * zeta);
-    return 1 - Math.exp(-zeta * w0 * t2) * (Math.cos(wd * t2) + zeta * w0 / wd * Math.sin(wd * t2));
+    return 1 - Math.exp(-zeta * w0 * t2) * (Math.cos(wd * t2) + (zeta * w0 - velocity) / wd * Math.sin(wd * t2));
   };
-  let end = 0.05;
-  while (end < 2 && Math.abs(1 - at3(end)) > 1e-3) end += 0.01;
-  const points = Array.from({ length: 25 }, (_, index) => (index === 24 ? 1 : at3(end * index / 24)).toFixed(4));
+  let steps = 200;
+  while (steps > 5 && Math.abs(1 - at3((steps - 1) / 100)) <= 1e-3) steps -= 1;
+  const end = steps / 100;
+  const points = Array.from({ length: 33 }, (_, index) => (index === 32 ? 1 : at3(end * index / 32)).toFixed(4));
   const duration = Math.round(end * 1e3);
   const progress = (ms) => ms >= duration ? 1 : ms <= 0 ? 0 : at3(ms / 1e3);
-  return { duration, easing: `linear(${points.join(",")})`, stiffness, damping, progress };
+  const speed = (ms) => ms >= duration || ms < 0 ? 0 : ms < 1 ? velocity : (at3((ms + 1) / 1e3) - at3((ms - 1) / 1e3)) * 500;
+  return { duration, easing: `linear(${points.join(",")})`, stiffness, damping, progress, speed };
+}
+var springFrom = (curve, distance2, velocity) => Math.abs(distance2) < 0.5 || Math.abs(velocity) < 1 ? curve : springEasing(curve.stiffness, curve.damping, velocity / distance2);
+var flights = /* @__PURE__ */ new WeakMap();
+function glideHome(node, offset, curve, frame3, { velocity = 0, track = "y", id } = {}) {
+  let tracks = flights.get(node);
+  if (!tracks) flights.set(node, tracks = /* @__PURE__ */ new Map());
+  const last = tracks.get(track);
+  let from = offset;
+  let v = velocity;
+  if (last?.animation?.playState === "running") {
+    const ms = Number(last.animation.currentTime) || 0;
+    from += last.from * (1 - last.curve.progress(ms));
+    v -= last.from * last.curve.speed(ms);
+    last.animation.cancel();
+  }
+  const run2 = springFrom(curve, -from, v);
+  const animation = node.animate([frame3(from), frame3(0)], { duration: run2.duration, easing: run2.easing, ...id ? { id } : {} });
+  tracks.set(track, { animation, from, curve: run2 });
+  return animation;
 }
 var SPRING_SHAPE = springEasing(SPRINGS2.shape.stiffness, SPRINGS2.shape.damping);
 var SPRING_TAP = springEasing(SPRINGS2.tap.stiffness, SPRINGS2.tap.damping);
@@ -45138,6 +45160,17 @@ function liveSprings(apply2) {
           value.to = x;
         } else values.set(key, { x, v: 0, to: x, k: 0, c: 0 });
         current2[key] = x;
+      }
+    },
+    // Moves a value away from its rest at 0 and lets it spring back, keeping its speed.
+    shift(key, by, { stiffness: k, damping: c }) {
+      const value = values.get(key) ?? { x: 0, v: 0 };
+      values.set(key, Object.assign(value, { x: value.x + by, to: 0, k, c }));
+      current2[key] = value.x;
+      if (!frame3) {
+        fresh = true;
+        last = performance.now();
+        frame3 = requestAnimationFrame(step);
       }
     },
     set(targets, curves, jump) {
@@ -45438,7 +45471,7 @@ function useFlip(list, key, selector, id = (node) => node.dataset.flip) {
         const noBlur = reducedEffects();
         node.animate([noBlur ? { opacity: 0 } : { opacity: 0, filter: "blur(4px)" }, noBlur ? { opacity: 1 } : { opacity: 1, filter: "blur(0)" }], { duration: 180, easing: "ease-out" });
       } else if (Math.abs(before - top) > 0.5) {
-        node.animate([{ transform: `translateY(${before - top}px)` }, { transform: "none" }], { duration: SPRING_LIST.duration, easing: SPRING_LIST.easing });
+        glideHome(node, before - top, SPRING_LIST, (y) => ({ transform: `translateY(${y}px)` }));
       }
     }
     tops.current = next;
@@ -45575,6 +45608,10 @@ function useMorph(box, key, { width: morphWidth = false, curve = morphWidth ? SP
     const savedTop = scroller ? running.length > 0 ? scroller.scrollTop ?? 0 : scrollTrackers.get(scroller)?.top ?? null : null;
     const fromH = running.length ? node.offsetHeight : state.height;
     const fromW = running.length ? node.offsetWidth : state.width;
+    const flight = running.includes(state.flight?.animation) ? state.flight : null;
+    const flown = Number(flight?.animation.currentTime) || 0;
+    const speedH = flight ? flight.dh * flight.curveH.speed(flown) : 0;
+    const speedW = flight ? flight.dw * flight.curveW.speed(flown) : 0;
     for (const animation2 of running) animation2.cancel();
     delete node.dataset.morph;
     if (morphWidth) node.style?.removeProperty?.("--bt-morph-w");
@@ -45601,7 +45638,21 @@ function useMorph(box, key, { width: morphWidth = false, curve = morphWidth ? SP
       delete node.dataset.morph;
       if (morphWidth) node.style?.removeProperty?.("--bt-morph-w");
     };
-    const animation = node.animate([start, end], { duration: curve.duration, easing: curve.easing, id: "bt-morph" });
+    const travelH = dh ? toH - fromH : 0;
+    const travelW = dw ? toW - fromW : 0;
+    const curveH = springFrom(curve, travelH, speedH);
+    const curveW = springFrom(curve, travelW, speedW);
+    const redirected = curveH !== curve || curveW !== curve;
+    const duration = Math.max(curveH.duration, curveW.duration);
+    const frames = redirected ? Array.from({ length: 33 }, (_, index) => {
+      const ms = duration * index / 32;
+      return {
+        ...dh ? { height: `${Math.max(0, fromH + travelH * curveH.progress(ms))}px` } : {},
+        ...dw ? { width: `${Math.max(0, fromW + travelW * curveW.progress(ms))}px` } : {}
+      };
+    }) : [start, end];
+    const animation = node.animate(frames, { duration, easing: redirected ? "linear" : curve.easing, id: "bt-morph" });
+    state.flight = { animation, dh: travelH, dw: travelW, curveH, curveW };
     if (dh && toH < fromH && savedTop !== null) restoreClampedScrollTop(scroller, savedTop, shrunkMax);
     animation.onfinish = clearMorph;
     animation.oncancel = () => {
@@ -45878,7 +45929,7 @@ html[data-windows-titlebar]:not([data-fullscreen]) body[data-bt-os=macos] .bt-le
 .bt-pill:active{transform:scale(.965)}
 .bt-pill-name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:500}
 .bt-pill-mem{flex:none;display:inline-flex;width:0;margin-left:-8px;overflow:hidden;transition:${spring(SPRING_SHAPE, "width", "margin-left")}}
-.bt-pill[data-memory=updated] .bt-pill-mem{width:var(--bt-mem-w);margin-left:0;transition:${spring(SPRING_STRETCH, "width", "margin-left")}}
+.bt-pill[data-memory=updated] .bt-pill-mem{width:var(--bt-mem-w);margin-left:0;transition:${spring(SPRING_SHAPE, "width", "margin-left")}}
 .bt-pill-mem-in{flex:none;display:inline-flex;align-items:center;gap:5px;white-space:nowrap;color:var(--bt-ink-2);font-size:13px;font-weight:500;opacity:0;filter:blur(6px);transform:translateX(-8px);transition:opacity .14s ease,filter .18s ease,${spring(SPRING_SHAPE, "transform")}}
 .bt-pill-mem-in::before{content:"";flex:none;width:1px;height:14px;margin-right:4px;background:var(--bt-line-2)}
 .bt-pill[data-memory=updated] .bt-pill-mem-in{opacity:1;filter:none;transform:none;transition-delay:70ms}
@@ -46324,15 +46375,16 @@ body[data-ds-dark-theme] .bt-scrim{background:rgba(0,0,0,.5)}
 .bt-main-pill:active:not(:disabled){transform:scale(.96)}
 .bt-main-pill[aria-pressed=true]{border-color:color-mix(in srgb,var(--bt-accent) 65%,var(--bt-line-2));background:color-mix(in srgb,var(--bt-accent) 12%,var(--bt-card));box-shadow:0 1px 2px color-mix(in srgb,var(--bt-accent) 14%,transparent);color:var(--bt-ink);font-weight:600}
 body[data-ds-dark-theme] .bt-main-pill[aria-pressed=true]{background:color-mix(in srgb,var(--bt-accent) 20%,var(--bt-card));border-color:color-mix(in srgb,var(--bt-accent) 55%,var(--bt-line-2))}
-.bt-main-pill[data-confirm]{animation:bt-main-confirm .34s cubic-bezier(.22,1,.36,1)}
-@keyframes bt-main-confirm{0%{transform:scale(.95);box-shadow:0 0 0 0 color-mix(in srgb,var(--bt-accent) 42%,transparent)}50%{transform:scale(1.025);box-shadow:0 0 0 4px color-mix(in srgb,var(--bt-accent) 18%,transparent)}100%{transform:scale(1);box-shadow:0 1px 2px color-mix(in srgb,var(--bt-accent) 14%,transparent)}}
+.bt-main-pill[data-confirm]{animation:bt-main-confirm ${SPRING_POP.duration}ms ${SPRING_POP.easing},bt-main-confirm-ring .34s ease-out}
+@keyframes bt-main-confirm{from{transform:scale(.95)}}
+@keyframes bt-main-confirm-ring{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--bt-accent) 42%,transparent)}50%{box-shadow:0 0 0 4px color-mix(in srgb,var(--bt-accent) 18%,transparent)}}
 .bt-main-pill:disabled{cursor:default}
 .bt-main-pill:focus-visible{outline:2px solid var(--bt-accent);outline-offset:2px}
 .bt-main-pill-name{max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .bt-main-pill-mark{flex:none;display:inline-flex;align-items:center;justify-content:center;color:var(--bt-ink-3)}
 .bt-main-pill-mark svg{width:13px;height:13px}
 .bt-main-pill[aria-pressed=true] .bt-main-pill-mark{color:var(--bt-accent);animation:bt-main-check-pop ${SPRING_POP.duration}ms ${SPRING_POP.easing}}
-@keyframes bt-main-check-pop{0%{opacity:0;transform:scale(.45) rotate(-18deg)}60%{opacity:1;transform:scale(1.18) rotate(3deg)}100%{transform:scale(1) rotate(0)}}
+@keyframes bt-main-check-pop{from{opacity:0;transform:scale(.45) rotate(-18deg)}}
 /* Overview. */
 .bt-settings-page[data-page=overview]{gap:28px;padding-top:12px}
 .bt-ov-list{display:none}
@@ -46607,7 +46659,7 @@ button.bt-set-row:hover .bt-collapse-chevron{color:var(--bt-ink-2)}
 .bt-plg-stage-traits{font-size:12px;line-height:16px;color:var(--bt-ink-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .bt-plg-stage-alert{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 14px;border-radius:12px;margin-top:4px;border:.5px solid color-mix(in srgb,var(--bt-danger) 24%,transparent);background:color-mix(in srgb,var(--bt-danger) 6%,var(--bt-card))}
 .bt-plg-stage-alert-text{flex:1;min-width:0;font-size:12px;line-height:18px;color:var(--bt-danger);text-wrap:pretty;overflow-wrap:anywhere}
-.bt-plg-stage[data-fresh] .bt-plg-icon{animation:bt-plg-pop .5s cubic-bezier(.3,1.5,.5,1)}
+.bt-plg-stage[data-fresh] .bt-plg-icon{animation:bt-plg-pop ${SPRING_POP.duration}ms ${SPRING_POP.easing}}
 .bt-plg-stage[data-fresh]::after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(105deg,transparent 28%,color-mix(in srgb,var(--bt-ink) 7%,transparent) 44%,color-mix(in srgb,var(--bt-ink) 2%,transparent) 50%,color-mix(in srgb,var(--bt-ink) 7%,transparent) 56%,transparent 72%);background-size:300% 100%;border-radius:inherit;animation:bt-plg-shine .9s cubic-bezier(.25,.8,.3,1) both}
 .bt-plg-list{display:flex;flex-direction:column;border:.5px solid var(--bt-glass-rim);border-radius:12px;background:var(--bt-card);box-shadow:var(--bt-card-shadow);overflow:clip}
 .bt-plg-list>.bt-plg-tile{margin:0;min-height:60px;padding:12px 16px;border-radius:0}
@@ -46624,10 +46676,10 @@ button.bt-set-row:hover .bt-collapse-chevron{color:var(--bt-ink-2)}
 .bt-plg-icon svg{width:22px;height:22px;transition:filter .6s ease,opacity .6s ease}
 .bt-plg-mono{width:22px;height:22px;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;background:var(--bt-accent);color:var(--bt-accent-ink);font-size:12px;font-weight:600;line-height:1;filter:hue-rotate(calc(var(--bt-hue,0)*1deg));transition:filter .6s ease,opacity .6s ease}
 .bt-plg-tile:not([data-active]) .bt-plg-icon :is(svg,.bt-plg-mono),.bt-plg-detail-top:not([data-active]) .bt-plg-icon :is(svg,.bt-plg-mono){filter:grayscale(1);opacity:.5}
-.bt-plg-tile[data-fresh] .bt-plg-icon{animation:bt-plg-pop .5s cubic-bezier(.3,1.5,.5,1)}
+.bt-plg-tile[data-fresh] .bt-plg-icon{animation:bt-plg-pop ${SPRING_POP.duration}ms ${SPRING_POP.easing}}
 .bt-plg-tile[data-fresh]::after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(105deg,transparent 28%,color-mix(in srgb,var(--bt-ink) 7%,transparent) 44%,color-mix(in srgb,var(--bt-ink) 2%,transparent) 50%,color-mix(in srgb,var(--bt-ink) 7%,transparent) 56%,transparent 72%);background-size:300% 100%;border-radius:inherit;animation:bt-plg-shine .9s cubic-bezier(.25,.8,.3,1) both}
 .bt-plg-tile[data-fresh] .bt-plg-btn-done{animation:bt-plg-done .4s ease-out}
-@keyframes bt-plg-pop{0%{transform:scale(.86)}55%{transform:scale(1.07)}100%{transform:scale(1)}}
+@keyframes bt-plg-pop{from{transform:scale(.86)}}
 @keyframes bt-plg-shine{0%{background-position:100% 0}100%{background-position:0 0}}
 @keyframes bt-plg-done{0%{opacity:.4;transform:scale(.94)}100%{opacity:1;transform:none}}
 .bt-plg-text{min-width:0;display:flex;flex-direction:column;gap:1px}
@@ -51504,6 +51556,34 @@ function useRestingValue(value, onCommit, delay) {
   };
   return [shown, pick2];
 }
+function useKnobGlide(track, ratio, dragging, inset) {
+  const own = (0, import_react17.useRef)(null);
+  if (own.current === null) {
+    const state = { ratio, dragging, left: 0, span: 1, paint: null, springs: null };
+    state.paint = () => track.current?.style?.setProperty?.("--bt-effort-p", clamp3(state.ratio + state.left / state.span, 0, 1));
+    state.springs = liveSprings(({ x }) => {
+      state.left = x;
+      state.paint();
+    });
+    own.current = state;
+  }
+  (0, import_react17.useLayoutEffect)(() => {
+    const state = own.current;
+    const follows = dragging && state.dragging;
+    const jump = state.ratio - ratio;
+    state.ratio = ratio;
+    state.dragging = dragging;
+    if (jump === 0) return;
+    const span = (track.current?.offsetWidth ?? 0) - inset * 2;
+    if (!follows && span > 0 && !reducedMotion()) {
+      state.span = span;
+      state.left += jump * span;
+      state.springs.shift("x", jump * span, SPRING_TAP);
+    }
+    state.paint();
+  }, [ratio, dragging]);
+  (0, import_react17.useEffect)(() => () => own.current.springs.stop(), []);
+}
 function Slider({
   label,
   value,
@@ -51551,10 +51631,11 @@ function Slider({
   const activeStop = isStepped ? stops[safeIndex] : null;
   const restRatio = isStepped ? count <= 1 ? 1 : safeIndex / (count - 1) : max > min ? clamp3((shownContinuous - min) / (max - min), 0, 1) : 0;
   const ratio = dragRatio ?? restRatio;
+  const inset = isStepped ? 11 : 8;
+  useKnobGlide(track, ratio, dragRatio !== null, inset);
   const ratioAt = (clientX) => {
     const rect = track.current?.getBoundingClientRect();
     if (!rect || rect.width <= 0) return restRatio;
-    const inset = isStepped ? 11 : 8;
     const span = Math.max(1, rect.width - inset * 2);
     return clamp3((clientX - rect.left - inset) / span, 0, 1);
   };
@@ -51580,15 +51661,17 @@ function Slider({
     } catch {
     }
     onDragChange?.(true);
-    const r = ratioAt(event.clientX);
-    const val = updateFromRatio(r, false);
-    drag.current = { id: event.pointerId, startX: event.clientX, moved: false, value: val };
+    const rect = track.current?.getBoundingClientRect();
+    const off = rect ? rect.left + inset + restRatio * (rect.width - inset * 2) - event.clientX : Infinity;
+    const grab = Math.abs(off) <= inset ? off : 0;
+    const val = updateFromRatio(ratioAt(event.clientX + grab), false);
+    drag.current = { id: event.pointerId, startX: event.clientX, grab, moved: false, value: val };
   };
   const onPointerMove = (event) => {
     const state = drag.current;
     if (!state || state.id !== event.pointerId) return;
     if (!state.moved && Math.abs(event.clientX - state.startX) > 2) state.moved = true;
-    const r = ratioAt(event.clientX);
+    const r = ratioAt(event.clientX + state.grab);
     state.value = updateFromRatio(r, state.moved);
   };
   const finishDrag = (event) => {
@@ -51702,11 +51785,10 @@ var SLIDER_CSS = `
 :where(.bt-slider-track-slim)::before{content:"";position:absolute;left:0;right:0;top:50%;height:4px;transform:translateY(-50%);border-radius:999px;background:var(--bt-active)}
 :where(.bt-slider-track-slim:focus-visible){outline:2px solid var(--bt-accent);outline-offset:2px}
 :where(.bt-slider-track-slim[aria-disabled=true]){opacity:.45;cursor:default}
-:where(.bt-slider-fill-slim){position:absolute;left:0;top:50%;height:4px;transform:translateY(-50%);width:calc(8px + (100% - 16px) * var(--bt-effort-p,0));border-radius:999px;background:var(--bt-accent);pointer-events:none;transition:${spring(SPRING_SHAPE, "width")}}
-:where(.bt-slider-knob-slim){position:absolute;top:50%;left:calc(8px + (100% - 16px) * var(--bt-effort-p,0));width:16px;height:16px;transform:translate(-50%,-50%);border-radius:50%;corner-shape:round;background:var(--bt-knob);box-shadow:0 1px 4px rgba(0,0,0,.24),0 0 0 .5px var(--bt-line-2);pointer-events:none;transition:${spring(SPRING_SHAPE, "left")},${spring(SPRING_TAP, "scale")}}
-:where(.bt-slider-track-slim[data-dragging] .bt-slider-fill-slim,.bt-slider-track-slim[data-dragging] .bt-slider-knob-slim){transition:none}
+:where(.bt-slider-fill-slim){position:absolute;left:0;top:50%;height:4px;transform:translateY(-50%);width:calc(8px + (100% - 16px) * var(--bt-effort-p,0));border-radius:999px;background:var(--bt-accent);pointer-events:none}
+:where(.bt-slider-knob-slim){position:absolute;top:50%;left:calc(8px + (100% - 16px) * var(--bt-effort-p,0));width:16px;height:16px;transform:translate(-50%,-50%);border-radius:50%;corner-shape:round;background:var(--bt-knob);box-shadow:0 1px 4px rgba(0,0,0,.24),0 0 0 .5px var(--bt-line-2);pointer-events:none;transition:${spring(SPRING_TAP, "scale")}}
 :where(.bt-slider-track-slim:hover .bt-slider-knob-slim,.bt-slider-track-slim[data-dragging] .bt-slider-knob-slim){scale:1.12}
-@media (prefers-reduced-motion:reduce){:where(.bt-slider-fill-slim,.bt-slider-knob-slim){transition:none}}
+@media (prefers-reduced-motion:reduce){:where(.bt-slider-knob-slim){transition:none}}
 `;
 
 // src/client/ui/liquid.js
@@ -73880,11 +73962,10 @@ var MODEL_CSS = `
 .bt-effort-track{position:relative;height:28px;margin:-3px 0;border-radius:999px;cursor:pointer;user-select:none;touch-action:none}
 .bt-effort-track::before{content:"";position:absolute;left:0;right:0;top:3px;bottom:3px;border-radius:999px;background:var(--bt-hover);box-shadow:inset 0 0 0 .5px var(--bt-line)}
 .bt-effort-track:focus-visible{outline:2px solid var(--bt-accent);outline-offset:2px}
-.bt-effort-fill{position:absolute;left:0;top:3px;bottom:3px;width:calc(22px + (100% - 22px) * var(--bt-effort-p,0));border-radius:999px;background:linear-gradient(90deg,color-mix(in srgb,var(--bt-accent) 76%,var(--bt-main)),var(--bt-accent));transition:${spring(SPRING_TAP, "width")}}
+.bt-effort-fill{position:absolute;left:0;top:3px;bottom:3px;width:calc(22px + (100% - 22px) * var(--bt-effort-p,0));border-radius:999px;background:linear-gradient(90deg,color-mix(in srgb,var(--bt-accent) 76%,var(--bt-main)),var(--bt-accent))}
 .bt-effort-dot{position:absolute;top:50%;left:calc(11px + (100% - 22px) * var(--bt-dot-p,0));width:4px;height:4px;margin:-2px 0 0 -2px;border-radius:50%;background:color-mix(in srgb,var(--bt-ink-3) 45%,transparent);pointer-events:none;transition:background-color .12s ease}
 .bt-effort-dot[data-filled]{background:color-mix(in srgb,var(--bt-accent-ink) 65%,transparent)}
-.bt-effort-knob{position:absolute;top:5px;left:calc(11px + (100% - 22px) * var(--bt-effort-p,0) - 9px);width:18px;height:18px;border-radius:50%;background:var(--bt-accent-ink);box-shadow:0 1px 3px rgba(0,0,0,.2),0 0 0 .5px rgba(0,0,0,.06);pointer-events:none;transition:${spring(SPRING_TAP, "left")},${spring(SPRING_TAP, "scale")}}
-.bt-effort-track[data-dragging] .bt-effort-fill,.bt-effort-track[data-dragging] .bt-effort-knob{transition:none}
+.bt-effort-knob{position:absolute;top:5px;left:calc(11px + (100% - 22px) * var(--bt-effort-p,0) - 9px);width:18px;height:18px;border-radius:50%;background:var(--bt-accent-ink);box-shadow:0 1px 3px rgba(0,0,0,.2),0 0 0 .5px rgba(0,0,0,.06);pointer-events:none;transition:${spring(SPRING_TAP, "scale")}}
 .bt-effort-track:hover .bt-effort-knob,.bt-effort-track[data-dragging] .bt-effort-knob{scale:1.08}
 .bt-model-group{flex:none;padding:8px 8px 2px;font-size:11px;line-height:14px;font-weight:500;color:var(--bt-ink-3);text-transform:none}
 .bt-model-group:first-child{padding-top:2px}
@@ -77424,8 +77505,8 @@ button.bt-look-theme:active,.bt-look-theme-pick:active{transform:scale(.98)}
 .bt-swatch{transition:transform ${SPRING_TAP.duration}ms ${SPRING_TAP.easing},box-shadow .18s ease,border-color .18s ease}
 .bt-swatch:hover{transform:scale(1.12)}
 .bt-swatch:active{transform:scale(.92)}
-@keyframes bt-swatch-pop{0%{transform:scale(.84)}60%{transform:scale(1.14)}100%{transform:scale(1)}}
-.bt-swatch[aria-pressed=true],.bt-swatch[data-on=true]{animation:bt-swatch-pop .24s ease-out}
+@keyframes bt-swatch-pop{from{transform:scale(.84)}}
+.bt-swatch[aria-pressed=true],.bt-swatch[data-on=true]{animation:bt-swatch-pop ${SPRING_POP.duration}ms ${SPRING_POP.easing}}
 .bt-look-well{width:28px;height:28px;padding:0;border:.5px solid var(--bt-line-2);border-radius:8px;background:none;cursor:pointer}
 .bt-look-well::-webkit-color-swatch-wrapper{padding:0}
 .bt-look-well::-webkit-color-swatch{border:0;border-radius:8px}
@@ -88551,13 +88632,7 @@ function useListGlide(listRef, layout, key) {
             const localDelta = delta - parentDelta;
             if (isSec && Math.abs(delta) > 0.5) secDeltas.set(row, delta);
             if (Math.abs(localDelta) > 0.5) {
-              for (const running of row.getAnimations?.() ?? []) {
-                if (running.id === "bt-list-glide") running.cancel();
-              }
-              row.animate?.(
-                [{ transform: `translateY(${localDelta}px)` }, { transform: "none" }],
-                { duration: SPRING_GLIDE.duration, easing: SPRING_GLIDE.easing, id: "bt-list-glide" }
-              );
+              if (row.animate) glideHome(row, localDelta, SPRING_GLIDE, (y) => ({ transform: `translateY(${y}px)` }), { id: "bt-list-glide" });
             }
           }
         }
@@ -95508,10 +95583,10 @@ var CONNECTORS_PAGE_CSS = `
 .bt-app-btn-done{background:none;color:var(--bt-ink-2);box-shadow:inset 0 0 0 1px var(--bt-line)}
 .bt-app-icon svg{transition:filter .6s ease,opacity .6s ease}
 .bt-app:not([data-state=ready]) .bt-app-icon svg{filter:grayscale(1);opacity:.5}
-.bt-app[data-fresh] .bt-app-icon{animation:bt-app-pop .5s cubic-bezier(.3,1.5,.5,1)}
+.bt-app[data-fresh] .bt-app-icon{animation:bt-app-pop ${SPRING_POP.duration}ms ${SPRING_POP.easing}}
 .bt-app[data-fresh]::after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(105deg,transparent 28%,color-mix(in srgb,var(--bt-ink) 7%,transparent) 44%,color-mix(in srgb,var(--bt-ink) 2%,transparent) 50%,color-mix(in srgb,var(--bt-ink) 7%,transparent) 56%,transparent 72%);background-size:300% 100%;border-radius:inherit;animation:bt-app-shine .9s cubic-bezier(.25,.8,.3,1) both}
 .bt-app[data-fresh] .bt-app-btn-done{animation:bt-app-done .4s ease-out}
-@keyframes bt-app-pop{0%{transform:scale(.86)}55%{transform:scale(1.07)}100%{transform:scale(1)}}
+@keyframes bt-app-pop{from{transform:scale(.86)}}
 @keyframes bt-app-shine{0%{background-position:100% 0}100%{background-position:0 0}}
 @keyframes bt-app-done{0%{opacity:.4;transform:scale(.94)}100%{opacity:1;transform:none}}
 .bt-app[data-signing]{flex-wrap:wrap;padding-bottom:12px}
@@ -105448,13 +105523,19 @@ function DragList({
     if (!node) return;
     event.preventDefault();
     event.currentTarget.setPointerCapture?.(event.pointerId);
-    drag.current = { id: row.id, node, startY: event.clientY, startTop: node.offsetTop, dy: 0 };
+    drag.current = { id: row.id, node, startY: event.clientY, startTop: node.offsetTop, dy: 0, at: event.timeStamp, v: 0 };
     setDragging(row.id);
   };
   const move = (event) => {
     const state = drag.current;
     if (!state) return;
-    state.dy = event.clientY - state.startY;
+    const dy = event.clientY - state.startY;
+    const elapsed = event.timeStamp - state.at;
+    if (elapsed > 0) {
+      state.v = (dy - state.dy) / elapsed * 1e3;
+      state.at = event.timeStamp;
+    }
+    state.dy = dy;
     const container = listRef.current;
     const nodes = container ? [...container.querySelectorAll("[data-row]")] : [];
     const from = nodes.indexOf(state.node);
@@ -105469,7 +105550,7 @@ function DragList({
     if (to !== from && from >= 0) onMove(rows2[from].index, rows2[to].index);
     else positionDragged();
   };
-  const end = () => {
+  const end = (event) => {
     const state = drag.current;
     if (!state) return;
     drag.current = null;
@@ -105477,7 +105558,8 @@ function DragList({
     const offset = state.startTop + state.dy - node.offsetTop;
     node.style.translate = "";
     if (Math.abs(offset) > 0.5 && !reducedMotion()) {
-      node.animate([{ translate: `0 ${offset}px` }, { translate: "0 0" }], { duration: SPRING_SHAPE.duration, easing: SPRING_SHAPE.easing });
+      const velocity = event.type === "pointerup" && event.timeStamp - state.at < 60 ? state.v : 0;
+      glideHome(node, offset, SPRING_SHAPE, (y) => ({ translate: `0 ${y}px` }), { velocity, track: "drag" });
     }
     setDragging(null);
   };
@@ -131625,12 +131707,10 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
     if (from === null || from.left === to.left && from.right === to.right || reducedMotion()) return void 0;
     const ahead = to.left > from.left ? "right" : "left";
     const behind = ahead === "right" ? "left" : "right";
-    const lead = capsule3.animate([{ [ahead]: `${from[ahead]}px` }, { [ahead]: `${to[ahead]}px` }], { duration: SPRING_LEAD.duration, easing: SPRING_LEAD.easing });
-    const trail = capsule3.animate([{ [behind]: `${from[behind]}px` }, { [behind]: `${to[behind]}px` }], { duration: SPRING_TRAIL.duration, easing: SPRING_TRAIL.easing });
-    return () => {
-      lead.cancel();
-      trail.cancel();
-    };
+    for (const [edge, curve] of [[ahead, SPRING_LEAD], [behind, SPRING_TRAIL]]) {
+      glideHome(capsule3, from[edge] - to[edge], curve, (x) => ({ [edge]: `${to[edge] + x}px` }), { track: edge });
+    }
+    return void 0;
   }, [view, active, side2, wsActive, fileKey, stripKey]);
   (0, import_react151.useEffect)(() => {
     const box = wrap3.current;
