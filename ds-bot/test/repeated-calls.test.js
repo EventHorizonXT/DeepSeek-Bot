@@ -220,6 +220,33 @@ test('what a script called is with that script, also when both used the same ids
   assert.equal(chat.callIn(chat.nodes()[1]).subCalls[0].modelCallId, 'call_0:ptc:1')
 })
 
+test('a page may start within a script, and its result says where the script ran', () => {
+  const s = session()
+  const sub = { rootCallId: 'call_0', parentCallId: 'call_0', subCallId: 'call_0:ptc:1', name: 'show_view', arguments: { value: 1 } }
+  const older = [s.turnStart(1), s.stepStart(1, 1), s.call(1, 1, 'call_0', 'script', 'run_code')]
+  const newer = [
+    s.script('tool/ptc-dispatch-start', sub), s.script('tool/ptc-dispatch', { ...sub, content: [], isError: false }),
+    s.result(1, 1, 'call_0'), s.stepEnd(1, 1),
+  ]
+  const chat = page()
+  const hidden = () => chat.assembler.snapshot('chat').nodes.values().filter(node => node.kind === SAME_ID_KIND)
+  const subs = () => chat.nodes().map(node => chat.callIn(node).subCalls.length)
+  chat.assembler.replaceWindow(newer, true)
+  assert.deepEqual(subs(), [1])
+  assert.equal([...hidden()].length, 0, 'one call is not taken for two')
+  chat.assembler.prepend(older, false)
+  chat.add(s.steps(1, [['call_0', 12]], 2))
+  assert.deepEqual(chat.rows(), ['1.1=script', '1.2=12'])
+  assert.deepEqual(subs(), [1, 0])
+})
+
+test('an empty id does not break the rows of other ids', () => {
+  const s = session()
+  const chat = page()
+  chat.add(s.turn(1, [['call_0', 11], ['call_0', 12], ['', 1], ['', 2]]))
+  assert.deepEqual(chat.rows(), ['1.1=11', '1.2=12', '1.3=1', '1.4=2'])
+})
+
 test('the id goes to the newest call, so a waiting card is at one row', () => {
   const s = session()
   const chat = page()

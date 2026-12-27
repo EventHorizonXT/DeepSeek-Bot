@@ -80581,6 +80581,7 @@ function repeatedCallRows(dshDefinition) {
   };
 }
 var stepKey = (turn, step) => `${turn}.${step}`;
+var NO_STEP = stepKey();
 var asEarlier = (call2, mark2) => ({
   ...call2,
   callId: `${call2.callId}@${mark2}`,
@@ -80594,14 +80595,20 @@ function sameIdCalls(dshDefinition) {
   };
   const callFor = ({ steps, newest }, { event }) => {
     if (event.type === "tool/call") return void 0;
-    return event.type === "tool/result" ? steps.get(stepKey(event.data.turn, event.data.step)) : newest;
+    if (event.type !== "tool/result") return newest;
+    const step = stepKey(event.data.turn, event.data.step);
+    if (!steps.has(step) && newest?.step === NO_STEP) {
+      steps.delete(NO_STEP);
+      steps.set(step, Object.assign(newest, { step }));
+    }
+    return steps.get(step);
   };
-  const follow = (context, state, next, reader) => {
+  const follow = (context, state, next) => {
     const definition = dshDefinition();
     let call2 = callFor(state, next);
     if (call2 === void 0) {
       const { turn = next.location.turn?.turn, step = next.location.step?.step } = next.event.data;
-      call2 = { step: stepKey(turn, step), first: next, state: definition.start(withState(context, void 0), next, reader) };
+      call2 = { step: stepKey(turn, step), first: next, state: definition.start(withState(context, void 0), next) };
       if (next.event.type !== "tool/call") call2.state = definition.update(withState(context, call2.state), next);
       state.steps.set(call2.step, call2);
       state.newest = call2;
@@ -80613,11 +80620,11 @@ function sameIdCalls(dshDefinition) {
     kind: SAME_ID_KIND,
     target: "chat",
     match: { "tool/call": match, "tool/result": match, "tool/ptc-dispatch-start": match, "tool/ptc-dispatch": match },
-    start(context, next, reader) {
-      keyStart = context.key.slice(0, -context.id.length);
-      return follow(context, { steps: /* @__PURE__ */ new Map(), newest: void 0 }, next, reader);
+    start(context, next) {
+      keyStart = context.key.slice(0, context.key.length - context.id.length);
+      return follow(context, { steps: /* @__PURE__ */ new Map(), newest: void 0 }, next);
     },
-    update: (context, next, reader) => follow(context, context.state, next, reader),
+    update: (context, next) => follow(context, context.state, next),
     buildViewNode(context) {
       const { steps, newest } = context.state ?? {};
       const node = steps?.size > 1 ? nodeOf(context, newest) : null;

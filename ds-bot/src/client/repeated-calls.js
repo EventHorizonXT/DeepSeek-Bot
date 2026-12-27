@@ -61,6 +61,7 @@ function repeatedCallRows(dshDefinition) {
 }
 
 const stepKey = (turn, step) => `${turn}.${step}`
+const NO_STEP = stepKey()
 
 // A form that waits, a request or an approval is looked up by the id of its call, and it is for
 // the newest one. So an earlier call takes an id of its own, as in DS Bot's own chats, and keeps
@@ -82,15 +83,22 @@ function sameIdCalls(dshDefinition) {
   const callFor = ({ steps, newest }, { event }) => {
     if (event.type === 'tool/call') return undefined
     // What a script called does not say in which step, but it runs before the next call does.
-    return event.type === 'tool/result' ? steps.get(stepKey(event.data.turn, event.data.step)) : newest
+    if (event.type !== 'tool/result') return newest
+    const step = stepKey(event.data.turn, event.data.step)
+    // On a page that starts within a script, only its result says where the script ran.
+    if (!steps.has(step) && newest?.step === NO_STEP) {
+      steps.delete(NO_STEP)
+      steps.set(step, Object.assign(newest, { step }))
+    }
+    return steps.get(step)
   }
   // `state` starts over whenever DSH reads the events again, so it may grow in place.
-  const follow = (context, state, next, reader) => {
+  const follow = (context, state, next) => {
     const definition = dshDefinition()
     let call = callFor(state, next)
     if (call === undefined) {
       const { turn = next.location.turn?.turn, step = next.location.step?.step } = next.event.data
-      call = { step: stepKey(turn, step), first: next, state: definition.start(withState(context, undefined), next, reader) }
+      call = { step: stepKey(turn, step), first: next, state: definition.start(withState(context, undefined), next) }
       if (next.event.type !== 'tool/call') call.state = definition.update(withState(context, call.state), next)
       state.steps.set(call.step, call)
       state.newest = call
@@ -102,11 +110,11 @@ function sameIdCalls(dshDefinition) {
     kind: SAME_ID_KIND,
     target: 'chat',
     match: { 'tool/call': match, 'tool/result': match, 'tool/ptc-dispatch-start': match, 'tool/ptc-dispatch': match },
-    start(context, next, reader) {
-      keyStart = context.key.slice(0, -context.id.length)
-      return follow(context, { steps: new Map(), newest: undefined }, next, reader)
+    start(context, next) {
+      keyStart = context.key.slice(0, context.key.length - context.id.length)
+      return follow(context, { steps: new Map(), newest: undefined }, next)
     },
-    update: (context, next, reader) => follow(context, context.state, next, reader),
+    update: (context, next) => follow(context, context.state, next),
     buildViewNode(context) {
       const { steps, newest } = context.state ?? {}
       const node = steps?.size > 1 ? nodeOf(context, newest) : null
