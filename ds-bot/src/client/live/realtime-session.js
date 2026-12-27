@@ -958,6 +958,19 @@ export function createRealtimeLiveSession({
     },
   }
 
+  const isDeterministicOpenAiSignalingError = (error) => {
+    if (!error || typeof error !== 'object') return false
+    if (error.kind === 'blocked' || error.noWsFallback === true) return true
+    const code = typeof error.code === 'string' ? error.code : ''
+    const message = String(error.message ?? '')
+    if (code === 'bot/unavailable' || code === 'bot/invalid') return true
+    if (code === 'bot/refused' && !/SDP exchange|empty SDP/i.test(message)) return true
+    if (/not configured|custom gateway|no ephemeral session token|session creation failed \(HTTP (?:401|403|429)\)/i.test(message)) {
+      return true
+    }
+    return false
+  }
+
   const start = async ({ ignoreInitialMuted = false } = {}) => {
     const ownStart = ++startGen
     active = true
@@ -980,7 +993,7 @@ export function createRealtimeLiveSession({
             await startOpenAiWebRtc(ownStart)
           } catch (rtcError) {
             if (!active || ownStart !== startGen) return
-            if (rtcError?.kind === 'blocked') throw rtcError
+            if (isDeterministicOpenAiSignalingError(rtcError)) throw rtcError
             if (mode === 'auto' && hasWsRelay?.() === true) {
               teardownTransport()
               await startOpenAiWebSocket(ownStart)

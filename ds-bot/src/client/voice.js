@@ -76,8 +76,8 @@ const isDesktopShell = () => {
   const scope = typeof window === 'undefined' ? globalThis : window
   return Boolean(scope?.dsBotApp ?? scope?.dshDesktop ?? globalThis.dsBotApp ?? globalThis.dshDesktop)
 }
-const INTERACTIVE_PTT_SELECTOR = 'input,textarea,select,button,a[href],summary,[contenteditable="true"],[role="button"],[role="menuitem"],[role="option"],[role="switch"],[role="slider"],[role="tab"],[role="checkbox"],[role="radio"]'
-const isInteractiveOrEditableTarget = (target) => {
+const INTERACTIVE_PTT_SELECTOR = 'input,textarea,select,button,a[href],summary,[contenteditable]:not([contenteditable="false"]),[role="button"],[role="menuitem"],[role="option"],[role="switch"],[role="slider"],[role="tab"],[role="checkbox"],[role="radio"]'
+export const isInteractiveOrEditableTarget = (target) => {
   if (!target || typeof target !== 'object') return false
   // Exempt the Hold-to-talk button itself so keyboard users who focus it can hold Space to speak.
   if (typeof target.closest === 'function' && target.closest('[data-live-ptt-btn]')) return false
@@ -86,6 +86,8 @@ const isInteractiveOrEditableTarget = (target) => {
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'BUTTON' || tag === 'A' || tag === 'SUMMARY' || target.isContentEditable === true) {
     return true
   }
+  const editableAttr = typeof target.getAttribute === 'function' ? target.getAttribute('contenteditable') : null
+  if (editableAttr !== null && String(editableAttr).toLowerCase() !== 'false') return true
   const role = typeof target.getAttribute === 'function' ? String(target.getAttribute('role') ?? '').toLowerCase() : ''
   if (role === 'button' || role === 'menuitem' || role === 'option' || role === 'switch' || role === 'slider' || role === 'tab' || role === 'checkbox' || role === 'radio') {
     return true

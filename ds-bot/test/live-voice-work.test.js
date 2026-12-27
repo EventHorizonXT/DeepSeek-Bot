@@ -33,6 +33,7 @@ import {
   LIVE_REALTIME_WS_ROUTE,
   liveVoiceRoutes,
 } from '../src/host/live-realtime.js'
+import { resolveVoicePrefs } from '../src/shared/voice-prefs.js'
 
 class FakeAudio {
   static all = []
@@ -4349,4 +4350,343 @@ test('R4 regressions: direct OpenAI WebRTC cleans up mic on pre-connect ICE fail
   assert.equal(registered, 1)
   noDisposerRelay.dispose()
   assert.equal(noDisposerRelay.available(), false)
+})
+
+test('R5 P2 polish: Auto ASR pill shows Ready with DeepSeek, system TTS clears stale cloud voice, WS close truncates UTF-8 <= 123B, deterministic OpenAI error skips WS retry, onSelectAsr checks host before save, and bare contenteditable blocks Space PTT', async () => {
+  const { runInNewContext } = await import('node:vm')
+  const { fileURLToPath } = await import('node:url')
+  const { build } = await import('esbuild')
+  const { outputFiles } = await build({
+    stdin: {
+      contents: [
+        "export { VoiceSettingsForm, VoiceSettingsPage } from './src/client/voice-settings.js'",
+        "export { isInteractiveOrEditableTarget } from './src/client/voice.js'",
+      ].join('\n'),
+      resolveDir: fileURLToPath(new URL('..', import.meta.url)),
+    },
+    bundle: true,
+    format: 'cjs',
+    platform: 'browser',
+    write: false,
+    logLevel: 'silent',
+    external: ['react', 'react-dom', '@deepseek-ai/dsh-client-ui-primitives'],
+  })
+  const hookSlots = []
+  const effects = []
+  let hookCursor = 0
+  const fakeReact = {
+    Fragment: Symbol('Fragment'),
+    createElement: (type, props, ...children) => ({ type, props: { ...props, children } }),
+    createContext: initial => ({ value: initial, Provider: ({ children }) => children }),
+    useContext: ctx => ctx.value,
+    useCallback: fn => fn,
+    useId: () => 'id',
+    useSyncExternalStore: (_sub, get) => get(),
+    useState(initial) {
+      const i = hookCursor++
+      if (hookSlots[i] === undefined) hookSlots[i] = { v: typeof initial === 'function' ? initial() : initial }
+      const slot = hookSlots[i]
+      return [slot.v, v => { slot.v = typeof v === 'function' ? v(slot.v) : v }]
+    },
+    useRef(initial) {
+      const i = hookCursor++
+      if (hookSlots[i] === undefined) hookSlots[i] = { current: initial }
+      return hookSlots[i]
+    },
+    useMemo: make => make(),
+    useEffect(fn, deps) {
+      const i = hookCursor++
+      const prev = hookSlots[i]
+      const changed = !prev || !deps || !prev.deps || deps.some((d, idx) => d !== prev.deps[idx])
+      hookSlots[i] = { deps }
+      if (changed) effects.push(fn)
+    },
+  }
+  const vmMod = { exports: {} }
+  runInNewContext(outputFiles[0].text, {
+    module: vmMod,
+    exports: vmMod.exports,
+    Promise,
+    AbortController,
+    AbortSignal,
+    setTimeout,
+    clearTimeout,
+    require: name => (name === 'react'
+      ? fakeReact
+      : name === 'react-dom'
+        ? { createPortal: node => node }
+        : { MarkdownText: () => null }),
+  })
+  const {
+    VoiceSettingsForm: VmVoiceSettingsForm,
+    VoiceSettingsPage: VmVoiceSettingsPage,
+    isInteractiveOrEditableTarget,
+  } = vmMod.exports
+  const collectText = (node) => {
+    if (node == null || typeof node === 'boolean') return ''
+    if (typeof node === 'string' || typeof node === 'number') return String(node)
+    if (Array.isArray(node)) return node.map(collectText).join(' ')
+    if (typeof node === 'object') {
+      if (typeof node.type === 'function') return collectText(node.type(node.props ?? {}))
+      return collectText(node.props?.children)
+    }
+    return ''
+  }
+
+  // 1. Auto ASR status pill reports Ready (not Model not downloaded) when DeepSeek ASR is ready
+  //    even if local SenseVoice is still unprepared.
+  const autoTree = VmVoiceSettingsForm({
+    prefs: resolveVoicePrefs({ voice: { asrEngine: 'auto' } }),
+    status: {
+      asr: {
+        local: { available: true, ready: false, phase: 'unprepared' },
+        deepseek: { available: true, configured: true, enabled: true, ready: true },
+        openai: { available: true, configured: false },
+      },
+      tts: { system: { available: true, configured: true }, deepseek: { available: true, configured: true }, openai: { available: true, configured: false } },
+      realtime: { wsRelay: true, openai: { configured: false }, gemini: { configured: false } },
+    },
+    catalog: {
+      selection: { mode: 'auto', providerId: null },
+      providers: [
+        { id: 'sensevoice-local', preparation: { phase: 'unprepared' } },
+        { id: 'deepseek-asr' },
+      ],
+    },
+    micDevices: [],
+    micDeviceId: '',
+    micPerm: null,
+    micTesting: false,
+    micMeterRef: { current: null },
+    micError: '',
+    systemVoices: [],
+    previewState: 'idle',
+    preparingPct: null,
+    busy: false,
+    onPickMic: () => {},
+    onToggleMicTest: () => {},
+    onSave: () => {},
+    onSelectAsr: () => {},
+    onDownloadLocalAsr: () => {},
+    onTogglePreview: () => {},
+    Section: ({ title, children }) => fakeReact.createElement('section', null, fakeReact.createElement('h3', null, title), children),
+    Row: ({ label, hint, children }) => fakeReact.createElement('div', null, fakeReact.createElement('span', null, label), hint, children),
+    Segmented: ({ children }) => fakeReact.createElement('div', null, children),
+    SelectMenu: ({ value }) => fakeReact.createElement('select', { defaultValue: value }),
+  })
+  const autoText = collectText(autoTree)
+  assert.ok(autoText.includes('Ready'), 'Auto ASR pill must report Ready when DeepSeek ASR is ready')
+  assert.ok(!autoText.includes('Model not downloaded'), 'Auto ASR pill must not warn Model not downloaded when DeepSeek ASR is usable')
+  assert.ok(!autoText.includes('Set up voice input'), 'Auto ASR should not show contradictory download CTA when already ready')
+
+  // 2. Switching/resetting ttsEngine to system via voice-config clears stale cloud ttsVoice IDs.
+  const rtState = { prefs: { voice: { ttsEngine: 'openai', ttsVoice: 'coral' } } }
+  const routes = liveVoiceRoutes({
+    ctx: { llm: { listConfigurableProviders: () => [] }, get: () => undefined },
+    state: rtState,
+    load: async () => {},
+    save: async () => {},
+  })
+  await routes['voice-config'].handler({ body: { ttsEngine: 'system' } })
+  assert.equal(rtState.prefs.voice?.ttsVoice, undefined, 'switching openai -> system must clear stale coral voice')
+  rtState.prefs.voice = { ttsEngine: 'deepseek', ttsVoice: 'stella' }
+  await routes['voice-config'].handler({ body: { ttsEngine: null } })
+  assert.equal(rtState.prefs.voice?.ttsVoice, undefined, 'resetting deepseek -> null must clear stale stella voice')
+  rtState.prefs.voice = { ttsEngine: 'system', ttsVoice: 'com.apple.voice.zh-CN.Tingting' }
+  await routes['voice-config'].handler({ body: { ttsRate: 1.2 } })
+  assert.equal(rtState.prefs.voice?.ttsVoice, 'com.apple.voice.zh-CN.Tingting', 'unrelated voice-config updates must preserve OS system voice URI')
+
+  // 3. WS relay truncates CJK close reason to <= 123 UTF-8 bytes so RFC 6455 close preserves upstream code/reason.
+  const http = await import('node:http')
+  const { WebSocket } = await import('ws')
+  const { EventEmitter } = await import('node:events')
+  let mockUpstream = null
+  class FakeUpstreamWs extends EventEmitter {
+    constructor() {
+      super()
+      this.readyState = 1
+      mockUpstream = this
+      queueMicrotask(() => this.emit('open'))
+    }
+    send() {}
+    close() { this.readyState = 3 }
+    terminate() { this.readyState = 3 }
+  }
+  const server = http.createServer((_req, res) => { res.statusCode = 404; res.end() })
+  let upgradeHandler = null
+  const relay = createLiveRealtimeWsRelay({
+    ctx: {
+      webServer: {
+        registerUpgrade({ handler }) {
+          upgradeHandler = handler
+          return () => { upgradeHandler = null }
+        },
+      },
+      get: () => undefined,
+    },
+  }, { loadWsImpl: async () => FakeUpstreamWs })
+  relay.register()
+  server.on('upgrade', (req, socket, head) => { void upgradeHandler?.(req, socket, head) })
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  const port = server.address().port
+  try {
+    const { ticket } = relay.mintTicket({ provider: 'openai', model: 'gpt-realtime', secret: 'sk-test' })
+    const client = new WebSocket(`ws://127.0.0.1:${port}${LIVE_REALTIME_WS_ROUTE}?ticket=${ticket}`, {
+      origin: `http://127.0.0.1:${port}`,
+    })
+    await new Promise((resolve, reject) => { client.once('open', resolve); client.once('error', reject) })
+    const closedInfo = new Promise((resolve) => {
+      client.once('close', (code, reasonBuf) => resolve({ code, reason: Buffer.from(reasonBuf).toString('utf8') }))
+    })
+    const longCjkReason = '上游实时语音连接因为配额限制已关闭'.repeat(4) // 64 chars = 192 UTF-8 bytes > 123
+    mockUpstream.emit('close', 4001, Buffer.from(longCjkReason, 'utf8'))
+    const { code, reason } = await closedInfo
+    assert.equal(code, 4001, 'CJK close reason must preserve upstream close code instead of 1006 terminate')
+    assert.ok(Buffer.byteLength(reason, 'utf8') <= 123, 'close reason must fit within 123 UTF-8 bytes')
+    assert.ok(longCjkReason.startsWith(reason) && reason.length >= 30, 'close reason must truncate cleanly on UTF-8 codepoint boundary')
+  } finally {
+    relay.dispose()
+    await new Promise(resolve => server.close(resolve))
+  }
+
+  // 4. OpenAI auto mode does NOT retry Host WS relay after deterministic host signaling errors (missing key / 401).
+  const prevNavDesc = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  const prevWin = globalThis.window
+  const prevAudioCtx = globalThis.AudioContext
+  const prevRtc = globalThis.RTCPeerConnection
+  const prevAudio = globalThis.Audio
+  const prevRaf = globalThis.requestAnimationFrame
+  const prevCaf = globalThis.cancelAnimationFrame
+  let gumCalls = 0
+  let createCalls = 0
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: {
+      mediaDevices: {
+        getUserMedia: async () => {
+          gumCalls += 1
+          const track = { enabled: true, stop() {} }
+          return { getTracks: () => [track], getAudioTracks: () => [track] }
+        },
+      },
+    },
+  })
+  globalThis.Audio = class FakeAudioEl2 { constructor() { this.muted = false } play() { return Promise.resolve() } pause() {} }
+  globalThis.AudioContext = class FakeAudioCtx2 {
+    constructor() { this.sampleRate = 16000; this.destination = {} }
+    createMediaStreamSource() { return { connect() {}, disconnect() {} } }
+    createGain() { return { gain: { value: 0 }, connect() {}, disconnect() {} } }
+    createScriptProcessor() { return { connect() {}, disconnect() {}, onaudioprocess: null } }
+    close() { return Promise.resolve() }
+  }
+  globalThis.RTCPeerConnection = class FakeRtcAuthFail {
+    addTrack() {}
+    createDataChannel() { return { readyState: 'connecting', close() {} } }
+    async createOffer() { return { type: 'offer', sdp: 'v=0\r\n' } }
+    async setLocalDescription() {}
+    close() {}
+  }
+  globalThis.requestAnimationFrame = () => 1
+  globalThis.cancelAnimationFrame = () => {}
+  globalThis.window = { location: { protocol: 'http:', host: '127.0.0.1:4123', origin: 'http://127.0.0.1:4123' } }
+  try {
+    const notes = []
+    const authFailSession = createRealtimeLiveSession({
+      provider: 'openai',
+      sessionId: 'b1',
+      getTransport: () => 'auto',
+      hasWsRelay: () => true,
+      onNote: n => notes.push(n),
+      actions: {
+        createRealtimeSession: async () => {
+          createCalls += 1
+          throw Object.assign(new Error('OpenAI Realtime session creation failed (HTTP 401)'), { code: 'bot/refused' })
+        },
+      },
+    })
+    await authFailSession.start()
+    assert.equal(createCalls, 1, 'deterministic 401 signaling error must NOT retry Host WS relay')
+    assert.equal(gumCalls, 1, 'deterministic 401 signaling error must NOT re-open microphone')
+    assert.ok(notes.some(n => /401/.test(n)))
+    authFailSession.stop()
+  } finally {
+    if (prevNavDesc) Object.defineProperty(globalThis, 'navigator', prevNavDesc)
+    globalThis.window = prevWin
+    globalThis.AudioContext = prevAudioCtx
+    globalThis.RTCPeerConnection = prevRtc
+    globalThis.Audio = prevAudio
+    globalThis.requestAnimationFrame = prevRaf
+    globalThis.cancelAnimationFrame = prevCaf
+  }
+
+  // 5. VoiceSettingsPage onSelectAsr does NOT persist prefs.voice.asrEngine when speech.configure fails.
+  const walkTree = (node, hit = []) => {
+    if (!node || typeof node !== 'object') return hit
+    if (Array.isArray(node)) { for (const child of node) walkTree(child, hit); return hit }
+    hit.push(node)
+    if (node.props?.children) walkTree(node.props.children, hit)
+    return hit
+  }
+  let configCalls = 0
+  let configureCalls = 0
+  const pageProps = {
+    roster: { prefs: { voice: { asrEngine: 'auto' } } },
+    actions: {
+      voiceStatus: async () => ({
+        prefs: { asrEngine: 'auto', ttsEngine: 'system', ttsVoice: '', ttsRate: 1, liveEngine: 'cascade', liveInputMode: 'vad', liveTransport: 'auto', openaiRealtimeVoice: 'verse', geminiRealtimeVoice: 'Aoede' },
+        asr: { local: { available: true, ready: true }, deepseek: { available: true, configured: true, enabled: true, ready: true }, openai: { available: true, configured: false } },
+        tts: { system: { available: true, configured: true }, deepseek: { available: true, configured: false }, openai: { available: true, configured: false } },
+        realtime: { wsRelay: true, openai: { configured: false }, gemini: { configured: false } },
+      }),
+      setVoiceConfig: async (patch) => { configCalls += 1; return { prefs: patch } },
+      speech: () => ({
+        catalog: async () => ({
+          ok: true,
+          value: {
+            selection: { mode: 'auto', providerId: null },
+            providers: [{ id: 'sensevoice-local', preparation: { phase: 'ready' } }],
+          },
+        }),
+        configure: async () => {
+          configureCalls += 1
+          return { ok: false, error: { message: 'Speech host busy' } }
+        },
+      }),
+    },
+    run: p => p.then(() => true, () => false),
+    Section: ({ children }) => fakeReact.createElement('section', null, children),
+    Row: ({ children }) => fakeReact.createElement('div', null, children),
+    Segmented: ({ children }) => fakeReact.createElement('div', null, children),
+    SelectMenu: () => fakeReact.createElement('select', null),
+  }
+  const renderPage = () => {
+    hookCursor = 0
+    const tree = VmVoiceSettingsPage(pageProps)
+    while (effects.length > 0) { effects.shift()() }
+    return tree
+  }
+  renderPage()
+  await tick()
+  const tree1 = renderPage()
+  const formNode = walkTree(tree1).find(n => typeof n?.props?.onSelectAsr === 'function')
+  assert.ok(formNode, 'VoiceSettingsPage must pass onSelectAsr to VoiceSettingsForm')
+  await formNode.props.onSelectAsr('local')
+  const tree2 = renderPage()
+  assert.equal(configureCalls, 1, 'speech.configure must be attempted first')
+  assert.equal(configCalls, 0, 'failed speech.configure must NOT persist asrEngine via setVoiceConfig')
+  const alertNode = walkTree(tree2).find(n => n?.props?.role === 'alert')
+  assert.ok(String(alertNode?.props?.children?.join?.('') ?? '').includes('Speech host busy'), 'configure error must surface in alert')
+
+  // 6. Bare contenteditable and plaintext-only contenteditable guard Spacebar PTT,
+  //    while contenteditable="false" and the Hold-to-talk button itself do not block PTT.
+  const makeEl = ({ tagName = 'DIV', attrs = {}, closestMatch = false } = {}) => ({
+    tagName,
+    getAttribute: name => (Object.hasOwn(attrs, name) ? attrs[name] : null),
+    hasAttribute: name => Object.hasOwn(attrs, name),
+    closest: selector => (selector === '[data-live-ptt-btn]' ? (Object.hasOwn(attrs, 'data-live-ptt-btn') ? {} : null) : (closestMatch ? {} : null)),
+  })
+  assert.equal(isInteractiveOrEditableTarget(makeEl({ attrs: { contenteditable: '' } })), true)
+  assert.equal(isInteractiveOrEditableTarget(makeEl({ attrs: { contenteditable: 'plaintext-only' } })), true)
+  assert.equal(isInteractiveOrEditableTarget(makeEl({ attrs: { contenteditable: 'false' } })), false)
+  assert.equal(isInteractiveOrEditableTarget(makeEl({ tagName: 'BUTTON', attrs: { 'data-live-ptt-btn': '' } })), false)
 })

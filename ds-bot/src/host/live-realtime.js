@@ -105,6 +105,19 @@ const refused = message => Object.assign(new Error(message), { code: 'bot/refuse
 
 const isRef = value => typeof value === 'string' && /^[A-Za-z_][A-Za-z0-9_]*$/.test(value)
 const isLegacyPreviewModel = model => /-preview(?:$|-)/i.test(String(model ?? ''))
+const truncateUtf8Bytes = (value, maxBytes = 123) => {
+  const raw = String(value ?? '')
+  if (Buffer.byteLength(raw, 'utf8') <= maxBytes) return raw
+  let out = ''
+  let bytes = 0
+  for (const ch of raw) {
+    const chBytes = Buffer.byteLength(ch, 'utf8')
+    if (bytes + chBytes > maxBytes) break
+    out += ch
+    bytes += chBytes
+  }
+  return out
+}
 const clipLine = (value, max = MAX_FIELD) => {
   const s = typeof value === 'string' ? value.replace(/[\r\n]+/g, ' ').trim() : ''
   if (!s) return ''
@@ -809,7 +822,7 @@ export function createLiveRealtimeWsRelay(rt, { loadWsImpl = loadWs, signal: hos
           activeRelays.delete(relayHandle)
           try {
             if (clientWs.readyState === 0 || clientWs.readyState === 1) {
-              clientWs.close(safeCode(code), String(reason ?? '').slice(0, 100))
+              clientWs.close(safeCode(code), truncateUtf8Bytes(reason, 123))
             }
           } catch {
             try { clientWs.terminate() } catch {}
@@ -1424,6 +1437,7 @@ export function liveVoiceRoutes(rt, { fetchImpl = globalThis.fetch, signal: host
         }
 
         // Validate ttsVoice against selected engine allowlist when switching engines.
+        const prevEffectiveEngine = prevVoice?.ttsEngine ?? (prevDs?.tts === 'deepseek' ? 'deepseek' : 'system')
         const clearedTtsEngine = Object.hasOwn(body, 'ttsEngine') && body.ttsEngine === null
         const effectiveEngine = clearedTtsEngine
           ? 'system'
@@ -1432,6 +1446,18 @@ export function liveVoiceRoutes(rt, { fetchImpl = globalThis.fetch, signal: host
           delete next.ttsVoice
         }
         if (effectiveEngine === 'openai' && next.ttsVoice && !OPENAI_TTS_VOICES.includes(next.ttsVoice)) {
+          delete next.ttsVoice
+        }
+        if (
+          effectiveEngine === 'system'
+          && !Object.hasOwn(body, 'ttsVoice')
+          && next.ttsVoice
+          && (
+            prevEffectiveEngine !== 'system'
+            || DEEPSEEK_TTS_VOICES.includes(next.ttsVoice)
+            || OPENAI_TTS_VOICES.includes(next.ttsVoice)
+          )
+        ) {
           delete next.ttsVoice
         }
 

@@ -78,6 +78,21 @@ const localPrepPercent = (prep) => {
   return null
 }
 
+const isProviderUsable = (provider) => {
+  if (!provider) return false
+  const phase = provider.preparation?.phase
+  return phase === undefined || phase === 'ready' || phase === 'standby' || phase === 'waking'
+}
+
+function isAutoAsrUsable(status, catalog) {
+  const allowDeepseekAsr = status?.asr?.deepseek?.enabled !== false
+  const selected = selectedSpeechProvider(catalog, { allowDeepseekAsr, preferredEngine: 'auto' })
+  if (isProviderUsable(selected)) return true
+  if (status?.asr?.local?.ready === true) return true
+  if (allowDeepseekAsr && status?.asr?.deepseek?.ready === true) return true
+  return false
+}
+
 function asrStatusPill(engine, status, catalog, preparingPct) {
   if (preparingPct !== null) {
     return {
@@ -103,19 +118,26 @@ function asrStatusPill(engine, status, catalog, preparingPct) {
   }
   if (engine === 'local' || engine === 'auto') {
     const localProvider = (catalog?.providers ?? []).find(p => p?.id && p.id !== 'deepseek-asr')
-    if (localProvider) {
-      const phase = localProvider.preparation?.phase
-      if (phase === 'ready' || phase === 'standby' || phase === 'waking' || (!phase && status?.asr?.local?.ready)) {
-        return { state: 'ready', text: t('Ready') }
+    const localPhase = localProvider?.preparation?.phase
+    if (isLocalPreparingPhase(localPhase)) {
+      const pct = localPrepPercent(localProvider.preparation)
+      return {
+        state: 'warn',
+        text: pct !== null
+          ? t('Downloading the speech model… {pct}%', { pct })
+          : t('Preparing voice input…'),
       }
-      if (isLocalPreparingPhase(phase)) {
-        const pct = localPrepPercent(localProvider.preparation)
-        return {
-          state: 'warn',
-          text: pct !== null
-            ? t('Downloading the speech model… {pct}%', { pct })
-            : t('Preparing voice input…'),
-        }
+    }
+    if (engine === 'auto') {
+      if (isAutoAsrUsable(status, catalog)) return { state: 'ready', text: t('Ready') }
+      if (localProvider || status?.asr?.local?.available) {
+        return { state: 'warn', text: t('Model not downloaded') }
+      }
+      return null
+    }
+    if (localProvider) {
+      if (localPhase === 'ready' || localPhase === 'standby' || localPhase === 'waking' || (!localPhase && status?.asr?.local?.ready)) {
+        return { state: 'ready', text: t('Ready') }
       }
       return { state: 'warn', text: t('Model not downloaded') }
     }
@@ -123,13 +145,6 @@ function asrStatusPill(engine, status, catalog, preparingPct) {
       return status.asr.local.ready
         ? { state: 'ready', text: t('Ready') }
         : { state: 'warn', text: t('Model not downloaded') }
-    }
-    if (engine === 'auto') {
-      const selected = selectedSpeechProvider(catalog, { allowDeepseekAsr: status?.asr?.deepseek?.enabled !== false })
-      const selPhase = selected?.preparation?.phase
-      if (selected && (selPhase === 'ready' || selPhase === 'standby' || selPhase === 'waking')) {
-        return { state: 'ready', text: t('Ready') }
-      }
     }
   }
   return null
@@ -200,12 +215,13 @@ export function VoiceSettingsForm({
   const localProvider = (catalog?.providers ?? []).find(p => p?.id && p.id !== 'deepseek-asr')
   const localPhase = localProvider?.preparation?.phase
   const localReady = localPhase === 'ready' || localPhase === 'standby' || localPhase === 'waking'
+  const autoReady = prefs.asrEngine === 'auto' && isAutoAsrUsable(status, catalog)
   const showLocalDownload = Boolean(
     localProvider
     && !localReady
     && !isLocalPreparingPhase(localPhase)
     && preparingPct === null
-    && (prefs.asrEngine === 'local' || prefs.asrEngine === 'auto')
+    && (prefs.asrEngine === 'local' || (prefs.asrEngine === 'auto' && !autoReady))
     && typeof onDownloadLocalAsr === 'function',
   )
   const showAsrProviders = (prefs.asrEngine === 'openai' && status?.asr?.openai?.configured === false)
@@ -618,9 +634,9 @@ export function VoiceSettingsPage({ roster, actions, run, Section, Row, Segmente
   }
 
   const onSelectAsr = async (engine) => {
+    if (busy || typeof actions?.setVoiceConfig !== 'function') return
     setLoadError('')
-    const savedOk = await save({ asrEngine: engine })
-    if (!savedOk || !alive.current) return
+    setBusy(true)
     const speech = typeof actions?.speech === 'function' ? actions.speech() : undefined
     const refreshVoiceStatus = () => (typeof actions?.voiceStatus === 'function'
       ? Promise.resolve().then(() => actions.voiceStatus()).then((value) => { if (alive.current && value) setStatus(value) }).catch(() => {})
@@ -630,29 +646,38 @@ export function VoiceSettingsPage({ roster, actions, run, Section, Row, Segmente
           .then(({ catalog: next }) => { if (alive.current && next) setCatalog(next) })
           .catch(() => {})
       : Promise.resolve())
-    const reportConfigureFailure = (failure) => {
-      if (alive.current) setLoadError(hostText(failure?.message ?? String(failure)))
-    }
     const languageFor = (provider) => {
       const langs = Array.isArray(provider?.languages) ? provider.languages : []
       return langs.length === 0 || langs.includes('auto') ? 'auto' : String(langs[0])
     }
     try {
+      // Apply host speech controller / DeepSeek service prerequisites BEFORE committing
+      // `prefs.voice.asrEngine` so a failed host switch never leaves DS Bot prefs out of sync.
       if (engine === 'local') {
         const local = (catalog?.providers ?? []).find(p => p?.id && p.id !== 'deepseek-asr')
         if (speech && local && typeof speech.configure === 'function') {
           const result = await Promise.resolve(speech.configure({ providerId: local.id, language: languageFor(local) }))
           if (result?.ok === false) throw new Error(result?.error?.message ?? t('Could not save. Try again.'))
         }
-        await Promise.all([refreshCatalog(false, 'local'), refreshVoiceStatus()])
       } else if (engine === 'deepseek') {
+        if (typeof actions?.setDeepseekServices === 'function') {
+          await Promise.resolve(actions.setDeepseekServices({ asr: true }))
+        }
         if (speech && status?.asr?.deepseek?.available && status?.asr?.deepseek?.configured && typeof speech.configure === 'function') {
           const result = await Promise.resolve(speech.configure({ providerId: 'deepseek-asr', language: 'auto' }))
           if (result?.ok === false) throw new Error(result?.error?.message ?? t('Could not save. Try again.'))
         }
-        if (typeof actions?.setDeepseekServices === 'function') {
-          await Promise.resolve(actions.setDeepseekServices({ asr: true }))
-        }
+      }
+      if (!alive.current) return
+      let next = null
+      const savedOk = await run(Promise.resolve().then(() => actions.setVoiceConfig({ asrEngine: engine })).then((value) => { next = value }))
+      if (!alive.current) return
+      if (savedOk && next) setStatus(next)
+      if (!savedOk) return
+
+      if (engine === 'local') {
+        await Promise.all([refreshCatalog(false, 'local'), refreshVoiceStatus()])
+      } else if (engine === 'deepseek') {
         await Promise.all([refreshCatalog(true, 'deepseek'), refreshVoiceStatus()])
       } else if (engine === 'auto') {
         // Keep Auto scoped to DS Bot's own preference without overwriting the
@@ -661,7 +686,9 @@ export function VoiceSettingsPage({ roster, actions, run, Section, Row, Segmente
         await Promise.all([refreshCatalog(allowDs, 'auto'), refreshVoiceStatus()])
       }
     } catch (failure) {
-      reportConfigureFailure(failure)
+      if (alive.current) setLoadError(hostText(failure?.message ?? String(failure)))
+    } finally {
+      if (alive.current) setBusy(false)
     }
   }
 
