@@ -231,7 +231,7 @@ export function createSentenceSplitter({ limit = 800, minChars = 4 } = {}) {
       return { fresh, nextBaseline: all }
     }
     if (a < all.length) fresh.push(...all.slice(a))
-    return { fresh, nextBaseline: all }
+    return { fresh, nextBaseline: a === all.length && b < baseline.length ? baseline : all }
   }
 
   const extractComplete = (clean, { hasTrailingSpace = false } = {}) => {

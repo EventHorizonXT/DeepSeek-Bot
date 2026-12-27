@@ -53289,7 +53289,7 @@ function createSentenceSplitter({ limit = 800, minChars = 4 } = {}) {
       return { fresh, nextBaseline: all };
     }
     if (a < all.length) fresh.push(...all.slice(a));
-    return { fresh, nextBaseline: all };
+    return { fresh, nextBaseline: a === all.length && b2 < baseline.length ? baseline : all };
   };
   const extractComplete = (clean, { hasTrailingSpace = false } = {}) => {
     const ready = [];
@@ -120870,9 +120870,20 @@ function createCascadeLiveSession({
           if (wasEarlySettled && speechQueue?.isActive()) {
             settleQueue(speechQueue);
           }
-        } else if (pendingEndedFinish) {
-          pendingEndedFinish = false;
-          if (speechQueue) settleQueue(speechQueue);
+        } else {
+          if (wasEarlySettled || endedUnspoken) {
+            earlySettledEnd = 0;
+            earlySettledSeq = null;
+            activeAttemptSettled = false;
+            if (!recordingUtterance) {
+              activeReplyTurn = false;
+              splitter.reset();
+            }
+          }
+          if (pendingEndedFinish) {
+            pendingEndedFinish = false;
+            if (speechQueue) settleQueue(speechQueue);
+          }
         }
         streamInFlight = false;
         if (!recordingUtterance && (data.attemptId === void 0 || data.attemptId === activeAttemptId)) {
@@ -121191,6 +121202,7 @@ function createCascadeLiveSession({
         return;
       }
       const wasStreamInFlight = streamInFlight;
+      const prevStreamRaw = lastStreamRaw;
       clearZeroTextSilence();
       streamInFlight = false;
       lastStreamRaw = "";
@@ -121231,11 +121243,17 @@ function createCascadeLiveSession({
         silencedCoverText = "";
       }
       if (turnTtsFailed) {
-        const sameFailedAttempt = itemAttemptId === null || activeAttemptId === null || itemAttemptId === activeAttemptId;
+        const failedAttemptId = activeAttemptId ?? lastEndedAttempt?.id ?? null;
+        const sameFailedAttempt = itemAttemptId === null || failedAttemptId !== null && itemAttemptId === failedAttemptId;
         turnTtsFailed = false;
         if (sameFailedAttempt) {
+          if (failedAttemptId !== null && lastEndedAttempt?.id === failedAttemptId) lastEndedAttempt = null;
           activeAttemptId = null;
+          activeAttemptMeta = { turn: null, step: null };
           activeReplyTurn = false;
+          activeAttemptSettled = false;
+          earlySettledEnd = 0;
+          earlySettledSeq = null;
           splitter.reset();
           if (!recordingUtterance && (phase === "thinking" || phase === "speaking")) emitPhase(muted ? "muted" : "listening");
           return;
@@ -121243,13 +121261,21 @@ function createCascadeLiveSession({
       }
       if (muted || suspendedByReadAloud || recordingUtterance) {
         activeAttemptId = null;
+        activeAttemptMeta = { turn: null, step: null };
         activeReplyTurn = false;
+        activeAttemptSettled = false;
+        earlySettledEnd = 0;
+        earlySettledSeq = null;
         splitter.reset();
         return;
       }
       if (!text || SILENT_SENTINEL.test(text)) {
         activeAttemptId = null;
+        activeAttemptMeta = { turn: null, step: null };
         activeReplyTurn = false;
+        activeAttemptSettled = false;
+        earlySettledEnd = 0;
+        earlySettledSeq = null;
         splitter.reset();
         if (phase === "thinking") emitPhase("listening");
         return;
@@ -121278,6 +121304,7 @@ function createCascadeLiveSession({
           const consumedEnd = (earlySettledEnd > 0 && sameEarlySeq ? earlySettledEnd : 0) + idx + canonicalBlock.length;
           if (wasStreamInFlight && (itemAttemptId === null || activeAttemptId === null || itemAttemptId === activeAttemptId)) {
             streamInFlight = true;
+            lastStreamRaw = prevStreamRaw;
             earlySettledEnd = consumedEnd;
             earlySettledSeq = msgSeq ?? earlySettledSeq;
             activeAttemptSettled = true;
@@ -121296,8 +121323,23 @@ function createCascadeLiveSession({
           splitter.reset();
         } else {
           remaining = splitter.flush(text);
-          streamedCoverText = splitter.spokenSoFar();
-          streamedCoverSeq = msgSeq;
+          if (wasStreamInFlight && (itemAttemptId === null || activeAttemptId === null || itemAttemptId === activeAttemptId)) {
+            streamInFlight = true;
+            lastStreamRaw = prevStreamRaw;
+            earlySettledEnd = splitter.spokenSoFar().length;
+            earlySettledSeq = msgSeq ?? earlySettledSeq;
+            activeAttemptSettled = true;
+            streamedCoverText = "";
+            streamedCoverSeq = null;
+            if (msgSeq !== null) activeMessageSeq = msgSeq;
+            if (remaining.length > 0) {
+              const q2 = ensureQueue();
+              if (q2) for (const sentence of remaining) q2.enqueue(sentence);
+            }
+            return;
+          }
+          streamedCoverText = "";
+          streamedCoverSeq = null;
           earlySettledEnd = 0;
           earlySettledSeq = null;
           activeAttemptSettled = false;

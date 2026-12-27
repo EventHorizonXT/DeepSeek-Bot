@@ -7600,7 +7600,93 @@ test('Cascade fails closed on unattributed post-user turnless replies (zero-text
     await tick()
     assert.equal(phases.at(-1), 'listening', 'phase:end after early settled block must settle queue back to listening')
 
+    // 4. Neon P1: Early-settled English reply ending in '.' without trailing space (held back by
+    //    splitter) arriving BEFORE phase:'end' must flush the held tail without leaving stale
+    //    streamedCoverText (no ghost replySilenced after mute/interrupt/Read Aloud) AND without
+    //    detaching activeAttemptId (subsequent SSE replay/cumulative chunk must NOT replay sentence 0).
+    spoken.length = 0
+    running = false
+    emit('stream', { sessionId: 'b-strict', attemptId: 'eng-1', phase: 'start', turn: 20, step: 0 })
+    emit('stream', { sessionId: 'b-strict', attemptId: 'eng-1', text: 'I checked the logs. Everything looks healthy.' })
+    await tick()
+    assert.deepEqual(spoken, ['I checked the logs.'], 'trailing sentence ending in period without space is held back during stream')
+    emit('message', { sessionId: 'b-strict', item: { kind: 'bot', seq: 30, turn: 20, step: 0, attemptId: 'eng-1', text: 'I checked the logs. Everything looks healthy.' } })
+    await tick()
+    assert.deepEqual(spoken, ['I checked the logs.', 'Everything looks healthy.'], 'early settled message flushes held-back tail')
+    // Duplicate SSE replay / cumulative chunk arriving before phase:'end' must NOT replay sentence 0!
+    emit('stream', { sessionId: 'b-strict', attemptId: 'eng-1', phase: 'start', turn: 20, step: 0 })
+    emit('stream', { sessionId: 'b-strict', attemptId: 'eng-1', text: 'I checked the logs. Everything looks healthy.' })
+    emit('stream', { sessionId: 'b-strict', attemptId: 'eng-1', phase: 'end', turn: 20, step: 0 })
+    await tick()
+    assert.deepEqual(spoken, ['I checked the logs.', 'Everything looks healthy.'], 'late SSE replay before phase:end must not replay sentence 0')
+    FakeAudio.all.at(-1)?.end()
+    await tick()
+    await tick()
+    FakeAudio.all.at(-1)?.end()
+    await tick()
+    await tick()
+    assert.equal(phases.at(-1), 'listening')
+    // User interrupts/mutes after the finished turn while running is false: MUST NOT arm ghost replySilenced!
+    session.interrupt()
+    emit('message', { sessionId: 'b-strict', item: { kind: 'bot', seq: 31, text: 'Scheduled summary arrived cleanly.' } })
+    await tick()
+    assert.equal(spoken.at(-1), 'Scheduled summary arrived cleanly.', 'finished early-settled turn must not leave ghost streamedCoverText that silences next non-streamed reply')
+    FakeAudio.all.at(-1)?.end()
+    await tick()
+
+    // 5. Helium P2: Early-settled attempt ending with endedUnspoken (e.g. muted before phase:'end')
+    //    must clean up earlySettled*/activeReplyTurn/splitter so subsequent turns stay clean.
+    spoken.length = 0
+    emit('stream', { sessionId: 'b-strict', attemptId: 'early-unspoken', phase: 'start', turn: 21, step: 0 })
+    emit('stream', { sessionId: 'b-strict', attemptId: 'early-unspoken', text: 'Alpha sentence. Beta tail' })
+    await tick()
+    emit('message', { sessionId: 'b-strict', item: { kind: 'bot', seq: 40, block: 0, turn: 21, step: 0, attemptId: 'early-unspoken', text: 'Alpha sentence.' } })
+    session.mute()
+    emit('stream', { sessionId: 'b-strict', attemptId: 'early-unspoken', phase: 'end', turn: 21, step: 0 })
+    session.unmute()
+    emit('message', { sessionId: 'b-strict', item: { kind: 'bot', seq: 41, turn: 22, step: 0, attemptId: 'fresh-22', text: 'Clean message after muted early-settled attempt.' } })
+    await tick()
+    assert.equal(spoken.at(-1), 'Clean message after muted early-settled attempt.')
+    FakeAudio.all.at(-1)?.end()
+    await tick()
+
     session.stop()
+
+    // 6. Helium P1: turnTtsFailed followed by phase:'end' (which moves failed attemptId 'a1' to
+    //    lastEndedAttempt and clears activeAttemptId) must NOT swallow a distinct non-streamed 'a2'.
+    const ttsListeners = new Set()
+    const ttsSpoken = []
+    let failFirstTts = true
+    const ttsSession = createCascadeLiveSession({
+      sessionId: 'b-tts-fail',
+      actions: {
+        send: async () => {},
+        synthesizeSpeech: async ({ text }) => {
+          if (failFirstTts) {
+            failFirstTts = false
+            throw new Error('tts failed on a1')
+          }
+          ttsSpoken.push(text)
+          return clip()
+        },
+        watchStream: (_sid, fn) => { ttsListeners.add(fn); return () => ttsListeners.delete(fn) },
+      },
+      getPrefs: () => ({ deepseekServices: { tts: 'deepseek', voice: 'stella' } }),
+      getRunning: () => false,
+    })
+    const emitTts = (ev, data) => { for (const fn of ttsListeners) fn(ev, data) }
+    await ttsSession.start()
+    emitTts('stream', { sessionId: 'b-tts-fail', attemptId: 'fail-a1', phase: 'start', turn: 1, step: 0 })
+    emitTts('stream', { sessionId: 'b-tts-fail', attemptId: 'fail-a1', text: 'Failing first attempt. ' })
+    await tick()
+    await tick()
+    emitTts('stream', { sessionId: 'b-tts-fail', attemptId: 'fail-a1', phase: 'end', turn: 1, step: 0 })
+    emitTts('message', { sessionId: 'b-tts-fail', item: { kind: 'bot', seq: 50, turn: 2, step: 0, attemptId: 'fresh-a2', text: 'Distinct non-streamed reply after TTS failure.' } })
+    await tick()
+    assert.deepEqual(ttsSpoken, ['Distinct non-streamed reply after TTS failure.'], 'turnTtsFailed from ended fail-a1 must not swallow distinct non-streamed fresh-a2')
+    FakeAudio.all.at(-1)?.end()
+    await tick()
+    ttsSession.stop()
   } finally {
     globalThis.window = prevWin
     if (prevNavDesc) Object.defineProperty(globalThis, 'navigator', prevNavDesc)

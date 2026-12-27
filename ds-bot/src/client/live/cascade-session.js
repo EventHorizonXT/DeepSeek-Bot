@@ -580,9 +580,20 @@ export function createCascadeLiveSession({
           if (wasEarlySettled && speechQueue?.isActive()) {
             settleQueue(speechQueue)
           }
-        } else if (pendingEndedFinish) {
-          pendingEndedFinish = false
-          if (speechQueue) settleQueue(speechQueue)
+        } else {
+          if (wasEarlySettled || endedUnspoken) {
+            earlySettledEnd = 0
+            earlySettledSeq = null
+            activeAttemptSettled = false
+            if (!recordingUtterance) {
+              activeReplyTurn = false
+              splitter.reset()
+            }
+          }
+          if (pendingEndedFinish) {
+            pendingEndedFinish = false
+            if (speechQueue) settleQueue(speechQueue)
+          }
         }
         streamInFlight = false
         // Decouple active-attempt lifecycle from settled multi-block dedup cover: once a
@@ -990,6 +1001,7 @@ export function createCascadeLiveSession({
         return
       }
       const wasStreamInFlight = streamInFlight
+      const prevStreamRaw = lastStreamRaw
       clearZeroTextSilence()
       streamInFlight = false
       lastStreamRaw = ''
@@ -1041,12 +1053,20 @@ export function createCascadeLiveSession({
         silencedCoverText = ''
       }
       if (turnTtsFailed) {
-        // Streaming TTS already failed and notified once for this reply.
-        const sameFailedAttempt = itemAttemptId === null || activeAttemptId === null || itemAttemptId === activeAttemptId
+        // Streaming TTS already failed and notified once for this reply. Match against the
+        // failed attempt's ID (activeAttemptId or lastEndedAttempt.id after phase:'end')
+        // so a distinct non-streamed attemptId is never swallowed by an earlier TTS failure.
+        const failedAttemptId = activeAttemptId ?? lastEndedAttempt?.id ?? null
+        const sameFailedAttempt = itemAttemptId === null || (failedAttemptId !== null && itemAttemptId === failedAttemptId)
         turnTtsFailed = false
         if (sameFailedAttempt) {
+          if (failedAttemptId !== null && lastEndedAttempt?.id === failedAttemptId) lastEndedAttempt = null
           activeAttemptId = null
+          activeAttemptMeta = { turn: null, step: null }
           activeReplyTurn = false
+          activeAttemptSettled = false
+          earlySettledEnd = 0
+          earlySettledSeq = null
           splitter.reset()
           if (!recordingUtterance && (phase === 'thinking' || phase === 'speaking')) emitPhase(muted ? 'muted' : 'listening')
           return
@@ -1054,13 +1074,21 @@ export function createCascadeLiveSession({
       }
       if (muted || suspendedByReadAloud || recordingUtterance) {
         activeAttemptId = null
+        activeAttemptMeta = { turn: null, step: null }
         activeReplyTurn = false
+        activeAttemptSettled = false
+        earlySettledEnd = 0
+        earlySettledSeq = null
         splitter.reset()
         return
       }
       if (!text || SILENT_SENTINEL.test(text)) {
         activeAttemptId = null
+        activeAttemptMeta = { turn: null, step: null }
         activeReplyTurn = false
+        activeAttemptSettled = false
+        earlySettledEnd = 0
+        earlySettledSeq = null
         splitter.reset()
         if (phase === 'thinking') emitPhase('listening')
         return
@@ -1098,12 +1126,12 @@ export function createCascadeLiveSession({
           const idx = availablePrior.indexOf(canonicalBlock)
           const consumedEnd = (earlySettledEnd > 0 && sameEarlySeq ? earlySettledEnd : 0) + idx + canonicalBlock.length
           if (wasStreamInFlight && (itemAttemptId === null || activeAttemptId === null || itemAttemptId === activeAttemptId)) {
-            // Stream has not emitted phase:'end' yet: restore streamInFlight and keep splitter
-            // + activeReplyTurn intact so any subsequent cumulative chunk for this attemptId
-            // diffs cleanly without replaying sentence 0, while recording consumed cover offset
-            // for block 1+ and marking activeAttemptSettled so a following tool step never calls
-            // stopPlayback() on still-playing speech.
+            // Stream has not emitted phase:'end' yet: restore streamInFlight + lastStreamRaw
+            // and keep splitter + activeReplyTurn intact so any subsequent cumulative chunk
+            // or SSE replay for this attemptId diffs cleanly without replaying sentence 0,
+            // while marking activeAttemptSettled so a following tool step never calls stopPlayback().
             streamInFlight = true
+            lastStreamRaw = prevStreamRaw
             earlySettledEnd = consumedEnd
             earlySettledSeq = msgSeq ?? earlySettledSeq
             activeAttemptSettled = true
@@ -1122,8 +1150,28 @@ export function createCascadeLiveSession({
           splitter.reset()
         } else {
           remaining = splitter.flush(text)
-          streamedCoverText = splitter.spokenSoFar()
-          streamedCoverSeq = msgSeq
+          if (wasStreamInFlight && (itemAttemptId === null || activeAttemptId === null || itemAttemptId === activeAttemptId)) {
+            // Settled assistant/message arrived before phase:'end' with a held-back trailing
+            // sentence (e.g. period without trailing space): enqueue the flushed tail while
+            // keeping streamInFlight/activeAttemptId/activeReplyTurn/splitter intact so late
+            // chunks or SSE replay never replay sentence 0 and phase:'end' settles cleanly
+            // without leaving stale streamedCoverText behind.
+            streamInFlight = true
+            lastStreamRaw = prevStreamRaw
+            earlySettledEnd = splitter.spokenSoFar().length
+            earlySettledSeq = msgSeq ?? earlySettledSeq
+            activeAttemptSettled = true
+            streamedCoverText = ''
+            streamedCoverSeq = null
+            if (msgSeq !== null) activeMessageSeq = msgSeq
+            if (remaining.length > 0) {
+              const q = ensureQueue()
+              if (q) for (const sentence of remaining) q.enqueue(sentence)
+            }
+            return
+          }
+          streamedCoverText = ''
+          streamedCoverSeq = null
           earlySettledEnd = 0
           earlySettledSeq = null
           activeAttemptSettled = false
