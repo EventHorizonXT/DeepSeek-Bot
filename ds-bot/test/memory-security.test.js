@@ -2362,13 +2362,16 @@ test('groups provenance: clean DM postToRoom, clean lateRoomReply race, replay f
   const stillTainted = room.log.find(line => line.text?.includes('STILL_TAINTED_AFTER_REPLAY'))
   assert.equal(stillTainted?.trust, 'external_untrusted', 'replay/recovery/PAUSE_NOTE room messages must not clear active Watch taint')
 
-  // 3) 3-state owner reset in room.log: Owner posts a direct User message at seq > pending.roomSeq
-  //    (without writing any owner message into g3's own session). Even an internal non-room Turn 2
-  //    on g3 checked TWICE must NOT fall back to g3's snapshot and revive Turn 1's Watch!
+  // 3) Per-session owner reset vs room-wide @other post:
+  //    First, an owner post addressed to `@Writer` in `room.log` (without delivering any verified
+  //    owner message to `g3`) MUST NOT clear `g3`'s Watch taint!
+  //    Then, once `g3` itself receives a verified owner message (`isTrustedOwnerSessionMessage`),
+  //    `g3` records `watchResetFloor` so even an internal non-room Turn 2 checked TWICE does NOT
+  //    fall back to `g3`'s snapshot and revive Turn 1's Watch!
   room.seq += 1
-  const ownerReset = { who: 'User', text: '@Writer handle next step', seq: room.seq, time: Date.now() }
-  rt.ledger.append('group-r1', ownerReset)
-  room.log.push(ownerReset)
+  const ownerForOther = { who: 'User', text: '@Writer handle next step', seq: room.seq, time: Date.now() }
+  rt.ledger.append('group-r1', ownerForOther)
+  room.log.push(ownerForOther)
   g3Session = {
     id: 'g3',
     snapshotEvents: () => [
@@ -2381,12 +2384,21 @@ test('groups provenance: clean DM postToRoom, clean lateRoomReply race, replay f
       { seq: 7, type: 'turn/end', data: { turn: 2, reason: { kind: 'completed' } } },
     ],
   }
+  await rt.lateRoomReply('g3', { roomId: 'r1' }, 'STILL_TAINTED_AFTER_OTHER_BOT_OWNER_MSG', { turn: 2 })
+  await drainRelay('r1', 'STILL_TAINTED_AFTER_OTHER_BOT_OWNER_MSG')
+  assert.equal(room.log.find(line => line.text?.includes('STILL_TAINTED_AFTER_OTHER_BOT_OWNER_MSG'))?.trust, 'external_untrusted', 'owner post to @Writer in room.log must NOT reset g3 Watch taint')
+
+  emitSessionEvent(g3Session, {
+    seq: 4,
+    type: 'user/message',
+    data: { source: { kind: 'bot', role: 'room', userOriginated: true }, content: [{ type: 'text', text: 'Verified owner message delivered to g3' }] },
+  })
   await rt.lateRoomReply('g3', { roomId: 'r1' }, 'CLEAN_AFTER_ROOM_OWNER_RESET_1', { turn: 2 })
   await drainRelay('r1', 'CLEAN_AFTER_ROOM_OWNER_RESET_1')
   await rt.lateRoomReply('g3', { roomId: 'r1' }, 'CLEAN_AFTER_ROOM_OWNER_RESET_2', { turn: 2 })
   await drainRelay('r1', 'CLEAN_AFTER_ROOM_OWNER_RESET_2')
-  assert.equal(room.log.find(line => line.text?.includes('CLEAN_AFTER_ROOM_OWNER_RESET_1'))?.trust, undefined, 'first check after room.log owner reset stays clean without reviving Turn 1 Watch')
-  assert.equal(room.log.find(line => line.text?.includes('CLEAN_AFTER_ROOM_OWNER_RESET_2'))?.trust, undefined, 'second check after room.log owner reset also stays clean via reset floor')
+  assert.equal(room.log.find(line => line.text?.includes('CLEAN_AFTER_ROOM_OWNER_RESET_1'))?.trust, undefined, 'first check after verified g3 owner reset stays clean without reviving Turn 1 Watch')
+  assert.equal(room.log.find(line => line.text?.includes('CLEAN_AFTER_ROOM_OWNER_RESET_2'))?.trust, undefined, 'second check after verified g3 owner reset also stays clean via reset floor')
 
   // 4) Clean lateRoomReply for Turn 4 must NOT get retroactively tainted when Turn 5 starts & gets
   //    tainted while lateRoomReply is awaiting `rt.turnChanges`.
@@ -2735,13 +2747,19 @@ test('groups taint P1s: unclosed turn T with turnless Watch before closed turn T
   assert.equal(turn2InflightLine.trust, 'external_untrusted', 'non-initial Turn 2 started while tainted must stay tainted across concurrent mid-turn owner post')
   emitSessionEvent(g3Session, { seq: 5, type: 'turn/end', data: { turn: 2, reason: { kind: 'completed' } } })
 
-  // Fresh Turn 3 starting AFTER Turn 2 ended and AFTER the owner message recovers cleanly!
+  // Fresh Turn 3 opened by a verified owner message to g3 (DSH Order 2: turn/start -> user/message)
+  // clears tentative inheritance cleanly!
   emitSessionEvent(g3Session, { seq: 6, type: 'turn/start', data: { turn: 3 } })
+  emitSessionEvent(g3Session, {
+    seq: 7,
+    type: 'user/message',
+    data: { turn: 3, source: { kind: 'bot', role: 'room', userOriginated: true }, content: [{ type: 'text', text: 'Clean owner message during Turn 2' }] },
+  })
   await rt.postToRoom(room, chief, 'TURN3_CLEAN_AFTER_OWNER_RESET', { callerSessionId: 'g3', route: { kind: 'visible' } })
   const turn3CleanLine = room.log.find(line => line.text?.includes('TURN3_CLEAN_AFTER_OWNER_RESET'))
   assert.ok(turn3CleanLine)
-  assert.equal(turn3CleanLine.trust, undefined, 'Turn 3 starting after owner reset recovers cleanly')
-  emitSessionEvent(g3Session, { seq: 7, type: 'turn/end', data: { turn: 3, reason: { kind: 'completed' } } })
+  assert.equal(turn3CleanLine.trust, undefined, 'Turn 3 opened by verified owner message to g3 recovers cleanly')
+  emitSessionEvent(g3Session, { seq: 8, type: 'turn/end', data: { turn: 3, reason: { kind: 'completed' } } })
 })
 
 test('DM multi-step Watch turn with mid-turn owner steer or silent contextId keeps Step-2 reply excluded from memory review', async (t) => {
@@ -2880,16 +2898,22 @@ test('groups Watch isolation: stale pending.roomSeq stays pinned after abnormal 
   assert.equal(g2Turn2Line.trust, 'external_untrusted', 'g2 Turn 2 after volatile release must stay tainted until a genuine newer owner post')
   emitSessionEvent({ id: 'g2' }, { seq: 4, type: 'turn/end', data: { turn: 2, reason: { kind: 'completed' } } })
 
-  // A genuine NEW owner post (seq > ownerTrigger2Seq) DOES reset taint cleanly for Turn 3!
+  // A genuine NEW verified owner message delivered to g3 (DSH Order 1: pre-turn user/message -> turn/start)
+  // DOES reset taint cleanly for Turn 3!
   room.seq += 1
   const freshOwner = { who: 'User', text: 'Genuine new owner post for Turn 3', seq: room.seq, time: Date.now() }
   rt.ledger.append('group-r1', freshOwner)
   room.log.push(freshOwner)
-  emitSessionEvent({ id: 'g3' }, { seq: 5, type: 'turn/start', data: { turn: 3 } })
+  emitSessionEvent({ id: 'g3' }, {
+    seq: 5,
+    type: 'user/message',
+    data: { source: { kind: 'bot', role: 'room', userOriginated: true }, content: [{ type: 'text', text: 'Genuine new owner post for Turn 3' }] },
+  })
+  emitSessionEvent({ id: 'g3' }, { seq: 6, type: 'turn/start', data: { turn: 3 } })
   await rt.postToRoom(room, chief, 'TURN3_CLEAN_AFTER_NEW_OWNER', { callerSessionId: 'g3', route: { kind: 'visible' } })
   const turn3Line = room.log.find(line => line.text?.includes('TURN3_CLEAN_AFTER_NEW_OWNER'))
   assert.ok(turn3Line)
-  assert.equal(turn3Line.trust, undefined, 'genuine newer owner post cleanly resets taint for Turn 3')
+  assert.equal(turn3Line.trust, undefined, 'genuine verified owner message delivered to g3 cleanly resets taint for Turn 3')
 
   // Part 2 (Helium P2 — repeated splitRoundBatch preserves all deferred _relayAnchors):
   const relayTool = rt.teamTools.find(d => d.name === 'group_relay')
@@ -3171,4 +3195,225 @@ test('groups P2s: non-SOURCE_KIND role=event taints session and settleRoomCallWo
   assert.ok(wakeSource, 'settleRoomCallWork must emit parent wakeup post to room session')
   assert.equal(wakeSource.trustResolved, true, 'settleRoomCallWork must pass trustResolved: true')
   assert.equal(wakeSource.trust, undefined, 'clean child result must not be over-tainted by carrier unrelated Watch turn')
+})
+
+test('R11: Watch taint is per-session (never cleared by @otherBot or schedule:true), commits on step output, and legacy event:true ledger replay stays isolated', async (t) => {
+  const cleanRoom = {
+    ...TEAM.rooms.r1,
+    sessions: { b2: 'g2', b3: 'g3' },
+    seq: 1,
+    log: [{ who: 'User', text: 'Owner kickoff: track releases', seq: 1 }],
+  }
+  const { ctx, rt, call, requests, stop } = start({
+    rooms: { r1: cleanRoom },
+    replies: [JSON.stringify({ changes: [] }), JSON.stringify({ changes: [] })],
+    config: { memoryReviewDelayMs: 0 },
+  })
+  t.after(stop)
+
+  const emitSessionEvent = (session, event) => {
+    for (const listener of [...(ctx.listeners.get('session/event') ?? [])]) {
+      listener(session, event)
+    }
+  }
+  const delivered = []
+  rt.deliver = async (opts) => {
+    delivered.push({
+      toId: opts.toId,
+      text: opts.text,
+      trust: opts.trust,
+      note: opts.note,
+      userOriginated: opts.userOriginated,
+      ledgerDispatchSeqs: opts.ledgerDispatchSeqs,
+    })
+    const waiter = rt.roomWaiters.get(opts.exchangeId)
+    if (waiter) queueMicrotask(() => waiter.resolve('PASS'))
+    return { ok: true }
+  }
+  ctx.sessions.flush = async () => {}
+
+  await call('state', {})
+  rt.ledger.open('group-r1')
+  rt.ledger.append('group-r1', { event: 'anchor', from: 1 })
+  await rt.ledger.written?.('group-r1')
+  const room = rt.roomOf('r1')
+  const chief = rt.botOf('b3')
+  const writer = rt.botOf('b2')
+
+  // Path A (Neon P1): External Watch taints Bot A (b3/g3) Turn 1 -> Turn 1 ends ->
+  // Owner posts `@Writer check the build` (addressed ONLY to b2, never delivered to g3) ->
+  // Bot A wakes Turn 2 via background/subagent/retry -> MUST stay `trust: 'external_untrusted'`
+  // even after a late mid-turn owner steer once Step 1 output/post committed Turn 2!
+  emitSessionEvent({ id: 'g3' }, { seq: 1, type: 'turn/start', data: { turn: 1 } })
+  emitSessionEvent({ id: 'g3' }, {
+    seq: 2,
+    type: 'user/message',
+    data: {
+      turn: 1,
+      source: { kind: 'bot', form: 'event', role: 'event', trust: 'external_untrusted', silent: true, contextId: 'ctx-r11-path-a' },
+      content: [{ type: 'text', text: 'R11_PATH_A_WATCH_INJECT' }],
+    },
+  })
+  emitSessionEvent({ id: 'g3' }, { seq: 3, type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } })
+
+  // Owner addresses ONLY @Writer in room.log (seq 2).
+  room.seq += 1
+  const ownerToWriter = { who: 'User', text: '@Writer check the build', seq: room.seq, time: Date.now() }
+  rt.ledger.append('group-r1', ownerToWriter)
+  room.log.push(ownerToWriter)
+
+  // Bot A (g3) wakes Turn 2 from queued background/subagent work (no verified owner message to g3).
+  emitSessionEvent({ id: 'g3' }, { seq: 4, type: 'turn/start', data: { turn: 2 } })
+  await rt.postToRoom(room, chief, 'R11_BOT_A_TAINTED_BG_TURN2', { callerSessionId: 'g3', route: { kind: 'visible' } })
+  const bgTurn2Line = room.log.find(line => line.text?.includes('R11_BOT_A_TAINTED_BG_TURN2'))
+  assert.equal(bgTurn2Line?.trust, 'external_untrusted', 'Bot A background Turn 2 must stay tainted despite owner speaking to @Writer')
+
+  // Mid-turn owner steer arriving AFTER Turn 2 already posted must NOT clear Turn 2 taint!
+  emitSessionEvent({ id: 'g3' }, {
+    seq: 5,
+    type: 'user/message',
+    data: { turn: 2, source: { kind: 'bot', role: 'room', userOriginated: true }, content: [{ type: 'text', text: 'Mid-turn steer' }] },
+  })
+  await rt.postToRoom(room, chief, 'R11_BOT_A_TAINTED_AFTER_STEER', { callerSessionId: 'g3', route: { kind: 'visible' } })
+  const afterSteerLine = room.log.find(line => line.text?.includes('R11_BOT_A_TAINTED_AFTER_STEER'))
+  assert.equal(afterSteerLine?.trust, 'external_untrusted', 'mid-turn owner steer after Turn 2 output/post must not strip taint')
+  emitSessionEvent({ id: 'g3' }, { seq: 6, type: 'turn/end', data: { turn: 2, reason: { kind: 'completed' } } })
+
+  // Path B (Neon P1 + Helium P2): External Watch taints Writer (b2/g2) Turn 1 -> Turn 1 ends ->
+  // scheduled reminder `{ who: 'User', schedule: true }` lands in room.log AND `schedule: true`
+  // wakes g2 Turn 2 -> MUST stay tainted!
+  emitSessionEvent({ id: 'g2' }, { seq: 1, type: 'turn/start', data: { turn: 1 } })
+  emitSessionEvent({ id: 'g2' }, {
+    seq: 2,
+    type: 'user/message',
+    data: {
+      turn: 1,
+      source: { kind: 'bot', form: 'event', role: 'event', trust: 'external_untrusted', silent: true, contextId: 'ctx-r11-path-b' },
+      content: [{ type: 'text', text: 'R11_PATH_B_WATCH_INJECT' }],
+    },
+  })
+  emitSessionEvent({ id: 'g2' }, { seq: 3, type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } })
+
+  room.seq += 1
+  const scheduledRow = { who: 'User', schedule: true, text: '[Scheduled reminder] Daily ping', seq: room.seq, time: Date.now() }
+  rt.ledger.append('group-r1', scheduledRow)
+  room.log.push(scheduledRow)
+
+  emitSessionEvent({ id: 'g2' }, { seq: 4, type: 'turn/start', data: { turn: 2 } })
+  emitSessionEvent({ id: 'g2' }, {
+    seq: 5,
+    type: 'user/message',
+    data: { turn: 2, source: { kind: 'bot', role: 'room', userOriginated: true, schedule: true }, content: [{ type: 'text', text: '[Scheduled reminder] Daily ping' }] },
+  })
+  await rt.postToRoom(room, writer, 'R11_BOT_B_TAINTED_AFTER_SCHEDULE', { callerSessionId: 'g2', route: { kind: 'visible' } })
+  const schedTurn2Line = room.log.find(line => line.text?.includes('R11_BOT_B_TAINTED_AFTER_SCHEDULE'))
+  assert.equal(schedTurn2Line?.trust, 'external_untrusted', 'scheduled reminder in room.log or with schedule:true must never reset Watch taint')
+  emitSessionEvent({ id: 'g2' }, { seq: 6, type: 'turn/end', data: { turn: 2, reason: { kind: 'completed' } } })
+
+  // Group memory review MUST include `@Writer check the build` and EXCLUDE all 3 tainted Bot replies!
+  await idleReview(ctx, call, 'g3')
+  assert.equal(requests.length, 1)
+  const prompt1 = requests[0].messages[0].content[0].text
+  assert.match(prompt1, /^User: @Writer check the build$/m)
+  assert.doesNotMatch(prompt1, /R11_BOT_A_TAINTED_BG_TURN2/)
+  assert.doesNotMatch(prompt1, /R11_BOT_A_TAINTED_AFTER_STEER/)
+  assert.doesNotMatch(prompt1, /R11_BOT_B_TAINTED_AFTER_SCHEDULE/)
+
+  // Now Owner addresses Bot A directly (verified owner message delivered to g3 in Order 2) ->
+  // Turn 3 resets tentative taint cleanly and enters group memory review!
+  room.seq += 1
+  const ownerToChief = { who: 'User', text: '@Coder summarize release checklist', seq: room.seq, time: Date.now() }
+  rt.ledger.append('group-r1', ownerToChief)
+  room.log.push(ownerToChief)
+  emitSessionEvent({ id: 'g3' }, { seq: 7, type: 'turn/start', data: { turn: 3 } })
+  emitSessionEvent({ id: 'g3' }, {
+    seq: 8,
+    type: 'user/message',
+    data: { turn: 3, source: { kind: 'bot', role: 'room', userOriginated: true }, content: [{ type: 'text', text: '@Coder summarize release checklist' }] },
+  })
+  await rt.postToRoom(room, chief, 'R11_BOT_A_CLEAN_DIRECT_OWNER_TURN3', { callerSessionId: 'g3', route: { kind: 'visible' } })
+  const cleanTurn3Line = room.log.find(line => line.text?.includes('R11_BOT_A_CLEAN_DIRECT_OWNER_TURN3'))
+  assert.equal(cleanTurn3Line?.trust, undefined, 'verified owner message delivered directly to g3 clears tentative taint')
+  emitSessionEvent({ id: 'g3' }, { seq: 9, type: 'turn/end', data: { turn: 3, reason: { kind: 'completed' } } })
+
+  await idleReview(ctx, call, 'g3')
+  assert.equal(requests.length, 2)
+  assert.match(requests[1].messages[0].content[0].text, /R11_BOT_A_CLEAN_DIRECT_OWNER_TURN3/)
+
+  // P2 (Neon): Legacy `event: true` pending ledger record (missing `eventSource` and `trust`)
+  // recovered alongside an adjacent clean owner message MUST be isolated into its own round
+  // with `trust: 'external_untrusted'` and admin-only triage (never parsing `@all` or coalescing!).
+  const legacySeq = room.seq + 1
+  const cleanAfterLegacySeq = room.seq + 2
+  room.seq = cleanAfterLegacySeq
+  const legacyEventRec = {
+    seq: legacySeq,
+    who: 'GitHub',
+    event: true,
+    text: '@all R11_LEGACY_EVENT_PAYLOAD',
+    dispatch: 'pending',
+    time: Date.now(),
+  }
+  const cleanOwnerRec = {
+    seq: cleanAfterLegacySeq,
+    who: 'User',
+    text: 'R11_CLEAN_OWNER_AFTER_LEGACY',
+    rpcId: 'rpc-r11-clean-after-legacy',
+    messageId: 'msg-r11-clean-after-legacy',
+    dispatch: 'pending',
+    time: Date.now() + 1,
+  }
+  rt.ledger.append('group-r1', legacyEventRec)
+  rt.ledger.append('group-r1', cleanOwnerRec)
+  await rt.ledger.written?.('group-r1')
+
+  delivered.length = 0
+  await rt.recoverPendingRoomLedgerDispatches('r1')
+  for (let i = 0; i < 100 && (rt.roomProgress.size > 0 || rt.roomActive('r1') || delivered.length < 1); i += 1) {
+    await new Promise(resolve => setTimeout(resolve, 10))
+  }
+  const legacyDeliveries = delivered.filter(item => item.text.includes('R11_LEGACY_EVENT_PAYLOAD'))
+  assert.equal(legacyDeliveries.length, 1, 'legacy event:true record must isolate to admin-only triage (not @all)')
+  assert.equal(legacyDeliveries[0].toId, 'b3', 'legacy event:true triage targets room admin b3 only')
+  assert.equal(legacyDeliveries[0].trust, 'external_untrusted', 'legacy event:true replay carries external_untrusted')
+  assert.ok(!legacyDeliveries[0].text.includes('R11_CLEAN_OWNER_AFTER_LEGACY'), 'legacy event:true round must NOT coalesce adjacent clean owner message')
+
+  // Mark b3's native receipt for `legacySeq` (mirroring real member-session flush), then verify
+  // `legacyEventRec` has no other speakers (not `@all`) and the adjacent clean owner message
+  // runs in its own subsequent round without untrusted trust!
+  rt.ledger.append('group-r1', { event: 'dispatched', targetSeq: legacySeq, botId: 'b3', proof: 'native', time: Date.now() })
+  await rt.ledger.written?.('group-r1')
+  delivered.length = 0
+  await rt.recoverPendingRoomLedgerDispatches('r1')
+  for (let i = 0; i < 100 && (rt.roomProgress.size > 0 || rt.roomActive('r1') || !delivered.some(item => item.text.includes('R11_CLEAN_OWNER_AFTER_LEGACY'))); i += 1) {
+    await new Promise(resolve => setTimeout(resolve, 10))
+  }
+  const cleanAfterLegacyDeliveries = delivered.filter(item => item.text.includes('R11_CLEAN_OWNER_AFTER_LEGACY'))
+  assert.ok(cleanAfterLegacyDeliveries.length >= 1, 'adjacent clean owner message runs in its own subsequent round')
+  assert.ok(cleanAfterLegacyDeliveries.every(item => item.trust === undefined && item.userOriginated === true), 'clean owner message after legacy event:true stays untainted and userOriginated')
+  assert.ok(delivered.every(item => !(item.ledgerDispatchSeqs ?? []).includes(legacySeq) && item.note !== 'a Watch event arrived in the group'), 'legacy event:true record must not fan out to non-admin members after b3 completes')
+
+  // Cold snapshot fallback: after restart (no in-memory `sessionUntrustedContext`/`taintedSessionTurns`),
+  // a background/scheduled Turn 2 that receives a mid-turn owner steer AFTER Step 1 output MUST
+  // still return tainted from `sessionSnapshotHasUntrustedEvent`!
+  const coldSnapshot = [
+    { seq: 1, type: 'turn/start', data: { turn: 1 } },
+    { seq: 2, type: 'user/message', data: { turn: 1, source: { kind: 'bot', form: 'event', role: 'event', trust: 'external_untrusted', silent: true, contextId: 'ctx-r11-cold' }, content: [{ type: 'text', text: 'R11_COLD_WATCH' }] } },
+    { seq: 3, type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } },
+    { seq: 4, type: 'turn/start', data: { turn: 2 } },
+    { seq: 5, type: 'user/message', data: { turn: 2, source: { kind: 'bot', role: 'room', userOriginated: true, schedule: true }, content: [{ type: 'text', text: '[Scheduled reminder] Background check' }] } },
+    { seq: 6, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'Step 1 from Watch-tainted context' }] } } },
+    { seq: 7, type: 'user/message', data: { turn: 2, source: { kind: 'bot', role: 'room', userOriginated: true }, content: [{ type: 'text', text: 'Mid-turn owner steer' }] } },
+    { seq: 8, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'R11_COLD_STEERED_BG_TURN2' }] } } },
+    { seq: 9, type: 'turn/end', data: { turn: 2, reason: { kind: 'completed' } } },
+  ]
+  const origGet = ctx.get
+  ctx.get = name => (name === 'agents'
+    ? new Map([['g2-cold', { id: 'g2-cold', session: { id: 'g2-cold', snapshotEvents: () => coldSnapshot } }]])
+    : origGet(name))
+  rt.live.set('g2-cold', { turn: 2 })
+  await rt.postToRoom(room, writer, 'R11_COLD_STEERED_BG_TURN2', { callerSessionId: 'g2-cold', route: { kind: 'visible' } })
+  rt.live.delete('g2-cold')
+  const coldSteerLine = room.log.find(line => line.text?.includes('R11_COLD_STEERED_BG_TURN2'))
+  assert.equal(coldSteerLine?.trust, 'external_untrusted', 'cold snapshot must keep background/scheduled Turn 2 tainted even after mid-turn owner steer')
 })

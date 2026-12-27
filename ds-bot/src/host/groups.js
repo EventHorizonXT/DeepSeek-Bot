@@ -910,7 +910,7 @@ export function install(rt) {
   const isTrustedOwnerSessionMessage = (source, content) => {
     if (!source || typeof source !== 'object') return false
     if (isUntrustedEventSource(source)) return false
-    if (source.via !== undefined || source.imOrigin !== undefined) return false
+    if (source.via !== undefined || source.imOrigin !== undefined || source.schedule === true) return false
     if (source.kind === 'user') return viaOf(source) === undefined
     if (source.kind === SOURCE_KIND && source.role === 'room' && source.userOriginated === true) {
       if (isReplayOrRecoveryRoomSource(source)) return false
@@ -919,14 +919,14 @@ export function install(rt) {
     }
     return false
   }
-  // A clean turn trigger for snapshot boundary checks: either a verified owner message OR a
-  // fresh clean `role: 'room'` delegation/invite/result delivery (because untrusted Watch
+  // A clean turn trigger for taint/snapshot boundary checks: either a verified owner message OR
+  // a fresh clean `role: 'room'` delegation/invite/result delivery (because untrusted Watch
   // wakes, tainted peer delegations/results, and IM/API user posts always carry `trust`/`via`/`imOrigin`).
   const isCleanTurnTrigger = (source, content) => {
     if (isTrustedOwnerSessionMessage(source, content)) return true
     if (!source || typeof source !== 'object') return false
     if (isUntrustedEventSource(source)) return false
-    if (source.via !== undefined || source.imOrigin !== undefined) return false
+    if (source.via !== undefined || source.imOrigin !== undefined || source.schedule === true) return false
     if (isReplayOrRecoveryRoomSource(source)) return false
     if (content !== undefined && textOf(content) === PAUSE_NOTE) return false
     return source.kind === SOURCE_KIND && source.role === 'room'
@@ -955,42 +955,18 @@ export function install(rt) {
       turns.delete(turns.values().next().value)
     }
   }
-  // Three-state pending Watch status:
-  // - `'tainted'`: an unconsumed, active-turn, or un-reset Watch still taints this session.
-  // - `'reset'`: a direct owner message in `room.log` (`seq > pending.roomSeq`) explicitly
-  //   reset this Watch — callers must NOT fall back to `sessionSnapshotHasUntrustedEvent`
-  //   and revive taint from earlier turns.
-  // - `'none'`: no in-memory pending Watch record.
-  const pendingUntrustedWatchState = (sessionId, room) => {
+  // Watch taint is strictly per-session: never reset a Bot session's Watch taint just because
+  // another member or a scheduled reminder wrote a `who: 'User'` line in `room.log`. Taint clears
+  // only when `sessionId` itself receives a fresh verified clean trigger (`isCleanTurnTrigger`)
+  // after the Watch-consuming turn has completed (or at the start of a tentative follow-up turn
+  // before any assistant output, tool call, room post, or non-clean input commits that turn).
+  const commitTentativeWatchTurn = (sessionId) => {
     const pending = sessionUntrustedContext.get(sessionId)
-    if (pending === undefined) return 'none'
-    // An unconsumed idle Watch injection, or one currently being consumed by an open turn,
-    // must never be cleared by the triggering owner post in `room.log` before that consuming
-    // turn completes (`turn/end`).
-    if (pending.consumed !== true || pending.consumingTurn !== undefined) return 'tainted'
-    const ownerRoom = pending.roomId ? rt.roomOf?.(pending.roomId) : undefined
-    const targetRoom = ownerRoom ?? (room && pending.roomId === room.id ? room : undefined)
-    if (targetRoom && pending.roomId === targetRoom.id) {
-      const resetByOwner = (targetRoom.log ?? []).some(line => (
-        Number.isInteger(line.seq)
-        && line.seq > pending.roomSeq
-        && line.kind === undefined
-        && line.botId === undefined
-        && line.eventSource !== true
-        && line.event !== true
-        && line.who === 'User'
-        && line.via === undefined
-        && line.trust !== 'external'
-        && line.trust !== 'external_untrusted'
-      ))
-      if (resetByOwner) {
-        recordWatchResetFloor(sessionId, pending)
-        sessionUntrustedContext.delete(sessionId)
-        return 'reset'
-      }
+    if (pending !== undefined && pending.tentative === true) {
+      pending.tentative = false
     }
-    return 'tainted'
   }
+  const hasPendingUntrustedWatch = sessionId => sessionUntrustedContext.has(sessionId)
   const sessionSnapshotHasUntrustedEvent = (sessionId, turn) => {
     if (typeof sessionId !== 'string' || sessionId === '') return false
     const session = liveSessionOf(sessionId)
@@ -1134,11 +1110,25 @@ export function install(rt) {
           break
         }
       }
+      // Inside `in-turn`, an earlier assistant output or tool dispatch proves any clean
+      // `user/message` seen later in this turn (earlier in the backwards scan) was a mid-turn
+      // steer rather than the turn's opening trigger — do not let a mid-turn steer clear taint
+      // inherited by a background/subagent/scheduled turn.
+      if (phase === 'in-turn' && (
+        ev.type === 'assistant/message'
+        || ev.type === 'tool/call'
+        || ev.type === 'tool/ptc-dispatch-start'
+      )) {
+        sawCleanTrigger = false
+      }
       // While seeking backwards across an unclosed gap below a later `turn/start(T' > turn)`,
-      // crossing an `assistant/message` means we entered the body of an earlier unclosed turn,
-      // so any clean trigger seen AFTER that `assistant/message` belonged to `T'`'s pre-turn
-      // inbox and must not count as a clean trigger for the earlier unclosed turn.
-      if (phase === 'seeking' && !sawAnyTurnEnd && ev.type === 'assistant/message') {
+      // crossing an assistant output or tool dispatch means any clean trigger seen after it
+      // was either a mid-turn steer or belonged to `T'`'s pre-turn inbox.
+      if (phase === 'seeking' && !sawAnyTurnEnd && (
+        ev.type === 'assistant/message'
+        || ev.type === 'tool/call'
+        || ev.type === 'tool/ptc-dispatch-start'
+      )) {
         seenCleanInUnclosedTail = false
       }
       if (ev.type === 'user/message') {
@@ -1152,12 +1142,16 @@ export function install(rt) {
           } else if (!sawAnyTurnEnd) {
             seenCleanInUnclosedTail = true
           }
+        } else if (phase === 'in-turn') {
+          sawCleanTrigger = false
+        } else if (phase === 'seeking' && !sawAnyTurnEnd) {
+          seenCleanInUnclosedTail = false
         }
       }
     }
     return truncated
   }
-  const isSessionTurnTainted = (sessionId, turn, room) => {
+  const isSessionTurnTainted = (sessionId, turn) => {
     if (typeof sessionId !== 'string' || sessionId === '') return false
     const resolvedTurn = Number.isInteger(turn)
       ? turn
@@ -1165,15 +1159,13 @@ export function install(rt) {
     if (Number.isInteger(resolvedTurn) && taintedSessionTurns.get(sessionId)?.has(resolvedTurn) === true) {
       return true
     }
-    const pendingState = pendingUntrustedWatchState(sessionId, room)
-    if (pendingState === 'tainted') return true
-    if (pendingState === 'reset') return false
+    if (hasPendingUntrustedWatch(sessionId)) return true
     if (Number.isInteger(resolvedTurn) && sessionCleanObservedTurns.get(sessionId)?.has(resolvedTurn) === true) {
       return false
     }
     return sessionSnapshotHasUntrustedEvent(sessionId, resolvedTurn)
   }
-  const isSessionActiveTurnTainted = (sessionId, room) => {
+  const isSessionActiveTurnTainted = (sessionId) => {
     if (typeof sessionId !== 'string' || sessionId === '') return false
     const openTurn = sessionOpenTurn.get(sessionId)
     const liveTurn = rt.live?.get?.(sessionId)?.turn
@@ -1183,9 +1175,7 @@ export function install(rt) {
     if (activeTurn !== undefined && taintedSessionTurns.get(sessionId)?.has(activeTurn) === true) {
       return true
     }
-    const pendingState = pendingUntrustedWatchState(sessionId, room)
-    if (pendingState === 'tainted') return true
-    if (pendingState === 'reset') return false
+    if (hasPendingUntrustedWatch(sessionId)) return true
     if (activeTurn === undefined) return false
     if (sessionCleanObservedTurns.get(sessionId)?.has(activeTurn) === true) return false
     return sessionSnapshotHasUntrustedEvent(sessionId, activeTurn)
@@ -1202,7 +1192,8 @@ export function install(rt) {
     }
     if (options?.trustResolved !== true && line.kind === undefined && line.botId !== undefined && line.trust === undefined) {
       const memberSid = room.sessions?.[line.botId]
-      if (isSessionActiveTurnTainted(memberSid, room)) {
+      if (isSessionActiveTurnTainted(memberSid)) {
+        commitTentativeWatchTurn(memberSid)
         line = { ...line, trust: 'external_untrusted' }
       }
     }
@@ -1302,7 +1293,7 @@ export function install(rt) {
           roomId: room.id,
           record: {
             seq: record.seq,
-            from: record.botId ?? (record.eventSource === true ? 'event' : 'user'),
+            from: record.botId ?? (record.eventSource === true || record.event === true ? 'event' : 'user'),
             fromName: record.who,
             text: record.text,
             ...(record.watchId ? { watchId: record.watchId } : {}),
@@ -1755,8 +1746,9 @@ export function install(rt) {
     for (let i = fromIndex; i < records.length; i += 1) {
       const record = records[i]
       if (record === null || typeof record !== 'object') continue
-      const hadNonLifecycleSeq = record.event === undefined && Number.isInteger(record.seq) && state.bySeq.has(record.seq)
-      if (record.event === undefined && Number.isInteger(record.seq)) {
+      const isDataRecord = record.event === undefined || record.event === true
+      const hadNonLifecycleSeq = isDataRecord && Number.isInteger(record.seq) && state.bySeq.has(record.seq)
+      if (isDataRecord && Number.isInteger(record.seq)) {
         state.bySeq.set(record.seq, record)
       }
       const isColdReconstructed = (
@@ -1848,7 +1840,7 @@ export function install(rt) {
       if (isLegacyUserRowShape(record)) {
         state.legacyUserShapeRows.push(record)
       }
-      if (record.event === undefined) {
+      if (isDataRecord) {
         const recRpc = typeof record.rpcId === 'string' ? record.rpcId.trim() : ''
         const recInbox = typeof record.messageId === 'string' ? record.messageId.trim() : ''
         const hasEv = Number.isInteger(record.eventSeq) && typeof record.eventSession === 'string' && record.eventSession !== ''
@@ -5906,7 +5898,7 @@ export function install(rt) {
       if ((post.dedupDuplicateIds ?? []).includes(botId)) return false
       const members = membersOf(room)
       let opened
-      if (post.botId === undefined && post.eventSource !== true) {
+      if (post.botId === undefined && post.eventSource !== true && post.event !== true) {
         const invite = resolveUserInvite({ members, adminId: room.admin, mode: room.mode, mentions: mentionsIn(String(post.text ?? ''), members) })
         opened = { speakers: addressedMembers(invite, members), kind: 'invite' }
       } else {
@@ -7050,7 +7042,7 @@ export function install(rt) {
     // Adopt queued or running work first. Only a non-live turn can be replaced by its saved answer.
     if (status === 'queued' || status === 'running') return false
     const recoveredTurn = Number.isInteger(deliveryStatus?.turn) ? deliveryStatus.turn : work?.activeTurn
-    const recoveredTrust = isSessionTurnTainted(sessionId, recoveredTurn, room) ? 'external_untrusted' : undefined
+    const recoveredTrust = isSessionTurnTainted(sessionId, recoveredTurn) ? 'external_untrusted' : undefined
     const recoveredTrustExtra = recoveredTrust ? { trust: recoveredTrust } : {}
     const canResume = status === undefined || status === 'not_found' || status === 'completed'
       || status === 'yielded' || (status === 'aborted' && deliveryStatus.consumed === true)
@@ -7238,7 +7230,7 @@ export function install(rt) {
           return
         }
         const recoveredText = stripOwnName(member.name, lastText)
-        const adoptedTrust = isSessionTurnTainted(sessionId, matchedTurn, room) ? 'external_untrusted' : undefined
+        const adoptedTrust = isSessionTurnTainted(sessionId, matchedTurn) ? 'external_untrusted' : undefined
         const hasPendingChild = hasPendingChildWork(work.workId)
           || handle.listWaits({ workId: work.workId, status: 'open' }).length > 0
         if (hasPendingChild) {
@@ -8606,7 +8598,14 @@ export function install(rt) {
 
   const postHasReferences = post => (post?.references?.length ?? 0) > 0
   const postHasImages = post => (post?.images?.length ?? 0) > 0 || (post?.record?.images?.length ?? 0) > 0
-  const postRequiresIsolatedRound = post => postHasReferences(post) || postHasImages(post) || post?.eventSource === true || isUntrustedRoomPost(post)
+  const postRequiresIsolatedRound = post => postHasReferences(post)
+    || postHasImages(post)
+    || post?.eventSource === true
+    || post?.event === true
+    || post?.record?.eventSource === true
+    || post?.record?.event === true
+    || isUntrustedRoomPost(post)
+    || isUntrustedRoomPost(post?.record)
   const roundHasReferences = round => (round?.references?.length ?? 0) > 0 || round?.hasReferences === true
   const roundHasImages = round => round?.hasImages === true
   const canRoundAdmitNewUserLine = round => !round?.kickoff && !round?.eventSource && !round?.untrusted && !roundHasReferences(round) && !roundHasImages(round)
@@ -8945,7 +8944,7 @@ export function install(rt) {
           : classifyBotGroupSpeech({ resultRef: slot.resultRef, activeCallId: slot.workId, askedBy: slot.by })
         const claims = body !== '' && completedSession ? claimsOf(completedSession, body, worked, (slot.explicitCalls?.size ?? 0) > 0) : undefined
         const sid = completedSession?.id ?? room.sessions?.[member.id] ?? session.id
-        const turnTrust = isSessionTurnTainted(sid, finishedTurn, room) ? 'external_untrusted' : undefined
+        const turnTrust = isSessionTurnTainted(sid, finishedTurn) ? 'external_untrusted' : undefined
         const seq = postInRound(room, member, body, Date.now() - startedAt, claims, changes, route, presented, slot.explicitCalls, { ...(turnTrust ? { trust: turnTrust } : {}), trustResolved: true })
         posted.push(seq)
         if (!interim) externalResultSeq = seq
@@ -9051,7 +9050,7 @@ export function install(rt) {
     } else if (reply?.answer) {
       const answerText = typeof reply.text === 'string' && !isPass(reply.text) ? reply.text : ''
       if (answerText !== '' || files.length > 0) {
-        const turnTrust = isSessionTurnTainted(activeSid, finishedTurn, room) ? 'external_untrusted' : undefined
+        const turnTrust = isSessionTurnTainted(activeSid, finishedTurn) ? 'external_untrusted' : undefined
         posted.push(postInRound(room, member, answerText, Date.now() - startedAt, undefined, changes, roomVisible(), files, slot.explicitCalls, { ...(turnTrust ? { trust: turnTrust } : {}), trustResolved: true }))
       }
       slot.status = 'waiting-answer'
@@ -9623,6 +9622,7 @@ export function install(rt) {
         || post.kickoff
         || post.goal !== undefined
         || post.eventSource === true
+        || post.event === true
         || isUntrustedRoomPost(post)
         || post.images !== undefined
         || postHasReferences(post)
@@ -9794,48 +9794,28 @@ export function install(rt) {
       if (event?.type === 'turn/start' && Number.isInteger(event.data?.turn)) {
         const startedTurn = event.data.turn
         setBoundedSessionMap(sessionOpenTurn, sid, startedTurn)
-        const owner = rt.groupOwners.get(sid)
-        const ownerRoom = owner ? rt.roomOf?.(owner.roomId) : undefined
         const pending = sessionUntrustedContext.get(sid)
         if (pending !== undefined) {
           if (pending.consumed !== true) {
             // Carry any unconsumed idle silent Watch injection onto the turn that now opens to
-            // consume it — even when that turn is triggered by a trusted owner message.
-            // Advance `pending.roomSeq` to `ownerRoom.seq` immediately so Turn 1's own triggering
-            // owner post can never falsely reset taint if Turn 1 exits abnormally without `turn/end`
-            // or after `releaseVolatileGroupSession` clears `consumingTurn`.
+            // consume it — hard-tainted even when triggered by a trusted owner message.
             recordTaintedSessionTurn(sid, startedTurn)
             pending.consumed = true
             pending.consumingTurn = startedTurn
-            pending.bumpRoomSeqOnEnd = true
-            if (ownerRoom && Number.isInteger(ownerRoom.seq)) {
-              pending.roomSeq = Math.max(pending.roomSeq, ownerRoom.seq)
-            }
-          } else if (pending.consumingTurn !== undefined && pending.consumingTurn !== startedTurn) {
-            // A previous consuming turn ended abnormally without `turn/end`; unlock owner reset
-            // for this new turn without bumping `roomSeq` past this turn's own owner trigger.
-            pending.consumingTurn = undefined
-            pending.bumpRoomSeqOnEnd = false
-          }
-        }
-        const pendingState = pendingUntrustedWatchState(sid, ownerRoom)
-        if (pendingState === 'tainted' && ownerRoom !== undefined) {
-          // A non-initial turn started on this group session while Watch taint was still
-          // unreset (e.g., background subagent/job/retry wake before any owner reset in
-          // `room.log`): pin taint onto this turn until its own `turn/end` so a concurrent
-          // owner message arriving mid-turn cannot strip taint from this in-flight turn.
-          recordTaintedSessionTurn(sid, startedTurn)
-          const activePending = sessionUntrustedContext.get(sid)
-          if (activePending !== undefined) {
-            activePending.consumed = true
-            activePending.consumingTurn = startedTurn
-          }
-        } else if (pendingState !== 'tainted' && taintedSessionTurns.get(sid)?.has(startedTurn) !== true) {
-          if (pendingState === 'reset') {
-            recordCleanObservedTurn(sid, startedTurn)
-          } else if (sessionSnapshotHasUntrustedEvent(sid, startedTurn)) {
-            recordTaintedSessionTurn(sid, startedTurn)
+            pending.tentative = false
           } else {
+            // Consumed Watch taint from an earlier turn (ended cleanly or exited abnormally):
+            // tentatively inherit taint onto this new turn until either (a) a fresh verified
+            // `isCleanTurnTrigger` arrives for `startedTurn` before any assistant output/tool
+            // call/room post/non-clean input (DSH Order 2: `turn/start` -> `user/message`),
+            // clearing tentative taint, or (b) the turn executes as a background/subagent/
+            // retry/scheduled wake and stays tainted.
+            recordTaintedSessionTurn(sid, startedTurn)
+            pending.consumingTurn = startedTurn
+            pending.tentative = true
+          }
+        } else if (taintedSessionTurns.get(sid)?.has(startedTurn) !== true) {
+          if (!sessionSnapshotHasUntrustedEvent(sid, startedTurn)) {
             recordCleanObservedTurn(sid, startedTurn)
           }
         }
@@ -9845,61 +9825,71 @@ export function install(rt) {
         const pending = sessionUntrustedContext.get(sid)
         if (pending !== undefined && pending.consumingTurn === endedTurn) {
           pending.consumingTurn = undefined
-          if (pending.bumpRoomSeqOnEnd === true) {
-            pending.bumpRoomSeqOnEnd = false
-            const owner = rt.groupOwners.get(sid)
-            const ownerRoom = owner ? rt.roomOf?.(owner.roomId) : undefined
-            if (ownerRoom && Number.isInteger(ownerRoom.seq)) {
-              pending.roomSeq = Math.max(pending.roomSeq, ownerRoom.seq)
-            }
-          }
+          pending.tentative = false
         }
+      } else if (event?.type === 'assistant/message' || event?.type === 'tool/call' || event?.type === 'tool/ptc-dispatch-start') {
+        commitTentativeWatchTurn(sid)
       } else if (event?.type === 'user/message') {
         if (isUntrustedEventSource(event.data?.source)) {
           const openTurn = Number.isInteger(event.data?.turn)
             ? event.data.turn
             : sessionOpenTurn.get(sid)
           if (Number.isInteger(openTurn)) recordTaintedSessionTurn(sid, openTurn)
-          const owner = rt.groupOwners.get(sid)
-          const ownerRoom = owner ? rt.roomOf?.(owner.roomId) : undefined
           setBoundedSessionMap(sessionUntrustedContext, sid, {
             consumed: Number.isInteger(openTurn),
             consumingTurn: Number.isInteger(openTurn) ? openTurn : undefined,
-            bumpRoomSeqOnEnd: true,
-            roomId: owner?.roomId,
-            roomSeq: ownerRoom?.seq ?? 0,
+            tentative: false,
             watchEventSeq: Number.isInteger(event?.seq) ? event.seq : undefined,
             watchTailLen: sessionEventLength(session ?? liveSessionOf(sid)),
           })
-        } else if (isTrustedOwnerSessionMessage(event.data?.source, event.data?.content)) {
+        } else if (isCleanTurnTrigger(event.data?.source, event.data?.content)) {
           const pending = sessionUntrustedContext.get(sid)
+          const msgTurn = Number.isInteger(event.data?.turn)
+            ? event.data.turn
+            : sessionOpenTurn.get(sid)
           if (pending !== undefined) {
-            const msgTurn = Number.isInteger(event.data?.turn)
-              ? event.data.turn
-              : sessionOpenTurn.get(sid)
             if (pending.consumed !== true) {
-              // Owner message arrived after an unconsumed idle Watch injection: if this event
-              // already carries a turn number, bind taint to that turn immediately and advance
-              // `pending.roomSeq` so this triggering owner post can never falsely reset taint
-              // if the turn ends abnormally; otherwise keep `pending` intact until `turn/start`.
+              // Unconsumed idle Watch injection sits ahead of this clean trigger in the session:
+              // if this event already carries a turn number, bind hard taint immediately;
+              // otherwise keep `pending` unconsumed until `turn/start` hard-taints the opening turn.
               if (Number.isInteger(msgTurn)) {
                 recordTaintedSessionTurn(sid, msgTurn)
                 pending.consumed = true
                 pending.consumingTurn = msgTurn
-                pending.bumpRoomSeqOnEnd = true
-                const owner = rt.groupOwners.get(sid)
-                const ownerRoom = owner ? rt.roomOf?.(owner.roomId) : undefined
-                if (ownerRoom && Number.isInteger(ownerRoom.seq)) {
-                  pending.roomSeq = Math.max(pending.roomSeq, ownerRoom.seq)
-                }
+                pending.tentative = false
               }
             } else if (pending.consumingTurn === undefined
               && !(Number.isInteger(msgTurn) && taintedSessionTurns.get(sid)?.has(msgTurn) === true)) {
-              // The tainted turn has already completed; this fresh trusted owner turn is clean.
+              // Order 1 (`turn/end` -> pre-turn clean trigger -> `turn/start`): previous tainted
+              // turn already completed; reset Watch taint cleanly for this session.
               recordWatchResetFloor(sid, pending)
               sessionUntrustedContext.delete(sid)
+            } else if (pending.tentative === true
+              && Number.isInteger(msgTurn)
+              && pending.consumingTurn === msgTurn) {
+              // Order 2 (`turn/start(T)` -> clean trigger `user/message(turn: T)` before any
+              // assistant output/tool call/room post/non-clean input): this turn was opened by
+              // a verified clean trigger to `sid`, so clear tentative taint and mark Turn T clean.
+              taintedSessionTurns.get(sid)?.delete(msgTurn)
+              recordWatchResetFloor(sid, pending)
+              sessionUntrustedContext.delete(sid)
+              recordCleanObservedTurn(sid, msgTurn)
             }
+          } else if (Number.isInteger(msgTurn)
+            && taintedSessionTurns.get(sid)?.has(msgTurn) !== true
+            && sessionCleanObservedTurns.get(sid)?.has(msgTurn) !== true
+            && !sessionSnapshotHasUntrustedEvent(sid, msgTurn)) {
+            // Post-restart Order 2 (`turn/start(T)` ran before clean `user/message(turn: T)`):
+            // now that the opening clean trigger is in the snapshot and no unconsumed pre-turn
+            // Watch or earlier non-clean step precedes it, cache Turn T as clean so long >4096
+            // tool turns remain clean without false-positive truncation.
+            recordCleanObservedTurn(sid, msgTurn)
           }
+        } else {
+          // Any non-clean `user/message` (background/subagent/schedule/retry/replay/IM/PAUSE_NOTE)
+          // inside a tentative turn commits it as hard-tainted so a later mid-turn owner steer
+          // cannot clear its taint.
+          commitTentativeWatchTurn(sid)
         }
       }
     }
@@ -10003,7 +9993,7 @@ export function install(rt) {
       startedAt: Date.now(),
       hasReferences: batch.some(postHasReferences),
       hasImages: batch.some(postHasImages),
-      eventSource: batch.some(post => post?.eventSource === true),
+      eventSource: batch.some(post => post?.eventSource === true || post?.event === true),
       untrusted: batch.some(isUntrustedRoomPost),
       abort: controller,
       userIdentities: new Set(
@@ -10322,7 +10312,7 @@ export function install(rt) {
       goalRevision: room.goal?.revision,
       ...(hasUserPost ? { userMessage: true } : {}),
       ...(kickoff ? { kickoff: true } : {}),
-      ...(posts.some(post => post.eventSource === true) ? { eventSource: true } : {}),
+      ...(posts.some(post => post?.eventSource === true || post?.event === true) ? { eventSource: true } : {}),
       ...(posts.some(isUntrustedRoomPost) ? { untrusted: true } : {}),
       ...(goalNudge ? { goalNudge: true } : {}),
       ...(goalResume ? { goalResume: true } : {}),
@@ -11251,7 +11241,9 @@ export function install(rt) {
     room = liveRoom
     text = rt.redactGroupVault?.(rt.sessionOfRoom(room), text, { storage: true }) ?? text
     const { imOrigin, callerOrigin, called, externalInviteReply, callerSessionId, trustResolved, ...postExtra } = extra
-    if (trustResolved !== true && postExtra.trust === undefined && isSessionActiveTurnTainted(callerSessionId ?? room.sessions?.[sender.id], room)) {
+    const senderSid = callerSessionId ?? room.sessions?.[sender.id]
+    if (trustResolved !== true && postExtra.trust === undefined && isSessionActiveTurnTainted(senderSid)) {
+      commitTentativeWatchTurn(senderSid)
       postExtra.trust = 'external_untrusted'
     }
     postExtra.trustResolved = true
@@ -11577,7 +11569,7 @@ export function install(rt) {
     enterLate(room.id)
     let keepExplicit = false
     const externalInviteReply = externalInviteByExchange(info?.exchangeId) !== undefined
-    const turnTrust = isSessionTurnTainted(sessionId, turn, room) ? 'external_untrusted' : undefined
+    const turnTrust = isSessionTurnTainted(sessionId, turn) ? 'external_untrusted' : undefined
     const trustExtra = turnTrust ? { trust: turnTrust } : {}
     const postTrustExtra = { callerSessionId: sessionId, trustResolved: true, ...trustExtra }
     try {
@@ -11851,7 +11843,7 @@ export function install(rt) {
     if (!(await ensureRoomLogAsync(room))) return
     if (disposed || rt.ledger?.isDisposed?.() === true || rt.deletingRooms?.has(room.id) || rt.roomOf(room.id) !== room) return
     const called = explicitCallsOf(info?.exchangeId)
-    const stepTrust = (Number.isInteger(turn) ? isSessionTurnTainted(sessionId, turn, room) : isSessionActiveTurnTainted(sessionId, room))
+    const stepTrust = (Number.isInteger(turn) ? isSessionTurnTainted(sessionId, turn) : isSessionActiveTurnTainted(sessionId))
       ? 'external_untrusted'
       : undefined
     const running = [...rt.roomProgress.values()].find(round => round.roomId === room.id)
@@ -13414,9 +13406,14 @@ export function install(rt) {
         if (!(includeActiveSlots && isColdReconstructedHead) && queuedSeqs.has(record.seq)) continue
         const references = typeof resolveReferences === 'function' ? resolveReferences(record) : undefined
         const unresolvedReferences = record.hasReferences === true && references === undefined
-        const mentions = mentionsIn(record.text ?? '', members, references ?? [])
-        const invite = resolveUserInvite({ members, adminId: room.admin, mode: room.mode, mentions })
-        const allSpeakers = addressedMembers(invite, members)
+        const isEventRecord = record.eventSource === true || record.event === true
+        const mentions = isEventRecord ? undefined : mentionsIn(record.text ?? '', members, references ?? [])
+        const invite = isEventRecord
+          ? { ordered: false }
+          : resolveUserInvite({ members, adminId: room.admin, mode: room.mode, mentions })
+        const allSpeakers = isEventRecord
+          ? openingCall(room, { ...record, eventSource: true }).speakers
+          : addressedMembers(invite, members)
         const doneBots = dispatchedBots?.get(record.seq)
         const uncompletedSpeakers = doneBots === undefined
           ? allSpeakers
@@ -13438,7 +13435,9 @@ export function install(rt) {
         for (const peer of uncompletedSpeakers) {
           if (!remainingSpeakers.includes(peer)) skipIds.add(peer.id)
         }
-        const note = mentions.all || mentions.found.length > 0 ? 'the user mentioned you' : 'new message from the user'
+        const note = isEventRecord
+          ? 'a Watch event arrived in the group'
+          : (mentions.all || mentions.found.length > 0 ? 'the user mentioned you' : 'new message from the user')
         pending.push({
           record,
           invite,
@@ -14238,7 +14237,7 @@ export function install(rt) {
       return 0
     }
     const running = runningRound(room.id)
-    const runningHasIsolated = roundHasReferences(running) || roundHasImages(running)
+    const runningHasIsolated = roundHasReferences(running) || roundHasImages(running) || running?.eventSource === true || running?.untrusted === true
     const canJoinRunning = running !== undefined && !running.starting && !running.closed && !running.abort?.signal.aborted
     let batch
     if (canJoinRunning) {
@@ -14418,20 +14417,23 @@ export function install(rt) {
     trackRecoveredDispatches(room.id, seqs)
     let handedOff = false
     try {
-      const recoveredPosts = batch.map(({ record, skipSpeakerIds, references }) => ({
-        logged: record.seq,
-        text: record.text ?? '',
-        ...(record.via ? { via: record.via } : {}),
-        ...(record.eventSource === true ? { eventSource: true } : {}),
-        ...(record.trust ? { trust: record.trust } : {}),
-        ...(record.images !== undefined ? { images: record.images } : {}),
-        ...(record.files !== undefined ? { files: record.files } : {}),
-        ...(references !== undefined ? { references } : {}),
-        ...(typeof record.rpcId === 'string' && record.rpcId !== '' ? { rpcId: record.rpcId } : {}),
-        ...(typeof record.messageId === 'string' && record.messageId !== '' ? { messageId: record.messageId } : {}),
-        ledgerDispatchSeq: record.seq,
-        ...(skipSpeakerIds !== undefined ? { skipSpeakerIds } : {}),
-      }))
+      const recoveredPosts = batch.map(({ record, skipSpeakerIds, references }) => {
+        const trust = record.trust ?? roomPostTrust(record)
+        return {
+          logged: record.seq,
+          text: record.text ?? '',
+          ...(record.via ? { via: record.via } : {}),
+          ...(record.eventSource === true || record.event === true ? { eventSource: true } : {}),
+          ...(trust ? { trust } : {}),
+          ...(record.images !== undefined ? { images: record.images } : {}),
+          ...(record.files !== undefined ? { files: record.files } : {}),
+          ...(references !== undefined ? { references } : {}),
+          ...(typeof record.rpcId === 'string' && record.rpcId !== '' ? { rpcId: record.rpcId } : {}),
+          ...(typeof record.messageId === 'string' && record.messageId !== '' ? { messageId: record.messageId } : {}),
+          ledgerDispatchSeq: record.seq,
+          ...(skipSpeakerIds !== undefined ? { skipSpeakerIds } : {}),
+        }
+      })
       if (canJoinRunning) {
         for (const item of batch) {
           running.userIdentities ??= new Set()
@@ -14439,7 +14441,7 @@ export function install(rt) {
           callIn(running, item.speakers, item.note, undefined, {
             ordered: item.invite.ordered === true,
             inviteText: item.record.text ?? '',
-            userOriginated: true,
+            userOriginated: item.record.eventSource !== true && item.record.event !== true,
             ...(item.record.via !== undefined ? { via: item.record.via } : {}),
             ...(roomPostTrust(item.record) ? { trust: 'external_untrusted' } : {}),
             ledgerDispatchSeq: item.record.seq,
@@ -14571,7 +14573,7 @@ export function install(rt) {
     const pendingUntrusted = sessionUntrustedContext.get(sessionId)
     if (pendingUntrusted !== undefined && pendingUntrusted.consumingTurn !== undefined) {
       pendingUntrusted.consumingTurn = undefined
-      pendingUntrusted.bumpRoomSeqOnEnd = false
+      pendingUntrusted.tentative = false
     }
     const session = agent?.session ?? liveSessionOf(sessionId)
     if (session !== null && typeof session === 'object') {
