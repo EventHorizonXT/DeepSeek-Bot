@@ -4418,6 +4418,7 @@ test('R5 P2 polish: Auto ASR pill shows Ready with DeepSeek, system TTS clears s
       hookSlots[i] = { deps }
       if (changed) effects.push(fn)
     },
+    useLayoutEffect(fn, deps) { return fakeReact.useEffect(fn, deps) },
   }
   const vmMod = { exports: {} }
   runInNewContext(outputFiles[0].text, {
@@ -5283,6 +5284,7 @@ test('R7 regressions: Realtime notifyWorkEvent queues during in-flight bridge to
       hookSlots[i] = { deps }
       if (changed) effects.push(fn)
     },
+    useLayoutEffect(fn, deps) { return fakeReact.useEffect(fn, deps) },
   }
   const vmMod = { exports: {} }
   runInNewContext(outputFiles[0].text, {
@@ -6007,6 +6009,7 @@ test('R8 regressions: PTT unmount reset, speechToText without catalog, Auto ASR 
         hookSlots[i] = { deps, cleanup: prev?.cleanup }
         if (changed) effects.push({ i, fn })
       },
+      useLayoutEffect(fn, deps) { return fakeReact.useEffect(fn, deps) },
     }
     const vmMod = { exports: {} }
     runInNewContext(vsBundle.outputFiles[0].text, {
