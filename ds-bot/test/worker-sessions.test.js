@@ -1592,7 +1592,7 @@ test('a queued follow-up that fails before dispatch stays inspectable but does n
   const failed = db.workers.settle(starting, { status: 'failed', summary: 'Model offline' }, () => {})
   const rt = runtime(ctx, db, { readSessionEvidence: async () => ({ status: 'ok', events: [] }) })
   assert.deepEqual((await rt.inspectWorker(bot.id, failed.id)).map(line => line.text), [
-    'Not executed: add details', 'Not executed: and references',
+    'add details', 'and references',
   ])
   assert.match(failed.report.gap, /not dispatched/)
   assert.deepEqual(db.workers.amend(failed, 'new request', 'retry').worker.input, ['new request'])
@@ -1611,7 +1611,7 @@ test('failed and uncertain runs keep abandoned edits inspectable but never execu
       const row = rt.publicWorkersOf(bot.id).find(w => w.id === run.id)
       assert.equal(row.pending, 0)
       assert.deepEqual((await rt.inspectWorker(bot.id, run.id)).map(line => line.text), [
-        'Not executed: abandoned change', 'Not executed: also abandoned',
+        'abandoned change', 'also abandoned',
       ])
       const next = db.workers.amend(run, 'only check status', `${status}-resume`).worker
       assert.equal(next.input.at(-1), 'only check status')

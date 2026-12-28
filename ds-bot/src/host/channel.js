@@ -837,6 +837,7 @@ export function install(rt) {
     bots: rt.workView(),
     agents: rt.agentWorkView?.() ?? {},
     rooms: rt.roomWorkView(),
+    workers: rt.workerWorkView?.() ?? {},
     delegations: rt.roomDelegationsView?.() ?? {},
     activeRooms: Object.values(state.rooms ?? {}).filter(room => rt.roomActive?.(room.id) === true).map(room => room.id),
     approvals,

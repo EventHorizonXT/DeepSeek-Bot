@@ -1,0 +1,46 @@
+import { stripReasoning, textOf } from './text.js'
+
+// What each running Worker is doing right now. Process-local and rebuilt from
+// events, like a Bot's own live entry, which never tracks a Worker's Session.
+export function workerLive({ describe, changed }) {
+  /** @type {Map<string, { runId: string, calls: Map<string, any>, step?: string, localDoing?: any }>} */
+  const live = new Map()
+  const entryOf = (w) => {
+    let entry = live.get(w.id)
+    if (entry?.runId !== w.runId) live.set(w.id, entry = { runId: w.runId, calls: new Map() })
+    return entry
+  }
+  const start = (w, id, name, args, since) => {
+    if (typeof id !== 'string' || name === 'worker_report' || name === 'worker_ask_router') return
+    entryOf(w).calls.set(id, { name: String(name ?? ''), args: String(args ?? ''), since })
+    changed()
+  }
+  const end = (w, id) => {
+    if (live.get(w.id)?.calls.delete(id)) changed()
+  }
+  return {
+    event(w, { type, data, time, surfaceOp }) {
+      if (surfaceOp === 'replace' || surfaceOp?.op === 'replace') return
+      if (type === 'tool/call') start(w, data?.callId, data?.name, data?.arguments, time)
+      else if (type === 'tool/ptc-dispatch-start') start(w, data?.subCallId, data?.name, data?.arguments, time)
+      else if (type === 'tool/ptc-dispatch') end(w, data?.subCallId)
+      else if (type === 'tool/result') end(w, data?.message?.toolCallId ?? data?.message?.source?.callId ?? data?.callId)
+      else if (type === 'assistant/message') entryOf(w).step = stripReasoning(textOf(data?.message?.content)).trim() || undefined
+      else if (type === 'turn/end' && live.delete(w.id)) changed()
+    },
+    local(w, doing) {
+      const entry = entryOf(w)
+      if (entry.localDoing === undefined && doing === undefined) return
+      entry.localDoing = doing
+      changed()
+    },
+    forget(w) {
+      live.delete(w.id)
+    },
+    clear: () => live.clear(),
+    of(w) {
+      const entry = live.get(w.id)
+      return entry?.runId === w.runId ? describe(w, entry) : {}
+    },
+  }
+}

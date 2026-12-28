@@ -3006,6 +3006,15 @@ export function install(rt) {
   // DSH tool/call events: mirror them onto the live turn so the group clock, work
   // grace, tool count and status views see what the CLI is doing.
   const noteLocalAgentEvent = (id, event) => {
+    if (rt.workerOwners?.has(id)) {
+      if (event?.type === 'idle') rt.noteWorkerActivity?.(id, undefined)
+      else if ((event?.type === 'activity' || event?.type === 'status') && event.team !== true) {
+        const text = String(event.text ?? '').replace(/^\s*▸\s*/, '').trim()
+        const doing = event.team !== false && localTeamCall(text) ? undefined : localActivityOf(text)
+        if (doing !== undefined) rt.noteWorkerActivity?.(id, doing)
+      }
+      return
+    }
     const entry = live.get(id)
     if (entry?.turn === undefined || event === undefined) return
     entry.local = true

@@ -82,6 +82,8 @@ const isFoldSessionEv = (r, roster, sid) => Boolean(r && typeof r === 'object' &
 ))
 
 export const isWorkerWaiting = w => w?.status === 'needs_input' || w?.status === 'blocked'
+// Under way, or stopped short of an end by a question.
+export const isWorkerPending = w => isWorkerWaiting(w) || ['queued', 'starting', 'running', 'stopping'].includes(w?.status)
 export const isVisibleWorkerReceipt = w => Boolean(w?.report) && !isWorkerWaiting(w)
   && (!w.delivery || w.delivery === 'direct' || ['failed', 'needs_verification', 'partial', 'stopped'].includes(w.status))
 

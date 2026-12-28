@@ -2,19 +2,35 @@ import { stripReasoning, textOf } from './text.js'
 
 const replaced = event => event.surfaceOp === 'replace' || event.surfaceOp?.op === 'replace'
 
-// Keep the large transcript in DSH. Only an explicit inspection reads it.
-// Never hand tool arguments, raw tool output or reasoning to the Router.
-export function workerHistory(events, redact) {
+// Whether a tool result reports success, for the receipt and the history alike.
+const succeeded = ({ data }) => {
+  const msg = data?.message
+  const exit = msg?.details?.exitCode ?? data?.exitCode
+  return !(data?.error || msg?.isError || data?.isError || msg?.ok === false || data?.ok === false || (Number.isInteger(exit) && exit !== 0))
+}
+const callIdOf = ({ data }) => data?.subCallId ?? data?.message?.toolCallId ?? data?.message?.source?.callId ?? data?.callId
+
+// Keep the large transcript in DSH. Only an explicit inspection by the user reads it.
+// A step names what it did (`describe`), never its raw arguments, output or reasoning.
+export function workerHistory(events, redact, describe = () => ({})) {
   const lines = []
+  const calls = new Map()
   for (const e of events) {
     if (replaced(e)) continue
+    const at = Number.isFinite(e.time) ? { at: e.time } : {}
     if (e.type === 'user/message' && e.data?.source?.role === 'worker') {
-      lines.push({ role: 'request', text: redact(textOf(e.data.content)) })
+      lines.push({ role: 'request', text: redact(textOf(e.data.content)), ...at })
     } else if (e.type === 'tool/call' && !['worker_report', 'worker_ask_router'].includes(e.data?.name)) {
-      lines.push({ role: 'tool', text: redact(String(e.data?.name ?? '')) })
+      const name = String(e.data?.name ?? '')
+      const line = { role: 'tool', text: redact(name), ...at, ...describe({ name, args: String(e.data?.arguments ?? '') }) }
+      calls.set(callIdOf(e), line)
+      lines.push(line)
+    } else if (e.type === 'tool/result') {
+      const line = calls.get(callIdOf(e))
+      if (line) line.ok = succeeded(e)
     } else if (e.type === 'assistant/message') {
       const text = stripReasoning(textOf(e.data?.message?.content)).trim()
-      if (text) lines.push({ role: 'answer', text: redact(text) })
+      if (text) lines.push({ role: 'answer', text: redact(text), ...at })
     }
   }
   return lines
@@ -80,10 +96,10 @@ export function workerReceipt(turn, candidate, redact, { answerOnly, job } = {})
     }
     if (!['tool/result', 'tool/ptc-dispatch'].includes(e.type)) continue
     const msg = e.data?.message
-    const callId = e.data?.subCallId ?? msg?.toolCallId ?? msg?.source?.callId ?? e.data?.callId
+    const callId = callIdOf(e)
     const name = calls.get(callId) ?? msg?.toolName ?? e.data?.name ?? e.data?.toolName
     const exit = msg?.details?.exitCode ?? e.data?.exitCode
-    const ok = !(e.data?.error || msg?.isError || e.data?.isError || msg?.ok === false || e.data?.ok === false || (Number.isInteger(exit) && exit !== 0))
+    const ok = succeeded(e)
     // Count nested operations once, but never drop a failing script wrapper.
     if (e.type === 'tool/ptc-dispatch' && e.data?.rootCallId) dispatchRoots.add(e.data.rootCallId)
     if (ok && e.type === 'tool/result' && name === 'run_code' && dispatchRoots.has(callId)) continue

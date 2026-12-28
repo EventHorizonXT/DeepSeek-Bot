@@ -1,0 +1,139 @@
+import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
+import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
+import { build } from 'esbuild'
+import { createElement as h } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { workerLive } from '../src/host/worker-live.js'
+import { workerHistory } from '../src/host/worker-receipt.js'
+import { FAILURE_SHORT_LABELS } from '../src/shared/failure-reason.js'
+import { groupSteps, groupWorkers, reportFiles, workerState, workerSummary } from '../src/client/worker-model.js'
+
+const { outputFiles } = await build({
+  stdin: { contents: "export * from './src/client/worker-result.js'; export { WorkMode } from './src/client/work-mode.js'; export { WorkerRoutingSection } from './src/client/worker-settings.js'", resolveDir: fileURLToPath(new URL('..', import.meta.url)) },
+  bundle: true, write: false, format: 'cjs', platform: 'browser', jsx: 'automatic', logLevel: 'silent',
+  external: ['react', 'react-dom', 'react/jsx-runtime', '@deepseek-ai/*'],
+})
+const load = createRequire(import.meta.url)
+const host = new Proxy({}, { get: (_, name) => (name === '__esModule' ? true : name === 'MarkdownText' ? ({ text }) => text : () => null) })
+const client = { exports: {} }
+new Function('require', 'module', 'exports', outputFiles[0].text)(id => (id.startsWith('@deepseek-ai/') ? host : load(id)), client, client.exports)
+const { WorkMode, WorkerDetail, WorkerInspectorView, WorkerIslandPod, WorkerQuestionTail, WorkerRoutingSection, WorkerTurnTail } = client.exports
+
+const render = (type, props) => renderToStaticMarkup(h(type, props))
+const row = patch => ({ id: 'w', botId: 'b', title: 'Draft', status: 'running', model: 'p/m', revision: 1, updatedAt: 1, pending: 0, ...patch })
+const settled = (id, status, report = {}) => row({ id, title: id, status, finishedAt: 5, report: { summary: `${id} summary`, ...report } })
+const owner = { id: 'b', name: 'Ada', sessionId: 'dm', workMode: 'router' }
+const actions = { showDetails() {}, stopWorker: async () => {}, sendWorker: async () => {}, inspectWorker: async () => [] }
+const rosterOf = bot => ({ byId: { b: bot, dm: bot }, roomsById: {}, models: [], prefs: {} })
+const workOf = work => select => select(work)
+const island = (workers, work = {}, open = false) => {
+  const bot = { ...owner, workers }
+  return render(WorkerIslandPod, { bot, roster: rosterOf(bot), actions, useWork: workOf(work), open, onToggle() {}, onClose() {} })
+}
+
+test('the island shows only work under way and leads with what needs the user', () => {
+  assert.equal(island([settled('a', 'completed'), settled('b', 'failed')]), '')
+  const one = island([row({})], { workers: { w: { note: 'Reading the brief' } } })
+  assert.match(one, /Draft · Reading the brief…/)
+  assert.doesNotMatch(one, /aria-expanded/)
+  const several = island([row({}), settled('ask', 'needs_input')], {}, true)
+  assert.match(several, /ask · Waiting for your answer/)
+  assert.match(several, /aria-expanded="true"/)
+  assert.ok(several.indexOf('data-worker-id="ask"') < several.indexOf('data-worker-id="w"'))
+})
+
+test('a Worker that waits for an approval never reads as working', () => {
+  const approvals = [{ workerId: 'w' }]
+  assert.match(island([row({})], { approvals }), /Draft · Waiting for your approval/)
+  assert.deepEqual(groupWorkers([row({})], approvals).map(group => group.label), ['Needs you'])
+})
+
+test('a question its own Bot answers is not put to the user', () => {
+  const blocked = settled('q', 'blocked', { askRouter: true })
+  assert.deepEqual(groupWorkers([blocked]).map(group => group.label), ['In progress'])
+  assert.equal(workerState(blocked).label, 'Blocked')
+  assert.equal(workerState(settled('q', 'blocked')).tone, 'ask')
+})
+
+test('the list groups by need and names only abnormal results', () => {
+  const bot = { ...owner, workers: [settled('ok', 'completed'), settled('bad', 'failed'), row({}), settled('ask', 'needs_input')] }
+  const html = render(WorkerInspectorView, { bot, roster: rosterOf(bot), actions, useWork: workOf({}), onOpen() {} })
+  assert.deepEqual([...html.matchAll(/bt-section-title">([^<]+)/g)].map(match => match[1]), ['Needs you', 'In progress', 'Finished'])
+  assert.match(html, />Failed<\/span> · bad summary/)
+  assert.doesNotMatch(html, /Completed · /)
+})
+
+test('a detail offers a follow-up only while its Bot routes and the window may write', () => {
+  const detail = (bot, roster = {}) => render(WorkerDetail, { worker: settled('w', 'completed'), owner: bot, roster: { ...rosterOf(bot), ...roster }, actions, useWork: workOf({}), onBack() {} })
+  assert.match(detail(owner), /<textarea/)
+  assert.doesNotMatch(detail({ ...owner, workMode: undefined }), /<textarea/)
+  assert.doesNotMatch(detail(owner, { readOnly: true }), /<textarea/)
+  assert.match(detail(owner), /w summary/)
+})
+
+test('cards title a question with the question and mark only abnormal results', () => {
+  const bot = { ...owner, workers: [settled('ask', 'needs_input'), { ...settled('done', 'completed'), resultSessionId: 'dm', resultTurn: 2 }, { ...settled('part', 'partial'), resultSessionId: 'dm', resultTurn: 2 }] }
+  const ctx = { sessionId: 'dm', botId: 'b', actions, use: { roster: select => select(rosterOf(bot)) } }
+  const question = render(WorkerQuestionTail, { ctx })
+  assert.match(question, /bt-q-title[^>]*>(?:<[^>]+>)*ask summary/)
+  const results = render(WorkerTurnTail, { sessionId: 'dm', turn: { turn: 2 }, useRoster: select => select(rosterOf(bot)), actions })
+  assert.equal(results.match(/data-worker-result=/g).length, 2)
+  assert.equal(results.match(/bt-q-badge/g).length, 1)
+  assert.match(results, /Partial result/)
+})
+
+test('settings name models, never raw refs or profile ids', () => {
+  const roster = { ...rosterOf(owner), models: [{ ref: 'p/m', name: 'Model M', providerName: 'P' }], prefs: { workerConfig: { defaultModel: 'p/m', profiles: [{ id: 'coding', name: 'Code', model: 'p/m' }] } } }
+  const page = render(WorkerRoutingSection, { roster, actions, run: value => value })
+  assert.match(page, /Code/)
+  assert.doesNotMatch(page, /coding|>p\/m</)
+  assert.match(render(WorkMode, { mode: 'router', existing: true, roster, actions, change() {} }), /Worker model/)
+})
+
+test('files are offered as files only when the report names nothing else', () => {
+  assert.deepEqual(reportFiles('docs/a.md, `src/b.js`\n- 报告.pdf'), ['docs/a.md', 'src/b.js', '报告.pdf'])
+  assert.deepEqual(reportFiles('See the branch, docs/a.md'), [])
+  assert.deepEqual(reportFiles('https://example.com/a.html'), [])
+  assert.deepEqual(reportFiles(undefined), [])
+})
+
+test('consecutive steps fold into one stretch between messages', () => {
+  const tool = { role: 'tool', text: 'bash' }
+  assert.deepEqual(groupSteps([{ role: 'request' }, tool, tool, { role: 'answer' }, tool]).map(item => item.steps?.length ?? item.role), ['request', 2, 'answer', 1])
+})
+
+test('history names each step and how it ended, never its arguments or output', () => {
+  const call = (id, args) => ({ type: 'tool/call', time: 1, data: { callId: id, name: 'bash', arguments: JSON.stringify(args) } })
+  const lines = workerHistory([
+    call('1', { command: 'raw-command' }),
+    { type: 'tool/result', data: { message: { toolCallId: '1', isError: true, content: [{ type: 'text', text: 'raw-output' }] } } },
+    call('2', {}),
+  ], text => text, ({ name }) => ({ tool: name, note: 'Run tests' }))
+  assert.deepEqual(lines.map(line => line.ok), [false, undefined])
+  assert.equal(lines[0].note, 'Run tests')
+  assert.doesNotMatch(JSON.stringify(lines), /raw-/)
+})
+
+test('live activity follows the current run and ends with its turn', () => {
+  let changes = 0
+  const live = workerLive({ describe: (_, entry) => ({ tool: [...entry.calls.values()].at(-1)?.name }), changed: () => { changes += 1 } })
+  const run = { id: 'w', runId: 'r1' }
+  live.event(run, { type: 'tool/call', data: { callId: 'c', name: 'read' } })
+  assert.equal(live.of(run).tool, 'read')
+  assert.deepEqual(live.of({ ...run, runId: 'r2' }), {})
+  live.event(run, { type: 'tool/result', data: { callId: 'c' } })
+  assert.equal(live.of(run).tool, undefined)
+  live.event(run, { type: 'tool/call', data: { callId: 'r', name: 'worker_report' } })
+  assert.equal(changes, 2)
+  live.event(run, { type: 'turn/end' })
+  assert.deepEqual(live.of(run), {})
+})
+
+test('a failure code reads as words and a report keeps its own text', () => {
+  for (const [code, label] of Object.entries(FAILURE_SHORT_LABELS)) assert.equal(workerSummary({ status: 'failed', report: { summary: code } }), label)
+  assert.equal(workerSummary({ status: 'failed', report: { summary: 'constructor' } }), 'constructor')
+  assert.equal(workerSummary({ status: 'completed', report: { summary: 'Done' } }), 'Done')
+  assert.equal(workerSummary({ status: 'running' }), undefined)
+})

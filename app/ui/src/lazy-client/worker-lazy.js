@@ -1,10 +1,9 @@
-import { loadWorkerViews } from '../../../../ds-bot/src/client/team-core/index.js'
+import { isWorkerPending } from '../../../../ds-bot/src/client/transcript-compaction.js'
 import { createChunkLoader, createLazyGate } from '../retryable-lazy.js'
 
-const load = createChunkLoader(loadWorkerViews, 'worker-result')
+const load = createChunkLoader(() => import('../../../../ds-bot/src/client/worker-result.js'), 'worker-result')
 
-export const WorkerIslandPod = createLazyGate(load, 'WorkerIslandPod', ({ bot }) => Boolean(bot?.workers?.length))
-export const WorkerInspectorView = createLazyGate(load, 'WorkerInspectorView', () => true)
+export const WorkerIslandPod = createLazyGate(load, 'WorkerIslandPod', ({ bot }) => bot?.workers?.some(isWorkerPending) === true)
 export const WorkerQuestionTail = createLazyGate(load, 'WorkerQuestionTail', ({ ctx }) =>
   ctx.use.roster(r => (r.byId?.[ctx.sessionId] ?? r.roomsById?.[ctx.sessionId])?.workers?.some(w =>
     w.status === 'needs_input' || w.status === 'blocked' || (w.resultSessionId === ctx.sessionId && w.resultTurn === null)) === true))

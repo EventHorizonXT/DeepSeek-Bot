@@ -22,7 +22,7 @@ import { TaskBoard } from './task-board.js'
 import { GroupDelegations } from './group-delegations.js'
 import { BotConnectors } from './connectors.js'
 import { ComputerView } from './computer.js'
-import { WorkerInspectorView } from './worker-island.js'
+import { WorkerDetail, WorkerInspectorView } from './worker-view.js'
 import { useEscape } from './overlay-hooks.js'
 import { Switch } from './ui/controls.js'
 import { t } from './i18n.js'
@@ -270,14 +270,20 @@ export function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, ex
   const isMainBot = isMainOf(roster, owner?.id)
   const room = roster.roomsById[sessionId]
   const hasWorkersTab = Boolean(owner?.workMode === 'router' || (owner ?? room)?.workers?.length)
+  // `workers:<id>` opens one Worker Session.
+  const startWorker = startTab?.startsWith('workers:') ? startTab.slice('workers:'.length) : undefined
   const [tab, setTab] = useState(
-    startTab === 'workers' && hasWorkersTab ? 'workers'
+    (startTab === 'workers' || startWorker) && hasWorkersTab ? 'workers'
       : startTab === 'computer' && owner && roster.computer?.enabled === true ? 'computer'
       : startTab === 'browser' && owner ? 'browser'
       : 'details',
   )
   // The info pane swaps its overview for the Bot or group settings view in place.
-  const [view, setView] = useState(startTab === 'settings' && (owner || room) ? 'settings' : 'overview')
+  const [view, setView] = useState(startTab === 'settings' && (owner || room) ? 'settings' : startWorker ? 'worker' : 'overview')
+  // An older one, opened from the list, is not among the latest the roster carries.
+  const [openedWorker, setOpenedWorker] = useState(() => (startWorker ? { id: startWorker } : undefined))
+  const openedId = openedWorker?.id
+  const shownWorker = (owner ?? room)?.workers?.find(entry => entry.id === openedId) ?? (openedWorker?.title ? openedWorker : undefined)
   const [editing, setEditing] = useState(Boolean(startRenaming && (roster.byId[sessionId] || roster.roomsById[sessionId])))
   const [draftName, setDraftName] = useState(roster.byId[sessionId]?.name ?? (roster.roomsById[sessionId]?.named ? roster.roomsById[sessionId].name : ''))
   const cancellingRename = useRef(false)
@@ -296,7 +302,7 @@ export function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, ex
   // The settings view comes in from the right and the overview back from the left; a
   // new tab clears from a blur. The first view arrives with the panel.
   const last = useRef({ view, tab: activeTab, move: undefined })
-  if (last.current.view !== view) last.current = { view, tab: activeTab, move: view === 'settings' ? 'in' : 'out' }
+  if (last.current.view !== view) last.current = { view, tab: activeTab, move: view === 'overview' ? 'out' : 'in' }
   else if (last.current.tab !== activeTab) last.current = { view, tab: activeTab, move: 'tab' }
   const move = last.current.move
   const side = move === 'tab' ? undefined : move
@@ -332,6 +338,13 @@ export function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, ex
       h('div', { key: 'set-body', className: 'bt-drawer-body bt-set-body', 'data-move': move }, errorLine,
         bot ? h(BotSettingsForm, { key: bot.id, bot, roster, actions, run, drawer: true }) : h(GroupSettingsForm, { room, roster, actions, run, onDeleted: close })),
     ]
+  }
+  if ((bot || room) && view === 'worker' && shownWorker) {
+    return h(WorkerDetail, {
+      key: `worker:${shownWorker.id}`, worker: shownWorker, owner: bot ?? room, roster, actions, useWork, move, windowDrag: !hasStrip || undefined,
+      // Back to the list by the same way in, so the same card can open it again.
+      onBack: () => (shownWorker.id === startWorker ? actions.showDetails(sessionId, 'workers') : setView('overview')), onClose: hasStrip ? undefined : close,
+    })
   }
   // The `+` button opens Browser, a new side chat, and workspace tabs; it hides
   // when none of them applies.
@@ -435,6 +448,8 @@ export function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, ex
           h('div', { className: 'bt-kv' }, h('span', null, bot.name), h('span', null, usage))) : null,
         h(ScheduleSummary, { key: 'routines', bot, actions }),
       ] : null,
-      activeTab === 'workers' ? h(WorkerInspectorView, { bot: bot ?? room, roster, actions }) : null,
+      activeTab === 'workers' ? h(WorkerInspectorView, {
+        bot: bot ?? room, roster, actions, useWork, onOpen: (worker) => { setOpenedWorker(worker); setView('worker') },
+      }) : null,
       bot && activeTab === 'browser' ? h(BrowserCards, { bot, sessionId, roster, actions, useBrowserTabs, useBrowserPages }) : null)]
 }

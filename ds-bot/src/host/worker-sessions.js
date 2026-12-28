@@ -7,6 +7,7 @@ import { sameImOrigin } from './im/origin.js'
 import { splitRef } from './text.js'
 import { WORKER_LIMITS, activeWorker, checkBatchSize, waitingWorker } from './worker-journal.js'
 import { compactResult, workerEnvelope, workerHistory, workerJobOutcome, workerReceipt, workerTurn } from './worker-receipt.js'
+import { workerLive } from './worker-live.js'
 import { workerRoute } from './worker-routing.js'
 
 const workerOnly = new Set(['worker_report', 'worker_ask_router'])
@@ -27,9 +28,14 @@ const workerId = required('Exact worker_id from worker_start or worker_list.')
 const wakesTurn = message => !isContextOnlySource(message?.source) && message?.source?.role !== 'task-handoff'
 const needsRouter = w => w.report.askRouter === true || (w.delivery === 'synthesize' && w.status !== 'stopped' && !waitingWorker(w))
 const output = { schema: { type: 'string' }, render: (_, value) => [{ type: 'text', text: value }] }
+const RECEIPT_STATES = {
+  partial: 'partial result', needs_verification: 'needs checking', failed: 'failed', stopped: 'stopped',
+  needs_input: 'waiting for an answer', blocked: 'blocked',
+}
 const receiptText = w => {
+  const state = RECEIPT_STATES[w.status]
   const result = compactResult(w)
-  return [`${result.title} (${w.status})`, result.summary, result.gap, result.artifacts, result.worker_check].filter(Boolean).join('\n')
+  return [state ? `${result.title} (${state})` : result.title, result.summary, result.gap, result.artifacts, result.worker_check].filter(Boolean).join('\n')
 }
 const briefOf = w => ({
   id: w.id, botId: w.botId, roomId: w.roomId, title: w.title, status: w.status, model: w.model,
@@ -76,6 +82,9 @@ export function install(rt) {
   const redact = (w, value) => w.roomId && rt.redactGroupVaultScope
     ? rt.redactGroupVaultScope(w, value) : rt.redactSecrets?.(value) ?? value
   let disposed = false
+  const describe = (w, entry) => Object.fromEntries(Object.entries(rt.doingOf?.(entry, w.roomId ? w.sessionId : undefined) ?? {})
+    .map(([key, value]) => [key, typeof value === 'string' ? redact(w, value) : value]))
+  const live = workerLive({ describe, changed: () => rt.bumpLive?.('work') })
 
   function remember(w) {
     // The first visible turn is provisional until DSH has classified it.
@@ -101,6 +110,7 @@ export function install(rt) {
     clearTimeout(scheduleRetry)
     off?.()
     owners.clear()
+    live.clear()
     awaitingFirstTurn.clear()
     for (const { timer } of jobChecks.values()) clearTimeout(timer)
     jobChecks.clear()
@@ -304,6 +314,7 @@ export function install(rt) {
       return
     }
     if (!settled) return
+    live.forget(settled)
     clearTimeout(jobChecks.get(w.runId)?.timer)
     jobChecks.delete(w.runId)
     clearTimeout(settlementRetries.get(w.runId))
@@ -404,6 +415,7 @@ export function install(rt) {
     }
     const w = workerOf(session.id)
     if (!w) return
+    if (w.status === 'running') live.event(w, event)
     const jobEnded = event.type === 'job/settled' && jobChecks.has(w.runId)
     if (!jobEnded && (event.type !== 'turn/end' || w.status !== 'running')) return
     const run = w.runId
@@ -478,7 +490,7 @@ export function install(rt) {
         await rt.ensureCapabilities?.(sid)
         await checkWorkerFolder(w)
         if (!current(w)) return
-        const running = journal().change(w, ['starting'], { status: 'running' })
+        const running = journal().change(w, ['starting'], { status: 'running', startedAt: Date.now() })
         if (!running) return
         w = running
         changed(w)
@@ -624,9 +636,9 @@ export function install(rt) {
       const evidence = await rt.readSessionEvidence(sid)
       if (access(botId, id, roomId).runId !== w.runId) throw new Error('Worker changed; check its status first')
       if (evidence?.status !== 'ok') throw new Error('Worker history is unavailable')
-      lines.push(...workerHistory(evidence.events, text => redact(w, text)))
+      lines.push(...workerHistory(evidence.events, text => redact(w, text), call => describe(w, { calls: new Map([['', call]]) })))
     }
-    for (const edit of w.unapplied ?? []) lines.push({ role: 'unapplied', text: `Not executed: ${redact(w, edit)}` })
+    for (const edit of w.unapplied ?? []) lines.push({ role: 'unapplied', text: redact(w, edit) })
     return lines
   }
   async function retireWorkers(botId, roomId) {
@@ -842,7 +854,7 @@ export function install(rt) {
     const members = roomId ? rt.roomOf(roomId)?.members ?? [] : undefined
     const page = rt.existingCoordDb?.()?.workers?.page(botId, roomId, before, members) ?? []
     return page.map(w => {
-      const row = briefOf(w)
+      const row = { ...briefOf(w), startedAt: w.startedAt }
       // A turn may only become hidden at turn/end, after the receipt landed.
       if (!roomId && w.report) {
         const sid = w.resultSessionId ?? w.parentSessionId
@@ -855,7 +867,21 @@ export function install(rt) {
       return row
     })
   }
+  // The run of every Worker that holds an execution slot, by Worker ID.
+  function workerWorkView() {
+    const view = {}
+    for (const w of owners.values()) {
+      if (!['running', 'stopping'].includes(w.status) || !hasOwner(w)) continue
+      view[w.id] = { since: w.startedAt, ...live.of(w) }
+    }
+    return view
+  }
+  function noteWorkerActivity(sessionId, doing) {
+    const w = workerOf(sessionId)
+    if (w?.status === 'running') live.local(w, doing)
+  }
   Object.assign(rt, {
+    workerWorkView, noteWorkerActivity,
     isRouterPrimarySession: router, workerToolAllowed: allowed, recoverWorkers,
     stopWorker, stopRoomWorkers, sendWorker, retireWorkers, inspectWorker,
     publicWorkersOf,

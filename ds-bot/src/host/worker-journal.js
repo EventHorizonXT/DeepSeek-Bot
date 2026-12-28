@@ -145,7 +145,7 @@ export function workerJournal(db, transaction) {
     })
   }
   function advance(w) {
-    const { edits, report, candidate, finishedAt, resultTurn, resultSessionId, restoreBrief, ...current } = w
+    const { edits, report, candidate, startedAt, finishedAt, resultTurn, resultSessionId, restoreBrief, ...current } = w
     if (w.batchClosed) current.delivery = 'direct'
     let input = edits
     if (w.status === 'needs_verification' || w.status === 'stopped') {
