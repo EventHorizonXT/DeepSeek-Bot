@@ -29,6 +29,8 @@ const defaultClient = createDshAuthClient({
 export const {
   resolveDshClientIdentity,
   loadDshSession,
+  getDshSessionEpoch,
+  clearDshSession,
   getDshAccessToken,
   loadPendingDshSignIn,
   getLastDshAuthError,

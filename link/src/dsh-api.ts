@@ -477,7 +477,7 @@ export class DshCredentialManager {
   private readonly options: DshCredentialProviderOptions
   private readonly now: () => number
   private readonly refreshLeadMs: number
-  private inFlight?: Promise<DshCredentials | null>
+  private inFlight?: { key: string; promise: Promise<DshCredentials | null> }
 
   constructor(options: DshCredentialProviderOptions) {
     this.options = options
@@ -509,7 +509,10 @@ export class DshCredentialManager {
         )
       })
     }
-    if (this.inFlight !== undefined) return waitWithSignal(this.inFlight)
+    const sessionKey = `${current.deviceId}\0${current.refreshToken}`
+    if (this.inFlight !== undefined && this.inFlight.key === sessionKey) {
+      return waitWithSignal(this.inFlight.promise)
+    }
     const task = (async (): Promise<DshCredentials | null> => {
       const loaded = await this.options.load()
       if (loaded === null || loaded === undefined) return null
@@ -534,12 +537,21 @@ export class DshCredentialManager {
       }
       const persisted = await this.options.save(updated, latest)
       if (persisted === false) {
+        const after = await this.options.load()
+        if (after === null || after === undefined) {
+          throw new DshApiError('ACCOUNT_AUTH_REQUIRED', 'Sign in with your DS Bot account to use this Relay Server.', { retryable: false })
+        }
+        if ((after.deviceId !== latest.deviceId || after.refreshToken !== latest.refreshToken)
+          && after.accessTokenExpiresAt - this.now() > this.refreshLeadMs) {
+          return after
+        }
         throw new DshApiError('ACCOUNT_AUTH_INVALID', 'Your DS Bot session changed during refresh.', { retryable: false })
       }
       return updated
     })()
-    this.inFlight = task
-    const cleanup = () => { if (this.inFlight === task) this.inFlight = undefined }
+    const entry = { key: sessionKey, promise: task }
+    this.inFlight = entry
+    const cleanup = () => { if (this.inFlight === entry) this.inFlight = undefined }
     task.then(cleanup, cleanup)
     return waitWithSignal(task)
   }

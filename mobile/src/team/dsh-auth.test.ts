@@ -232,3 +232,91 @@ test('background helpers accept DSH Remote servers and open UnifiedPush envelope
   assert.equal(hostId, hostUuid)
   assert.equal(opened.payload.notice.text, 'Done!')
 })
+
+test('mobile clearDshSession, pending serverUrl filter, and signOut epoch guard against slow revokeSelf', async () => {
+  const store = memoryStore()
+  const serverA = 'https://dsh.r2049.cn'
+  const serverB = 'https://dsh-alt.example.com'
+  const keys = generateKeyPair()
+  const deviceId = dshDeviceIdFor(keys.publicKey)
+  const initialSession = {
+    serverUrl: serverA,
+    deviceId,
+    identityKey: keys.publicKey,
+    account: 'alice@dsbot.app',
+    accessToken: ['mob', 'init', 'access', '00001'].join('-'),
+    accessTokenExpiresAt: Date.now() + 3_600_000,
+    refreshToken: ['mob', 'init', 'refresh', '0001'].join('-'),
+    refreshTokenExpiresAt: Date.now() + 86_400_000,
+  }
+  await store.setItemAsync('dsbot.dsh.sessions', JSON.stringify({ [serverA]: initialSession }))
+
+  let releaseRevoke!: () => void
+  const revokeGate = new Promise<void>(resolve => { releaseRevoke = resolve })
+  const auth = createDshAuthClient({
+    store,
+    pollIntervalMs: 15,
+    fetchFn: (async (url: string | URL, init?: RequestInit) => {
+      const s = String(url)
+      if (init?.method === 'DELETE' && s.endsWith('/api/v1/devices/self')) {
+        await revokeGate
+        return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { 'content-type': 'application/json' } })
+      }
+      if (s.includes('/api/v1/auth/oauth/qr/start')) {
+        return new Response(JSON.stringify({
+          qrId: 'qr_relogin_race_1234567890',
+          scanUrl: `${serverA}/api/v1/auth/q/qr_relogin_race_1234567890`,
+          expiresIn: 300,
+          provider: 'dsbot',
+        }), { status: 200, headers: { 'content-type': 'application/json' } })
+      }
+      if (s.includes('/api/v1/auth/oauth/qr/qr_relogin_race_1234567890')) {
+        return new Response(JSON.stringify({ status: 'complete', token: ['race', 'relogin', 'acct', '0001'].join('-') }), { status: 200, headers: { 'content-type': 'application/json' } })
+      }
+      if (s.endsWith('/api/v1/auth/me')) {
+        return new Response(JSON.stringify({ account: 'carol@dsbot.app' }), { status: 200, headers: { 'content-type': 'application/json' } })
+      }
+      if (s.endsWith('/api/v1/devices/register')) {
+        return new Response(JSON.stringify({
+          accessToken: ['mob', 'carol', 'access', '0001'].join('-'),
+          accessTokenExpiresAt: Date.now() + 3_600_000,
+          refreshToken: ['mob', 'carol', 'refresh', '001'].join('-'),
+          refreshTokenExpiresAt: Date.now() + 86_400_000,
+        }), { status: 200, headers: { 'content-type': 'application/json' } })
+      }
+      return new Response('{}', { status: 404 })
+    }) as unknown as typeof fetch,
+  })
+
+  // Start slow signOut, then immediately start & complete a new login on serverA before revokeSelf resolves.
+  const signOutPromise = auth.signOutDshAuth(serverA)
+  await new Promise(resolve => setTimeout(resolve, 15))
+  const pending = await auth.beginDshSignIn({
+    serverUrl: serverA,
+    identity: { deviceId, ...keys },
+    deviceName: 'Pixel',
+    platform: 'android',
+  })
+  assert.equal(auth.loadPendingDshSignIn(serverA)?.qrId, pending.qrId)
+  assert.equal(auth.loadPendingDshSignIn(serverB), null, 'pending sign-in must filter by target serverUrl')
+
+  const deadline = Date.now() + 2_000
+  while ((await auth.loadDshSession(serverA))?.account !== 'carol@dsbot.app' && Date.now() < deadline) {
+    await new Promise(resolve => setTimeout(resolve, 20))
+  }
+  assert.equal((await auth.loadDshSession(serverA))?.account, 'carol@dsbot.app')
+
+  // Slow revokeSelf resolves now — must NOT delete Carol's new session!
+  releaseRevoke()
+  await signOutPromise
+  assert.equal((await auth.loadDshSession(serverA))?.account, 'carol@dsbot.app')
+
+  // clearDshSession respects expectedDeviceId and expectedSessionEpoch so stale WS 4004 cannot wipe a newer login on the same deviceId.
+  const currentSessionEpoch = auth.getDshSessionEpoch()
+  assert.equal(await auth.clearDshSession(serverA, deviceId, currentSessionEpoch - 1), false)
+  assert.equal((await auth.loadDshSession(serverA))?.account, 'carol@dsbot.app')
+  assert.equal(await auth.clearDshSession(serverA, '00000000-0000-8000-8000-000000000000', currentSessionEpoch), false)
+  assert.equal((await auth.loadDshSession(serverA))?.account, 'carol@dsbot.app')
+  assert.equal(await auth.clearDshSession(serverA, deviceId, currentSessionEpoch), true)
+  assert.equal(await auth.loadDshSession(serverA), null)
+})

@@ -73,7 +73,7 @@ export function Account({ navigation }: { navigation?: any }) {
         setSession(nextSession)
         setPending(nextSession ? null : nextPending)
         setDshSession(nextDsh)
-        setDshPending(nextDsh ? null : loadPendingDshSignIn())
+        setDshPending(nextDsh ? null : loadPendingDshSignIn(dshServer))
         const authErr = useDshMode ? getLastDshAuthError() : getLastCloudAuthError()
         if (authErr) setError(t(authErr))
         else if (useDshMode ? nextDsh : nextSession) setError(null)

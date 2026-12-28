@@ -64,7 +64,7 @@ export interface DshHostAuthSnapshot {
 export interface DshHostLinkOptions {
   serverUrl: string
   identity: DeviceIdentity
-  getCredentials: (options?: { forceRefresh?: boolean }) => DshHostAuthSnapshot | null | undefined | Promise<DshHostAuthSnapshot | null | undefined>
+  getCredentials: (options?: { forceRefresh?: boolean; signal?: AbortSignal }) => DshHostAuthSnapshot | null | undefined | Promise<DshHostAuthSnapshot | null | undefined>
   onAuthError?: (code: string, message: string) => void
   name?: string
   clientVersion?: string
@@ -291,7 +291,7 @@ export class DshHostLink {
 
     let creds: DshHostAuthSnapshot | null | undefined
     try {
-      creds = await this.options.getCredentials({ forceRefresh })
+      creds = await this.options.getCredentials({ forceRefresh, signal: preAbort.signal })
     } catch (error) {
       if (this.endAttempt === abortPre) this.endAttempt = undefined
       if (!this.running || this.immediateReconnect || preAbort.signal.aborted) {

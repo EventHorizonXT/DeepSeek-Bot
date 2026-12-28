@@ -900,5 +900,143 @@ describe('DshHostLink <-> DshRemoteTransport end-to-end', () => {
     const { code } = upgradeRegistry.openPairing()
     assert.equal(upgradeRegistry.authorize(clientId, clientKeys.publicKey, { name: 'Phone', pairingCode: code }), true)
     assert.deepEqual(upgradeRegistry.list().map(d => d.deviceId), [clientId])
+
+    // 5. Host connect.rejected(DEVICE_REVOKED) stays DEVICE_REVOKED (not remapped to ACCOUNT_AUTH_INVALID),
+    //    evicts clientRouteCache on failConnection(), and local ACCOUNT_AUTH_EXPIRED does not retry with forceRefresh.
+    clearDshClientRouteCache()
+    let authErrEvents = 0
+    const rejectMock = await startMockDshServer({ useDataSocket: false, requireRefreshedToken: freshRequired })
+    t.after(() => rejectMock.close())
+    let localExpiredCalls = 0
+    const localExpiredTransport = new DshRemoteTransport(rejectMock.serverUrl, {
+      deviceId: clientId,
+      identityKey: clientKeys.publicKey,
+      targetDeviceId: hostId,
+      getAccessToken: () => {
+        localExpiredCalls += 1
+        throw new DshApiError('ACCOUNT_AUTH_EXPIRED', 'Your DS Bot session expired. Sign in again.')
+      },
+      onAuthError: () => { authErrEvents += 1 },
+    })
+    await assert.rejects(
+      () => localExpiredTransport.connect(),
+      (err: unknown) => (err as { code?: string })?.code === 'ACCOUNT_AUTH_EXPIRED',
+    )
+    assert.equal(localExpiredCalls, 1, 'local ACCOUNT_AUTH_EXPIRED must not trigger a second forceRefresh attempt')
+    assert.equal(authErrEvents, 0)
+    await localExpiredTransport.close()
+
+    // Connect to an online host that rejects via connect.rejected(NOT_PAIRED) and verify:
+    // 1) rawCode is preserved without triggering onAuthError, 2) failConnection() evicts clientRouteCache.
+    const hostKeys2 = generateKeyPair()
+    const hostId2 = dshDeviceIdFor(hostKeys2.publicKey)
+    rejectMock.devices.set(hostId2, { deviceId: hostId2, identityKey: hostKeys2.publicKey, role: 'host', accessToken: freshRequired })
+    rejectMock.devices.set(clientId, { deviceId: clientId, identityKey: clientKeys.publicKey, role: 'client', accessToken: freshRequired })
+    const revokingHost = new DshHostLink({
+      serverUrl: rejectMock.serverUrl,
+      identity: { deviceId: hostId2, ...hostKeys2 },
+      getCredentials: () => ({ deviceId: hostId2, accessToken: freshRequired }),
+      admits: () => false,
+      authorize: () => false,
+      handle: async () => ({ ok: true, value: null }),
+    })
+    t.after(() => revokingHost.stop())
+    revokingHost.start()
+    await revokingHost.waitOnline(5_000)
+
+    const routesBeforeReject = rejectMock.stats().routeClientCalls
+    const t1 = new DshRemoteTransport(rejectMock.serverUrl, {
+      deviceId: clientId,
+      identityKey: clientKeys.publicKey,
+      targetDeviceId: hostId2,
+      getAccessToken: () => freshRequired,
+      onAuthError: () => { authErrEvents += 1 },
+    })
+    await assert.rejects(() => t1.connect(), (err: unknown) => (err as { code?: string })?.code === 'NOT_PAIRED')
+    await t1.close()
+    assert.equal(authErrEvents, 0)
+    // Next connect must re-query /api/v1/routing/hosts/:id because failConnection() evicted clientRouteCache!
+    const t2 = new DshRemoteTransport(rejectMock.serverUrl, {
+      deviceId: clientId,
+      identityKey: clientKeys.publicKey,
+      targetDeviceId: hostId2,
+      getAccessToken: () => freshRequired,
+    })
+    await assert.rejects(() => t2.connect(), (err: unknown) => (err as { code?: string })?.code === 'NOT_PAIRED')
+    await t2.close()
+    assert.ok(rejectMock.stats().routeClientCalls >= routesBeforeReject + 2, 'failConnection must evict clientRouteCache')
+
+    // Host phone-remove (connect.rejected with code=DEVICE_REVOKED) stays DEVICE_REVOKED, never ACCOUNT_AUTH_INVALID!
+    const hostKeys3 = generateKeyPair()
+    const hostId3 = dshDeviceIdFor(hostKeys3.publicKey)
+    rejectMock.devices.set(hostId3, { deviceId: hostId3, identityKey: hostKeys3.publicKey, role: 'host', accessToken: freshRequired })
+    const pairReg3 = new DeviceRegistry([{ deviceId: clientId, identityKey: clientKeys.publicKey, name: 'Phone', pairedAt: 1, kind: 'phone' }])
+    const unpairHost = new DshHostLink({
+      serverUrl: rejectMock.serverUrl,
+      identity: { deviceId: hostId3, ...hostKeys3 },
+      getCredentials: () => ({ deviceId: hostId3, accessToken: freshRequired }),
+      admits: (id, key) => pairReg3.admits(id, key),
+      authorize: (id, key, hello) => pairReg3.authorize(id, key, hello),
+      handle: async () => ({ ok: true, value: 'ok' }),
+    })
+    t.after(() => unpairHost.stop())
+    unpairHost.start()
+    await unpairHost.waitOnline(5_000)
+    const unpairTransport = new DshRemoteTransport(rejectMock.serverUrl, {
+      deviceId: clientId,
+      identityKey: clientKeys.publicKey,
+      targetDeviceId: hostId3,
+      getAccessToken: () => freshRequired,
+      onAuthError: () => { authErrEvents += 1 },
+    })
+    const unpairSecure = new SecureTransport(unpairTransport, { deviceId: clientId, ...clientKeys }, { deviceId: hostId3, identityKey: hostKeys3.publicKey })
+    const unpairRpc = new RpcClient(unpairSecure)
+    t.after(() => unpairRpc.close())
+    await unpairRpc.connect()
+    const closedPromise = new Promise<void>(resolve => { unpairTransport.onClose(resolve) })
+    unpairHost.disconnect(clientId)
+    await closedPromise
+    assert.equal((unpairTransport.closeReason as { code?: string } | undefined)?.code, 'DEVICE_REVOKED')
+    assert.equal(authErrEvents, 0, 'host-side unpair must never trigger server onAuthError')
+
+    // 6. DshCredentialManager does not poison a fresh login when an older in-flight refresh finishes late.
+    let releaseOld!: () => void
+    const oldGate = new Promise<void>(resolve => { releaseOld = resolve })
+    let activeCreds: DshCredentials = { ...staleCreds }
+    const freshAfterRelogin: DshCredentials = {
+      ...staleCreds,
+      accessToken: ['relogin', 'fresh', 'access', '001'].join('-'),
+      accessTokenExpiresAt: Date.now() + 3_600_000,
+      refreshToken: ['relogin', 'fresh', 'refresh', '01'].join('-'),
+      refreshTokenExpiresAt: Date.now() + 86_400_000,
+    }
+    const reloginManager = new DshCredentialManager({
+      api: new DshApiClient('https://dsh.r2049.cn', {
+        fetch: (async () => {
+          await oldGate
+          return new Response(JSON.stringify({
+            accessToken: ['old', 'refreshed', 'access', '01'].join('-'),
+            accessTokenExpiresAt: Date.now() + 3_600_000,
+            refreshToken: ['old', 'refreshed', 'refresh', '1'].join('-'),
+            refreshTokenExpiresAt: Date.now() + 86_400_000,
+          }), { status: 200, headers: { 'content-type': 'application/json' } })
+        }) as unknown as typeof fetch,
+      }),
+      load: () => activeCreds,
+      save: (next, previous) => {
+        if (activeCreds.refreshToken !== previous.refreshToken) return false
+        activeCreds = next
+        return true
+      },
+    })
+    const staleRefreshPromise = reloginManager.getValidCredentials()
+    await new Promise(resolve => setTimeout(resolve, 15))
+    // User completes a fresh login while old refresh is still in flight.
+    activeCreds = freshAfterRelogin
+    // New caller immediately receives the fresh session without waiting on stale inFlight.
+    assert.equal((await reloginManager.getValidCredentials())?.accessToken, freshAfterRelogin.accessToken)
+    releaseOld()
+    // Even the old caller receives the newer valid session instead of throwing ACCOUNT_AUTH_INVALID!
+    assert.equal((await staleRefreshPromise)?.accessToken, freshAfterRelogin.accessToken)
   })
 })

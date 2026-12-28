@@ -41,6 +41,7 @@ export interface DshRemoteTransportOptions {
   identityKey: string
   targetDeviceId: string
   getAccessToken: (options?: { forceRefresh?: boolean }) => string | null | undefined | Promise<string | null | undefined>
+  onAuthError?: (code: string, message: string, details?: { dshCode?: string }) => void
   clientVersion?: string
   capabilities?: readonly string[]
   handshakeTimeoutMs?: number
@@ -172,7 +173,9 @@ export class DshRemoteTransport extends BaseTransport implements SecureHandshake
     } catch (error) {
       if (this.connectGen !== gen) throw error
       const code = (error as { code?: unknown })?.code
-      if (typeof code === 'string' && isDshAuthExpiredCode(code)) {
+      // Only retry with forceRefresh when the server rejected our access token (`AUTH_EXPIRED`),
+      // not when local credential refresh already cleared an expired session (`ACCOUNT_AUTH_EXPIRED`).
+      if (code === 'AUTH_EXPIRED') {
         try {
           await this.connectAttempt(gen, true)
           return
@@ -192,6 +195,7 @@ export class DshRemoteTransport extends BaseTransport implements SecureHandshake
     let accessToken: string
     let wsUrl: string
     const routeKey = `${this.serverUrl}|${this.options.targetDeviceId}`
+    let tokenLoaded = false
     try {
       const token = await this.options.getAccessToken({ forceRefresh })
       if (this.connectGen !== gen || preConnectController.signal.aborted) {
@@ -200,6 +204,7 @@ export class DshRemoteTransport extends BaseTransport implements SecureHandshake
       if (typeof token !== 'string' || token.trim() === '') {
         throw Object.assign(new Error(relayErrorMessage('ACCOUNT_AUTH_REQUIRED')), { code: 'ACCOUNT_AUTH_REQUIRED' })
       }
+      tokenLoaded = true
       accessToken = token
       const cached = forceRefresh ? undefined : getCachedRoute(routeKey, this.now())
       if (cached !== undefined) {
@@ -215,12 +220,17 @@ export class DshRemoteTransport extends BaseTransport implements SecureHandshake
     } catch (error) {
       if (error instanceof DshApiError) {
         if (error.code === 'DEVICE_REVOKED') {
+          this.notifyServerAuthError('ACCOUNT_AUTH_INVALID', error.message, 'DEVICE_REVOKED')
           throw Object.assign(new Error(error.message), { code: 'ACCOUNT_AUTH_INVALID', dshCode: 'DEVICE_REVOKED' })
+        }
+        if (error.code === 'ACCOUNT_AUTH_EXPIRED' && !tokenLoaded) {
+          throw Object.assign(new Error(error.message), { code: 'ACCOUNT_AUTH_EXPIRED' })
         }
         if (isDshAuthExpiredCode(error.code) || error.status === 401) {
           throw Object.assign(new Error(error.message), { code: 'AUTH_EXPIRED' })
         }
         if (isDshTerminalAuthCode(error.code) || error.status === 403) {
+          if (tokenLoaded) this.notifyServerAuthError('ACCOUNT_AUTH_INVALID', error.message, error.code)
           throw Object.assign(new Error(error.message), { code: 'ACCOUNT_AUTH_INVALID' })
         }
         throw Object.assign(new Error(error.message), { code: error.code })
@@ -346,6 +356,7 @@ export class DshRemoteTransport extends BaseTransport implements SecureHandshake
         let closeErr: Error | undefined
         if (closeCode === 4004) {
           closeErr = Object.assign(new Error('Your DS Bot session is no longer valid. Sign in again.'), { code: 'ACCOUNT_AUTH_INVALID', dshCode: 'DEVICE_REVOKED' })
+          this.notifyServerAuthError('ACCOUNT_AUTH_INVALID', closeErr.message, 'DEVICE_REVOKED')
         } else if (closeCode === 4001) {
           const authCode = this.readyReject !== undefined ? 'AUTH_EXPIRED' : 'ACCOUNT_AUTH_EXPIRED'
           closeErr = Object.assign(new Error('Your DS Bot session expired. Sign in again.'), { code: authCode })
@@ -501,7 +512,7 @@ export class DshRemoteTransport extends BaseTransport implements SecureHandshake
     this.connecting = false
     this.abortPreConnect?.()
     if (this.readyReject !== undefined) {
-      this.failConnection(Object.assign(new Error('Relay connection closed'), { code: 'SERVER_UNREACHABLE' }))
+      this.failConnection(Object.assign(new Error('Relay connection closed'), { code: 'SERVER_UNREACHABLE' }), false)
       return
     }
     this.clearHandshake()
@@ -608,18 +619,41 @@ export class DshRemoteTransport extends BaseTransport implements SecureHandshake
         this.finishConnection()
         return
       }
-      if (frame.type === 'connect.rejected' || frame.type === 'error') {
+      if (frame.type === 'connect.rejected') {
         const payload = frame.payload as { message?: unknown; code?: unknown }
         const rawCode = typeof payload.code === 'string' && payload.code !== '' ? payload.code : undefined
+        const rawMessage = typeof payload.message === 'string' && payload.message !== '' ? payload.message : undefined
+        // Host/tunnel-originated rejection (e.g. local unpairing DEVICE_REVOKED or NOT_PAIRED):
+        // preserve rawCode without remapping to DSH account auth errors.
+        const message = rawCode !== undefined
+          ? relayErrorMessage(rawCode, rawMessage ?? 'Computer rejected the connection')
+          : (rawMessage ?? 'Computer rejected the connection')
+        throw Object.assign(new Error(message), rawCode !== undefined ? { code: rawCode } : {})
+      }
+      if (frame.type === 'error') {
+        const payload = frame.payload as { message?: unknown; code?: unknown; connectionId?: unknown }
+        const rawCode = typeof payload.code === 'string' && payload.code !== '' ? payload.code : undefined
+        const rawMessage = typeof payload.message === 'string' && payload.message !== '' ? payload.message : undefined
+        const isTunnelError = typeof payload.connectionId === 'string' && payload.connectionId !== ''
+        if (isTunnelError) {
+          const message = rawCode !== undefined
+            ? relayErrorMessage(rawCode, rawMessage ?? 'Relay tunnel error')
+            : (rawMessage ?? 'Relay tunnel error')
+          throw Object.assign(new Error(message), rawCode !== undefined ? { code: rawCode } : {})
+        }
         const code = rawCode === 'DEVICE_REVOKED'
           ? 'ACCOUNT_AUTH_INVALID'
           : isDshAuthExpiredCode(rawCode)
             ? (this.readyReject !== undefined ? 'AUTH_EXPIRED' : 'ACCOUNT_AUTH_EXPIRED')
-            : rawCode
-        const rawMessage = typeof payload.message === 'string' && payload.message !== '' ? payload.message : undefined
+            : isDshTerminalAuthCode(rawCode)
+              ? 'ACCOUNT_AUTH_INVALID'
+              : rawCode
         const message = code !== undefined
           ? relayErrorMessage(code, rawMessage ?? 'Server rejected the relay connection')
           : (rawMessage ?? 'Server rejected the relay connection')
+        if (code === 'ACCOUNT_AUTH_INVALID') {
+          this.notifyServerAuthError('ACCOUNT_AUTH_INVALID', message, rawCode)
+        }
         throw Object.assign(new Error(message), { code, ...(rawCode === 'DEVICE_REVOKED' ? { dshCode: 'DEVICE_REVOKED' } : {}) })
       }
       if (frame.type === 'relay') {
@@ -835,8 +869,15 @@ export class DshRemoteTransport extends BaseTransport implements SecureHandshake
     this.readyReject = undefined
   }
 
-  private failConnection(error: Error): void {
+  private notifyServerAuthError(code: string, message: string, dshCode?: string): void {
+    try { this.options.onAuthError?.(code, message, dshCode !== undefined ? { dshCode } : undefined) } catch {}
+  }
+
+  private failConnection(error: Error, clearRoute = true): void {
     this.clearHandshake()
+    if (clearRoute) {
+      clearDshClientRouteCache(this.serverUrl, this.options.targetDeviceId)
+    }
     const reject = this.readyReject
     this.readyResolve = undefined
     this.readyReject = undefined

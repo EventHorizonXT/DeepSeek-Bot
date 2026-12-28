@@ -709,6 +709,7 @@ export function install(rt, {
   let probeSnapshot = null
   let probeInFlight = null
   let dshAuthEpoch = 0
+  let dshSessionEpoch = 0
   let dshPending = null
   let dshAuthAbort = null
   let dshAuthError = null
@@ -1454,10 +1455,13 @@ export function install(rt, {
     }
     dshSecretLoaded = true
     dshSignedInCache = true
+    if (expectedEpoch !== null) dshSessionEpoch += 1
     return true
   })
 
-  const deleteDshTokens = async (expected = null) => withDshSecretLock(async () => {
+  const deleteDshTokens = async (expected = null, { expectedEpoch = null, expectedSessionEpoch = null } = {}) => withDshSecretLock(async () => {
+    if (expectedEpoch !== null && expectedEpoch !== dshAuthEpoch) return false
+    if (expectedSessionEpoch !== null && expectedSessionEpoch !== dshSessionEpoch) return false
     const matchesExpected = (raw) => {
       if (!expected) return true
       const parsed = parseStoredDshTokens(raw)
@@ -1472,16 +1476,17 @@ export function install(rt, {
       if (currentRaw === undefined) {
         dshSecretLoaded = true
         dshSignedInCache = false
-        return
+        return true
       }
-      if (!matchesExpected(currentRaw)) return
+      if (!matchesExpected(currentRaw)) return false
       await rt.secretEndpoint('secret-delete', { name: DSH_TOKENS_SECRET }).catch(() => {})
     } else {
-      if (fallbackDshTokens !== null && !matchesExpected(fallbackDshTokens)) return
+      if (fallbackDshTokens !== null && !matchesExpected(fallbackDshTokens)) return false
       fallbackDshTokens = null
     }
     dshSecretLoaded = true
     dshSignedInCache = false
+    return true
   })
 
   const hydrateDshAuth = () => {
@@ -1490,14 +1495,15 @@ export function install(rt, {
     // official relay access is off and no DSH account has been recorded.
     if (!data.on && !data.dsh?.account) return
     dshHydrated = true
+    const prevVisible = dshSecretLoaded ? dshSignedInCache : Boolean(data.dsh?.account)
     void readDshTokens().then((creds) => {
       const next = creds !== null
-      const changed = next !== dshSignedInCache
+      const changed = next !== prevVisible
       dshSecretLoaded = true
       dshSignedInCache = next
       if (changed) rt.notifyLive?.('phone')
     }).catch(() => {
-      const changed = dshSignedInCache !== false
+      const changed = prevVisible !== false
       dshSecretLoaded = true
       dshSignedInCache = false
       if (changed) rt.notifyLive?.('phone')
@@ -1632,16 +1638,21 @@ export function install(rt, {
 
   const signOutDshAuth = async () => {
     read()
-    dshAuthEpoch += 1
+    const epoch = ++dshAuthEpoch
+    dshSessionEpoch += 1
     closeDshPending()
     dshAuthError = null
     const targetServer = officialServerUrl()
     const existing = await readDshTokens().catch(() => null)
+    if (epoch !== dshAuthEpoch) return
     if (existing?.accessToken) {
       const api = new DshApiClient(targetServer, { fetch: fetchFn ?? fetch })
       await api.revokeSelf(existing.accessToken).catch(() => {})
     }
-    await deleteDshTokens()
+    if (epoch !== dshAuthEpoch) return
+    const deleted = await deleteDshTokens(null, { expectedEpoch: epoch })
+    if (!deleted || epoch !== dshAuthEpoch) return
+    read()
     if (data.dsh && typeof data.dsh === 'object') {
       delete data.dsh.serverUrl
       delete data.dsh.deviceId
@@ -2321,6 +2332,7 @@ export function install(rt, {
       clear: (revoked) => deleteDshTokens(revoked),
     })
     const hostId = dshIdentity()
+    let credSessionEpoch = dshSessionEpoch
     link = new DshHostLink({
       ...commonHandlers(myGen),
       identity: hostId,
@@ -2330,12 +2342,14 @@ export function install(rt, {
       ...(createSocketFn ? { createSocket: createSocketFn } : {}),
       ...(relayRetryMs ? { retryMs: relayRetryMs } : {}),
       getCredentials: async (opts) => {
+        const epochBefore = dshSessionEpoch
         const creds = await credManager.getValidCredentials(opts)
         dshSecretLoaded = true
         if (!creds) {
           dshSignedInCache = false
           return null
         }
+        credSessionEpoch = epochBefore
         dshSignedInCache = true
         return { deviceId: creds.deviceId, accessToken: creds.accessToken }
       },
@@ -2347,13 +2361,11 @@ export function install(rt, {
         rt.notifyLive?.('phone')
       },
       onAuthError: (code, message) => {
-        if (myGen !== runGen) return
+        if (myGen !== runGen || credSessionEpoch !== dshSessionEpoch) return
         if (code === 'DEVICE_REVOKED' || code === 'ACCOUNT_AUTH_INVALID') {
           dshSignedInCache = false
           dshAuthError = message
-          if (code === 'DEVICE_REVOKED') {
-            void deleteDshTokens({ deviceId: hostId.deviceId }).catch(() => {})
-          }
+          void deleteDshTokens({ deviceId: hostId.deviceId }, { expectedSessionEpoch: credSessionEpoch }).catch(() => {})
         }
         rt.notifyLive?.('phone')
       },

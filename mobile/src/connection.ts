@@ -3,7 +3,7 @@ import { phoneName } from './phone-name.ts'
 import { DshRemoteTransport, RelayTransport, RpcClient, SecureTransport, normalizeDshServerUrl } from '../../link/src/index.ts'
 import type { PhoneIdentity, SavedComputer } from './store.ts'
 import { canSendCloudTokenToRelay, getCloudAccessToken, invalidateRelayAuthInfo, isAccountAuthError, loadCloudSession, resolveRelayTokenIssuer } from './team/cloud-auth.ts'
-import { getDshAccessToken, isDshComputer, loadDshSession, resolveDshClientIdentity } from './team/dsh-auth.ts'
+import { clearDshSession, getDshAccessToken, getDshSessionEpoch, isDshComputer, loadDshSession, resolveDshClientIdentity } from './team/dsh-auth.ts'
 import type { ConnectorsView } from './team/connectors.ts'
 import type { LearningProposal } from './screens/chat/learning.ts'
 
@@ -306,11 +306,22 @@ export async function openLink(
     }
     const dshIdentity = await resolveDshClientIdentity(serverUrl, identity)
     throwIfAborted()
+    let credSessionEpoch = getDshSessionEpoch()
     const dshTransport = new DshRemoteTransport(serverUrl, {
       deviceId: dshIdentity.deviceId,
       identityKey: dshIdentity.publicKey,
       targetDeviceId: computer.hostDeviceId,
-      getAccessToken: (opts) => getDshAccessToken(serverUrl, { ...opts, signal }),
+      getAccessToken: async (opts) => {
+        const epochBefore = getDshSessionEpoch()
+        const token = await getDshAccessToken(serverUrl, { ...opts, signal })
+        if (token) credSessionEpoch = epochBefore
+        return token
+      },
+      onAuthError: (code) => {
+        if (code === 'ACCOUNT_AUTH_INVALID') {
+          void clearDshSession(serverUrl, dshIdentity.deviceId, credSessionEpoch).catch(() => {})
+        }
+      },
       clientVersion: '0.5.0',
       watchdogSilenceMs: 30_000,
       probeTimeoutMs: 15_000,
@@ -338,6 +349,9 @@ export async function openLink(
       }
       return client
     } catch (failure) {
+      if ((failure as { code?: unknown })?.code === 'ACCOUNT_AUTH_INVALID') {
+        await clearDshSession(serverUrl, dshIdentity.deviceId, credSessionEpoch).catch(() => {})
+      }
       if (isAccountAuthError(failure) && failure && typeof failure === 'object' && !('dshServer' in failure)) {
         (failure as { dshServer?: string }).dshServer = serverUrl
       }

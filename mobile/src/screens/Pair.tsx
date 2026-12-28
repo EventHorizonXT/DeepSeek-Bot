@@ -165,7 +165,7 @@ export function Pair({ identity, offer, onPaired, onCancel }: { identity: PhoneI
     const reloadDsh = () => {
       void loadDshSession(dshServerRef.current).then(nextSession => {
         if (!active) return
-        const nextPending = loadPendingDshSignIn()
+        const nextPending = loadPendingDshSignIn(dshServerRef.current)
         setDshSession(nextSession)
         setDshPending(nextSession ? null : nextPending)
         const dshErr = getLastDshAuthError()

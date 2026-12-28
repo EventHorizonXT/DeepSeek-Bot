@@ -85,6 +85,7 @@ export function createDshAuthClient(deps: {
   const managers = new Map<string, DshCredentialManager>()
 
   let authEpoch = 0
+  let sessionEpoch = 0
   let lastError: string | null = null
   let pendingState: (PendingDshSignIn & { epoch: number; abort: AbortController; timer?: ReturnType<typeof setTimeout> }) | null = null
   let activeAuthAbort: AbortController | null = null
@@ -131,19 +132,12 @@ export function createDshAuthClient(deps: {
     return out
   }
 
-  const writeSessionFor = async (serverUrl: string, session: StoredDshSession | null): Promise<void> => withStoreLock(async () => {
-    const map = await readSessionsMap()
-    if (session === null) delete map[serverUrl]
-    else map[serverUrl] = session
-    if (Object.keys(map).length === 0) await deps.store.deleteItemAsync(SESSIONS_KEY)
-    else await deps.store.setItemAsync(SESSIONS_KEY, JSON.stringify(map))
-  })
-
   const writeSessionIfEpoch = async (serverUrl: string, session: StoredDshSession, expectedEpoch: number): Promise<boolean> => withStoreLock(async () => {
     if (expectedEpoch !== authEpoch) return false
     const map = await readSessionsMap()
     map[serverUrl] = session
     await deps.store.setItemAsync(SESSIONS_KEY, JSON.stringify(map))
+    sessionEpoch += 1
     return true
   })
 
@@ -158,17 +152,43 @@ export function createDshAuthClient(deps: {
     return true
   })
 
-  const clearSessionIfMatches = async (serverUrl: string, revoked: StoredDshSession): Promise<boolean> => withStoreLock(async () => {
+  const clearSessionIfMatches = async (
+    serverUrl: string,
+    expected: { deviceId?: string; refreshToken?: string } | null,
+    expectedEpoch?: number,
+    expectedSessionEpoch?: number,
+  ): Promise<boolean> => withStoreLock(async () => {
+    if (expectedEpoch !== undefined && expectedEpoch !== authEpoch) return false
+    if (expectedSessionEpoch !== undefined && expectedSessionEpoch !== sessionEpoch) return false
     const map = await readSessionsMap()
     const current = map[serverUrl]
-    if (!current || current.deviceId !== revoked.deviceId || current.refreshToken !== revoked.refreshToken) {
-      return false
-    }
+    if (!current) return false
+    if (expected?.deviceId && current.deviceId !== expected.deviceId) return false
+    if (expected?.refreshToken && current.refreshToken !== expected.refreshToken) return false
     delete map[serverUrl]
     if (Object.keys(map).length === 0) await deps.store.deleteItemAsync(SESSIONS_KEY)
     else await deps.store.setItemAsync(SESSIONS_KEY, JSON.stringify(map))
     return true
   })
+
+  const getDshSessionEpoch = (): number => sessionEpoch
+
+  const clearDshSession = async (
+    serverUrl: string = DEFAULT_DSH_SERVER,
+    expectedDeviceId?: string,
+    expectedSessionEpoch?: number,
+  ): Promise<boolean> => {
+    let normalized: string
+    try { normalized = normalizeDshServerUrl(serverUrl) } catch { return false }
+    const cleared = await clearSessionIfMatches(
+      normalized,
+      expectedDeviceId ? { deviceId: expectedDeviceId } : null,
+      undefined,
+      expectedSessionEpoch,
+    )
+    if (cleared) notifyAuth()
+    return cleared
+  }
 
   const readRotatedIdentity = async (serverUrl: string): Promise<DeviceIdentity | undefined> => {
     const map = parseJsonRecord(await deps.store.getItemAsync(IDENTITIES_KEY))
@@ -230,11 +250,16 @@ export function createDshAuthClient(deps: {
     return creds?.accessToken ?? null
   }
 
-  const loadPendingDshSignIn = (): PendingDshSignIn | null => {
+  const loadPendingDshSignIn = (serverUrl?: string): PendingDshSignIn | null => {
     if (pendingState === null) return null
     if (now() >= pendingState.expiresAt) {
       closePending()
       return null
+    }
+    if (serverUrl !== undefined) {
+      let normalized: string
+      try { normalized = normalizeDshServerUrl(serverUrl) } catch { return null }
+      if (pendingState.serverUrl !== normalized) return null
     }
     return {
       serverUrl: pendingState.serverUrl,
@@ -381,15 +406,22 @@ export function createDshAuthClient(deps: {
 
   const signOutDshAuth = async (serverUrl: string = DEFAULT_DSH_SERVER): Promise<void> => {
     const normalized = normalizeDshServerUrl(serverUrl)
-    authEpoch += 1
+    const epoch = ++authEpoch
+    sessionEpoch += 1
     closePending()
     lastError = null
     const existing = await loadDshSession(normalized)
+    if (epoch !== authEpoch) return
     if (existing?.accessToken) {
       const api = new DshApiClient(normalized, { fetch: deps.fetchFn })
       await api.revokeSelf(existing.accessToken).catch(() => {})
     }
-    await writeSessionFor(normalized, null)
+    if (epoch !== authEpoch) return
+    if (existing !== null) {
+      const cleared = await clearSessionIfMatches(normalized, null, epoch)
+      if (cleared) notifyAuth()
+      return
+    }
     notifyAuth()
   }
 
@@ -406,6 +438,8 @@ export function createDshAuthClient(deps: {
   return {
     resolveDshClientIdentity,
     loadDshSession,
+    getDshSessionEpoch,
+    clearDshSession,
     getDshAccessToken,
     loadPendingDshSignIn,
     getLastDshAuthError,

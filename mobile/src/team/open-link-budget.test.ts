@@ -83,6 +83,8 @@ before(async () => {
           source: `
             export const isDshComputer = (c) => Boolean(c && (c.protocol === 'dsh-remote' || /^https?:\\/\\//i.test(c.server || '')))
             export const loadDshSession = async () => null
+            export const getDshSessionEpoch = () => 0
+            export const clearDshSession = async () => false
             export const getDshAccessToken = async () => null
             export const resolveDshClientIdentity = async (_s, id) => id
           `,
