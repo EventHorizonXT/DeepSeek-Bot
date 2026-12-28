@@ -1121,7 +1121,8 @@ button.bt-set-row:hover .bt-collapse-chevron{color:var(--bt-ink-2)}
 .bt-la-login-wait{display:flex;justify-content:space-between;gap:12px;font-size:13px;line-height:20px;color:var(--bt-ink)}
 .bt-la-login-wait>time{color:var(--bt-ink-2);font-variant-numeric:tabular-nums}
 .bt-la-usercode{position:relative;display:flex;align-items:center;justify-content:center;min-height:64px;padding:8px 44px;box-sizing:border-box;border-radius:12px;background:var(--bt-hover);color:var(--bt-ink);cursor:pointer}
-.bt-la-usercode:hover{background:var(--bt-active)}
+.bt-la-usercode:not([data-failed]):hover{background:var(--bt-active)}
+.bt-la-usercode[data-failed]{cursor:default}
 .bt-la-usercode>code{font-family:var(--bt-mono);font-size:22px;line-height:28px;font-weight:500;letter-spacing:.12em;overflow-wrap:anywhere;-webkit-user-select:all;user-select:all}
 .bt-la-usercode-copy{position:absolute;right:10px;top:50%;margin-top:-14px}
 .bt-la-usercode-copy[data-copied]{color:var(--bt-accent)}

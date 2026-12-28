@@ -306,8 +306,8 @@ export function LocalAgentsPage({ run, readOnly = false }) {
   const addAccount = (payload) => {
     const turn = ++signInTurn.current
     return call('local-agent-profile-add', payload).then(added => load('local-agents').then((next) => {
-      // A list that failed to load has no row to open, now or on a later refresh.
-      if (next === null || !added?.route) return
+      // A list without the new account has no row to open, now or on a later refresh.
+      if (!added?.route || !next?.profiles?.some(profile => profile.route === added.route)) return
       void accountsSettled().then(() => { if (turn === signInTurn.current) setSignInRoute(added.route) })
     }))
   }

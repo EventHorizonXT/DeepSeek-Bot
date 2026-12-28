@@ -184,15 +184,15 @@ const clock = (ms) => {
 }
 
 // The code to type on the sign-in page. Pressing anywhere on it copies it; when that fails it
-// is left selected, to copy by hand.
+// is left selected to copy by hand, and only the button tries again.
 function UserCode({ code, failed, onCopy }) {
   const copied = useSyncExternalStore(watchCopies, () => copiedNow(code), () => 0) > 0 && !failed
   const text = useRef(null)
   useEffect(() => { if (failed && text.current) globalThis.getSelection?.()?.selectAllChildren(text.current) }, [failed])
   return [
-    h('div', { key: 'code', className: 'bt-la-usercode', onClick: onCopy },
+    h('div', { key: 'code', className: 'bt-la-usercode', 'data-failed': failed ? '' : undefined, onClick: failed ? undefined : onCopy },
       h('code', { ref: text }, code),
-      h('button', { type: 'button', className: 'bt-icon-btn bt-la-usercode-copy', 'data-copied': copied ? '' : undefined, 'aria-label': `${t('Copy')} ${code}`, title: t('Copy') }, h(copied ? CheckIcon : CopyIcon))),
+      h('button', { type: 'button', className: 'bt-icon-btn bt-la-usercode-copy', 'data-copied': copied ? '' : undefined, 'aria-label': `${t('Copy')} ${code}`, title: t('Copy'), onClick: failed ? onCopy : undefined }, h(copied ? CheckIcon : CopyIcon))),
     failed ? h('p', { key: 'failed', className: 'bt-la-login-line bt-danger', role: 'alert' }, t('Copy failed')) : null,
   ]
 }
@@ -325,6 +325,7 @@ function LoginPanel({ account, replacing = false, onClose, onDone }) {
 
   const userCode = challenge?.userCode ? String(challenge.userCode) : ''
   const acceptsCode = challenge?.acceptsCode === true
+  const handingOver = submitting || shown === 'submitting'
   const copyUserCode = () => {
     if (userCode === '') return
     setUncopied('')
@@ -354,7 +355,7 @@ function LoginPanel({ account, replacing = false, onClose, onDone }) {
           key: 'paste',
           className: 'bt-input bt-la-code-input',
           value: code,
-          disabled: submitting,
+          disabled: handingOver,
           placeholder: t('Authorization code'),
           'aria-label': t('Authorization code'),
           spellCheck: false,
@@ -369,8 +370,8 @@ function LoginPanel({ account, replacing = false, onClose, onDone }) {
   }
   // One main button at a time: open the page, then hand over the code it gave.
   const primary = challenge === null || retry || shown === 'done' ? null
-    : acceptsCode && (submitting || code.trim() !== '')
-      ? h('button', { key: 'submit', type: 'button', className: 'bt-send bt-soft-sm', disabled: submitting, onClick: submit }, t('Submit code'))
+    : acceptsCode && (handingOver || code.trim() !== '')
+      ? h('button', { key: 'submit', type: 'button', className: 'bt-send bt-soft-sm', disabled: handingOver, onClick: submit }, t('Submit code'))
       : url === null ? null
         : h('a', {
           key: 'open', className: 'bt-send bt-soft-sm', href: url, title: url, target: '_blank', rel: 'noopener noreferrer',

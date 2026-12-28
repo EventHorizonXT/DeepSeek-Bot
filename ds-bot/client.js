@@ -51541,7 +51541,8 @@ button.bt-set-row:hover .bt-collapse-chevron{color:var(--bt-ink-2)}
 .bt-la-login-wait{display:flex;justify-content:space-between;gap:12px;font-size:13px;line-height:20px;color:var(--bt-ink)}
 .bt-la-login-wait>time{color:var(--bt-ink-2);font-variant-numeric:tabular-nums}
 .bt-la-usercode{position:relative;display:flex;align-items:center;justify-content:center;min-height:64px;padding:8px 44px;box-sizing:border-box;border-radius:12px;background:var(--bt-hover);color:var(--bt-ink);cursor:pointer}
-.bt-la-usercode:hover{background:var(--bt-active)}
+.bt-la-usercode:not([data-failed]):hover{background:var(--bt-active)}
+.bt-la-usercode[data-failed]{cursor:default}
 .bt-la-usercode>code{font-family:var(--bt-mono);font-size:22px;line-height:28px;font-weight:500;letter-spacing:.12em;overflow-wrap:anywhere;-webkit-user-select:all;user-select:all}
 .bt-la-usercode-copy{position:absolute;right:10px;top:50%;margin-top:-14px}
 .bt-la-usercode-copy[data-copied]{color:var(--bt-accent)}
@@ -101960,9 +101961,9 @@ function UserCode({ code, failed, onCopy }) {
   return [
     (0, import_react99.createElement)(
       "div",
-      { key: "code", className: "bt-la-usercode", onClick: onCopy },
+      { key: "code", className: "bt-la-usercode", "data-failed": failed ? "" : void 0, onClick: failed ? void 0 : onCopy },
       (0, import_react99.createElement)("code", { ref: text }, code),
-      (0, import_react99.createElement)("button", { type: "button", className: "bt-icon-btn bt-la-usercode-copy", "data-copied": copied ? "" : void 0, "aria-label": `${t("Copy")} ${code}`, title: t("Copy") }, (0, import_react99.createElement)(copied ? CheckIcon : CopyIcon))
+      (0, import_react99.createElement)("button", { type: "button", className: "bt-icon-btn bt-la-usercode-copy", "data-copied": copied ? "" : void 0, "aria-label": `${t("Copy")} ${code}`, title: t("Copy"), onClick: failed ? onCopy : void 0 }, (0, import_react99.createElement)(copied ? CheckIcon : CopyIcon))
     ),
     failed ? (0, import_react99.createElement)("p", { key: "failed", className: "bt-la-login-line bt-danger", role: "alert" }, t("Copy failed")) : null
   ];
@@ -102106,6 +102107,7 @@ function LoginPanel({ account, replacing = false, onClose, onDone }) {
   const detail = typeof challenge?.error === "string" ? challenge.error.slice(0, 200) : "";
   const userCode = challenge?.userCode ? String(challenge.userCode) : "";
   const acceptsCode = challenge?.acceptsCode === true;
+  const handingOver = submitting || shown === "submitting";
   const copyUserCode = () => {
     if (userCode === "") return;
     setUncopied("");
@@ -102133,7 +102135,7 @@ function LoginPanel({ account, replacing = false, onClose, onDone }) {
         key: "paste",
         className: "bt-input bt-la-code-input",
         value: code,
-        disabled: submitting,
+        disabled: handingOver,
         placeholder: t("Authorization code"),
         "aria-label": t("Authorization code"),
         spellCheck: false,
@@ -102150,7 +102152,7 @@ function LoginPanel({ account, replacing = false, onClose, onDone }) {
       error !== "" ? (0, import_react99.createElement)("p", { key: "error", className: "bt-la-login-line bt-danger", role: "alert" }, error) : null
     ];
   }
-  const primary = challenge === null || retry || shown === "done" ? null : acceptsCode && (submitting || code.trim() !== "") ? (0, import_react99.createElement)("button", { key: "submit", type: "button", className: "bt-send bt-soft-sm", disabled: submitting, onClick: submit }, t("Submit code")) : url === null ? null : (0, import_react99.createElement)("a", {
+  const primary = challenge === null || retry || shown === "done" ? null : acceptsCode && (handingOver || code.trim() !== "") ? (0, import_react99.createElement)("button", { key: "submit", type: "button", className: "bt-send bt-soft-sm", disabled: handingOver, onClick: submit }, t("Submit code")) : url === null ? null : (0, import_react99.createElement)("a", {
     key: "open",
     className: "bt-send bt-soft-sm",
     href: url,
@@ -102657,7 +102659,7 @@ function LocalAgentsPage({ run: run2, readOnly = false }) {
   const addAccount = (payload) => {
     const turn = ++signInTurn.current;
     return call("local-agent-profile-add", payload).then((added) => load("local-agents").then((next) => {
-      if (next === null || !added?.route) return;
+      if (!added?.route || !next?.profiles?.some((profile) => profile.route === added.route)) return;
       void accountsSettled().then(() => {
         if (turn === signInTurn.current) setSignInRoute(added.route);
       });
