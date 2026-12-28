@@ -6581,7 +6581,7 @@ export function install(rt) {
     if (target.kind === 'present') {
       const base = folder()
       for (const path of target.paths) {
-        const bot = await ownerOfPath(path, { self, base, memo })
+        const bot = await ownerOfPath(path, { self, callerSessionId, base, memo })
         if (bot) refuse(bot)
       }
       return
@@ -6621,7 +6621,7 @@ export function install(rt) {
       if (paths.length === 0) return
       const base = folder()
       for (const path of paths) {
-        const bot = await ownerOfPath(path, { self, base, memo })
+        const bot = await ownerOfPath(path, { self, callerSessionId, base, memo })
         if (bot) refuse(bot)
       }
       if (isPrivate(self)) {

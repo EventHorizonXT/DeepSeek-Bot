@@ -3108,9 +3108,10 @@ export function install(rt) {
       }())
       if (typeof dispose === 'function') disposeToolHosts = dispose
     } catch (error) {
+      if (!/only one tool host registry/i.test(String(error?.message ?? error))) throw error
       // Another host plugin (e.g. @deepseek-ai/dsh-exec-host-policy) already owns the
       // scope's execution-host registry; fall back to per-Agent masks, toolStep filtering,
-      // and ctx.tools.guard() instead of aborting DS Bot startup.
+      // worker-sessions tools/execute guard, and ctx.tools.guard() instead of aborting startup.
       rt.warn('ds-bot: tools.setHosts() unavailable (%s); using guard and prompt filters instead', error?.message ?? error)
     }
   }
@@ -3740,6 +3741,20 @@ export function install(rt) {
           if (ptcRoot) {
             const key = dshScopeOf(agent.ctx)
             const fallbacks = key === undefined ? undefined : (globalThis[Symbol.for('ds-bot:code-mode-fallbacks')] ??= new WeakMap())
+            const existing = fallbacks?.get(key)
+            if (existing !== undefined) {
+              fallbacks.delete(key)
+              try {
+                const selectors = []
+                if (typeof tools.selectBaseRoot === 'function') selectors.push(() => tools.selectBaseRoot(key))
+                if (typeof tools.selectExecutor === 'function') selectors.push(() => tools.selectExecutor(key))
+                const active = selectors.length === 0 || selectors.some((select) => {
+                  try { return select() === existing.executor } catch { return false }
+                })
+                const done = active ? existing.dispose?.() : existing.fiber?.dispose?.()
+                if (done !== null && done !== undefined && typeof done.then === 'function') Promise.resolve(done).catch(() => {})
+              } catch { /* stale fallback already disposed */ }
+            }
             const executor = new NativeToolRegistry('ds-bot: router native root')
             const disposeRoot = tools.setRoot(executor)
             if (fallbacks !== undefined) {

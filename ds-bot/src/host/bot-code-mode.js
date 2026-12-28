@@ -172,17 +172,14 @@ export function installBotCodeMode(rt, { ctx: scopeCtx = rt.ctx, plugin, config 
     if (entry === undefined) return
     fallbacks.delete(key)
     if (!dispose) return
-    const selectCurrentRoot = typeof scopeCtx.tools.selectExecutor === 'function'
-      ? () => scopeCtx.tools.selectExecutor(key)
-      : typeof scopeCtx.tools.selectBaseRoot === 'function'
-        ? () => scopeCtx.tools.selectBaseRoot(key)
-        : undefined
-    if (selectCurrentRoot !== undefined) {
-      try {
-        if (selectCurrentRoot() === entry.executor) {
-          return entry.dispose()
-        }
-      } catch { /* executor already unavailable or replaced */ }
+    const selectors = []
+    if (typeof scopeCtx.tools.selectBaseRoot === 'function') selectors.push(() => scopeCtx.tools.selectBaseRoot(key))
+    if (typeof scopeCtx.tools.selectExecutor === 'function') selectors.push(() => scopeCtx.tools.selectExecutor(key))
+    if (selectors.length > 0) {
+      const matched = selectors.some((select) => {
+        try { return select() === entry.executor } catch { return false }
+      })
+      if (matched) return entry.dispose()
       // Even if another executor replaced ours, still dispose our own fallback fiber.
       try {
         const done = entry.fiber?.dispose?.()

@@ -650,6 +650,24 @@ test('privacy.js fences Private Bot office-kit/outputs while allowing Bots to re
   const blockedGlob = await runTool(pubSid, pubWorkDir, 'glob', { path: join(dshHome, 'office-kit', 'outputs'), pattern: '**/*.pdf' })
   assert.equal(blockedGlob.ran, false)
   assert.match(blockedGlob.error, /private Bot/i)
+
+  // Unowned/subagent callerSessionId can present/patch its own office-kit output without false block,
+  // while still being blocked from presenting/patching a Private Bot's office-kit output.
+  const subSid = 'Sess_Subagent_Upper_03'
+  const subOutDir = join(dshHome, 'office-kit', 'outputs', officeOwnerDir(subSid), '33333333-3333-4333-8333-333333333333')
+  mkdirSync(subOutDir, { recursive: true })
+  const subPdf = join(subOutDir, 'sub.pdf')
+  writeFileSync(subPdf, '%PDF-1.7 subagent')
+  const ownPresent = await runTool(subSid, pubWorkDir, 'present', { files: [{ path: subPdf }] })
+  assert.equal(ownPresent.ran, true, ownPresent.error)
+  const ownPatch = await runTool(subSid, pubWorkDir, 'apply_patch', { input: `*** Begin Patch\n*** Update File: ${subPdf}\n*** End Patch` })
+  assert.equal(ownPatch.ran, true, ownPatch.error)
+  const blockedPresent = await runTool(subSid, pubWorkDir, 'present', { files: [{ path: vaultPdf }] })
+  assert.equal(blockedPresent.ran, false)
+  assert.match(blockedPresent.error, /private Bot/i)
+  const blockedPatch = await runTool(subSid, pubWorkDir, 'apply_patch', { input: `*** Begin Patch\n*** Update File: ${vaultPdf}\n*** End Patch` })
+  assert.equal(blockedPatch.ran, false)
+  assert.match(blockedPatch.error, /private Bot/i)
 })
 
 test('session_send_message is guarded in tools.js, privacy.js, and script-schedules.js', async (t) => {
@@ -750,6 +768,12 @@ test('tools.js survives occupied ctx.tools.setHosts(), unwraps .origin on CodeMo
   await rt.load()
   assert.ok(warnings.some(msg => msg.includes('tools.setHosts() unavailable')), 'occupied setHosts must warn and degrade gracefully instead of crashing')
 
+  // Unexpected non-conflict errors from ctx.tools.setHosts() must NOT be swallowed.
+  const badCtx = fakeContext()
+  badCtx.tools.setHosts = () => { throw new TypeError('unexpected setHosts failure') }
+  assert.throws(() => createRuntime(badCtx, { home, memoryReview: false }), /unexpected setHosts failure/)
+  await badCtx.dispose()
+
   // Wrapped `.origin` run_code entry (as produced by execution-host registries) still resolves CodeModeRegistry.
   const rawRunCode = { name: 'run_code', description: 'run', parameters: { type: 'object', properties: {} } }
   const wrappedRunCode = { ...rawRunCode, origin: rawRunCode }
@@ -798,4 +822,30 @@ test('tools.js survives occupied ctx.tools.setHosts(), unwraps .origin on CodeMo
   routerActive = false
   rt.scopeCodeMode(ptcAgent)
   assert.ok(ptcCtx.tools.get('wait_for_script', ptcAgent), 'CodeModeRegistry must mount cleanly after detaching Router NativeToolRegistry')
+
+  // Hybrid host exposing BOTH selectExecutor (outer host wrapper) and selectBaseRoot (inner root)
+  // must still dispose a tracked setRoot fallback cleanly when switching to Code Mode.
+  const hybridAgent = await createTestAgent(ptcCtx, SessionId('h1'), { provider: 'mock', model: 'm' })
+  const hybridScope = scopeOf(hybridAgent.ctx)
+  const baseExecutor = new NativeToolRegistry('hybrid-base')
+  const outerWrapper = new NativeToolRegistry('hybrid-outer')
+  const disposeBase = hybridAgent.ctx.tools.setRoot(baseExecutor)
+  let hybridDisposed = false
+  sharedFallbacks.set(hybridScope, {
+    executor: baseExecutor,
+    dispose: () => {
+      hybridDisposed = true
+      disposeBase()
+    },
+  })
+  rt.state.bots.h1 = { id: 'h1', sessionId: 'h1', name: 'Hybrid', role: '', instructions: '', codeMode: 'layered', createdAt: 2 }
+  rt.chatOwners.set('h1', 'h1')
+  ptcCtx.tools.selectExecutor = () => outerWrapper
+  try {
+    await rt.scopeCodeMode(hybridAgent)
+    assert.equal(hybridDisposed, true, 'clearFallback must check selectBaseRoot even when selectExecutor returns an outer wrapper')
+    assert.ok(ptcCtx.tools.get('wait_for_script', hybridAgent), 'CodeModeRegistry must mount after hybrid clearFallback detaches base root')
+  } finally {
+    delete ptcCtx.tools.selectExecutor
+  }
 })
