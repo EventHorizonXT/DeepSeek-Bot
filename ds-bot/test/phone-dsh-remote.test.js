@@ -263,23 +263,35 @@ test('official mode authenticates via DSBot OAuth QR, pairs via DshHostLink + Ds
   assert.equal(initial.webSupported, false)
   assert.equal(initial.dshAuth.signedIn, false)
 
-  // phone-test supports probing DSH HTTP(S) server.
-  const probe = await rt.phoneEndpoint('phone-test', { server: mock.serverUrl })
-  assert.equal(probe.ok, true)
+  // phone-test probes DSH HTTP(S) server only for explicit official mode, and rejects https:// in custom-relay mode.
+  const officialProbe = await rt.phoneEndpoint('phone-test', { mode: 'official', server: mock.serverUrl })
+  assert.equal(officialProbe.ok, true)
+  const customHttpsProbe = await rt.phoneEndpoint('phone-test', { server: mock.serverUrl })
+  assert.equal(customHttpsProbe.ok, false)
 
-  // Start DSBot OAuth QR sign-in.
+  // phone-set accepts DEFAULT_SERVER as an alias for official mode without throwing.
+  await rt.phoneEndpoint('phone-set', { server: DEFAULT_SERVER })
+  assert.equal(rt.phoneView().mode, 'official')
+
+  // Start DSBot OAuth QR sign-in while Phone access is OFF.
   const pendingView = await rt.phoneEndpoint('phone-auth-start', {})
   assert.equal(pendingView.dshAuth.pending.scanUrl, `${mock.serverUrl}/api/v1/auth/q/qr_desktop_e2e_1234567890`)
 
-  // Complete browser sign-in: host registers, saves tokens in secret store (not phone.json), enables official mode, and comes online.
+  // Complete browser sign-in: host saves tokens in secret store (not phone.json) and respects Phone access OFF.
   mock.setQrComplete()
-  const onlineView = await until(async () => rt.phoneView(), v => v.status === 'online' && v.dshAuth.signedIn === true)
-  assert.equal(onlineView.dshAuth.account, 'feizu@dsbot.app')
-  assert.equal(onlineView.dshAuth.pending, null)
+  const signedInOffView = await until(async () => rt.phoneView(), v => v.dshAuth.signedIn === true)
+  assert.equal(signedInOffView.on, false, 'completing OAuth must not silently enable Phone access when turned off')
+  assert.equal(signedInOffView.dshAuth.account, 'feizu@dsbot.app')
+  assert.equal(signedInOffView.dshAuth.pending, null)
   assert.ok(secrets.has('DSH_REMOTE_HOST_TOKENS'))
   const phoneJsonText = readFileSync(join(home, 'phone.json'), 'utf8')
   assert.doesNotMatch(phoneJsonText, /tok-host-/)
   assert.doesNotMatch(phoneJsonText, /ref-host-/)
+
+  // Enabling Phone access brings official DSH Remote online.
+  await rt.phoneEndpoint('phone-set', { mode: 'official', on: true })
+  const onlineView = await until(async () => rt.phoneView(), v => v.status === 'online')
+  assert.equal(onlineView.dshAuth.signedIn, true)
 
   // Generate pairing QR: uses proto=dsh, UUIDv8 hostDeviceId, and omits browserUri.
   const pairedView = await rt.phoneEndpoint('phone-pair', {})

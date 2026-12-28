@@ -139,6 +139,25 @@ export function createDshAuthClient(deps: {
     else await deps.store.setItemAsync(SESSIONS_KEY, JSON.stringify(map))
   })
 
+  const writeSessionIfEpoch = async (serverUrl: string, session: StoredDshSession, expectedEpoch: number): Promise<boolean> => withStoreLock(async () => {
+    if (expectedEpoch !== authEpoch) return false
+    const map = await readSessionsMap()
+    map[serverUrl] = session
+    await deps.store.setItemAsync(SESSIONS_KEY, JSON.stringify(map))
+    return true
+  })
+
+  const saveSessionIfMatches = async (serverUrl: string, next: StoredDshSession, previous: StoredDshSession): Promise<boolean> => withStoreLock(async () => {
+    const map = await readSessionsMap()
+    const current = map[serverUrl]
+    if (!current || current.deviceId !== previous.deviceId || current.refreshToken !== previous.refreshToken) {
+      return false
+    }
+    map[serverUrl] = next
+    await deps.store.setItemAsync(SESSIONS_KEY, JSON.stringify(map))
+    return true
+  })
+
   const clearSessionIfMatches = async (serverUrl: string, revoked: StoredDshSession): Promise<boolean> => withStoreLock(async () => {
     const map = await readSessionsMap()
     const current = map[serverUrl]
@@ -192,7 +211,7 @@ export function createDshAuthClient(deps: {
       api,
       now,
       load: () => loadDshSession(serverUrl),
-      save: async (next) => { await writeSessionFor(serverUrl, next) },
+      save: (next, previous) => saveSessionIfMatches(serverUrl, next, previous),
       clear: async (revoked) => {
         const cleared = await clearSessionIfMatches(serverUrl, revoked)
         if (cleared) notifyAuth()
@@ -315,14 +334,14 @@ export function createDshAuthClient(deps: {
               }
             }
             if (epoch !== authEpoch) return
-            await writeSessionFor(serverUrl, {
+            const written = await writeSessionIfEpoch(serverUrl, {
               serverUrl,
               deviceId: clientId.deviceId,
               identityKey: clientId.publicKey,
               account,
               ...tokens,
-            })
-            if (epoch !== authEpoch) return
+            }, epoch)
+            if (!written || epoch !== authEpoch) return
             lastError = null
             notifyAuth()
           } finally {

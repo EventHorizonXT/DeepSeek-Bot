@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { registerHooks } from 'node:module'
 import { after, before, test } from 'node:test'
-import { deviceIdFor, generateKeyPair, sealPushEnvelope } from '../../../link/src/index.ts'
+import { deviceIdFor, dshDeviceIdFor, generateKeyPair, sealPushEnvelope } from '../../../link/src/index.ts'
 
 let hooks: ReturnType<typeof registerHooks> | undefined
 let bgMod: typeof import('./background-task.ts')
@@ -27,6 +27,7 @@ interface BgMocks {
   statusTextImpl?: (text: string) => Promise<void>
   readPrefsImpl?: () => Promise<Record<string, string>>
   liveUpdateImpl?: (payload: any) => Promise<boolean>
+  resolveDshIdentityImpl?: (serverUrl: string, base: any) => Promise<any>
 }
 
 const mocks: BgMocks = {
@@ -55,6 +56,7 @@ before(async () => {
         || specifier === '../connection.ts'
         || specifier === '../store.ts'
         || specifier === '../ui/i18n.ts'
+        || specifier === './dsh-auth.ts'
         || specifier === './notice-cursor-store.ts'
         || specifier === './notification-bridge.ts'
         || specifier === './notifications-native'
@@ -96,6 +98,19 @@ before(async () => {
             export const loadIdentity = async () => globalThis.__bgIdentity
             export const loadComputer = async () => globalThis.__bgComputer
             export const listComputers = async () => ({ activeId: globalThis.__bgComputer.hostDeviceId, computers: [globalThis.__bgComputer] })
+          `,
+        }
+      }
+      if (url === 'mock:bg:./dsh-auth.ts') {
+        return {
+          format: 'module',
+          shortCircuit: true,
+          source: `
+            export const resolveDshClientIdentity = async (serverUrl, base) => (
+              globalThis.__bgMocks.resolveDshIdentityImpl
+                ? globalThis.__bgMocks.resolveDshIdentityImpl(serverUrl, base)
+                : base
+            )
           `,
         }
       }
@@ -756,4 +771,47 @@ test('keepalive exits immediately on ANDROID_RELAY_TLS_REQUIRED without looping 
   await bgMod.runBackgroundTask({ kind: 'keepalive' })
   assert.equal(openCount, 1, 'keepalive must not retry ANDROID_RELAY_TLS_REQUIRED')
   assert.ok(!mocks.statusTexts.includes('Reconnecting…'), 'keepalive must not cycle notification to Reconnecting…')
+})
+
+test('background push wakeup and periodic sync support official DSH Remote HTTPS computers and rotated phone identities', async () => {
+  resetMocks()
+  const prevComputer = (globalThis as any).__bgComputer
+  const dshHostId = dshDeviceIdFor(hostKeys.publicKey)
+  const rotatedKeys = generateKeyPair()
+  const rotatedIdentity = { deviceId: dshDeviceIdFor(rotatedKeys.publicKey), ...rotatedKeys }
+  ;(globalThis as any).__bgComputer = {
+    protocol: 'dsh-remote',
+    server: 'https://dsh.r2049.cn',
+    hostDeviceId: dshHostId,
+    hostKey: hostKeys.publicKey,
+    name: 'DSH Mac',
+  }
+  mocks.resolveDshIdentityImpl = async () => rotatedIdentity
+  try {
+    // 1. UnifiedPush sealed with host X25519 key to rotated phone identity decrypts and routes under UUIDv8 hostDeviceId.
+    const envelope = sealPushEnvelope(hostKeys.privateKey, hostKeys.publicKey, rotatedIdentity.publicKey, {
+      hostName: 'DSH Mac',
+      boot: 'boot-dsh',
+      notice: { seq: 5, kind: 'done', botId: 'm1', name: 'Chief', text: 'DSH wakeup ok', time: Date.now() },
+    })
+    await bgMod.runBackgroundTask({ kind: 'push', rawPayload: JSON.stringify(envelope) })
+    assert.equal(mocks.delivered.length, 1)
+    assert.equal(mocks.delivered[0].options.hostId, dshHostId)
+    assert.equal(mocks.delivered[0].notice.text, 'DSH wakeup ok')
+
+    // 2. Periodic sync dials DSH Remote HTTPS computer instead of skipping it.
+    let synced = false
+    mocks.openImpl = async () => {
+      synced = true
+      return { onClose: () => () => {}, onEvent: () => () => {}, close: async () => {} }
+    }
+    mocks.callBotImpl = async (_client, endpoint) => (
+      endpoint === 'hello' ? { api: 1, boot: 'boot-dsh', seq: 5 } : { boot: 'boot-dsh', seq: 5, notices: [] }
+    )
+    await bgMod.runBackgroundTask({ kind: 'sync' })
+    assert.equal(synced, true)
+  } finally {
+    delete mocks.resolveDshIdentityImpl
+    ;(globalThis as any).__bgComputer = prevComputer
+  }
 })

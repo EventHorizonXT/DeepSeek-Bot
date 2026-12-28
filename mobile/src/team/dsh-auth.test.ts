@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import { test } from 'node:test'
-import { dshDeviceIdFor, generateKeyPair } from '../../../link/src/index.ts'
+import { dshDeviceIdFor, generateKeyPair, sealPushEnvelope } from '../../../link/src/index.ts'
+import {
+  findComputerForPushEnvelope,
+  isDialableComputerServer,
+  openPushForComputer,
+} from './background-helpers.ts'
 import { createDshAuthClient, isDshComputer } from './dsh-auth-core.ts'
 
 function memoryStore() {
@@ -138,4 +143,92 @@ test('mobile DSH auth completes QR OAuth sign-in, refreshes rotated tokens, rota
   await auth.signOutDshAuth(serverUrl)
   assert.equal(revokeSelfCalls, 1)
   assert.equal(await auth.loadDshSession(serverUrl), null)
+})
+
+test('mobile DSH refresh racing with signOut does not resurrect signed-out session', async () => {
+  const store = memoryStore()
+  let releaseRefresh!: () => void
+  const refreshGate = new Promise<void>(resolve => { releaseRefresh = resolve })
+  const serverUrl = 'https://dsh.r2049.cn'
+  const keys = generateKeyPair()
+  const deviceId = dshDeviceIdFor(keys.publicKey)
+  const staleSession = {
+    serverUrl,
+    deviceId,
+    identityKey: keys.publicKey,
+    account: 'alice@dsbot.app',
+    accessToken: ['mob', 'old', 'access', '000001'].join('-'),
+    accessTokenExpiresAt: Date.now() - 10_000,
+    refreshToken: ['mob', 'old', 'refresh', '00001'].join('-'),
+    refreshTokenExpiresAt: Date.now() + 86_400_000,
+  }
+  await store.setItemAsync('dsbot.dsh.sessions', JSON.stringify({ [serverUrl]: staleSession }))
+
+  const auth = createDshAuthClient({
+    store,
+    fetchFn: (async (url: string | URL) => {
+      const s = String(url)
+      if (s.endsWith('/api/v1/auth/refresh')) {
+        await refreshGate
+        return new Response(JSON.stringify({
+          accessToken: ['mob', 'new', 'access', '000001'].join('-'),
+          accessTokenExpiresAt: Date.now() + 3_600_000,
+          refreshToken: ['mob', 'new', 'refresh', '00001'].join('-'),
+          refreshTokenExpiresAt: Date.now() + 86_400_000,
+        }), { status: 200, headers: { 'content-type': 'application/json' } })
+      }
+      return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { 'content-type': 'application/json' } })
+    }) as unknown as typeof fetch,
+  })
+
+  const refreshPromise = auth.getDshAccessToken(serverUrl)
+  await new Promise(resolve => setTimeout(resolve, 20))
+  await auth.signOutDshAuth(serverUrl)
+  releaseRefresh()
+
+  await assert.rejects(() => refreshPromise)
+  assert.equal(await auth.loadDshSession(serverUrl), null)
+})
+
+test('background helpers accept DSH Remote servers and open UnifiedPush envelopes for UUIDv8 computers with rotated identities', async () => {
+  assert.equal(isDialableComputerServer({ protocol: 'dsh-remote', server: 'https://dsh.r2049.cn' }), true)
+  assert.equal(isDialableComputerServer({ server: 'wss://relay.example.com/v1/link' }), true)
+  assert.equal(isDialableComputerServer({ server: 'demo' }), false)
+  assert.equal(isDialableComputerServer({ server: 'http://evil.example.com' }), false)
+
+  const hostKeys = generateKeyPair()
+  const hostUuid = dshDeviceIdFor(hostKeys.publicKey)
+  const basePhoneKeys = generateKeyPair()
+  const rotatedPhoneKeys = generateKeyPair()
+  const baseIdentity = { deviceId: dshDeviceIdFor(basePhoneKeys.publicKey), ...basePhoneKeys }
+  const rotatedIdentity = { deviceId: dshDeviceIdFor(rotatedPhoneKeys.publicKey), ...rotatedPhoneKeys }
+
+  const dshComputer = {
+    protocol: 'dsh-remote' as const,
+    server: 'https://dsh.r2049.cn',
+    hostDeviceId: hostUuid,
+    hostKey: hostKeys.publicKey,
+    name: 'Studio Mac',
+  }
+
+  // Host seals UnifiedPush envelope using host's X25519 keypair to the phone's rotated DSH public key.
+  const envelope = sealPushEnvelope(hostKeys.privateKey, hostKeys.publicKey, rotatedIdentity.publicKey, {
+    hostName: 'Studio Mac',
+    boot: 'boot-1',
+    notice: { seq: 1, kind: 'done', botId: 'm1', name: 'Chief', text: 'Done!', time: Date.now() },
+  })
+  // envelope.h is legacy d-... while computer.hostDeviceId is UUIDv8.
+  assert.notEqual(envelope.h, dshComputer.hostDeviceId)
+
+  const matched = findComputerForPushEnvelope([dshComputer], envelope.h)
+  assert.equal(matched?.hostDeviceId, hostUuid)
+
+  const { opened, hostId } = await openPushForComputer(
+    dshComputer,
+    baseIdentity,
+    envelope,
+    async () => rotatedIdentity,
+  )
+  assert.equal(hostId, hostUuid)
+  assert.equal(opened.payload.notice.text, 'Done!')
 })

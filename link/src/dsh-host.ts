@@ -901,13 +901,15 @@ export class DshHostLink {
       this.tunnels.releaseReadySlot(tunnel)
       tunnel.stage = 'ready'
       this.tunnels.readyTunnels.set(tunnel.connectionId, tunnel)
-      this.tunnels.notifyReadyCount()
+      // Send handshake step 2 over the Control WS BEFORE notifying ready count, because
+      // `onReadyCount` may immediately emit live/replay frames onto the independent Data WS.
       this.sendControl('secure.handshake', {
         connectionId: tunnel.connectionId,
         targetDeviceId: tunnel.deviceId,
         step: 2,
         data: toBase64Url(reply),
       } satisfies SecureHandshakePayload)
+      this.tunnels.notifyReadyCount()
       for (const existing of replacing) this.dropTunnel(existing, 'CONNECTION_REPLACED')
     } catch (error) {
       this.dropTunnel(tunnel, error instanceof TunnelError ? error.code : 'HANDSHAKE_FAILED')

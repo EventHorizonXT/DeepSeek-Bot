@@ -4384,29 +4384,32 @@ var DshCredentialManager = class {
     };
     if (this.inFlight !== void 0) return waitWithSignal(this.inFlight);
     const task = (async () => {
-      let latest = current;
+      const loaded = await this.options.load();
+      if (loaded === null || loaded === void 0) return null;
+      const latest = loaded;
+      if (options.forceRefresh !== true && latest.accessTokenExpiresAt - this.now() > this.refreshLeadMs) {
+        return latest;
+      }
+      let refreshed;
       try {
-        const loaded = await this.options.load();
-        if (loaded === null || loaded === void 0) return null;
-        latest = loaded;
-        if (options.forceRefresh !== true && latest.accessTokenExpiresAt - this.now() > this.refreshLeadMs) {
-          return latest;
-        }
-        const refreshed = await this.options.api.refreshTokens(latest.deviceId, latest.refreshToken);
-        const updated = {
-          ...latest,
-          ...refreshed
-        };
-        await this.options.save(updated);
-        return updated;
+        refreshed = await this.options.api.refreshTokens(latest.deviceId, latest.refreshToken);
       } catch (error) {
-        if (error instanceof DshApiError && (isDshTerminalAuthCode(error.code) || isDshAuthExpiredCode(error.code) || error.status === 401 || error.status === 403)) {
+        if (error instanceof DshApiError && (isDshTerminalAuthCode(error.code) || isDshAuthExpiredCode(error.code))) {
           await this.options.clear?.(latest);
           const mappedCode = error.code === "DEVICE_REVOKED" ? "DEVICE_REVOKED" : "ACCOUNT_AUTH_EXPIRED";
           throw new DshApiError(mappedCode, error.message, { status: error.status, retryable: false });
         }
         throw error;
       }
+      const updated = {
+        ...latest,
+        ...refreshed
+      };
+      const persisted = await this.options.save(updated, latest);
+      if (persisted === false) {
+        throw new DshApiError("ACCOUNT_AUTH_INVALID", "Your DS Bot session changed during refresh.", { retryable: false });
+      }
+      return updated;
     })();
     this.inFlight = task;
     const cleanup = () => {
@@ -7240,7 +7243,18 @@ async function waitForRelayCapacity(socket, wireBytes = 0) {
 
 // src/dsh-client-transport.ts
 var MAX_ROUTE_CACHE = 64;
+var MAX_PENDING_INCOMING_RELAY = 64;
 var clientRouteCache = /* @__PURE__ */ new Map();
+function remapAuthExpired(error) {
+  if (error instanceof Error) {
+    const code = error.code;
+    if (typeof code === "string" && isDshAuthExpiredCode(code)) {
+      ;
+      error.code = "ACCOUNT_AUTH_EXPIRED";
+    }
+  }
+  return error;
+}
 function clearDshClientRouteCache(serverUrl, hostDeviceId) {
   if (serverUrl === void 0) {
     clientRouteCache.clear();
@@ -7297,6 +7311,10 @@ var DshRemoteTransport = class extends BaseTransport {
   connectionId;
   relayCounter = 0;
   lastReceivedCounter = -1;
+  sendTail = Promise.resolve();
+  handshakeStarted = false;
+  handshakeComplete = false;
+  pendingIncomingRelay = [];
   closeReason;
   readyResolve;
   readyReject;
@@ -7305,8 +7323,10 @@ var DshRemoteTransport = class extends BaseTransport {
   connectGen = 0;
   connecting = false;
   abortPreConnect;
-  lastHeard = 0;
-  probeAt = 0;
+  lastControlHeard = 0;
+  lastDataHeard = 0;
+  controlProbeAt = 0;
+  dataProbeAt = 0;
   pingSentAt = 0;
   probeDeadline = 0;
   probeTimer;
@@ -7330,8 +7350,12 @@ var DshRemoteTransport = class extends BaseTransport {
       if (this.connectGen !== gen) throw error;
       const code = error?.code;
       if (typeof code === "string" && isDshAuthExpiredCode(code)) {
-        await this.connectAttempt(gen, true);
-        return;
+        try {
+          await this.connectAttempt(gen, true);
+          return;
+        } catch (retryError) {
+          throw remapAuthExpired(retryError);
+        }
       }
       throw error;
     }
@@ -7389,6 +7413,10 @@ var DshRemoteTransport = class extends BaseTransport {
     this.controlFrameLimits = {};
     this.relayCounter = 0;
     this.lastReceivedCounter = -1;
+    this.sendTail = Promise.resolve();
+    this.handshakeStarted = false;
+    this.handshakeComplete = false;
+    this.pendingIncomingRelay = [];
     this.supportsRelayAttach = false;
     this.relayAssignment = void 0;
     this.dataReady = false;
@@ -7427,19 +7455,25 @@ var DshRemoteTransport = class extends BaseTransport {
           this.connectionId = void 0;
           this.relayAssignment = void 0;
           this.endCurrent = void 0;
+          this.pendingIncomingRelay = [];
+          this.handshakeStarted = false;
+          this.handshakeComplete = false;
         }
         if (watchdog !== void 0) clearInterval(watchdog);
         this.clearProbe();
         if (emit) this.emitClose();
       };
       this.endCurrent = endSocket;
-      this.lastHeard = this.now();
+      const startedAt = this.now();
+      this.lastControlHeard = startedAt;
+      this.lastDataHeard = startedAt;
       this.clearProbe();
       socket.onmessage = (event) => {
         if (stale()) return;
-        this.lastHeard = this.now();
+        this.lastControlHeard = this.now();
         suspendGraceUsed = false;
-        this.clearProbe();
+        this.controlProbeAt = 0;
+        this.maybeClearProbeTimer();
         void this.handleControlMessage(event.data, socket);
       };
       socket.onopen = () => {
@@ -7479,7 +7513,8 @@ var DshRemoteTransport = class extends BaseTransport {
         if (closeCode === 4004) {
           closeErr = Object.assign(new Error("Your DS Bot session is no longer valid. Sign in again."), { code: "ACCOUNT_AUTH_INVALID", dshCode: "DEVICE_REVOKED" });
         } else if (closeCode === 4001) {
-          closeErr = Object.assign(new Error("Your DS Bot session expired. Sign in again."), { code: "AUTH_EXPIRED" });
+          const authCode = this.readyReject !== void 0 ? "AUTH_EXPIRED" : "ACCOUNT_AUTH_EXPIRED";
+          closeErr = Object.assign(new Error("Your DS Bot session expired. Sign in again."), { code: authCode });
         }
         if (this.readyReject !== void 0) {
           clearDshClientRouteCache(this.serverUrl, this.options.targetDeviceId);
@@ -7492,6 +7527,9 @@ var DshRemoteTransport = class extends BaseTransport {
           this.connectionId = void 0;
           this.relayAssignment = void 0;
           this.endCurrent = void 0;
+          this.pendingIncomingRelay = [];
+          this.handshakeStarted = false;
+          this.handshakeComplete = false;
         }
         this.emitClose();
       };
@@ -7507,7 +7545,9 @@ var DshRemoteTransport = class extends BaseTransport {
         const tickGap = now - lastTick;
         lastTick = now;
         if (this.connectionId === void 0) return;
-        const stalledWhileProbing = this.probeAt > 0 && tickGap >= wakeGapMs;
+        const hasDataPlane = this.dataReady && this.dataSocket?.readyState === 1;
+        const probingAny = this.controlProbeAt > 0 || hasDataPlane && this.dataProbeAt > 0;
+        const stalledWhileProbing = probingAny && tickGap >= wakeGapMs;
         if ((tickGap >= suspendJumpMs || stalledWhileProbing) && !suspendGraceUsed) {
           suspendGraceUsed = true;
           if (this.probeTimer === void 0 || now >= this.probeDeadline || stalledWhileProbing) {
@@ -7516,26 +7556,34 @@ var DshRemoteTransport = class extends BaseTransport {
           }
           return;
         }
-        if (this.probeAt > 0) {
-          if (now - Math.max(this.lastHeard, this.probeAt) >= probeTimeoutMs) {
-            endSocket(Object.assign(new Error("The Server stopped answering"), { code: "SERVER_UNREACHABLE" }));
-          } else if (now - this.pingSentAt >= Math.max(1e3, Math.floor(probeTimeoutMs / 2))) {
-            this.probeNow(now);
-          }
+        const controlTimedOut = this.controlProbeAt > 0 && now - Math.max(this.lastControlHeard, this.controlProbeAt) >= probeTimeoutMs;
+        const dataTimedOut = hasDataPlane && this.dataProbeAt > 0 && now - Math.max(this.lastDataHeard, this.dataProbeAt) >= probeTimeoutMs;
+        if (controlTimedOut || dataTimedOut) {
+          endSocket(Object.assign(new Error("The Server stopped answering"), { code: "SERVER_UNREACHABLE" }));
           return;
         }
-        if (now - this.lastHeard >= silenceMs) this.probeNow(now);
+        const needControlProbe = this.controlProbeAt > 0 ? now - this.pingSentAt >= Math.max(1e3, Math.floor(probeTimeoutMs / 2)) : now - this.lastControlHeard >= silenceMs;
+        const needDataProbe = hasDataPlane && (this.dataProbeAt > 0 ? now - this.pingSentAt >= Math.max(1e3, Math.floor(probeTimeoutMs / 2)) : now - this.lastDataHeard >= silenceMs);
+        if (needControlProbe || needDataProbe) {
+          this.probeNow(now, { control: needControlProbe, data: needDataProbe });
+        }
       }, watchdogIntervalMs);
     });
   }
   async send(data) {
+    const run = this.sendTail.then(() => this.sendSerialized(data));
+    this.sendTail = run.then(() => void 0, () => void 0);
+    return run;
+  }
+  async sendSerialized(data) {
     if (this.connectionId === void 0) throw new Error("relay connection has not been authorized");
     const targetSocket = this.relayAssignment !== void 0 ? this.dataReady ? this.dataSocket : void 0 : this.socket;
     if (targetSocket?.readyState !== 1) throw new Error("relay transport is not connected");
+    const counter = this.relayCounter;
     const frame = encodeDshFrame(createDshFrame("relay", {
       connectionId: this.connectionId,
       targetDeviceId: this.options.targetDeviceId,
-      counter: this.relayCounter,
+      counter,
       ciphertext: toBase64Url(data)
     }), this.controlFrameLimits);
     await waitForRelayCapacity(targetSocket, utf8ByteLength(frame));
@@ -7545,7 +7593,7 @@ var DshRemoteTransport = class extends BaseTransport {
     }
     targetSocket.send(frame);
     this.bytesSent += data.byteLength;
-    this.relayCounter += 1;
+    this.relayCounter = counter + 1;
   }
   connectionInfo() {
     if (this.connectionId === void 0) throw new Error("relay connection has not been authorized");
@@ -7559,6 +7607,7 @@ var DshRemoteTransport = class extends BaseTransport {
     if (this.socket?.readyState !== 1 || this.connectionId === void 0) {
       throw new Error("relay connection has not been authorized");
     }
+    this.handshakeStarted = true;
     this.sendControl("secure.handshake", {
       connectionId: this.connectionId,
       targetDeviceId: this.options.targetDeviceId,
@@ -7573,14 +7622,18 @@ var DshRemoteTransport = class extends BaseTransport {
   probe(timeoutMs) {
     const socket = this.socket;
     if (socket === void 0 || this.connectionId === void 0) return;
-    if (socket.readyState > 1) {
+    if (socket.readyState > 1 || this.dataReady && this.dataSocket !== void 0 && this.dataSocket.readyState > 1) {
       this.endCurrent?.(Object.assign(new Error("The connection to the Server closed"), { code: "SERVER_UNREACHABLE" }));
       return;
     }
     if (socket.readyState !== 1) return;
     const limit = timeoutMs ?? (this.options.probeTimeoutMs ?? 1e4);
     const now = this.now();
-    if (this.probeAt === 0 || now - this.pingSentAt >= Math.min(limit, 1e3)) this.probeNow(now);
+    const hasDataPlane = this.dataReady && this.dataSocket?.readyState === 1;
+    const probingAll = this.controlProbeAt > 0 && (!hasDataPlane || this.dataProbeAt > 0);
+    if (!probingAll || now - this.pingSentAt >= Math.min(limit, 1e3)) {
+      this.probeNow(now, { control: true, data: hasDataPlane });
+    }
     const deadline = now + limit;
     if (this.probeTimer !== void 0 && deadline >= this.probeDeadline) return;
     if (this.probeTimer !== void 0) clearTimeout(this.probeTimer);
@@ -7588,7 +7641,8 @@ var DshRemoteTransport = class extends BaseTransport {
     this.probeTimer = setTimeout(() => {
       this.probeTimer = void 0;
       this.probeDeadline = 0;
-      if (this.socket !== socket || this.probeAt === 0) return;
+      const stillProbing = this.controlProbeAt > 0 || this.dataReady && this.dataProbeAt > 0;
+      if (this.socket !== socket || !stillProbing) return;
       this.endCurrent?.(Object.assign(new Error("The Server stopped answering"), { code: "SERVER_UNREACHABLE" }));
     }, Math.max(0, limit));
   }
@@ -7624,7 +7678,8 @@ var DshRemoteTransport = class extends BaseTransport {
     return this.options.capabilities ?? DSH_CONTROL_CAPABILITIES;
   }
   clearProbe() {
-    this.probeAt = 0;
+    this.controlProbeAt = 0;
+    this.dataProbeAt = 0;
     this.pingSentAt = 0;
     this.probeDeadline = 0;
     if (this.probeTimer !== void 0) {
@@ -7632,14 +7687,37 @@ var DshRemoteTransport = class extends BaseTransport {
       this.probeTimer = void 0;
     }
   }
-  probeNow(now = this.now()) {
+  maybeClearProbeTimer() {
+    const dataPending = this.dataReady && this.dataProbeAt > 0;
+    if (this.controlProbeAt === 0 && !dataPending && this.probeTimer !== void 0) {
+      clearTimeout(this.probeTimer);
+      this.probeTimer = void 0;
+      this.probeDeadline = 0;
+    }
+  }
+  probeNow(now = this.now(), targets = { control: true, data: true }) {
     if (this.socket === void 0) return;
-    if (this.probeAt === 0) this.probeAt = now;
     this.pingSentAt = now;
-    try {
-      this.sendControl("ping", { nonce: now });
-    } catch {
-      this.endCurrent?.(Object.assign(new Error("The Server stopped answering"), { code: "SERVER_UNREACHABLE" }));
+    if (targets.control !== false) {
+      if (this.controlProbeAt === 0) this.controlProbeAt = now;
+      try {
+        this.sendControl("ping", { nonce: now });
+      } catch {
+        this.endCurrent?.(Object.assign(new Error("The Server stopped answering"), { code: "SERVER_UNREACHABLE" }));
+        return;
+      }
+    }
+    if (targets.data !== false && this.dataReady && this.dataSocket !== void 0) {
+      if (this.dataSocket.readyState !== 1) {
+        this.endCurrent?.(Object.assign(new Error("The Server stopped answering"), { code: "SERVER_UNREACHABLE" }));
+        return;
+      }
+      if (this.dataProbeAt === 0) this.dataProbeAt = now;
+      try {
+        this.dataSocket.send(encodeDshFrame(createDshFrame("ping", { nonce: now }), this.controlFrameLimits));
+      } catch {
+        this.endCurrent?.(Object.assign(new Error("The Server stopped answering"), { code: "SERVER_UNREACHABLE" }));
+      }
     }
   }
   async handleControlMessage(raw, socket) {
@@ -7687,7 +7765,7 @@ var DshRemoteTransport = class extends BaseTransport {
       if (frame.type === "connect.rejected" || frame.type === "error") {
         const payload = frame.payload;
         const rawCode = typeof payload.code === "string" && payload.code !== "" ? payload.code : void 0;
-        const code = rawCode === "DEVICE_REVOKED" ? "ACCOUNT_AUTH_INVALID" : isDshAuthExpiredCode(rawCode) ? "AUTH_EXPIRED" : rawCode;
+        const code = rawCode === "DEVICE_REVOKED" ? "ACCOUNT_AUTH_INVALID" : isDshAuthExpiredCode(rawCode) ? this.readyReject !== void 0 ? "AUTH_EXPIRED" : "ACCOUNT_AUTH_EXPIRED" : rawCode;
         const rawMessage = typeof payload.message === "string" && payload.message !== "" ? payload.message : void 0;
         const message = code !== void 0 ? relayErrorMessage(code, rawMessage ?? "Server rejected the relay connection") : rawMessage ?? "Server rejected the relay connection";
         throw Object.assign(new Error(message), { code, ...rawCode === "DEVICE_REVOKED" ? { dshCode: "DEVICE_REVOKED" } : {} });
@@ -7704,6 +7782,17 @@ var DshRemoteTransport = class extends BaseTransport {
         }
         const data = fromBase64Url(payload.data);
         for (const handler of this.handshakeHandlers) handler(payload.step, data);
+        if (payload.step === 2) {
+          this.handshakeComplete = true;
+          if (this.pendingIncomingRelay.length > 0 && this.socket === socket) {
+            const queued = this.pendingIncomingRelay;
+            this.pendingIncomingRelay = [];
+            for (const queuedPayload of queued) {
+              if (this.socket !== socket) break;
+              this.deliverIncomingRelay(queuedPayload);
+            }
+          }
+        }
         return;
       }
       if (frame.type === "ping") {
@@ -7716,6 +7805,16 @@ var DshRemoteTransport = class extends BaseTransport {
     }
   }
   acceptIncomingRelay(payload) {
+    if (!this.handshakeComplete && (this.handshakeStarted || this.handshakeHandlers.size > 0)) {
+      if (this.pendingIncomingRelay.length >= MAX_PENDING_INCOMING_RELAY) {
+        throw new Error("Too many relay frames received before handshake completion");
+      }
+      this.pendingIncomingRelay.push(payload);
+      return;
+    }
+    this.deliverIncomingRelay(payload);
+  }
+  deliverIncomingRelay(payload) {
     if (payload.connectionId !== this.connectionId || payload.targetDeviceId !== this.options.deviceId || !Number.isSafeInteger(payload.counter) || payload.counter <= this.lastReceivedCounter || typeof payload.ciphertext !== "string") {
       throw new Error("Received a relay frame for an unknown connection");
     }
@@ -7765,7 +7864,9 @@ var DshRemoteTransport = class extends BaseTransport {
       };
       socket.onmessage = (event) => {
         if (this.dataSocket !== socket) return;
-        this.lastHeard = this.now();
+        this.lastDataHeard = this.now();
+        this.dataProbeAt = 0;
+        this.maybeClearProbeTimer();
         try {
           if (typeof event.data !== "string") throw new Error("Relay data frames must be text JSON");
           const frame = decodeDshFrame(event.data, this.controlFrameLimits, "relay-data");
@@ -7774,6 +7875,7 @@ var DshRemoteTransport = class extends BaseTransport {
               throw new Error("Relay data attach assignment mismatch");
             }
             this.dataReady = true;
+            this.lastDataHeard = this.now();
             settle();
             return;
           }
@@ -7832,6 +7934,7 @@ var DshRemoteTransport = class extends BaseTransport {
     if (this.dataSocket === socket) {
       this.dataSocket = void 0;
       this.dataReady = false;
+      this.dataProbeAt = 0;
       if (this.dataAttachTimer !== void 0) {
         clearTimeout(this.dataAttachTimer);
         this.dataAttachTimer = void 0;
@@ -13225,6 +13328,11 @@ var DeviceRegistry = class {
       return false;
     }
     this.pairing = void 0;
+    for (const [existingId, existing] of this.devices) {
+      if (existingId !== deviceId && existing.kind === kind && sameText(existing.identityKey, identityKey)) {
+        this.devices.delete(existingId);
+      }
+    }
     this.devices.set(deviceId, { deviceId, identityKey, name: hello.name ?? "", pairedAt: this.now(), kind });
     this.onChange?.(this.list());
     return true;
@@ -15265,13 +15373,13 @@ var DshHostLink = class {
       this.tunnels.releaseReadySlot(tunnel);
       tunnel.stage = "ready";
       this.tunnels.readyTunnels.set(tunnel.connectionId, tunnel);
-      this.tunnels.notifyReadyCount();
       this.sendControl("secure.handshake", {
         connectionId: tunnel.connectionId,
         targetDeviceId: tunnel.deviceId,
         step: 2,
         data: toBase64Url(reply)
       });
+      this.tunnels.notifyReadyCount();
       for (const existing of replacing) this.dropTunnel(existing, "CONNECTION_REPLACED");
     } catch (error) {
       this.dropTunnel(tunnel, error instanceof TunnelError ? error.code : "HANDSHAKE_FAILED");

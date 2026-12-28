@@ -739,4 +739,166 @@ describe('DshHostLink <-> DshRemoteTransport end-to-end', () => {
     assert.equal(resultB?.accessToken, 'shared-fresh-access-123456')
     assert.equal(refreshFetches, 1)
   })
+
+  it('buffers Data WS relay frames arriving before Control WS secure.handshake step 2 and keeps Noise nonces aligned', async (t) => {
+    clearDshClientRouteCache()
+    const validTok = ['race', 'valid', 'tok', '00001'].join('-')
+    const mock = await startMockDshServer({ useDataSocket: true, requireRefreshedToken: validTok })
+    t.after(() => mock.close())
+
+    const hostKeys = generateKeyPair()
+    const hostId = dshDeviceIdFor(hostKeys.publicKey)
+    const clientKeys = generateKeyPair()
+    const clientId = dshDeviceIdFor(clientKeys.publicKey)
+    mock.devices.set(hostId, { deviceId: hostId, identityKey: hostKeys.publicKey, role: 'host', accessToken: validTok })
+    mock.devices.set(clientId, { deviceId: clientId, identityKey: clientKeys.publicKey, role: 'client', accessToken: validTok })
+
+    const registry = new DeviceRegistry([{ deviceId: clientId, identityKey: clientKeys.publicKey, name: 'Phone', pairedAt: Date.now(), kind: 'phone' }])
+    let hostRef!: DshHostLink
+    const host = new DshHostLink({
+      serverUrl: mock.serverUrl,
+      identity: { deviceId: hostId, ...hostKeys },
+      getCredentials: () => ({ deviceId: hostId, accessToken: validTok }),
+      admits: (id, key) => registry.admits(id, key),
+      authorize: (id, key, hello) => registry.authorize(id, key, hello),
+      handle: async () => ({ ok: true, value: 'after-race-ok' }),
+      onReadyCount: (count) => {
+        // Immediately push an encrypted event onto Data WS on join (nonce 0),
+        // racing with Control WS secure.handshake step 2.
+        if (count === 1) hostRef.emit('live', { rev: 100 })
+      },
+    })
+    hostRef = host
+    t.after(() => host.stop())
+    host.start()
+    await host.waitOnline(5_000)
+
+    // Delay Control WS secure.handshake step 2 on the client socket by 40ms so
+    // Data WS relay frame (counter 0 / Noise nonce 0) arrives BEFORE step 2!
+    let controlWrapped = false
+    const transport = new DshRemoteTransport(mock.serverUrl, {
+      deviceId: clientId,
+      identityKey: clientKeys.publicKey,
+      targetDeviceId: hostId,
+      getAccessToken: () => validTok,
+      createSocket: (url) => {
+        const ws = new WebSocket(url)
+        if (!controlWrapped) {
+          controlWrapped = true
+          const origSetter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(ws), 'onmessage')?.set
+          let userHandler: ((ev: MessageEvent) => void) | null = null
+          Object.defineProperty(ws, 'onmessage', {
+            configurable: true,
+            get: () => userHandler,
+            set: (fn: ((ev: MessageEvent) => void) | null) => {
+              userHandler = fn
+              origSetter?.call(ws, fn === null ? null : (ev: MessageEvent) => {
+                if (typeof ev.data === 'string' && ev.data.includes('"secure.handshake"')) {
+                  setTimeout(() => userHandler?.(ev), 40)
+                  return
+                }
+                userHandler?.(ev)
+              })
+            },
+          })
+        }
+        return ws
+      },
+    })
+    const secure = new SecureTransport(
+      transport,
+      { deviceId: clientId, ...clientKeys },
+      { deviceId: hostId, identityKey: hostKeys.publicKey },
+    )
+    const rpc = new RpcClient(secure)
+    t.after(() => rpc.close())
+    const events: unknown[] = []
+    rpc.onEvent(ev => events.push(ev))
+    await rpc.connect()
+    await new Promise(resolve => setTimeout(resolve, 40))
+
+    // Nonce 0 event buffered and decrypted cleanly, and subsequent RPC (nonce 1) succeeds!
+    assert.deepEqual(events, [{ event: 'live', data: { rev: 100 } }])
+    const reply = await rpc.rpc<{ ok: true; value: string }>('bot', { endpoint: 'ping' })
+    assert.equal(reply.value, 'after-race-ok')
+  })
+
+  it('remaps exhausted AUTH_EXPIRED retries to ACCOUNT_AUTH_EXPIRED, rejects CAS-superseded refreshes, preserves tokens on WAF HTML 403, and deduplicates DeviceRegistry upgrades', async (t) => {
+    clearDshClientRouteCache()
+    const freshRequired = ['never', 'matched', 'tok', '00001'].join('-')
+    const mock = await startMockDshServer({ useDataSocket: false, requireRefreshedToken: freshRequired })
+    t.after(() => mock.close())
+
+    const hostKeys = generateKeyPair()
+    const hostId = dshDeviceIdFor(hostKeys.publicKey)
+    const clientKeys = generateKeyPair()
+    const clientId = dshDeviceIdFor(clientKeys.publicKey)
+    mock.devices.set(hostId, { deviceId: hostId, identityKey: hostKeys.publicKey, role: 'host', accessToken: freshRequired })
+
+    // 1. Exhausted AUTH_EXPIRED retry emits ACCOUNT_AUTH_EXPIRED (never internal AUTH_EXPIRED).
+    const transport = new DshRemoteTransport(mock.serverUrl, {
+      deviceId: clientId,
+      identityKey: clientKeys.publicKey,
+      targetDeviceId: hostId,
+      getAccessToken: () => ['always', 'expired', 'tok', '00001'].join('-'),
+    })
+    await assert.rejects(
+      () => transport.connect(),
+      (err: unknown) => (err as { code?: string })?.code === 'ACCOUNT_AUTH_EXPIRED',
+    )
+    await transport.close()
+
+    // 2. CAS save returning false rejects with ACCOUNT_AUTH_INVALID instead of resurrecting signed-out session.
+    const casApi = new DshApiClient('https://dsh.r2049.cn', {
+      fetch: (async () => new Response(JSON.stringify({
+        accessToken: ['cas', 'new', 'access', '000001'].join('-'),
+        accessTokenExpiresAt: Date.now() + 3_600_000,
+        refreshToken: ['cas', 'new', 'refresh', '00001'].join('-'),
+        refreshTokenExpiresAt: Date.now() + 86_400_000,
+      }), { status: 200, headers: { 'content-type': 'application/json' } })) as unknown as typeof fetch,
+    })
+    const staleCreds: DshCredentials = {
+      serverUrl: 'https://dsh.r2049.cn',
+      deviceId: clientId,
+      identityKey: clientKeys.publicKey,
+      account: 'alice@dsbot.app',
+      accessToken: ['cas', 'old', 'access', '000001'].join('-'),
+      accessTokenExpiresAt: Date.now() - 1_000,
+      refreshToken: ['cas', 'old', 'refresh', '00001'].join('-'),
+      refreshTokenExpiresAt: Date.now() + 86_400_000,
+    }
+    const casManager = new DshCredentialManager({
+      api: casApi,
+      load: () => staleCreds,
+      save: () => false,
+    })
+    await assert.rejects(
+      () => casManager.getValidCredentials(),
+      (err: unknown) => err instanceof DshApiError && err.code === 'ACCOUNT_AUTH_INVALID',
+    )
+
+    // 3. Non-JSON WAF HTML 403 must NOT clear stored credentials.
+    let clearedOnWaf = false
+    const wafApi = new DshApiClient('https://dsh.r2049.cn', {
+      fetch: (async () => new Response('<html>403 Forbidden by WAF</html>', { status: 403, headers: { 'content-type': 'text/html' } })) as unknown as typeof fetch,
+    })
+    const wafManager = new DshCredentialManager({
+      api: wafApi,
+      load: () => staleCreds,
+      save: () => true,
+      clear: () => { clearedOnWaf = true },
+    })
+    await assert.rejects(
+      () => wafManager.getValidCredentials(),
+      (err: unknown) => err instanceof DshApiError && err.code === 'INVALID_MESSAGE',
+    )
+    assert.equal(clearedOnWaf, false)
+
+    // 4. DeviceRegistry replaces legacy deviceId in place when same identityKey upgrades to DSH UUIDv8.
+    const legacyId = 'd-legacy0123456789'
+    const upgradeRegistry = new DeviceRegistry([{ deviceId: legacyId, identityKey: clientKeys.publicKey, name: 'Phone', pairedAt: 1, kind: 'phone' }])
+    const { code } = upgradeRegistry.openPairing()
+    assert.equal(upgradeRegistry.authorize(clientId, clientKeys.publicKey, { name: 'Phone', pairingCode: code }), true)
+    assert.deepEqual(upgradeRegistry.list().map(d => d.deviceId), [clientId])
+  })
 })

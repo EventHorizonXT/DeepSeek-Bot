@@ -1338,7 +1338,10 @@ export function install(rt, {
   }
   const configKey = () => {
     const mode = effectiveMode()
-    if (mode === 'official') return `official:${officialServerUrl()}:${dshIdentity().deviceId}`
+    if (mode === 'official') {
+      const idHint = data.dsh?.identity?.deviceId ?? data.identity?.deviceId ?? ''
+      return `official:${officialServerUrl()}:${idHint}`
+    }
     if (mode === 'custom-relay') return `custom-relay:${data.server || ''}`
     if (mode === 'tailscale') {
       const ts = tailscaleConfig()
@@ -1423,11 +1426,22 @@ export function install(rt, {
     return parsed
   }
 
-  const writeDshTokens = async (creds) => withDshSecretLock(async () => {
+  const writeDshTokens = async (creds, { expected = null, expectedEpoch = null } = {}) => withDshSecretLock(async () => {
+    if (expectedEpoch !== null && expectedEpoch !== dshAuthEpoch) return false
+    const matchesExpected = (raw) => {
+      if (!expected) return true
+      const parsed = parseStoredDshTokens(raw)
+      if (!parsed) return false
+      if (expected.deviceId && parsed.deviceId !== expected.deviceId) return false
+      if (expected.refreshToken && parsed.refreshToken !== expected.refreshToken) return false
+      return true
+    }
     const serialized = JSON.stringify(creds)
     if (typeof rt.secretEndpoint === 'function') {
       await rt.loadSecrets?.()
-      const exists = rt.secretValue?.(DSH_TOKENS_SECRET) !== undefined
+      const currentRaw = rt.secretValue?.(DSH_TOKENS_SECRET)
+      if (expected !== null && (currentRaw === undefined || !matchesExpected(currentRaw))) return false
+      const exists = currentRaw !== undefined
       await rt.secretEndpoint('secret-set', {
         name: DSH_TOKENS_SECRET,
         value: serialized,
@@ -1435,10 +1449,12 @@ export function install(rt, {
         ...(exists ? {} : { scope: [] }),
       })
     } else {
+      if (expected !== null && (fallbackDshTokens === null || !matchesExpected(fallbackDshTokens))) return false
       fallbackDshTokens = serialized
     }
     dshSecretLoaded = true
     dshSignedInCache = true
+    return true
   })
 
   const deleteDshTokens = async (expected = null) => withDshSecretLock(async () => {
@@ -1470,17 +1486,21 @@ export function install(rt, {
 
   const hydrateDshAuth = () => {
     if (dshHydrated) return
+    // Avoid reading secrets or emitting live notifications during cold start when
+    // official relay access is off and no DSH account has been recorded.
+    if (!data.on && !data.dsh?.account) return
     dshHydrated = true
     void readDshTokens().then((creds) => {
       const next = creds !== null
-      const changed = !dshSecretLoaded || next !== dshSignedInCache
+      const changed = next !== dshSignedInCache
       dshSecretLoaded = true
       dshSignedInCache = next
       if (changed) rt.notifyLive?.('phone')
     }).catch(() => {
+      const changed = dshSignedInCache !== false
       dshSecretLoaded = true
       dshSignedInCache = false
-      rt.notifyLive?.('phone')
+      if (changed) rt.notifyLive?.('phone')
     })
   }
 
@@ -1510,15 +1530,16 @@ export function install(rt, {
       }
     }
     if (epoch !== dshAuthEpoch) return
-    await writeDshTokens({
+    const written = await writeDshTokens({
       serverUrl: targetServer,
       deviceId: hostId.deviceId,
       identityKey: hostId.publicKey,
       account,
       ...tokens,
-    })
+    }, { expectedEpoch: epoch })
+    if (!written) return
     if (epoch !== dshAuthEpoch) {
-      await deleteDshTokens().catch(() => {})
+      await deleteDshTokens({ deviceId: hostId.deviceId, refreshToken: tokens.refreshToken }).catch(() => {})
       return
     }
     read()
@@ -1529,7 +1550,6 @@ export function install(rt, {
       account,
       authorizedAt: Date.now(),
     }
-    if (effectiveMode() === 'official') data.on = true
     dshAuthError = null
     dshSignedInCache = true
     write()
@@ -2297,7 +2317,7 @@ export function install(rt, {
     const credManager = new DshCredentialManager({
       api,
       load: () => readDshTokens(),
-      save: (next) => writeDshTokens(next),
+      save: (next, previous) => writeDshTokens(next, { expected: previous }),
       clear: (revoked) => deleteDshTokens(revoked),
     })
     const hostId = dshIdentity()
@@ -2791,12 +2811,20 @@ export function install(rt, {
           data.mode = nextMode
         }
         if (body.server !== undefined) {
-          let normalized
-          try { normalized = normalizeWsServerUrl(body.server) } catch (error) { throw invalid(error.message) }
-          data.server = normalized
-          // Preserve legacy callers that pass only `{ server }` without `mode`.
-          if (body.mode === undefined) {
-            data.mode = normalized === '' || normalized === DEFAULT_SERVER || normalized === LEGACY_OFFICIAL_RELAY ? 'official' : 'custom-relay'
+          const rawServer = String(body.server ?? '').trim()
+          const wantsOfficialServer = body.mode !== 'custom-relay'
+            && (rawServer === '' || rawServer === LEGACY_OFFICIAL_RELAY || isOfficialDshServer(rawServer))
+          if (wantsOfficialServer) {
+            data.server = ''
+            if (body.mode === undefined) data.mode = 'official'
+          } else {
+            let normalized
+            try { normalized = normalizeWsServerUrl(body.server) } catch (error) { throw invalid(error.message) }
+            data.server = normalized
+            // Preserve legacy callers that pass only `{ server }` without `mode`.
+            if (body.mode === undefined) {
+              data.mode = normalized === '' || normalized === LEGACY_OFFICIAL_RELAY ? 'official' : 'custom-relay'
+            }
           }
         }
         if (body.tailscale !== undefined && body.tailscale !== null && typeof body.tailscale === 'object') {
@@ -2867,16 +2895,18 @@ export function install(rt, {
         break
       }
       case 'phone-test': {
-        const target = body.server !== undefined ? String(body.server) : (data.server || officialServerUrl())
-        if (/^https?:\/\//i.test(target.trim())) {
+        const isOfficialProbe = body.mode === 'official' || (body.server === undefined && effectiveMode() === 'official')
+        if (isOfficialProbe) {
+          const target = body.server !== undefined ? String(body.server).trim() : officialServerUrl()
           try {
-            const api = new DshApiClient(target.trim(), { fetch: fetchFn ?? fetch })
+            const api = new DshApiClient(target, { fetch: fetchFn ?? fetch })
             const res = await api.probeProviders()
             return { ok: true, url: api.baseUrl, latencyMs: res.latencyMs, authMode: 'required', status: 200 }
           } catch (error) {
-            return { ok: false, url: target.trim(), error: error instanceof Error ? error.message : String(error) }
+            return { ok: false, url: target, error: error instanceof Error ? error.message : String(error) }
           }
         }
+        const target = body.server !== undefined ? String(body.server) : (data.server || '')
         return await testRelayServer(target, { fetchFn: fetchFn ?? fetch })
       }
       case 'phone-auth-start': {

@@ -58,7 +58,18 @@ interface CachedRoute {
 }
 
 const MAX_ROUTE_CACHE = 64
+const MAX_PENDING_INCOMING_RELAY = 64
 const clientRouteCache = new Map<string, CachedRoute>()
+
+function remapAuthExpired(error: unknown): unknown {
+  if (error instanceof Error) {
+    const code = (error as { code?: unknown }).code
+    if (typeof code === 'string' && isDshAuthExpiredCode(code)) {
+      ;(error as { code?: string }).code = 'ACCOUNT_AUTH_EXPIRED'
+    }
+  }
+  return error
+}
 
 export function clearDshClientRouteCache(serverUrl?: string, hostDeviceId?: string): void {
   if (serverUrl === undefined) {
@@ -121,6 +132,10 @@ export class DshRemoteTransport extends BaseTransport implements SecureHandshake
   private connectionId?: string
   private relayCounter = 0
   private lastReceivedCounter = -1
+  private sendTail: Promise<void> = Promise.resolve()
+  private handshakeStarted = false
+  private handshakeComplete = false
+  private pendingIncomingRelay: Partial<RelayPayload>[] = []
   closeReason?: Error
   private readyResolve?: () => void
   private readyReject?: (error: Error) => void
@@ -129,8 +144,10 @@ export class DshRemoteTransport extends BaseTransport implements SecureHandshake
   private connectGen = 0
   private connecting = false
   private abortPreConnect?: () => void
-  private lastHeard = 0
-  private probeAt = 0
+  private lastControlHeard = 0
+  private lastDataHeard = 0
+  private controlProbeAt = 0
+  private dataProbeAt = 0
   private pingSentAt = 0
   private probeDeadline = 0
   private probeTimer?: ReturnType<typeof setTimeout>
@@ -156,8 +173,12 @@ export class DshRemoteTransport extends BaseTransport implements SecureHandshake
       if (this.connectGen !== gen) throw error
       const code = (error as { code?: unknown })?.code
       if (typeof code === 'string' && isDshAuthExpiredCode(code)) {
-        await this.connectAttempt(gen, true)
-        return
+        try {
+          await this.connectAttempt(gen, true)
+          return
+        } catch (retryError) {
+          throw remapAuthExpired(retryError)
+        }
       }
       throw error
     }
@@ -218,6 +239,10 @@ export class DshRemoteTransport extends BaseTransport implements SecureHandshake
     this.controlFrameLimits = {}
     this.relayCounter = 0
     this.lastReceivedCounter = -1
+    this.sendTail = Promise.resolve()
+    this.handshakeStarted = false
+    this.handshakeComplete = false
+    this.pendingIncomingRelay = []
     this.supportsRelayAttach = false
     this.relayAssignment = undefined
     this.dataReady = false
@@ -256,20 +281,26 @@ export class DshRemoteTransport extends BaseTransport implements SecureHandshake
           this.connectionId = undefined
           this.relayAssignment = undefined
           this.endCurrent = undefined
+          this.pendingIncomingRelay = []
+          this.handshakeStarted = false
+          this.handshakeComplete = false
         }
         if (watchdog !== undefined) clearInterval(watchdog)
         this.clearProbe()
         if (emit) this.emitClose()
       }
       this.endCurrent = endSocket
-      this.lastHeard = this.now()
+      const startedAt = this.now()
+      this.lastControlHeard = startedAt
+      this.lastDataHeard = startedAt
       this.clearProbe()
 
       socket.onmessage = event => {
         if (stale()) return
-        this.lastHeard = this.now()
+        this.lastControlHeard = this.now()
         suspendGraceUsed = false
-        this.clearProbe()
+        this.controlProbeAt = 0
+        this.maybeClearProbeTimer()
         void this.handleControlMessage(event.data, socket)
       }
 
@@ -316,7 +347,8 @@ export class DshRemoteTransport extends BaseTransport implements SecureHandshake
         if (closeCode === 4004) {
           closeErr = Object.assign(new Error('Your DS Bot session is no longer valid. Sign in again.'), { code: 'ACCOUNT_AUTH_INVALID', dshCode: 'DEVICE_REVOKED' })
         } else if (closeCode === 4001) {
-          closeErr = Object.assign(new Error('Your DS Bot session expired. Sign in again.'), { code: 'AUTH_EXPIRED' })
+          const authCode = this.readyReject !== undefined ? 'AUTH_EXPIRED' : 'ACCOUNT_AUTH_EXPIRED'
+          closeErr = Object.assign(new Error('Your DS Bot session expired. Sign in again.'), { code: authCode })
         }
         if (this.readyReject !== undefined) {
           clearDshClientRouteCache(this.serverUrl, this.options.targetDeviceId)
@@ -329,6 +361,9 @@ export class DshRemoteTransport extends BaseTransport implements SecureHandshake
           this.connectionId = undefined
           this.relayAssignment = undefined
           this.endCurrent = undefined
+          this.pendingIncomingRelay = []
+          this.handshakeStarted = false
+          this.handshakeComplete = false
         }
         this.emitClose()
       }
@@ -345,7 +380,9 @@ export class DshRemoteTransport extends BaseTransport implements SecureHandshake
         const tickGap = now - lastTick
         lastTick = now
         if (this.connectionId === undefined) return
-        const stalledWhileProbing = this.probeAt > 0 && tickGap >= wakeGapMs
+        const hasDataPlane = this.dataReady && this.dataSocket?.readyState === 1
+        const probingAny = this.controlProbeAt > 0 || (hasDataPlane && this.dataProbeAt > 0)
+        const stalledWhileProbing = probingAny && tickGap >= wakeGapMs
         if ((tickGap >= suspendJumpMs || stalledWhileProbing) && !suspendGraceUsed) {
           suspendGraceUsed = true
           if (this.probeTimer === undefined || now >= this.probeDeadline || stalledWhileProbing) {
@@ -354,29 +391,42 @@ export class DshRemoteTransport extends BaseTransport implements SecureHandshake
           }
           return
         }
-        if (this.probeAt > 0) {
-          if (now - Math.max(this.lastHeard, this.probeAt) >= probeTimeoutMs) {
-            endSocket(Object.assign(new Error('The Server stopped answering'), { code: 'SERVER_UNREACHABLE' }))
-          } else if (now - this.pingSentAt >= Math.max(1_000, Math.floor(probeTimeoutMs / 2))) {
-            this.probeNow(now)
-          }
+        const controlTimedOut = this.controlProbeAt > 0 && now - Math.max(this.lastControlHeard, this.controlProbeAt) >= probeTimeoutMs
+        const dataTimedOut = hasDataPlane && this.dataProbeAt > 0 && now - Math.max(this.lastDataHeard, this.dataProbeAt) >= probeTimeoutMs
+        if (controlTimedOut || dataTimedOut) {
+          endSocket(Object.assign(new Error('The Server stopped answering'), { code: 'SERVER_UNREACHABLE' }))
           return
         }
-        if (now - this.lastHeard >= silenceMs) this.probeNow(now)
+        const needControlProbe = this.controlProbeAt > 0
+          ? now - this.pingSentAt >= Math.max(1_000, Math.floor(probeTimeoutMs / 2))
+          : now - this.lastControlHeard >= silenceMs
+        const needDataProbe = hasDataPlane && (this.dataProbeAt > 0
+          ? now - this.pingSentAt >= Math.max(1_000, Math.floor(probeTimeoutMs / 2))
+          : now - this.lastDataHeard >= silenceMs)
+        if (needControlProbe || needDataProbe) {
+          this.probeNow(now, { control: needControlProbe, data: needDataProbe })
+        }
       }, watchdogIntervalMs)
     })
   }
 
   async send(data: Uint8Array): Promise<void> {
+    const run = this.sendTail.then(() => this.sendSerialized(data))
+    this.sendTail = run.then(() => undefined, () => undefined)
+    return run
+  }
+
+  private async sendSerialized(data: Uint8Array): Promise<void> {
     if (this.connectionId === undefined) throw new Error('relay connection has not been authorized')
     const targetSocket = this.relayAssignment !== undefined
       ? (this.dataReady ? this.dataSocket : undefined)
       : this.socket
     if (targetSocket?.readyState !== 1) throw new Error('relay transport is not connected')
+    const counter = this.relayCounter
     const frame = encodeDshFrame(createDshFrame('relay', {
       connectionId: this.connectionId,
       targetDeviceId: this.options.targetDeviceId,
-      counter: this.relayCounter,
+      counter,
       ciphertext: toBase64Url(data),
     } satisfies RelayPayload), this.controlFrameLimits)
     await waitForRelayCapacity(targetSocket, utf8ByteLength(frame))
@@ -388,7 +438,7 @@ export class DshRemoteTransport extends BaseTransport implements SecureHandshake
     }
     targetSocket.send(frame)
     this.bytesSent += data.byteLength
-    this.relayCounter += 1
+    this.relayCounter = counter + 1
   }
 
   connectionInfo(): { connectionId: string; localDeviceId: string; remoteDeviceId: string } {
@@ -404,6 +454,7 @@ export class DshRemoteTransport extends BaseTransport implements SecureHandshake
     if (this.socket?.readyState !== 1 || this.connectionId === undefined) {
       throw new Error('relay connection has not been authorized')
     }
+    this.handshakeStarted = true
     this.sendControl('secure.handshake', {
       connectionId: this.connectionId,
       targetDeviceId: this.options.targetDeviceId,
@@ -420,14 +471,18 @@ export class DshRemoteTransport extends BaseTransport implements SecureHandshake
   probe(timeoutMs?: number): void {
     const socket = this.socket
     if (socket === undefined || this.connectionId === undefined) return
-    if (socket.readyState > 1) {
+    if (socket.readyState > 1 || (this.dataReady && this.dataSocket !== undefined && this.dataSocket.readyState > 1)) {
       this.endCurrent?.(Object.assign(new Error('The connection to the Server closed'), { code: 'SERVER_UNREACHABLE' }))
       return
     }
     if (socket.readyState !== 1) return
     const limit = timeoutMs ?? (this.options.probeTimeoutMs ?? 10_000)
     const now = this.now()
-    if (this.probeAt === 0 || now - this.pingSentAt >= Math.min(limit, 1_000)) this.probeNow(now)
+    const hasDataPlane = this.dataReady && this.dataSocket?.readyState === 1
+    const probingAll = this.controlProbeAt > 0 && (!hasDataPlane || this.dataProbeAt > 0)
+    if (!probingAll || now - this.pingSentAt >= Math.min(limit, 1_000)) {
+      this.probeNow(now, { control: true, data: hasDataPlane })
+    }
     const deadline = now + limit
     if (this.probeTimer !== undefined && deadline >= this.probeDeadline) return
     if (this.probeTimer !== undefined) clearTimeout(this.probeTimer)
@@ -435,7 +490,8 @@ export class DshRemoteTransport extends BaseTransport implements SecureHandshake
     this.probeTimer = setTimeout(() => {
       this.probeTimer = undefined
       this.probeDeadline = 0
-      if (this.socket !== socket || this.probeAt === 0) return
+      const stillProbing = this.controlProbeAt > 0 || (this.dataReady && this.dataProbeAt > 0)
+      if (this.socket !== socket || !stillProbing) return
       this.endCurrent?.(Object.assign(new Error('The Server stopped answering'), { code: 'SERVER_UNREACHABLE' }))
     }, Math.max(0, limit))
   }
@@ -469,7 +525,8 @@ export class DshRemoteTransport extends BaseTransport implements SecureHandshake
   }
 
   private clearProbe(): void {
-    this.probeAt = 0
+    this.controlProbeAt = 0
+    this.dataProbeAt = 0
     this.pingSentAt = 0
     this.probeDeadline = 0
     if (this.probeTimer !== undefined) {
@@ -478,12 +535,35 @@ export class DshRemoteTransport extends BaseTransport implements SecureHandshake
     }
   }
 
-  private probeNow(now = this.now()): void {
+  private maybeClearProbeTimer(): void {
+    const dataPending = this.dataReady && this.dataProbeAt > 0
+    if (this.controlProbeAt === 0 && !dataPending && this.probeTimer !== undefined) {
+      clearTimeout(this.probeTimer)
+      this.probeTimer = undefined
+      this.probeDeadline = 0
+    }
+  }
+
+  private probeNow(now = this.now(), targets: { control?: boolean; data?: boolean } = { control: true, data: true }): void {
     if (this.socket === undefined) return
-    if (this.probeAt === 0) this.probeAt = now
     this.pingSentAt = now
-    try { this.sendControl('ping', { nonce: now }) }
-    catch { this.endCurrent?.(Object.assign(new Error('The Server stopped answering'), { code: 'SERVER_UNREACHABLE' })) }
+    if (targets.control !== false) {
+      if (this.controlProbeAt === 0) this.controlProbeAt = now
+      try { this.sendControl('ping', { nonce: now }) }
+      catch { this.endCurrent?.(Object.assign(new Error('The Server stopped answering'), { code: 'SERVER_UNREACHABLE' })); return }
+    }
+    if (targets.data !== false && this.dataReady && this.dataSocket !== undefined) {
+      if (this.dataSocket.readyState !== 1) {
+        this.endCurrent?.(Object.assign(new Error('The Server stopped answering'), { code: 'SERVER_UNREACHABLE' }))
+        return
+      }
+      if (this.dataProbeAt === 0) this.dataProbeAt = now
+      try {
+        this.dataSocket.send(encodeDshFrame(createDshFrame('ping', { nonce: now }), this.controlFrameLimits))
+      } catch {
+        this.endCurrent?.(Object.assign(new Error('The Server stopped answering'), { code: 'SERVER_UNREACHABLE' }))
+      }
+    }
   }
 
   private async handleControlMessage(raw: unknown, socket: WebSocket): Promise<void> {
@@ -534,7 +614,7 @@ export class DshRemoteTransport extends BaseTransport implements SecureHandshake
         const code = rawCode === 'DEVICE_REVOKED'
           ? 'ACCOUNT_AUTH_INVALID'
           : isDshAuthExpiredCode(rawCode)
-            ? 'AUTH_EXPIRED'
+            ? (this.readyReject !== undefined ? 'AUTH_EXPIRED' : 'ACCOUNT_AUTH_EXPIRED')
             : rawCode
         const rawMessage = typeof payload.message === 'string' && payload.message !== '' ? payload.message : undefined
         const message = code !== undefined
@@ -557,6 +637,17 @@ export class DshRemoteTransport extends BaseTransport implements SecureHandshake
         }
         const data = fromBase64Url(payload.data)
         for (const handler of this.handshakeHandlers) handler(payload.step!, data)
+        if (payload.step === 2) {
+          this.handshakeComplete = true
+          if (this.pendingIncomingRelay.length > 0 && this.socket === socket) {
+            const queued = this.pendingIncomingRelay
+            this.pendingIncomingRelay = []
+            for (const queuedPayload of queued) {
+              if (this.socket !== socket) break
+              this.deliverIncomingRelay(queuedPayload)
+            }
+          }
+        }
         return
       }
       if (frame.type === 'ping') {
@@ -570,6 +661,20 @@ export class DshRemoteTransport extends BaseTransport implements SecureHandshake
   }
 
   private acceptIncomingRelay(payload: Partial<RelayPayload>): void {
+    // Control WS (secure.handshake step 2) and Relay Data WS (relay frames) are independent
+    // sockets; buffer early data-plane ciphertext until Noise IK step 2 has been delivered
+    // so receive nonces stay strictly synchronized.
+    if (!this.handshakeComplete && (this.handshakeStarted || this.handshakeHandlers.size > 0)) {
+      if (this.pendingIncomingRelay.length >= MAX_PENDING_INCOMING_RELAY) {
+        throw new Error('Too many relay frames received before handshake completion')
+      }
+      this.pendingIncomingRelay.push(payload)
+      return
+    }
+    this.deliverIncomingRelay(payload)
+  }
+
+  private deliverIncomingRelay(payload: Partial<RelayPayload>): void {
     if (payload.connectionId !== this.connectionId
       || payload.targetDeviceId !== this.options.deviceId
       || !Number.isSafeInteger(payload.counter)
@@ -626,7 +731,9 @@ export class DshRemoteTransport extends BaseTransport implements SecureHandshake
 
       socket.onmessage = event => {
         if (this.dataSocket !== socket) return
-        this.lastHeard = this.now()
+        this.lastDataHeard = this.now()
+        this.dataProbeAt = 0
+        this.maybeClearProbeTimer()
         try {
           if (typeof event.data !== 'string') throw new Error('Relay data frames must be text JSON')
           const frame = decodeDshFrame(event.data, this.controlFrameLimits, 'relay-data')
@@ -636,6 +743,7 @@ export class DshRemoteTransport extends BaseTransport implements SecureHandshake
               throw new Error('Relay data attach assignment mismatch')
             }
             this.dataReady = true
+            this.lastDataHeard = this.now()
             settle()
             return
           }
@@ -699,6 +807,7 @@ export class DshRemoteTransport extends BaseTransport implements SecureHandshake
     if (this.dataSocket === socket) {
       this.dataSocket = undefined
       this.dataReady = false
+      this.dataProbeAt = 0
       if (this.dataAttachTimer !== undefined) {
         clearTimeout(this.dataAttachTimer)
         this.dataAttachTimer = undefined

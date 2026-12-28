@@ -91,11 +91,12 @@ export function Settings({ navigation }: { navigation?: any }) {
     if (appUpdate.hasUpdate && appUpdate.release) return t('{version} available', { version: appUpdate.release.version })
     return `v${appUpdate.currentVersion}`
   })()
-  const signedInAccount = isDshComputer(computer)
+  const useDshMode = Platform.OS !== 'web' && (!computer || computer.server === 'demo' || isDshComputer(computer))
+  const signedInAccount = useDshMode
     ? dshSession?.account
     : (cloudSession
       ? (cloudSession.user?.displayName || cloudSession.user?.email || t('Signed in'))
-      : dshSession?.account)
+      : undefined)
   const accountSummary = signedInAccount
     ? signedInAccount
     : (authError ? t('Sign in required') : t('Sign in'))

@@ -457,7 +457,13 @@ export class DshApiClient {
 export interface DshCredentialProviderOptions {
   api: DshApiClient
   load(): DshCredentials | null | undefined | Promise<DshCredentials | null | undefined>
-  save(next: DshCredentials): void | Promise<void>
+  /**
+   * Persists a refreshed token pair. Callers that enforce compare-and-swap against
+   * `previous` may return `false` when the stored session was signed out or replaced
+   * while refresh was in flight, causing `getValidCredentials` to reject instead of
+   * returning superseded credentials.
+   */
+  save(next: DshCredentials, previous: DshCredentials): boolean | void | Promise<boolean | void>
   clear?(revoked: DshCredentials): void | Promise<void>
   now?: () => number
   refreshLeadMs?: number
@@ -505,29 +511,32 @@ export class DshCredentialManager {
     }
     if (this.inFlight !== undefined) return waitWithSignal(this.inFlight)
     const task = (async (): Promise<DshCredentials | null> => {
-      let latest = current
+      const loaded = await this.options.load()
+      if (loaded === null || loaded === undefined) return null
+      const latest = loaded
+      if (options.forceRefresh !== true && latest.accessTokenExpiresAt - this.now() > this.refreshLeadMs) {
+        return latest
+      }
+      let refreshed: DshDeviceTokenPair
       try {
-        const loaded = await this.options.load()
-        if (loaded === null || loaded === undefined) return null
-        latest = loaded
-        if (options.forceRefresh !== true && latest.accessTokenExpiresAt - this.now() > this.refreshLeadMs) {
-          return latest
-        }
-        const refreshed = await this.options.api.refreshTokens(latest.deviceId, latest.refreshToken)
-        const updated: DshCredentials = {
-          ...latest,
-          ...refreshed,
-        }
-        await this.options.save(updated)
-        return updated
+        refreshed = await this.options.api.refreshTokens(latest.deviceId, latest.refreshToken)
       } catch (error) {
-        if (error instanceof DshApiError && (isDshTerminalAuthCode(error.code) || isDshAuthExpiredCode(error.code) || error.status === 401 || error.status === 403)) {
+        if (error instanceof DshApiError && (isDshTerminalAuthCode(error.code) || isDshAuthExpiredCode(error.code))) {
           await this.options.clear?.(latest)
           const mappedCode = error.code === 'DEVICE_REVOKED' ? 'DEVICE_REVOKED' : 'ACCOUNT_AUTH_EXPIRED'
           throw new DshApiError(mappedCode, error.message, { status: error.status, retryable: false })
         }
         throw error
       }
+      const updated: DshCredentials = {
+        ...latest,
+        ...refreshed,
+      }
+      const persisted = await this.options.save(updated, latest)
+      if (persisted === false) {
+        throw new DshApiError('ACCOUNT_AUTH_INVALID', 'Your DS Bot session changed during refresh.', { retryable: false })
+      }
+      return updated
     })()
     this.inFlight = task
     const cleanup = () => { if (this.inFlight === task) this.inFlight = undefined }
