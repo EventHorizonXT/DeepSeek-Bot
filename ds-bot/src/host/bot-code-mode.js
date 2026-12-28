@@ -172,9 +172,14 @@ export function installBotCodeMode(rt, { ctx: scopeCtx = rt.ctx, plugin, config 
     if (entry === undefined) return
     fallbacks.delete(key)
     if (!dispose) return
-    if (typeof scopeCtx.tools.selectExecutor === 'function') {
+    const selectCurrentRoot = typeof scopeCtx.tools.selectExecutor === 'function'
+      ? () => scopeCtx.tools.selectExecutor(key)
+      : typeof scopeCtx.tools.selectBaseRoot === 'function'
+        ? () => scopeCtx.tools.selectBaseRoot(key)
+        : undefined
+    if (selectCurrentRoot !== undefined) {
       try {
-        if (scopeCtx.tools.selectExecutor(key) === entry.executor) {
+        if (selectCurrentRoot() === entry.executor) {
           return entry.dispose()
         }
       } catch { /* executor already unavailable or replaced */ }

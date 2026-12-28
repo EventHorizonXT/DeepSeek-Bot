@@ -4,7 +4,7 @@
 // - `uiSession.pendingInteractions`, dotted `uiSession.*`, and `uiResponsive` in third-party DSH plugin bridge
 // - `session/not-found` feedback error code
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -805,4 +805,9 @@ test('createDshClientLoader resolves primitives require.async split chunks, KaTe
     if (prevDoc === undefined) delete vmGlobals.document
     else vmGlobals.document = prevDoc
   }
+})
+
+test('engine/preset-ptc.patch.yml configures customSkillDirs matching preset-standard.patch.yml', () => {
+  const ptcYaml = readFileSync(join(appDir, 'engine', 'preset-ptc.patch.yml'), 'utf8')
+  assert.match(ptcYaml, /customSkillDirs:[\s\S]*@deepseek-ai\/dsh-agent-preset\/package\.json/)
 })

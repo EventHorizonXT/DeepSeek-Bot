@@ -3,12 +3,13 @@
 import { randomUUID } from 'node:crypto'
 import { isAbsolute, join, resolve } from 'node:path'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
+import { scopeOf as dshScopeOf } from '@deepseek-ai/dsh-scope'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { NativeToolRegistry } from '@deepseek-ai/dsh-tools/pipeline'
 import { readAvatar } from './avatar.js'
 import { carryPrefixReusableCompaction, createSystemPromptPinner } from './cache-prefix.js'
 import { codeModeRegistries } from './code-mode/registry-view.js'
-import { isPtcToolRoot, sameToolDefinition } from './dsh-tools-compat.js'
+import { isPtcToolRoot, sameToolDefinition, unwrapToolOrigin } from './dsh-tools-compat.js'
 import {
   CATALOG_PACK_TOOLS,
   COLORS,
@@ -103,6 +104,11 @@ function isNonEnumerableToolRoot(ctx, agent, entries, { fromModelSurface = false
         if (tools.selectExecutor(agent)?.nonEnumerableToolSurface === true) return true
       } catch {}
     }
+    if (typeof tools?.selectBaseRoot === 'function') {
+      try {
+        if (tools.selectBaseRoot(agent)?.nonEnumerableToolSurface === true) return true
+      } catch {}
+    }
     if (typeof tools?.selectRoot === 'function') {
       try {
         if (tools.selectRoot(agent)?.nonEnumerableToolSurface === true) return true
@@ -147,7 +153,8 @@ function rawToolEntriesOf(ctx, agent, { preferDefinitions = false, modelFacing =
     entries = enumerate()
     if (!Array.isArray(entries)) return undefined
     if (!modelFacing) {
-      const registry = codeModeRegistries.get(entries.find(entry => entry?.name === 'run_code'))
+      const runCodeEntry = entries.find(entry => entry?.name === 'run_code')
+      const registry = codeModeRegistries.get(runCodeEntry) ?? codeModeRegistries.get(unwrapToolOrigin(runCodeEntry))
       if (registry !== undefined) {
         const registrations = registry.registrations(agent)
         const visible = preferDefinitions ? registrations : registry.visibleTools(registrations)
@@ -246,7 +253,7 @@ export function toolSchemasByName(ctx, agent, names) {
 }
 const BLOCKING_QUESTION_TOOL = 'ask_user_question'
 const GOAL_TOOLS = ['create_goal', 'update_goal', 'get_goal']
-const DELEGATION_TOOLS = ['subagent', 'subagent_fork', 'subagent_codex', 'subagent_claude_code', 'list_subagent_models', 'send_message', 'interrupt_agent', 'list_agents', 'workflow', 'ralph', 'spawn_teammate', 'wait_agent', 'team_task_create', 'team_task_get', 'team_task_list', 'team_task_update']
+const DELEGATION_TOOLS = ['subagent', 'subagent_fork', 'subagent_codex', 'subagent_claude_code', 'list_subagent_models', 'send_message', 'session_send_message', 'interrupt_agent', 'list_agents', 'workflow', 'ralph', 'spawn_teammate', 'wait_agent', 'team_task_create', 'team_task_get', 'team_task_list', 'team_task_update']
 const HIDDEN_TOOL_GROUPS = [[BLOCKING_QUESTION_TOOL, ...GOAL_TOOLS], DELEGATION_TOOLS]
 const HIDDEN_TOOLS = HIDDEN_TOOL_GROUPS.flat()
 const HIDDEN_SECTIONS = new Set([...HIDDEN_TOOLS.map(name => `tool:${name}`), 'tool:goal', 'team:policy'])
@@ -3089,16 +3096,23 @@ export function install(rt) {
       if (rt.isBotSession(id) && isConnectorDeniedTool(rt.selfOf(id), name)) return true
       return (rt.isBotSession(id) || rt.workerOwners?.has(id) === true) && rt.workerToolAllowed?.(id, name) === false
     }
-    const dispose = ctx.tools.setHosts(new class extends NativeToolRegistry {
-      get(name, scope) {
-        return denied(scope, name) ? undefined : super.get(name, scope)
-      }
+    try {
+      const dispose = ctx.tools.setHosts(new class extends NativeToolRegistry {
+        get(name, scope) {
+          return denied(scope, name) ? undefined : super.get(name, scope)
+        }
 
-      getAll(scope) {
-        return super.getAll(scope).filter(tool => !denied(scope, tool.name))
-      }
-    }())
-    if (typeof dispose === 'function') disposeToolHosts = dispose
+        getAll(scope) {
+          return super.getAll(scope).filter(tool => !denied(scope, tool.name))
+        }
+      }())
+      if (typeof dispose === 'function') disposeToolHosts = dispose
+    } catch (error) {
+      // Another host plugin (e.g. @deepseek-ai/dsh-exec-host-policy) already owns the
+      // scope's execution-host registry; fall back to per-Agent masks, toolStep filtering,
+      // and ctx.tools.guard() instead of aborting DS Bot startup.
+      rt.warn('ds-bot: tools.setHosts() unavailable (%s); using guard and prompt filters instead', error?.message ?? error)
+    }
   }
 
   // Tools joined after the first scoping (mail tools appear when the first
@@ -3714,11 +3728,26 @@ export function install(rt) {
     withToolMutation(id, () => {
       try {
         // DSH >= 0.2.3 can run without the legacy Code Mode plugin. Select a
-        // native root on this Agent before the first tool step is declared.
+        // native root on this Agent before the first tool step is declared, and
+        // track its disposer in the shared fallback map so live Router -> Code Mode
+        // transitions can synchronously detach it before mounting CodeModeRegistry.
         if (NativeToolRegistry && rt.isRouterPrimarySession?.(id, { includePeerTurns: true })) {
           const tools = agent.ctx?.tools
-          if (typeof tools?.setRoot === 'function' && isPtcToolRoot(tools.getAll(agent))) {
-            tools.setRoot(new NativeToolRegistry('ds-bot: router native root'))
+          let ptcRoot = false
+          if (typeof tools?.setRoot === 'function') {
+            try { ptcRoot = isPtcToolRoot(tools.getAll(agent)) } catch {}
+          }
+          if (ptcRoot) {
+            const key = dshScopeOf(agent.ctx)
+            const fallbacks = key === undefined ? undefined : (globalThis[Symbol.for('ds-bot:code-mode-fallbacks')] ??= new WeakMap())
+            const executor = new NativeToolRegistry('ds-bot: router native root')
+            const disposeRoot = tools.setRoot(executor)
+            if (fallbacks !== undefined) {
+              fallbacks.set(key, {
+                executor,
+                dispose: () => { disposeRoot?.() },
+              })
+            }
           }
         }
         ready = rt.scopeCodeMode?.(agent)?.catch?.(error => rt.warn?.('ds-bot: scoping code-mode for %s failed: %s', id, error))
