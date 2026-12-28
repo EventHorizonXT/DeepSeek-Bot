@@ -12,6 +12,7 @@ import { ChatErrorBoundary } from './error-boundary.js'
 import { registerMathStyleLoader } from './math-render.js'
 import { paintMode } from './mode.js'
 import { pluginRuntime, setExternalServicePreparer } from './plugin-runtime.js'
+import { loadEngineSettingsBridgeChunk } from './engine-settings-loader.js'
 import { installShortInputSpellcheck } from './desktop-native.js'
 import { slots } from './slots.js'
 import { createTeam } from './team.js'
@@ -82,7 +83,6 @@ pluginRuntime.use({
   name: 'Engine settings',
   pages: ['settings'],
   load: async ({ attempt = 0 } = {}) => {
-    const { loadEngineSettingsBridgeChunk } = await import('./settings-entry-lazy.js')
     const mod = await loadEngineSettingsBridgeChunk(attempt)
     return { apply: ctx => mod.applyEngineSettingsPlugin(ctx) }
   },
