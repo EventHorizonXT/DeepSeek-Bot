@@ -81,6 +81,7 @@ export function WorkerRoutingSection({ roster, actions, run, readOnly = false })
 
   const close = () => setEditing(null)
   const form = current => h(ProfileForm, {
+    readOnly,
     key: current?.id ?? 'new', current, profiles, saving, close,
     options: options.filter(entry => entry.value !== ''),
     save: next => saveConfig({ ...cfg, profiles: next }),
@@ -105,7 +106,7 @@ export function WorkerRoutingSection({ roster, actions, run, readOnly = false })
     readOnly ? null : editing === true ? form() : h(AddRow, { label: t('Add profile'), disabled: saving, onClick: () => setEditing(true) }))
 }
 
-function ProfileForm({ current, profiles, options, saving, save, close }) {
+function ProfileForm({ current, profiles, options, readOnly, saving, save, close }) {
   const [draft, setDraft] = useState({ id: '', name: '', model: '', description: '', ...current })
   const [error, setError] = useState('')
   const set = key => event => setDraft({ ...draft, [key]: event.target.value })
@@ -134,9 +135,9 @@ function ProfileForm({ current, profiles, options, saving, save, close }) {
     error ? h('div', { className: 'bt-error', role: 'alert' }, error) : null,
     h('div', { className: 'bt-set-actions bt-set-form-foot' },
       current ? h('button', {
-        type: 'button', className: 'bt-soft bt-soft-sm bt-danger bt-wk-remove', disabled: saving,
+        type: 'button', className: 'bt-soft bt-soft-sm bt-danger bt-wk-remove', disabled: saving || readOnly,
         onClick: () => void store(profiles.filter(entry => entry.id !== current.id)),
       }, t('Remove')) : null,
       h('button', { type: 'button', className: 'bt-soft bt-soft-sm', disabled: saving, onClick: close }, t('Cancel')),
-      h('button', { type: 'button', className: 'bt-send bt-soft-sm', disabled: saving, onClick: submit }, t('Save'))))
+      h('button', { type: 'button', className: 'bt-send bt-soft-sm', disabled: saving || readOnly, onClick: submit }, t('Save'))))
 }

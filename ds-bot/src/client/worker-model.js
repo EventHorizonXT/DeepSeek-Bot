@@ -43,7 +43,8 @@ export function groupWorkers(workers, approvals) {
   return groups.filter(group => group.workers.length > 0)
 }
 
-const FILE = /^(?:[A-Za-z]:)?[^\n:*?"<>|]*[^\s/\\:*?"<>|.]\.[A-Za-z0-9]{1,8}$/
+// A space before the first folder reads as a sentence: "Wrote output to dist/app.js".
+const FILE = /^(?:[A-Za-z]:)?(?!(?:[^/\\]*\s))[^\n:*?"<>|]*[^\s/\\:*?"<>|.]\.[A-Za-z0-9]{1,8}$/
 
 /** The files a report names, or none when it names anything else: that stays text. */
 export function reportFiles(artifacts) {

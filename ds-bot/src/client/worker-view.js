@@ -5,7 +5,7 @@ import { ArrowUpIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon, CloseIcon } 
 import { Elapsed, Shimmer, workPhrase } from './cells.js'
 import { MarkdownText } from './dsh-primitives.js'
 import { ApprovalCard } from './member-status.js'
-import { modelOf } from './model-menu.js'
+import { workerModelLabel } from './work-mode.js'
 import { elapsedLabel, relativeShort } from './text.js'
 import { hostText, mdLabels, t } from './i18n.js'
 import { isImeComposing, sendsOnEnter, submitModeForKey } from './enter-key.js'
@@ -215,7 +215,6 @@ export function WorkerDetail({ worker, owner, roster, actions, useWork = NO_HOOK
   useLayoutEffect(() => {
     if (body.current && pinned.current) body.current.scrollTop = body.current.scrollHeight
   }, [lines, worker.updatedAt, doing, approval])
-  const model = modelOf({ model: worker.model }, roster)
   const profile = roster.prefs?.workerConfig?.profiles?.find(entry => entry.id === worker.profile)?.name
   const time = pending
     ? tone === 'live' && Number.isFinite(worker.startedAt) ? h(Elapsed, { at: worker.startedAt }) : null
@@ -234,7 +233,7 @@ export function WorkerDetail({ worker, owner, roster, actions, useWork = NO_HOOK
       h(WorkerMark, { tone }),
       h('span', { className: 'bt-wk-line bt-wk-state', 'data-tone': tone, role: 'status' }, t(label)),
       time ? h('span', { className: 'bt-wk-time' }, time) : null,
-      h('span', { className: 'bt-wk-model', title: worker.model }, [owner?.members ? bot?.name : null, profile, model?.name].filter(Boolean).join(' · '))),
+      h('span', { className: 'bt-wk-model', title: worker.model }, [owner?.members ? bot?.name : null, profile, worker.model && workerModelLabel(worker.model, roster)].filter(Boolean).join(' · '))),
     h('div', {
       ref: body, className: 'bt-drawer-body bt-wk-body', 'data-move': move, 'data-worker-detail': worker.id,
       onScroll: ({ currentTarget: node }) => { pinned.current = node.scrollHeight - node.scrollTop - node.clientHeight < 24 },

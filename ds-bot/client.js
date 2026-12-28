@@ -51986,6 +51986,7 @@ var ISLAND_CSS = `
 :where(button.bt-island-pod-bar:hover){background:color-mix(in srgb,var(--bt-ink) 5%,transparent)}
 :where(button.bt-island-pod-bar:focus-visible){outline:2px solid var(--bt-accent);outline-offset:-2px;border-radius:12px}
 :where(.bt-island-pod-dot){flex:none;width:7px;height:7px;margin:0 4.5px;border-radius:50%;corner-shape:round;background:var(--bt-accent)}
+:where(.bt-island-pod-dot[data-tone=idle]){background:var(--bt-ink-3)}
 :where(.bt-island-pod-dot[data-tone=star]){background:var(--bt-star)}
 :where(.bt-island-pod-dot[data-tone=warn]){background:var(--bt-warn)}
 :where(.bt-island-pod-dot[data-tone=danger]){background:var(--bt-danger)}
@@ -115483,6 +115484,7 @@ function WorkerRoutingSection({ roster, actions, run: run2, readOnly = false }) 
   };
   const close = () => setEditing(null);
   const form = (current2) => (0, import_react115.createElement)(ProfileForm2, {
+    readOnly,
     key: current2?.id ?? "new",
     current: current2,
     profiles,
@@ -115519,7 +115521,7 @@ function WorkerRoutingSection({ roster, actions, run: run2, readOnly = false }) 
     readOnly ? null : editing === true ? form() : (0, import_react115.createElement)(AddRow, { label: t("Add profile"), disabled: saving, onClick: () => setEditing(true) })
   );
 }
-function ProfileForm2({ current: current2, profiles, options, saving, save, close }) {
+function ProfileForm2({ current: current2, profiles, options, readOnly, saving, save, close }) {
   const [draft, setDraft] = (0, import_react115.useState)({ id: "", name: "", model: "", description: "", ...current2 });
   const [error, setError] = (0, import_react115.useState)("");
   const set = (key) => (event) => setDraft({ ...draft, [key]: event.target.value });
@@ -115579,11 +115581,11 @@ function ProfileForm2({ current: current2, profiles, options, saving, save, clos
       current2 ? (0, import_react115.createElement)("button", {
         type: "button",
         className: "bt-soft bt-soft-sm bt-danger bt-wk-remove",
-        disabled: saving,
+        disabled: saving || readOnly,
         onClick: () => void store(profiles.filter((entry) => entry.id !== current2.id))
       }, t("Remove")) : null,
       (0, import_react115.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", disabled: saving, onClick: close }, t("Cancel")),
-      (0, import_react115.createElement)("button", { type: "button", className: "bt-send bt-soft-sm", disabled: saving, onClick: submit }, t("Save"))
+      (0, import_react115.createElement)("button", { type: "button", className: "bt-send bt-soft-sm", disabled: saving || readOnly, onClick: submit }, t("Save"))
     )
   );
 }
@@ -131092,7 +131094,7 @@ function groupWorkers(workers, approvals) {
   groups[2].workers.sort((a, b2) => (b2.finishedAt ?? 0) - (a.finishedAt ?? 0));
   return groups.filter((group) => group.workers.length > 0);
 }
-var FILE = /^(?:[A-Za-z]:)?[^\n:*?"<>|]*[^\s/\\:*?"<>|.]\.[A-Za-z0-9]{1,8}$/;
+var FILE = /^(?:[A-Za-z]:)?(?!(?:[^/\\]*\s))[^\n:*?"<>|]*[^\s/\\:*?"<>|.]\.[A-Za-z0-9]{1,8}$/;
 function reportFiles(artifacts) {
   const parts = String(artifacts ?? "").split(/[\n,;]+/).map((part) => part.trim().replace(/^[-*]\s+/, "").replace(/^`(.*)`$/, "$1")).filter(Boolean);
   return parts.length > 0 && parts.every((part) => FILE.test(part) && !/^\w+:\/\//.test(part)) ? [...new Set(parts)] : [];
@@ -131349,7 +131351,6 @@ function WorkerDetail({ worker, owner, roster, actions, useWork = NO_HOOK, move,
   (0, import_react137.useLayoutEffect)(() => {
     if (body.current && pinned.current) body.current.scrollTop = body.current.scrollHeight;
   }, [lines, worker.updatedAt, doing, approval]);
-  const model = modelOf({ model: worker.model }, roster);
   const profile = roster.prefs?.workerConfig?.profiles?.find((entry) => entry.id === worker.profile)?.name;
   const time = pending ? tone === "live" && Number.isFinite(worker.startedAt) ? (0, import_react137.createElement)(Elapsed, { at: worker.startedAt }) : null : Number.isFinite(worker.startedAt) && Number.isFinite(worker.finishedAt) ? (0, import_react137.createElement)("span", null, `· ${elapsedLabel(Math.max(1e3, worker.finishedAt - worker.startedAt))}`) : null;
   const settled = tone === "live" && lines?.at(-1)?.role === "tool" && lines.at(-1).ok === void 0 ? lines.slice(0, -1) : lines;
@@ -131371,7 +131372,7 @@ function WorkerDetail({ worker, owner, roster, actions, useWork = NO_HOOK, move,
       (0, import_react137.createElement)(WorkerMark, { tone }),
       (0, import_react137.createElement)("span", { className: "bt-wk-line bt-wk-state", "data-tone": tone, role: "status" }, t(label)),
       time ? (0, import_react137.createElement)("span", { className: "bt-wk-time" }, time) : null,
-      (0, import_react137.createElement)("span", { className: "bt-wk-model", title: worker.model }, [owner?.members ? bot?.name : null, profile, model?.name].filter(Boolean).join(" · "))
+      (0, import_react137.createElement)("span", { className: "bt-wk-model", title: worker.model }, [owner?.members ? bot?.name : null, profile, worker.model && workerModelLabel(worker.model, roster)].filter(Boolean).join(" · "))
     ),
     (0, import_react137.createElement)(
       "div",

@@ -96,6 +96,9 @@ test('files are offered as files only when the report names nothing else', () =>
   assert.deepEqual(reportFiles('docs/a.md, `src/b.js`\n- 报告.pdf'), ['docs/a.md', 'src/b.js', '报告.pdf'])
   assert.deepEqual(reportFiles('See the branch, docs/a.md'), [])
   assert.deepEqual(reportFiles('https://example.com/a.html'), [])
+  assert.deepEqual(reportFiles('Wrote output to dist/app.js'), [])
+  assert.deepEqual(reportFiles('Created report.pdf'), [])
+  assert.deepEqual(reportFiles('/tmp/a b/c.md\nout/Q3 report.md'), ['/tmp/a b/c.md', 'out/Q3 report.md'])
   assert.deepEqual(reportFiles(undefined), [])
 })
 

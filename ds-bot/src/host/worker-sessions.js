@@ -79,7 +79,7 @@ export function install(rt) {
     return !peerTurn(id, info)
   }
   const workerOf = id => owners.get(id)
-  const redact = (w, value) => w.roomId && rt.redactGroupVaultScope
+  const redact = (w, value) => w?.roomId && rt.redactGroupVaultScope
     ? rt.redactGroupVaultScope(w, value) : rt.redactSecrets?.(value) ?? value
   let disposed = false
   const describe = (w, entry) => rt.doingOf?.(entry, undefined, value => redact(w, value)) ?? {}
