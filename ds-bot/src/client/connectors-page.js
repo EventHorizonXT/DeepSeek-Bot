@@ -7,6 +7,7 @@ import { cliSetupText, ConnectorMark, ConnectorRow, MailAccount, mailboxOf, Mail
 import { isLocalAgentBot } from './bot-connectors.js'
 import { BotAvatar } from './mark.js'
 import { Switch } from './ui/controls.js'
+import { SPRING_POP } from './motion.js'
 import { ChevronLeftIcon, CheckIcon, PlusIcon, SpinnerIcon } from './icons.js'
 import { hostText, t } from './i18n.js'
 
@@ -387,10 +388,10 @@ export const CONNECTORS_PAGE_CSS = `
 .bt-app-done{color:var(--bt-green)}
 .bt-app-done svg,.bt-app-wait svg{width:16px;height:16px}
 .bt-app-spin{display:inline-flex;animation:bt-mem-spin .9s linear infinite}
-.bt-app[data-fresh] .bt-app-icon{animation:bt-app-pop .5s cubic-bezier(.3,1.5,.5,1)}
+.bt-app[data-fresh] .bt-app-icon{animation:bt-app-pop ${SPRING_POP.duration}ms ${SPRING_POP.easing}}
 .bt-app[data-fresh]::after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(105deg,transparent 28%,color-mix(in srgb,var(--bt-ink) 7%,transparent) 44%,color-mix(in srgb,var(--bt-ink) 2%,transparent) 50%,color-mix(in srgb,var(--bt-ink) 7%,transparent) 56%,transparent 72%);background-size:300% 100%;border-radius:inherit;animation:bt-app-shine .9s cubic-bezier(.25,.8,.3,1) both}
 .bt-app[data-fresh] .bt-app-done{animation:bt-app-done .4s ease-out}
-@keyframes bt-app-pop{0%{transform:scale(.86)}55%{transform:scale(1.07)}100%{transform:scale(1)}}
+@keyframes bt-app-pop{from{transform:scale(.86)}}
 @keyframes bt-app-shine{0%{background-position:100% 0}100%{background-position:0 0}}
 @keyframes bt-app-done{0%{opacity:.4;transform:scale(.94)}100%{opacity:1;transform:none}}
 .bt-app-empty{margin:24px 0;text-align:center;font-size:13px;color:var(--bt-ink-3)}

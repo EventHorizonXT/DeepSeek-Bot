@@ -4,7 +4,7 @@
 // list is a draft; the page saves it with everything else.
 import { createElement as h, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { BoltIcon, CheckIcon, ChevronDownIcon, CloseIcon, GripIcon, ImageIcon, PlusIcon, RefreshIcon, SearchIcon, SpinnerIcon, TextIcon, TrashIcon } from './icons.js'
-import { SPRING_SHAPE, reducedMotion, useFlip, useMorph } from './motion.js'
+import { SPRING_SHAPE, glideHome, reducedMotion, stopGlide, useFlip, useMorph } from './motion.js'
 import { t } from './i18n.js'
 import { Collapse } from './ui/collapse.js'
 import { SelectMenu, Switch } from './ui/controls.js'
@@ -769,13 +769,22 @@ function DragList({
     if (!node) return
     event.preventDefault()
     event.currentTarget.setPointerCapture?.(event.pointerId)
-    drag.current = { id: row.id, node, startY: event.clientY, startTop: node.offsetTop, dy: 0 }
+    // A row caught on its way, back from a drag or aside for another row, is held where it
+    // is on screen.
+    const caught = stopGlide(node, 'drag').offset + stopGlide(node).offset
+    drag.current = { id: row.id, node, startY: event.clientY, startTop: node.offsetTop + caught, dy: 0, at: event.timeStamp, from: 0, v: 0 }
     setDragging(row.id)
   }
   const move = (event) => {
     const state = drag.current
     if (!state) return
     state.dy = event.clientY - state.startY
+    // Events can come a fraction of a millisecond apart, too close to tell a speed from.
+    const elapsed = event.timeStamp - state.at
+    if (elapsed >= 8) {
+      state.v = state.v * 0.4 + (state.dy - state.from) / elapsed * 600
+      Object.assign(state, { at: event.timeStamp, from: state.dy })
+    }
     const container = listRef.current
     const nodes = container ? [...container.querySelectorAll('[data-row]')] : []
     const from = nodes.indexOf(state.node)
@@ -790,7 +799,7 @@ function DragList({
     if (to !== from && from >= 0) onMove(rows[from].index, rows[to].index)
     else positionDragged()
   }
-  const end = () => {
+  const end = (event) => {
     const state = drag.current
     if (!state) return
     drag.current = null
@@ -798,7 +807,9 @@ function DragList({
     const offset = state.startTop + state.dy - node.offsetTop
     node.style.translate = ''
     if (Math.abs(offset) > 0.5 && !reducedMotion()) {
-      node.animate([{ translate: `0 ${offset}px` }, { translate: '0 0' }], { duration: SPRING_SHAPE.duration, easing: SPRING_SHAPE.easing })
+      // Let go mid-throw, the row keeps the pointer's speed; held still first, it has none.
+      const velocity = event.type === 'pointerup' && event.timeStamp - state.at < 60 ? state.v : 0
+      glideHome(node, offset, SPRING_SHAPE, y => ({ translate: `0 ${y}px` }), { velocity, track: 'drag' })
     }
     setDragging(null)
   }
