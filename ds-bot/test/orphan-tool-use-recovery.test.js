@@ -155,6 +155,8 @@ async function bootRealBotRuntime(t, {
 
   root.llm.registerAdapter(['mock'], new ContractAdapter(), retryPolicy ? { retryPolicy } : undefined)
   await mountAgentLoopTestHarness(root)
+  // Participate in DSH `sessions.flush()` durability checkpoints on the in-memory test rig.
+  root.on('session/flush', () => {})
   if (withRetryPlugin) await root.plugin(LlmRetry)
 
   const { agents, tools } = await new Promise(resolve => root.inject(['agents', 'tools'], resolve))
