@@ -7578,10 +7578,11 @@ export function install(rt) {
           const batchRefGroups = Array.isArray(source.batchReturnRefGroups) && source.batchReturnRefGroups.length > 1
             ? source.batchReturnRefGroups
             : undefined
-          const isCleanProactiveRef = (keys, expectedTriggerKind) => {
+          const proactiveRefTriggerKind = (keys, expectedTriggerKind) => {
             const db = readableCoordDb()
-            if (!db) return false
+            if (!db) return undefined
             let sawClean = false
+            let resolvedKind = expectedTriggerKind
             for (const key of keys) {
               if (typeof key !== 'string' || key === '') continue
               const call = db.getCall(key)
@@ -7589,35 +7590,52 @@ export function install(rt) {
                 ?? db.getWork(key)
                 ?? db.getWorkByRef(key)
               if (!work) continue
-              if (extractWorkImOrigin(work) !== undefined) return false
-              if (work.meta?.proactiveOrigin !== true) return false
-              if (
-                expectedTriggerKind !== undefined
-                && work.meta?.proactiveTriggerKind !== undefined
-                && work.meta.proactiveTriggerKind !== expectedTriggerKind
-              ) return false
+              if (extractWorkImOrigin(work) !== undefined) return undefined
+              if (work.meta?.proactiveOrigin !== true) return undefined
+              const workKind = typeof work.meta?.proactiveTriggerKind === 'string' && work.meta.proactiveTriggerKind !== ''
+                ? work.meta.proactiveTriggerKind
+                : undefined
+              if (workKind !== undefined) {
+                if (resolvedKind !== undefined && resolvedKind !== workKind) return undefined
+                resolvedKind = workKind
+              }
               sawClean = true
             }
-            return sawClean
+            return sawClean ? { ok: true, triggerKind: resolvedKind } : undefined
+          }
+          const verifyProactiveGroups = (groups, initialExpectedKind) => {
+            let expectedKind = initialExpectedKind
+            for (const groupKeys of groups) {
+              const res = proactiveRefTriggerKind(groupKeys, expectedKind)
+              if (res === undefined) return false
+              if (expectedKind === undefined && res.triggerKind !== undefined) expectedKind = res.triggerKind
+            }
+            return true
           }
           let memberProvenance
           if (owner !== undefined) {
             if (batchRefGroups !== undefined) {
               let unified
+              let allMissing = true
+              let batchTriggerKind
               for (const groupKeys of batchRefGroups) {
                 const prov = consumeMemberDelegation(session.id, groupKeys)
+                if (prov !== undefined) allMissing = false
                 if (unified?.mixed === true) continue
                 if (prov === undefined || prov.mixed === true) {
                   unified = { mixed: true }
                   continue
                 }
-                const expectedTriggerKind = prov.kind === 'room-proactive' ? prov.triggerKind : undefined
-                if (
-                  (prov.kind === 'room-proactive' || prov.kind === 'room-proactive-report')
-                  && !isCleanProactiveRef(groupKeys, expectedTriggerKind)
-                ) {
-                  unified = { mixed: true }
-                  continue
+                if (prov.kind === 'room-proactive' || prov.kind === 'room-proactive-report') {
+                  const expectedTriggerKind = prov.kind === 'room-proactive'
+                    ? (prov.triggerKind ?? batchTriggerKind)
+                    : batchTriggerKind
+                  const refRes = proactiveRefTriggerKind(groupKeys, expectedTriggerKind)
+                  if (refRes === undefined) {
+                    unified = { mixed: true }
+                    continue
+                  }
+                  if (refRes.triggerKind !== undefined) batchTriggerKind = refRes.triggerKind
                 }
                 if (unified === undefined) {
                   unified = prov
@@ -7634,7 +7652,16 @@ export function install(rt) {
                   unified = { mixed: true }
                 }
               }
-              memberProvenance = unified ?? { mixed: true }
+              if (
+                allMissing
+                && source.handoff === true
+                && typeof source.handoffFrom === 'string'
+                && source.handoffFrom !== ''
+              ) {
+                memberProvenance = undefined
+              } else {
+                memberProvenance = unified ?? { mixed: true }
+              }
             } else {
               memberProvenance = consumeMemberDelegation(session.id, [
                 dispatchCallId,
@@ -7644,17 +7671,27 @@ export function install(rt) {
               ])
             }
           }
-          const childProactiveClean = owner === undefined
+          const targetWorkFor2Hop = owner === undefined
             && saved === undefined
             && typeof source.coordWorkId === 'string' && source.coordWorkId !== '' && !source.coordWorkId.startsWith('fg:')
-            && (batchRefGroups !== undefined
-              ? batchRefGroups.every(isCleanProactiveRef)
-              : isCleanProactiveRef([
-                  dispatchCallId,
-                  source.replyTo,
-                  typeof source.replyTo === 'string' && source.replyTo !== '' ? `room-report:${source.replyTo}` : undefined,
-                  typeof source.replyTo === 'string' && source.replyTo !== '' ? `call:report:${source.replyTo}` : undefined,
-                ]))
+            ? readableCoordDb()?.getWork(source.coordWorkId)
+            : undefined
+          const target2HopTriggerKind = typeof targetWorkFor2Hop?.meta?.proactiveTriggerKind === 'string'
+            && targetWorkFor2Hop.meta.proactiveTriggerKind !== ''
+            ? targetWorkFor2Hop.meta.proactiveTriggerKind
+            : undefined
+          const childProactiveClean = targetWorkFor2Hop !== undefined
+            && verifyProactiveGroups(
+              batchRefGroups !== undefined
+                ? batchRefGroups
+                : [[
+                    dispatchCallId,
+                    source.replyTo,
+                    typeof source.replyTo === 'string' && source.replyTo !== '' ? `room-report:${source.replyTo}` : undefined,
+                    typeof source.replyTo === 'string' && source.replyTo !== '' ? `call:report:${source.replyTo}` : undefined,
+                  ]],
+              target2HopTriggerKind,
+            )
           if (
             owner !== undefined
             && memberProvenance === undefined
@@ -7677,7 +7714,17 @@ export function install(rt) {
               && fromProv !== undefined
               && fromProv.mixed !== true
             ) {
-              memberProvenance = fromProv
+              if (batchRefGroups !== undefined) {
+                const isProactiveFrom = fromProv.kind === 'room-proactive' || fromProv.kind === 'room-proactive-report'
+                const expectedFromKind = fromProv.kind === 'room-proactive' ? fromProv.triggerKind : undefined
+                memberProvenance = isProactiveFrom && verifyProactiveGroups(batchRefGroups, expectedFromKind)
+                  ? fromProv
+                  : { mixed: true }
+              } else {
+                memberProvenance = fromProv
+              }
+            } else if (batchRefGroups !== undefined) {
+              memberProvenance = { mixed: true }
             }
           }
           restoreSavedOrigin(session.id, saved, {

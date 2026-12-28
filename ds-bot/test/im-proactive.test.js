@@ -2156,9 +2156,141 @@ test('P1-05 R14: clean proactive and cold IM room-report rounds preserve member 
   })
   assert.equal(s.rt.hasCleanProactiveRoomReport('r1'), true, 'R27: part switch during resumed proactive reply must preserve clean proactive room state')
   s.emitEvent('g_a_p2', 'turn/end', { turn: 508, reason: { kind: 'completed' } })
+  s.emitEvent('g_a', 'turn/end', { turn: 507, reason: { kind: 'completed' } })
   s.rt.logRoom(room, { who: 'Chief', botId: 'a', text: 'R27 proactive summary after reply part switch.' })
   await waitFor(() => s.fake.sent.find(m => m.chat.key === 'g1' && m.text.includes('R27 proactive summary after reply part switch.')), {
     label: 'R27: proactive IM summary must still deliver after member part switch during delegation reply',
+  })
+  s.rt.groupOwners.delete('g_a_p2')
+  s.rt.pastOwners.delete('g_a')
+  s.rt.groupOwners.set('g_a', { botId: 'a', roomId: 'r1' })
+
+  // 13) R34/R35 P2 (Neon):
+  //     (a) `proactiveTriggerKind` isolates `event` delegation work from a `schedule` proactive handoff round.
+  //     (b) Mid-turn part-switch handoff (`handoff: true, handoffFrom: 'g_a'`) on a batched proactive member
+  //         return (`batchReturnRefGroups` length 2) recovers cleanly via `handoffSourceProvenance` + full
+  //         `coordDb` verification and preserves proactive IM delivery to g1!
+  await delay(25)
+  s.rt.clearImOrigin(roomSid)
+  s.rt.roomInbox.delete('r1')
+  s.fake.sent.length = 0
+  // (a) Open a clean `schedule` round (assert positive control BEFORE handoff!)
+  s.emitEvent(roomSid, 'turn/start', { turn: 509 })
+  s.emitEvent(roomSid, 'user/message', {
+    source: { kind: 'schedule', id: 'sch-r34-trigger-iso' },
+    content: [{ type: 'text', text: '[SCHEDULE REMINDER]\nSchedule round for triggerKind isolation' }],
+  })
+  s.emitEvent(roomSid, 'turn/end', { turn: 509, reason: { kind: 'completed' } })
+  const schedProv = s.rt.noteMemberDelegation('g_a', [])
+  assert.equal(schedProv?.kind, 'room-proactive', 'R34: schedule round must establish room-proactive provenance')
+  assert.equal(schedProv?.triggerKind, 'schedule', 'R34: schedule round must record triggerKind=schedule')
+  // Seed handoffSourceProvenance on `g_a` during the clean `schedule` round
+  s.emitEvent('g_a', 'turn/start', { turn: 509 })
+  s.emitEvent('g_a', 'user/message', {
+    source: { kind: SOURCE_KIND, role: 'room' },
+    content: [{ type: 'text', text: 'Schedule round part 1' }],
+  })
+  s.emitEvent('g_a', 'turn/end', { turn: 509, reason: { kind: 'completed' } })
+  assert.equal(s.rt.hasCleanProactiveRoomReport('r1'), true, 'R34: clean schedule round must remain untainted before handoff')
+  // Roll over to `g_a_p2` and hand off an `event`-triggered child work -> MUST fail closed and suppress IM!
+  const wEventChild = s.rt.coordDb.createWork({
+    workId: 'work-r34-event-child',
+    botId: 'b',
+    kind: 'task',
+    logicalAddress: 'task:work-r34-event-child',
+    status: 'done',
+    originKind: 'bot',
+    meta: { proactiveOrigin: true, proactiveTriggerKind: 'event' },
+  }).work
+  s.rt.groupOwners.delete('g_a')
+  s.rt.pastOwners.set('g_a', { botId: 'a', roomId: 'r1' })
+  s.rt.groupOwners.set('g_a_p2', { botId: 'a', roomId: 'r1' })
+  s.emitEvent('g_a_p2', 'turn/start', { turn: 510 })
+  s.emitEvent('g_a_p2', 'user/message', {
+    source: { kind: SOURCE_KIND, role: 'reply', replyTo: wEventChild.workId, handoff: true, handoffFrom: 'g_a' },
+    content: [{ type: 'text', text: 'Event child reply handed off during schedule round' }],
+  })
+  assert.equal(s.rt.hasCleanProactiveRoomReport('r1'), false, 'R34: event-triggered child handoff during schedule round must taint proactive room state')
+  s.emitEvent('g_a_p2', 'turn/end', { turn: 510, reason: { kind: 'completed' } })
+  s.rt.logRoom(room, { who: 'Chief', botId: 'a', text: 'R34 leaked event summary must be withheld.' })
+  await delay(30)
+  assert.equal(
+    s.fake.sent.some(m => m.text.includes('R34 leaked event summary must be withheld.')),
+    false,
+    'R34: tainted schedule round must not deliver event-derived output to IM',
+  )
+  s.rt.groupOwners.delete('g_a_p2')
+  s.rt.pastOwners.delete('g_a')
+  s.rt.groupOwners.set('g_a', { botId: 'a', roomId: 'r1' })
+
+  // (b) Mid-turn part-switch handoff on a batched (>=2) clean proactive member return recovers cleanly!
+  await delay(25)
+  s.rt.clearImOrigin(roomSid)
+  s.rt.roomInbox.delete('r1')
+  s.fake.sent.length = 0
+  s.emitEvent(roomSid, 'turn/start', { turn: 511 })
+  s.emitEvent(roomSid, 'user/message', {
+    source: { kind: 'schedule', id: 'sch-r35-batch-handoff' },
+    content: [{ type: 'text', text: '[SCHEDULE REMINDER]\nRun proactive check with batched reply part switch' }],
+  })
+  s.emitEvent(roomSid, 'turn/end', { turn: 511, reason: { kind: 'completed' } })
+  const wBatch1 = s.rt.coordDb.createWork({
+    workId: 'work-r35-batch-1',
+    botId: 'b',
+    kind: 'task',
+    logicalAddress: 'task:work-r35-batch-1',
+    status: 'done',
+    originKind: 'bot',
+    meta: { proactiveOrigin: true, proactiveTriggerKind: 'schedule' },
+  }).work
+  const wBatch2 = s.rt.coordDb.createWork({
+    workId: 'work-r35-batch-2',
+    botId: 'b',
+    kind: 'task',
+    logicalAddress: 'task:work-r35-batch-2',
+    status: 'done',
+    originKind: 'bot',
+    meta: { proactiveOrigin: true, proactiveTriggerKind: 'schedule' },
+  }).work
+  const bProv1 = s.rt.noteMemberDelegation('g_a', [wBatch1.workId, 'c-r35-b1'])
+  const bProv2 = s.rt.noteMemberDelegation('g_a', [wBatch2.workId, 'c-r35-b2'])
+  assert.equal(bProv1?.triggerKind, 'schedule', 'R35: batch child 1 must capture schedule provenance')
+  assert.equal(bProv2?.triggerKind, 'schedule', 'R35: batch child 2 must capture schedule provenance')
+  s.emitEvent('g_a', 'turn/start', { turn: 511 })
+  s.emitEvent('g_a', 'user/message', {
+    source: {
+      kind: SOURCE_KIND,
+      role: 'reply',
+      replyTo: wBatch2.workId,
+      callId: 'c-r35-b2',
+      batchReturnRefGroups: [['c-r35-b1', wBatch1.workId], ['c-r35-b2', wBatch2.workId]],
+    },
+    content: [{ type: 'text', text: 'Batched proactive replies on part 1' }],
+  })
+  assert.equal(s.rt.hasCleanProactiveRoomReport('r1'), true, 'R35: part 1 batched proactive replies must stay clean')
+  // Mid-turn part switch: g_a moves to pastOwners, g_a_p2 resumes same batch with handoff: true
+  s.rt.groupOwners.delete('g_a')
+  s.rt.pastOwners.set('g_a', { botId: 'a', roomId: 'r1' })
+  s.rt.groupOwners.set('g_a_p2', { botId: 'a', roomId: 'r1' })
+  s.emitEvent('g_a_p2', 'turn/start', { turn: 512 })
+  s.emitEvent('g_a_p2', 'user/message', {
+    source: {
+      kind: SOURCE_KIND,
+      role: 'reply',
+      replyTo: wBatch2.workId,
+      callId: 'c-r35-b2',
+      handoff: true,
+      handoffFrom: 'g_a',
+      batchReturnRefGroups: [['c-r35-b1', wBatch1.workId], ['c-r35-b2', wBatch2.workId]],
+    },
+    content: [{ type: 'text', text: 'Resumed batched proactive replies on part 2' }],
+  })
+  assert.equal(s.rt.hasCleanProactiveRoomReport('r1'), true, 'R35: part switch during resumed batched proactive reply must preserve clean proactive room state')
+  s.emitEvent('g_a_p2', 'turn/end', { turn: 512, reason: { kind: 'completed' } })
+  s.emitEvent('g_a', 'turn/end', { turn: 511, reason: { kind: 'completed' } })
+  s.rt.logRoom(room, { who: 'Chief', botId: 'a', text: 'R35 batched proactive summary after part switch.' })
+  await waitFor(() => s.fake.sent.find(m => m.chat.key === 'g1' && m.text.includes('R35 batched proactive summary after part switch.')), {
+    label: 'R35: proactive IM summary must still deliver after member part switch during batched delegation reply',
   })
   s.rt.groupOwners.delete('g_a_p2')
   s.rt.pastOwners.delete('g_a')

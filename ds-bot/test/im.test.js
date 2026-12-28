@@ -12286,7 +12286,7 @@ test('R33: batchRefGroups compares reportKey across room-proactive-report rounds
   clearMockRoomQueue()
 })
 
-test('R34: Web dispatch return handed off during room-report fails closed, proactiveTriggerKind isolates event vs schedule handoffs, and coordDb task row with cleared imOrigin blocks legacy task.imOrigin fallback (#1836, #1894)', async (t) => {
+test('R34: Web dispatch return handed off during room-report fails closed, and coordDb task row with cleared imOrigin blocks legacy task.imOrigin fallback (#1836, #1894)', async (t) => {
   const seed = TEAM()
   seed.rooms.r1.sessions = { a: 'ga', b: 'gb' }
   const s = await start({ seed })
@@ -12351,52 +12351,7 @@ test('R34: Web dispatch return handed off during room-report fails closed, proac
   s.rt.groupOwners.set('ga', { botId: 'a', roomId: 'r1' })
   s.rt.clearImOrigin(roomSid)
 
-  // 2) Neon P2: `proactiveTriggerKind` isolates `event` delegation work from `schedule` proactive handoff round!
-  const wEventChild = s.rt.coordDb.createWork({
-    workId: 'w-r34-event-child',
-    botId: 'b',
-    kind: 'task',
-    logicalAddress: 'work:b:w-r34-event-child',
-    status: 'done',
-    priority: 'interactive',
-    meta: { proactiveOrigin: true, proactiveTriggerKind: 'event' },
-  }).work
-  s.emitEvent(roomSid, 'turn/start', { turn: 342 })
-  s.emitEvent(roomSid, 'user/message', {
-    source: { kind: 'schedule', id: 'sch-r34' },
-    content: [{ type: 'text', text: '[SCHEDULE REMINDER]\nSchedule round' }],
-  })
-  s.emitEvent(roomSid, 'turn/end', { turn: 342, reason: { kind: 'completed' } })
-  // Seed handoffSourceProvenance on `ga` during the `schedule` round
-  s.emitEvent('ga', 'turn/start', { turn: 342 })
-  s.emitEvent('ga', 'user/message', {
-    source: { kind: 'bot', role: 'room' },
-    content: [{ type: 'text', text: 'Schedule member turn on part 1' }],
-  })
-  s.emitEvent('ga', 'turn/end', { turn: 342, reason: { kind: 'completed' } })
-  s.rt.pastOwners.set('ga', { botId: 'a', roomId: 'r1' })
-  s.rt.groupOwners.delete('ga')
-  room.sessions.a = 'ga-r34-new'
-  s.rt.groupOwners.set('ga-r34-new', { botId: 'a', roomId: 'r1' })
-  // Deliver `wEventChild` (proactiveTriggerKind: 'event') via handoff during the `schedule` round -> MUST fail closed!
-  s.emitEvent('ga-r34-new', 'turn/start', { turn: 343 })
-  s.emitEvent('ga-r34-new', 'user/message', {
-    source: { kind: 'bot', role: 'reply', replyTo: wEventChild.workId, handoff: true, handoffFrom: 'ga' },
-    content: [{ type: 'text', text: 'Event-triggered child reply handed off during schedule round' }],
-  })
-  assert.equal(
-    s.rt.noteMemberDelegation('ga-r34-new', []),
-    undefined,
-    'R34: event-triggered proactive child reply handed off during schedule round must taint room proactive state',
-  )
-  s.emitEvent('ga-r34-new', 'turn/end', { turn: 343, reason: { kind: 'completed' } })
-  s.rt.pastOwners.delete('ga')
-  room.sessions.a = 'ga'
-  s.rt.groupOwners.delete('ga-r34-new')
-  s.rt.groupOwners.set('ga', { botId: 'a', roomId: 'r1' })
-  s.rt.clearImOrigin(roomSid)
-
-  // 3) Helium P2 #1: When `coordDb` has `task:<id>` with cleared `imOrigin: null` (even without `imOriginMixed`),
+  // 2) Helium P2 #1: When `coordDb` has `task:<id>` with cleared `imOrigin: null` (even without `imOriginMixed`),
   //    `taskReportImOrigin` & `approvalOrigin` must NOT fall back to legacy `state.bots.a.tasks[...].imOrigin`!
   const legacyTaskId = 't-r34-cleared-coord'
   s.rt.state.bots.a.tasks = [
@@ -12427,4 +12382,102 @@ test('R34: Web dispatch return handed off during room-report fails closed, proac
   )
   s.emitEvent('a', 'turn/end', { turn: 344, reason: { kind: 'completed' } })
   s.rt.coordDb.settleWork({ workId: `task:${legacyTaskId}`, outcome: 'done', force: true, summary: 'done', notifyParents: false })
+})
+
+test('R35: 2-hop proactive fan-out batches stay untainted when triggerKind matches and taint when mixed (#1836, #1894)', async (t) => {
+  const seed = TEAM()
+  seed.rooms.r1.sessions = { a: 'ga', b: 'gb' }
+  const s = await start({ seed })
+  t.after(s.stop)
+
+  // 1) Shared P1: 2-hop proactive fan-out batch (`batchReturnRefGroups` length 2) with matching
+  //    `proactiveTriggerKind: 'schedule'` must NOT taint `wParent` (no `Array.every` index arg bug)!
+  const wParentClean = s.rt.coordDb.createWork({
+    workId: 'w-r35-2hop-clean',
+    botId: 'b',
+    kind: 'task',
+    logicalAddress: 'work:b:w-r35-2hop-clean',
+    status: 'running',
+    priority: 'interactive',
+    sessionId: 'b',
+    meta: { proactiveOrigin: true, proactiveTriggerKind: 'schedule' },
+  }).work
+  const wSub1 = s.rt.coordDb.createWork({
+    workId: 'w-r35-sub-1',
+    botId: 'a',
+    kind: 'task',
+    logicalAddress: 'work:a:w-r35-sub-1',
+    status: 'done',
+    priority: 'interactive',
+    parentWorkId: wParentClean.workId,
+    meta: { proactiveOrigin: true, proactiveTriggerKind: 'schedule' },
+  }).work
+  const wSub2 = s.rt.coordDb.createWork({
+    workId: 'w-r35-sub-2',
+    botId: 'a',
+    kind: 'task',
+    logicalAddress: 'work:a:w-r35-sub-2',
+    status: 'done',
+    priority: 'interactive',
+    parentWorkId: wParentClean.workId,
+    meta: { proactiveOrigin: true, proactiveTriggerKind: 'schedule' },
+  }).work
+  s.emitEvent('b', 'turn/start', { turn: 350 })
+  s.emitEvent('b', 'user/message', {
+    source: {
+      kind: 'bot',
+      role: 'reply',
+      coordWorkId: wParentClean.workId,
+      replyTo: wSub2.workId,
+      batchReturnRefGroups: [[wSub1.workId], [wSub2.workId]],
+    },
+    content: [{ type: 'text', text: 'Clean 2-hop schedule fan-out batch' }],
+  })
+  assert.notEqual(
+    s.rt.coordDb.getWork(wParentClean.workId)?.apiMeta?.imOriginMixed,
+    true,
+    'R35: clean 2-hop proactive fan-out batch with matching schedule triggerKind must NOT taint parent task work',
+  )
+  s.emitEvent('b', 'turn/end', { turn: 350, reason: { kind: 'completed' } })
+  s.rt.coordDb.settleWork({ workId: wParentClean.workId, outcome: 'done', force: true, summary: 'done', notifyParents: false })
+
+  // 2) Helium P2: 2-hop proactive fan-out batch mixing 'schedule' and 'event' triggerKinds MUST taint parent work!
+  const wParentMixed = s.rt.coordDb.createWork({
+    workId: 'w-r35-2hop-mixed',
+    botId: 'b',
+    kind: 'task',
+    logicalAddress: 'work:b:w-r35-2hop-mixed',
+    status: 'running',
+    priority: 'interactive',
+    sessionId: 'b',
+    meta: { proactiveOrigin: true, proactiveTriggerKind: 'schedule' },
+  }).work
+  const wSubEvent = s.rt.coordDb.createWork({
+    workId: 'w-r35-sub-event',
+    botId: 'a',
+    kind: 'task',
+    logicalAddress: 'work:a:w-r35-sub-event',
+    status: 'done',
+    priority: 'interactive',
+    parentWorkId: wParentMixed.workId,
+    meta: { proactiveOrigin: true, proactiveTriggerKind: 'event' },
+  }).work
+  s.emitEvent('b', 'turn/start', { turn: 351 })
+  s.emitEvent('b', 'user/message', {
+    source: {
+      kind: 'bot',
+      role: 'reply',
+      coordWorkId: wParentMixed.workId,
+      replyTo: wSubEvent.workId,
+      batchReturnRefGroups: [[wSub1.workId], [wSubEvent.workId]],
+    },
+    content: [{ type: 'text', text: 'Mixed schedule + event 2-hop fan-out batch' }],
+  })
+  assert.equal(
+    s.rt.coordDb.getWork(wParentMixed.workId)?.apiMeta?.imOriginMixed,
+    true,
+    'R35: 2-hop proactive fan-out batch mixing schedule and event triggerKinds must fail closed and taint parent work',
+  )
+  s.emitEvent('b', 'turn/end', { turn: 351, reason: { kind: 'completed' } })
+  s.rt.coordDb.settleWork({ workId: wParentMixed.workId, outcome: 'done', force: true, summary: 'done', notifyParents: false })
 })
