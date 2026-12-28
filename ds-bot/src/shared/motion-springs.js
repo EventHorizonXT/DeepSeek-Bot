@@ -16,10 +16,6 @@ export const SPRINGS = {
   glide: { stiffness: 1000, damping: 63 },
   // Critically damped pane slide (ω=28, ζ=1, zero overshoot) for bounded edge surfaces.
   slide: { stiffness: 784, damping: 56 },
-  // A chat following its end (ζ=1): it rises to a new row on ω=18 and sinks into room left
-  // empty on ω=10, slow enough for the next row to take that room first.
-  follow: { stiffness: 324, damping: 36 },
-  sink: { stiffness: 100, damping: 20 },
 }
 
 /**

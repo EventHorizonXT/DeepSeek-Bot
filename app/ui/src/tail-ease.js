@@ -1,6 +1,6 @@
-import { reducedEffects, reducedMotion } from '../../../ds-bot/src/client/effects.js'
-import { liveSprings } from '../../../ds-bot/src/client/springs.js'
-import { SPRINGS } from '../../../ds-bot/src/shared/motion-springs.js'
+// Critically damped: ω=18 up to a new row, and a slower ω=10 down after a fold.
+const FOLLOW = { stiffness: 324, damping: 36 }
+const SINK = { stiffness: 100, damping: 20 }
 
 export const atTail = node => node.scrollHeight - node.clientHeight - node.scrollTop <= 1
 
@@ -23,8 +23,8 @@ function placesOf(flow, top, drawn) {
 // height, so a card that folds while the next rows come in would throw the page up and down.
 // The page is drawn where it was instead, and one spring takes it to its place, however many
 // changes arrive on the way.
-// `scrollTo` writes the scroller's place.
-export function createTailEase(node, scrollTo) {
+// `scrollTo` writes the scroller's place, and `still` says that nothing should move.
+export function createTailEase(node, { liveSprings, still, scrollTo }) {
   let flow = null
   let places = []
   let height = 0
@@ -64,9 +64,9 @@ export function createTailEase(node, scrollTo) {
     if (seen && height === node.clientHeight) {
       const by = seen.top - (seen.child.getBoundingClientRect().top - drawn)
       if (Math.abs(by) > height) clear()
-      else if (Math.abs(by) > 0.5 && !reducedMotion() && !reducedEffects()) {
+      else if (Math.abs(by) > 0.5 && !still()) {
         const y = (springs.current()?.y ?? 0) + by
-        springs.shift('y', by, y > 0 ? SPRINGS.follow : SPRINGS.sink)
+        springs.shift('y', by, y > 0 ? FOLLOW : SINK)
         draw(springs.current().y)
       }
     }

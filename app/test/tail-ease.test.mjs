@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict'
 import { beforeEach, test } from 'node:test'
+import { liveSprings } from '../../ds-bot/src/client/springs.js'
 import { createTailEase } from '../ui/src/tail-ease.js'
+
+const easeOf = (node, options) => createTailEase(node, { liveSprings, still: () => false, scrollTo() {}, ...options })
 
 let frame = null
 let now = 0
@@ -40,7 +43,7 @@ function chat(heights) {
 
 test('a card folding while rows come in moves the page in small steps, not back and forth', () => {
   const page = chat([800, 300, 200])
-  const ease = createTailEase(page.node)
+  const ease = easeOf(page.node)
   ease.sync()
   const start = page.top(1)
   const seen = [start]
@@ -60,7 +63,7 @@ test('a card folding while rows come in moves the page in small steps, not back 
 
 test('a card that is hidden as it is answered is not taken for a move', () => {
   const page = chat([800, 580, 200])
-  const ease = createTailEase(page.node)
+  const ease = easeOf(page.node)
   ease.sync()
   assert.equal(page.top(2), 400)
   // The pending card goes and its answered copy stands in its place, just as tall.
@@ -72,7 +75,7 @@ test('a card that is hidden as it is answered is not taken for a move', () => {
 
 test('the page stays put for a reader who has scrolled away, and for a new view height', () => {
   const page = chat([800, 300, 200])
-  const ease = createTailEase(page.node)
+  const ease = easeOf(page.node)
   ease.sync()
   page.node.lift = 150
   ease.sync()
@@ -87,7 +90,7 @@ test('the page stays put for a reader who has scrolled away, and for a new view 
 
 test('a reader who scrolls away mid-glide keeps what is on screen, and nothing moves after', () => {
   const page = chat([800, 300, 200])
-  const ease = createTailEase(page.node, (top) => { page.node.lift = page.node.scrollHeight - page.node.clientHeight - top })
+  const ease = easeOf(page.node, { scrollTo(top) { page.node.lift = page.node.scrollHeight - page.node.clientHeight - top } })
   ease.sync()
   page.flow.rows.push(page.row(90))
   ease.sync()
@@ -104,7 +107,7 @@ test('a reader who scrolls away mid-glide keeps what is on screen, and nothing m
 
 test('a chat hidden mid-glide stops', () => {
   const page = chat([800, 300, 200])
-  const ease = createTailEase(page.node)
+  const ease = easeOf(page.node)
   ease.sync()
   page.flow.rows.push(page.row(90))
   ease.sync()
@@ -116,13 +119,10 @@ test('a chat hidden mid-glide stops', () => {
 })
 
 test('reduced motion draws the page where it belongs at once', () => {
-  globalThis.window = { matchMedia: () => ({ matches: true, addEventListener() {} }) }
-  try {
-    const page = chat([800, 300, 200])
-    const ease = createTailEase(page.node)
-    ease.sync()
-    page.flow.rows[2].height = 120
-    ease.sync()
-    assert.equal(page.drawn(), 0)
-  } finally { delete globalThis.window }
+  const page = chat([800, 300, 200])
+  const ease = easeOf(page.node, { still: () => true })
+  ease.sync()
+  page.flow.rows[2].height = 120
+  ease.sync()
+  assert.equal(page.drawn(), 0)
 })

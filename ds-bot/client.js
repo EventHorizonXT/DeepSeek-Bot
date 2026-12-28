@@ -31341,11 +31341,7 @@ var init_motion_springs = __esm({
       // Critically damped layout glide (ω≈31.6, ζ=1) for sidebar row reordering.
       glide: { stiffness: 1e3, damping: 63 },
       // Critically damped pane slide (ω=28, ζ=1, zero overshoot) for bounded edge surfaces.
-      slide: { stiffness: 784, damping: 56 },
-      // A chat following its end (ζ=1): it rises to a new row on ω=18 and sinks into room left
-      // empty on ω=10, slow enough for the next row to take that room first.
-      follow: { stiffness: 324, damping: 36 },
-      sink: { stiffness: 100, damping: 20 }
+      slide: { stiffness: 784, damping: 56 }
     };
     micro = (value) => Math.round(value * 1e6) / 1e6;
     springOf = (w, z2) => ({ mass: 1, stiffness: micro(w * w), damping: micro(2 * z2 * w) });
