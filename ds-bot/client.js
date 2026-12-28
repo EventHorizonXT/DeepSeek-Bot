@@ -29849,6 +29849,15 @@ var init_live_voice_header = __esm({
   }
 });
 
+// src/shared/worker-source.js
+var WORKER_REF_PREFIX, isWorkerResultSource;
+var init_worker_source = __esm({
+  "src/shared/worker-source.js"() {
+    WORKER_REF_PREFIX = "ws_";
+    isWorkerResultSource = (source) => source?.role === "reply" && typeof source.workRef === "string" && source.workRef.startsWith(WORKER_REF_PREFIX);
+  }
+});
+
 // src/client/text.js
 function linkMentions(text, bots, selfId, time, refs) {
   if (!text || !text.includes("@")) return text;
@@ -30258,6 +30267,7 @@ var init_text = __esm({
     init_mentions();
     init_assistant_text();
     init_live_voice_header();
+    init_worker_source();
     MENTION_ORIGIN = "https://bots.local/";
     DRIVE_BACKSLASH_PATH = /^[A-Za-z]:\\/;
     isEscaped = (text, index) => {
@@ -85193,7 +85203,7 @@ function isEventOnlyTool(block, roster, sid, turn) {
 var isFoldSessionEv = (r, roster, sid) => Boolean(r && typeof r === "object" && (r.kind === "event" ? FOLD_EVENTS.has(r.eventKind) && !(r.eventKind === "schedule" && typeof r.fullText === "string" && r.fullText.trim() !== "") : r.kind === "tool" && isEventOnlyTool(r.block, roster, sid, r.turn)));
 var isWorkerWaiting = (w) => w?.status === "needs_input" || w?.status === "blocked";
 var isWorkerPending = (w) => isWorkerWaiting(w) || ["queued", "starting", "running", "stopping"].includes(w?.status);
-var isVisibleWorkerReceipt = (w) => Boolean(w?.report) && !isWorkerWaiting(w) && (!w.delivery || w.delivery === "direct" || ["failed", "needs_verification", "partial", "stopped"].includes(w.status));
+var isVisibleWorkerReceipt = (w) => Boolean(w?.report) && !isWorkerWaiting(w) && (!w.delivery || w.delivery === "direct" || ["failed", "needs_verification", "stopped"].includes(w.status) || w.status === "partial" && (w.delivery !== "synthesize" && !(w.delivery === "aggregate" && w.batchClosed) || w.report.errors > 0));
 function learningProposalTurn(proposal, turns2) {
   const placement = proposalPlacement(proposal, turns2);
   return placement.kind === "turn" ? placement.turn : void 0;
@@ -88014,6 +88024,7 @@ var import_react_dom13 = require("react-dom");
 init_live_voice_header();
 init_text();
 init_i18n();
+init_worker_source();
 var useNullUi = () => null;
 var EMPTY_PICKED = [];
 var ASSISTANT_ROSTER_FIELDS = ["bots", "byId", "roomsById", "exchangeTurns", "prefs"];
@@ -89560,7 +89571,7 @@ function TriggerCell({ node, sessionId, openFile, useRoster, useSessions, useTur
       if (source.role === "kickoff" || source.role === "room" || source.role === "goal" || source.role === "task-handoff" || source.role === "handback") return null;
       if (source.role === "secret" || deferred) return null;
       if (source.role === "update") return (0, import_react74.createElement)(ProfileUpdateCell, { node });
-      if (source.role === "note" || source.role === "cancelled" || source.silent === true) return null;
+      if (source.role === "note" || source.role === "cancelled" || source.silent === true || isWorkerResultSource(source)) return null;
       if (source.role === "post") {
         if (source.logged !== void 0) return null;
         if (source.failed !== void 0 || source.resumed === true || source.stopped === true || source.done === true || source.resumedPause === true) return null;
