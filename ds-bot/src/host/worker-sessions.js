@@ -636,7 +636,9 @@ export function install(rt) {
       const evidence = await rt.readSessionEvidence(sid)
       if (access(botId, id, roomId).runId !== w.runId) throw new Error('Worker changed; check its status first')
       if (evidence?.status !== 'ok') throw new Error('Worker history is unavailable')
-      lines.push(...workerHistory(evidence.events, text => redact(w, text), call => describe(w, { calls: new Map([['', call]]) })))
+      // An earlier Session keeps its own vault and redaction scope.
+      const scope = { ...w, sessionId: sid }
+      lines.push(...workerHistory(evidence.events, text => redact(scope, text), call => describe(scope, { calls: new Map([['', call]]) })))
     }
     for (const edit of w.unapplied ?? []) lines.push({ role: 'unapplied', text: redact(w, edit) })
     return lines
@@ -877,9 +879,9 @@ export function install(rt) {
     }
     return view
   }
-  function noteWorkerActivity(sessionId, doing) {
+  function noteWorkerActivity(sessionId, doing, keepWaiting) {
     const w = workerOf(sessionId)
-    if (w?.status === 'running') live.local(w, doing)
+    if (w?.status === 'running') live.local(w, doing, keepWaiting)
   }
   Object.assign(rt, {
     workerWorkView, noteWorkerActivity,

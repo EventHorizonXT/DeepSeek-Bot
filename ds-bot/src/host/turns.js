@@ -3007,7 +3007,7 @@ export function install(rt) {
   // grace, tool count and status views see what the CLI is doing.
   const noteLocalAgentEvent = (id, event) => {
     if (rt.workerOwners?.has(id)) {
-      if (event?.type === 'idle') rt.noteWorkerActivity?.(id, undefined)
+      if (event?.type === 'idle' || event?.type === 'thought') rt.noteWorkerActivity?.(id, undefined, event.type === 'thought')
       else if ((event?.type === 'activity' || event?.type === 'status') && event.team !== true) {
         const text = String(event.text ?? '').replace(/^\s*▸\s*/, '').trim()
         const doing = event.team !== false && localTeamCall(text) ? undefined : localActivityOf(text)

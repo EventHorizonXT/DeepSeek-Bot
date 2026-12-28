@@ -28,10 +28,11 @@ export function workerLive({ describe, changed }) {
       else if (type === 'assistant/message') entryOf(w).step = stripReasoning(textOf(data?.message?.content)).trim() || undefined
       else if (type === 'turn/end' && live.delete(w.id)) changed()
     },
-    local(w, doing) {
-      const entry = entryOf(w)
-      if (entry.localDoing === undefined && doing === undefined) return
-      entry.localDoing = doing
+    // A CLI that thinks again is done with its last step, but still waits on a request.
+    local(w, doing, keepWaiting = false) {
+      const before = live.get(w.id)?.localDoing
+      if (doing === undefined && (before === undefined || (keepWaiting && before.waiting === true))) return
+      entryOf(w).localDoing = doing
       changed()
     },
     forget(w) {

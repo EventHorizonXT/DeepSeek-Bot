@@ -136,14 +136,23 @@ function Steps({ steps }) {
 // Reads the record again as the run moves on: a finished step, a new revision, a result.
 function useHistory(worker, progress, actions) {
   const [state, setState] = useState({})
+  const reads = useRef({ at: 0, last: 0, shown: 0 }).current
+  useEffect(() => () => { clearTimeout(reads.timer); reads.shown = Infinity }, [])
+  // A fixed pace, not a debounce: a Worker that never pauses still shows its steps.
   useEffect(() => {
-    let live = true
-    const timer = setTimeout(() => {
+    reads.timer ??= setTimeout(() => {
+      reads.timer = undefined
+      reads.at = Date.now()
+      const read = ++reads.last
+      const show = (next) => {
+        if (read < reads.shown) return
+        reads.shown = read
+        setState(next)
+      }
       Promise.resolve(actions.inspectWorker(worker.botId, worker.id, worker.roomId))
-        .then(lines => { if (live) setState({ lines }) })
-        .catch((error) => { if (live) setState(prev => ({ ...prev, error: hostText(error.message) })) })
-    }, state.lines ? 400 : 0)
-    return () => { live = false; clearTimeout(timer) }
+        .then(lines => show({ lines }))
+        .catch(error => show(prev => ({ ...prev, error: hostText(error.message) })))
+    }, Math.max(0, reads.at + 400 - Date.now()))
   }, [worker.id, worker.updatedAt, progress])
   return state
 }

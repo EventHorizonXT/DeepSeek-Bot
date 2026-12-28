@@ -131256,19 +131256,23 @@ function Steps({ steps }) {
 }
 function useHistory(worker, progress, actions) {
   const [state, setState] = (0, import_react137.useState)({});
+  const reads = (0, import_react137.useRef)({ at: 0, last: 0, shown: 0 }).current;
+  (0, import_react137.useEffect)(() => () => {
+    clearTimeout(reads.timer);
+    reads.shown = Infinity;
+  }, []);
   (0, import_react137.useEffect)(() => {
-    let live2 = true;
-    const timer3 = setTimeout(() => {
-      Promise.resolve(actions.inspectWorker(worker.botId, worker.id, worker.roomId)).then((lines) => {
-        if (live2) setState({ lines });
-      }).catch((error) => {
-        if (live2) setState((prev) => ({ ...prev, error: hostText(error.message) }));
-      });
-    }, state.lines ? 400 : 0);
-    return () => {
-      live2 = false;
-      clearTimeout(timer3);
-    };
+    reads.timer ??= setTimeout(() => {
+      reads.timer = void 0;
+      reads.at = Date.now();
+      const read = ++reads.last;
+      const show2 = (next) => {
+        if (read < reads.shown) return;
+        reads.shown = read;
+        setState(next);
+      };
+      Promise.resolve(actions.inspectWorker(worker.botId, worker.id, worker.roomId)).then((lines) => show2({ lines })).catch((error) => show2((prev) => ({ ...prev, error: hostText(error.message) })));
+    }, Math.max(0, reads.at + 400 - Date.now()));
   }, [worker.id, worker.updatedAt, progress]);
   return state;
 }
