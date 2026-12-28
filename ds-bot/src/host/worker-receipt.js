@@ -15,17 +15,20 @@ const callIdOf = ({ data }) => data?.subCallId ?? data?.message?.toolCallId ?? d
 export function workerHistory(events, redact, describe = () => ({})) {
   const lines = []
   const calls = new Map()
+  // A script's nested calls stand for it, unless the script itself failed.
+  const wrappers = new Set()
   for (const e of events) {
     if (replaced(e)) continue
     const at = Number.isFinite(e.time) ? { at: e.time } : {}
     if (e.type === 'user/message' && e.data?.source?.role === 'worker') {
       lines.push({ role: 'request', text: redact(textOf(e.data.content)), ...at })
-    } else if (e.type === 'tool/call' && !['worker_report', 'worker_ask_router'].includes(e.data?.name)) {
+    } else if (['tool/call', 'tool/ptc-dispatch-start'].includes(e.type) && !['worker_report', 'worker_ask_router'].includes(e.data?.name)) {
       const name = String(e.data?.name ?? '')
       const line = { role: 'tool', text: redact(name), ...at, ...describe({ name, args: String(e.data?.arguments ?? '') }) }
       calls.set(callIdOf(e), line)
+      if (e.data?.rootCallId) wrappers.add(calls.get(e.data.rootCallId))
       lines.push(line)
-    } else if (e.type === 'tool/result') {
+    } else if (['tool/result', 'tool/ptc-dispatch'].includes(e.type)) {
       const line = calls.get(callIdOf(e))
       if (line) line.ok = succeeded(e)
     } else if (e.type === 'assistant/message') {
@@ -33,7 +36,7 @@ export function workerHistory(events, redact, describe = () => ({})) {
       if (text) lines.push({ role: 'answer', text: redact(text), ...at })
     }
   }
-  return lines
+  return lines.filter(line => !wrappers.has(line) || line.ok === false)
 }
 
 // Only read the turn that consumed this delivery. A CLI can replay older turns on

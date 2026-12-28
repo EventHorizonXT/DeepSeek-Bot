@@ -1252,8 +1252,6 @@ export interface HostRuntime {
   noteHeldPartDeliveryRecovery: any
   /** @owner src/host/turns.js */
   noteLocalAgentEvent: any
-  /** @owner src/host/worker-sessions.js */
-  noteWorkerActivity: any
   /** @owner src/host/im/index.js */
   noteMemberDelegation: any
   /** @owner src/host/resume.js */
@@ -1276,6 +1274,8 @@ export interface HostRuntime {
   noteUserEffortEdit: any
   /** @owner src/host/handoffs.js */
   noteWorkCompleted: any
+  /** @owner src/host/worker-sessions.js */
+  noteWorkerActivity: any
   /** @owner src/host/mobile.js */
   noticeCursor: any
   /** @owner src/host/feed.js */
@@ -2213,9 +2213,9 @@ export interface HostRuntime {
   /** @owner src/host/store.js */
   workerOwners: any
   /** @owner src/host/worker-sessions.js */
-  workerWorkView: any
-  /** @owner src/host/worker-sessions.js */
   workerToolAllowed: any
+  /** @owner src/host/worker-sessions.js */
+  workerWorkView: any
   /** @owner src/host/folders.js */
   workFolder: any
   /** @owner src/host/handoffs.js */

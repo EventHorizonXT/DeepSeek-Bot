@@ -69,7 +69,7 @@ function WorkerResult({ botId, worker, actions, sessionId, rowKey, rowSession })
       summary: h('div', { className: 'bt-wk-card' },
         h(MarkdownText, { text: workerSummary(worker), labels: mdLabels(), variant: 'compact' }),
         gap ? h('div', { className: 'bt-wk-note' }, gap) : null,
-        h(WorkerFiles, { artifacts, bot: { id: botId }, sessionId, actions })),
+        h(WorkerFiles, { artifacts, workDir: worker.workDir, bot: { id: botId }, sessionId, actions })),
     }))
 }
 

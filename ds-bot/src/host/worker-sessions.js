@@ -663,6 +663,7 @@ export function install(rt) {
         const row = ledger.retire(latest)
         if (!row) continue
         remember(row)
+        live.forget(row)
         retired.push(row)
       }
       await archiveRetired(ledger, retired)
@@ -854,7 +855,7 @@ export function install(rt) {
     const members = roomId ? rt.roomOf(roomId)?.members ?? [] : undefined
     const page = rt.existingCoordDb?.()?.workers?.page(botId, roomId, before, members) ?? []
     return page.map(w => {
-      const row = { ...briefOf(w), startedAt: w.startedAt }
+      const row = { ...briefOf(w), startedAt: w.startedAt, workDir: w.workDir }
       // A turn may only become hidden at turn/end, after the receipt landed.
       if (!roomId && w.report) {
         const sid = w.resultSessionId ?? w.parentSessionId

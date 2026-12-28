@@ -47,13 +47,16 @@ export function StopWorker({ worker, actions }) {
   }, t('Stop'))
 }
 
-export function WorkerFiles({ artifacts, bot, sessionId, actions }) {
+const ABSOLUTE = /^(?:[\\/]|[A-Za-z]:[\\/])/
+
+/** A report names files from the Worker's own folder, which the chat may have left since. */
+export function WorkerFiles({ artifacts, workDir, bot, sessionId, actions }) {
   const files = reportFiles(artifacts)
   if (!artifacts) return null
   if (files.length === 0 || typeof actions.openFile !== 'function') return h('div', { className: 'bt-wk-note' }, artifacts)
   return h(DeepViewFileRows, {
     variant: 'chips', files: files.map(path => ({ path, name: path.split(/[\\/]/).at(-1) })),
-    onOpen: file => actions.openFile({ path: file.path, botId: bot?.id, sessionId }),
+    onOpen: file => actions.openFile({ path: workDir && !ABSOLUTE.test(file.path) ? `${workDir.replace(/[\\/]+$/, '')}/${file.path}` : file.path, botId: bot?.id, sessionId }),
   })
 }
 
@@ -150,7 +153,7 @@ function Result({ worker, bot, sessionId, actions }) {
   return h('section', { className: 'bt-wk-result', 'data-worker-report': worker.status },
     h(MarkdownText, { text: workerSummary(worker), labels: mdLabels(), variant: 'compact' }),
     gap ? h('div', { className: 'bt-wk-note' }, gap) : null,
-    h(WorkerFiles, { artifacts, bot, sessionId, actions }),
+    h(WorkerFiles, { artifacts, workDir: worker.workDir, bot, sessionId, actions }),
     verification ? h('div', { className: 'bt-wk-note' }, h('span', { className: 'bt-wk-by' }, t('Worker reported')), verification) : null)
 }
 

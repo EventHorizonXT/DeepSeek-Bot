@@ -11,7 +11,7 @@ import { FAILURE_SHORT_LABELS } from '../src/shared/failure-reason.js'
 import { groupSteps, groupWorkers, reportFiles, workerState, workerSummary } from '../src/client/worker-model.js'
 
 const { outputFiles } = await build({
-  stdin: { contents: "export * from './src/client/worker-result.js'; export { WorkMode } from './src/client/work-mode.js'; export { WorkerRoutingSection } from './src/client/worker-settings.js'", resolveDir: fileURLToPath(new URL('..', import.meta.url)) },
+  stdin: { contents: "export * from './src/client/worker-result.js'; export { WorkerFiles } from './src/client/worker-view.js'; export { WorkMode } from './src/client/work-mode.js'; export { WorkerRoutingSection } from './src/client/worker-settings.js'", resolveDir: fileURLToPath(new URL('..', import.meta.url)) },
   bundle: true, write: false, format: 'cjs', platform: 'browser', jsx: 'automatic', logLevel: 'silent',
   external: ['react', 'react-dom', 'react/jsx-runtime', '@deepseek-ai/*'],
 })
@@ -19,7 +19,7 @@ const load = createRequire(import.meta.url)
 const host = new Proxy({}, { get: (_, name) => (name === '__esModule' ? true : name === 'MarkdownText' ? ({ text }) => text : () => null) })
 const client = { exports: {} }
 new Function('require', 'module', 'exports', outputFiles[0].text)(id => (id.startsWith('@deepseek-ai/') ? host : load(id)), client, client.exports)
-const { WorkMode, WorkerDetail, WorkerInspectorView, WorkerIslandPod, WorkerQuestionTail, WorkerRoutingSection, WorkerTurnTail } = client.exports
+const { WorkMode, WorkerDetail, WorkerFiles, WorkerInspectorView, WorkerIslandPod, WorkerQuestionTail, WorkerRoutingSection, WorkerTurnTail } = client.exports
 
 const render = (type, props) => renderToStaticMarkup(h(type, props))
 const row = patch => ({ id: 'w', botId: 'b', title: 'Draft', status: 'running', model: 'p/m', revision: 1, updatedAt: 1, pending: 0, ...patch })
@@ -114,6 +114,30 @@ test('history names each step and how it ended, never its arguments or output', 
   assert.deepEqual(lines.map(line => line.ok), [false, undefined])
   assert.equal(lines[0].note, 'Run tests')
   assert.doesNotMatch(JSON.stringify(lines), /raw-/)
+})
+
+test('history lists what a script called and keeps a script that failed', () => {
+  const script = (id, nested, ok) => [
+    { type: 'tool/call', data: { callId: id, name: 'run_code' } },
+    { type: 'tool/ptc-dispatch-start', data: { subCallId: `${id}.1`, rootCallId: id, name: 'read' } },
+    { type: 'tool/ptc-dispatch', data: { subCallId: `${id}.1`, rootCallId: id, isError: !nested } },
+    { type: 'tool/result', data: { message: { toolCallId: id, isError: !ok } } },
+  ]
+  const lines = workerHistory([...script('a', false, true), ...script('b', true, false)], text => text)
+  assert.deepEqual(lines.map(line => [line.text, line.ok]), [['read', false], ['run_code', false], ['read', true]])
+})
+
+test('a file opens from the folder its Worker ran in', () => {
+  const opened = []
+  const open = (workDir, artifacts) => {
+    const rows = WorkerFiles({ artifacts, workDir, bot: { id: 'b' }, sessionId: 'dm', actions: { openFile: file => opened.push(file.path) } })
+    rows.props.onOpen(rows.props.files[0])
+  }
+  open('/work/a/', 'out/report.md')
+  open('/work/a', '/tmp/report.md')
+  open('C:\\work', 'D:\\x\\report.md')
+  open(undefined, 'report.md')
+  assert.deepEqual(opened, ['/work/a/out/report.md', '/tmp/report.md', 'D:\\x\\report.md', 'report.md'])
 })
 
 test('live activity follows the current run and ends with its turn', () => {

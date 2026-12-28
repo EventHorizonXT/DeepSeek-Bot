@@ -131138,14 +131138,15 @@ function StopWorker({ worker, actions }) {
     onClick: stop
   }, t("Stop"));
 }
-function WorkerFiles({ artifacts, bot, sessionId, actions }) {
+var ABSOLUTE = /^(?:[\\/]|[A-Za-z]:[\\/])/;
+function WorkerFiles({ artifacts, workDir, bot, sessionId, actions }) {
   const files = reportFiles(artifacts);
   if (!artifacts) return null;
   if (files.length === 0 || typeof actions.openFile !== "function") return (0, import_react137.createElement)("div", { className: "bt-wk-note" }, artifacts);
   return (0, import_react137.createElement)(DeepViewFileRows, {
     variant: "chips",
     files: files.map((path2) => ({ path: path2, name: path2.split(/[\\/]/).at(-1) })),
-    onOpen: (file) => actions.openFile({ path: file.path, botId: bot?.id, sessionId })
+    onOpen: (file) => actions.openFile({ path: workDir && !ABSOLUTE.test(file.path) ? `${workDir.replace(/[\\/]+$/, "")}/${file.path}` : file.path, botId: bot?.id, sessionId })
   });
 }
 function WorkerListRow({ worker, approval, doing, owner, onOpen }) {
@@ -131278,7 +131279,7 @@ function Result({ worker, bot, sessionId, actions }) {
     { className: "bt-wk-result", "data-worker-report": worker.status },
     (0, import_react137.createElement)(import_dsh_client_ui_primitives.MarkdownText, { text: workerSummary(worker), labels: mdLabels(), variant: "compact" }),
     gap ? (0, import_react137.createElement)("div", { className: "bt-wk-note" }, gap) : null,
-    (0, import_react137.createElement)(WorkerFiles, { artifacts, bot, sessionId, actions }),
+    (0, import_react137.createElement)(WorkerFiles, { artifacts, workDir: worker.workDir, bot, sessionId, actions }),
     verification ? (0, import_react137.createElement)("div", { className: "bt-wk-note" }, (0, import_react137.createElement)("span", { className: "bt-wk-by" }, t("Worker reported")), verification) : null
   );
 }
@@ -133539,7 +133540,7 @@ function WorkerResult({ botId, worker, actions, sessionId, rowKey, rowSession })
         { className: "bt-wk-card" },
         (0, import_react141.createElement)(import_dsh_client_ui_primitives.MarkdownText, { text: workerSummary(worker), labels: mdLabels(), variant: "compact" }),
         gap ? (0, import_react141.createElement)("div", { className: "bt-wk-note" }, gap) : null,
-        (0, import_react141.createElement)(WorkerFiles, { artifacts, bot: { id: botId }, sessionId, actions })
+        (0, import_react141.createElement)(WorkerFiles, { artifacts, workDir: worker.workDir, bot: { id: botId }, sessionId, actions })
       )
     })
   );
