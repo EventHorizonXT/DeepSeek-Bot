@@ -667,7 +667,7 @@ export function collectWorkspaceContext({ ui, roster, sessionId, browserPages, p
         return false
       }
     }
-    if (sessionId && !panelOwnerId && ui?.details !== true && !panelSubject && !wsSession && !termSession && !paneOwnerProven) {
+    if (sessionId && !panelOwnerId && !panelSubject && !wsSession && !termSession && !paneOwnerProven) {
       return false
     }
     return true

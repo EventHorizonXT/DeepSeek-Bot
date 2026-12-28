@@ -10,6 +10,7 @@ import { buildLiveContextPayload } from './context-collector.js'
 const GEMINI_LIVE_WS = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContentConstrained'
 const OPENAI_REALTIME_URL = 'https://api.openai.com/v1/realtime'
 const DEFAULT_CONNECT_TIMEOUT_MS = 20_000
+const DEFAULT_DISCONNECT_GRACE_MS = 4_000
 const isDesktopShell = () => {
   const scope = typeof window === 'undefined' ? globalThis : window
   return Boolean(scope?.dsBotApp ?? scope?.dshDesktop ?? globalThis.dsBotApp ?? globalThis.dshDesktop)
@@ -64,6 +65,7 @@ export function createRealtimeLiveSession({
   getAttachWorkspace,
   getInitialMuted,
   connectTimeoutMs = DEFAULT_CONNECT_TIMEOUT_MS,
+  disconnectGraceMs = DEFAULT_DISCONNECT_GRACE_MS,
   onState,
   onCaption,
   onLevel,
@@ -88,6 +90,7 @@ export function createRealtimeLiveSession({
   let sessionCtl = null
   let cancelHandshake = null
   let connectTimer = null
+  let disconnectTimer = null
   let geminiTurnInFlight = false
   let geminiAwaitingReply = false
   let silencedGeminiTurn = false
@@ -98,6 +101,13 @@ export function createRealtimeLiveSession({
     if (connectTimer !== null) {
       clearTimeout(connectTimer)
       connectTimer = null
+    }
+  }
+
+  const clearDisconnectTimer = () => {
+    if (disconnectTimer !== null) {
+      clearTimeout(disconnectTimer)
+      disconnectTimer = null
     }
   }
 
@@ -142,6 +152,7 @@ export function createRealtimeLiveSession({
     silencedGeminiTurn = false
     activeGeminiToolCalls.clear()
     clearConnectTimer()
+    clearDisconnectTimer()
     sessionCtl?.abort()
     sessionCtl = null
     const rejectHandshake = cancelHandshake
@@ -299,12 +310,29 @@ export function createRealtimeLiveSession({
     }
     peer.onconnectionstatechange = () => {
       if (!active || ownStart !== startGen || pc !== peer) return
-      if (peer.connectionState === 'failed' || peer.connectionState === 'closed' || peer.connectionState === 'disconnected') {
+      if (peer.connectionState === 'connected') {
+        clearDisconnectTimer()
+        return
+      }
+      if (peer.connectionState === 'failed' || peer.connectionState === 'closed') {
         startGen += 1
         teardownTransport()
         muted = true
         onNote?.('Realtime session disconnected')
         emitPhase('muted')
+        return
+      }
+      if (peer.connectionState === 'disconnected' && disconnectTimer === null) {
+        disconnectTimer = setTimeout(() => {
+          disconnectTimer = null
+          if (!active || ownStart !== startGen || pc !== peer || peer.connectionState !== 'disconnected') return
+          startGen += 1
+          teardownTransport()
+          muted = true
+          onNote?.('Realtime session disconnected')
+          emitPhase('muted')
+        }, disconnectGraceMs)
+        disconnectTimer?.unref?.()
       }
     }
     for (const track of capture.stream.getTracks()) peer.addTrack(track, capture.stream)
@@ -675,6 +703,14 @@ export function createRealtimeLiveSession({
     },
     unmute() {
       if (!active) return
+      if (phase === 'connecting') {
+        // Handshake is already in flight: clear muted state without aborting and restarting it.
+        muted = false
+        suspendedByReadAloud = false
+        capture?.setMuted(false)
+        if (remoteAudio) remoteAudio.muted = false
+        return
+      }
       if (!connected || !capture) {
         void start({ ignoreInitialMuted: true })
         return

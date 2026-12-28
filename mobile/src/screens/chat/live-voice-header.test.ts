@@ -16,13 +16,23 @@ test('P1-23: mobile strips Live voice headers defensively for older Hosts', () =
     'hello',
     'nested [A long message: ...] + [Live voice · ...] prefixes must both be stripped in previews',
   )
+  assert.equal(
+    cleanPreview(`${header}${longPrefix}hello`),
+    'hello',
+    'nested [Live voice · ...] + [A long message: ...] prefixes must also both be stripped in previews',
+  )
 
-  // Behavioral coverage for items.tsx body/copy text stripping: stripLongNote runs before stripLiveVoiceHeader.
+  // Behavioral coverage for items.tsx body/copy text stripping (both prefix orders).
   assert.equal(cleanItemText('user', `${header}What failed in CI?`, false), 'What failed in CI?')
   assert.equal(
     cleanItemText('user', `${longPrefix}${header}hello`, true),
     'hello',
     'items.tsx must strip [A long message: ...] before [Live voice · ...] on long user messages',
+  )
+  assert.equal(
+    cleanItemText('user', `${header}${longPrefix}hello`, true),
+    'hello',
+    'items.tsx must also strip [Live voice · ...] before [A long message: ...] on long user messages',
   )
   assert.equal(
     cleanItemText('user', `${longPrefix}${header}hello`, false),

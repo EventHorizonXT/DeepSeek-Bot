@@ -15,6 +15,7 @@ import {
   downsampleTo16k,
   encodePcm16,
   isLikelyEcho,
+  openLiveAudioCapture,
 } from '../src/client/live/audio-engine.js'
 import { buildLiveContextPayload, collectWorkspaceContext, isSameLiveTarget, resolveRosterBot } from '../src/client/live/context-collector.js'
 import { createCascadeLiveSession } from '../src/client/live/cascade-session.js'
@@ -8074,6 +8075,25 @@ test('Cascade fails closed on unattributed post-user turnless replies (zero-text
     assert.equal(r7Spoken.at(-1), 'Unrelated seqless proactive update.', 'unrelated seq-less non-streamed reply must not be swallowed')
     FakeAudio.all.at(-1)?.end()
     await tick()
+
+    // (c) R8 Neon P2-2: delayed settled bot message carrying an unrecognized/pre-mount foreign
+    //     attemptId arriving while a newer attempt is actively streaming must NOT reset splitter
+    //     or cause already-spoken sentences to replay.
+    r7Spoken.length = 0
+    r7Running = true
+    r7Session.syncRunning(true)
+    emitR7('stream', { sessionId: 'b-r7-cascade-fixes', phase: 'start', attemptId: 'att-r8-live', turn: 5, step: 0 })
+    emitR7('stream', { sessionId: 'b-r7-cascade-fixes', attemptId: 'att-r8-live', turn: 5, step: 0, text: 'Active sentence one. Still ' })
+    await tick()
+    assert.deepEqual(r7Spoken, ['Active sentence one.'])
+    emitR7('message', { sessionId: 'b-r7-cascade-fixes', item: { kind: 'bot', seq: 520, attemptId: 'att-r8-premount', turn: 4, step: 9, text: 'Stale premount message.' } })
+    await tick()
+    emitR7('stream', { sessionId: 'b-r7-cascade-fixes', attemptId: 'att-r8-live', turn: 5, step: 0, text: 'Active sentence one. Still streaming sentence two.' })
+    emitR7('stream', { sessionId: 'b-r7-cascade-fixes', phase: 'end', attemptId: 'att-r8-live', turn: 5, step: 0 })
+    await tick()
+    assert.deepEqual(r7Spoken, ['Active sentence one.', 'Still streaming sentence two.'], 'foreign pre-mount attemptId settled message must not reset active splitter or replay sentence one')
+    FakeAudio.all.at(-1)?.end()
+    await tick()
     r7Session.stop()
   } finally {
     globalThis.window = prevWin
@@ -8081,5 +8101,149 @@ test('Cascade fails closed on unattributed post-user turnless replies (zero-text
     globalThis.requestAnimationFrame = prevRaf
     globalThis.cancelAnimationFrame = prevCaf
     if (prevDsBotApp !== undefined) globalThis.dsBotApp = prevDsBotApp
+  }
+})
+
+test('R8 P2: unowned panel DOM selection fails closed with ui.details===true, audio-engine checks window globals, and Realtime tolerates transient disconnect and unmute-while-connecting', async () => {
+  // 1. context-collector: unowned .bt-panel selection fails closed even when ui.details === true.
+  const panelEl = {
+    getAttribute: () => null,
+    closest: sel => (sel === '.bt-panel' ? panelEl : null),
+  }
+  const textNode = {
+    nodeType: 3,
+    parentElement: {
+      getAttribute: () => null,
+      closest: sel => (sel === '.bt-panel' ? panelEl : null),
+    },
+  }
+  const prevDoc = globalThis.document
+  const prevWin = globalThis.window
+  const prevNavDesc = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  const prevAudioCtx = globalThis.AudioContext
+  const prevPc = globalThis.RTCPeerConnection
+  const prevFetch = globalThis.fetch
+  const prevRaf = globalThis.requestAnimationFrame
+  const prevCaf = globalThis.cancelAnimationFrame
+  const prevDsBotApp = globalThis.dsBotApp
+  const prevDshDesktop = globalThis.dshDesktop
+  delete globalThis.dsBotApp
+  delete globalThis.dshDesktop
+  try {
+    globalThis.document = {
+      getSelection: () => ({
+        toString: () => 'Unowned panel secret snippet',
+        anchorNode: textNode,
+        focusNode: textNode,
+        rangeCount: 0,
+      }),
+    }
+    const ctx = collectWorkspaceContext({
+      sessionId: 'bot-pub',
+      roster: {
+        bots: [{ id: 'bot-pub', sessionId: 'bot-pub', name: 'Pub', workDir: '/work/pub' }],
+        byId: { 'bot-pub': { id: 'bot-pub', sessionId: 'bot-pub', name: 'Pub', workDir: '/work/pub' } },
+      },
+      ui: { details: true, view: 'workspace' },
+      panelVisible: true,
+    })
+    assert.equal(ctx?.selection, undefined, 'unowned panel selection must fail closed even when ui.details === true')
+
+    // 2. audio-engine: window.dsBotApp alone skips AudioWorklet blob addModule.
+    let workletAttempts = 0
+    globalThis.window = { dsBotApp: { version: '0.5.0' } }
+    Object.defineProperty(globalThis, 'navigator', {
+      value: { mediaDevices: { getUserMedia: async () => ({ getTracks: () => [{ enabled: true, stop() {} }], getAudioTracks: () => [{ enabled: true, stop() {} }] }) } },
+      configurable: true,
+    })
+    globalThis.AudioContext = class FakeAudioCtxDesktopCheck {
+      constructor() {
+        this.sampleRate = 24000
+        this.state = 'running'
+        this.destination = {}
+        this.audioWorklet = { addModule: async () => { workletAttempts += 1 } }
+      }
+      createMediaStreamSource() { return { connect() {}, disconnect() {} } }
+      createGain() { return { gain: { value: 0 }, connect() {}, disconnect() {} } }
+      createScriptProcessor() { return { connect() {}, disconnect() {} } }
+      close() { return Promise.resolve() }
+    }
+    const cap = await openLiveAudioCapture({ preRollMs: 0 })
+    cap.close()
+    assert.equal(workletAttempts, 0, 'window.dsBotApp must skip AudioWorklet blob: addModule just like globalThis.dsBotApp')
+
+    // 3. OpenAI Realtime: unmute() during connecting does not restart handshake, and transient
+    //    WebRTC 'disconnected' recovers when 'connected' arrives within grace window (and tears down if not).
+    setupAudioEnv()
+    globalThis.requestAnimationFrame = () => 1
+    globalThis.cancelAnimationFrame = () => {}
+    let createCalls = 0
+    let resolveSession = null
+    let lastPc = null
+    let lastDc = null
+    globalThis.RTCPeerConnection = class FakePcGrace {
+      constructor() { this.connectionState = 'new'; this.iceGatheringState = 'complete'; this.localDescription = { sdp: 'v=0' }; lastPc = this }
+      addTrack() {}
+      createDataChannel() { lastDc = { readyState: 'connecting', send() {}, close() {} }; return lastDc }
+      async createOffer() { return { type: 'offer', sdp: 'v=0' } }
+      async setLocalDescription() {}
+      async setRemoteDescription() {}
+      close() { this.connectionState = 'closed' }
+    }
+    globalThis.fetch = async () => ({ ok: true, text: async () => 'v=0\r\nanswer' })
+    const phases = []
+    const rt = createRealtimeLiveSession({
+      provider: 'openai',
+      sessionId: 'b-r8-rt',
+      disconnectGraceMs: 40,
+      actions: {
+        createRealtimeSession: () => {
+          createCalls += 1
+          return new Promise((resolve) => { resolveSession = resolve })
+        },
+        send: async () => {},
+      },
+      onState: p => phases.push(p),
+    })
+    const startPromise = rt.start()
+    await tick()
+    assert.equal(phases.at(-1), 'connecting')
+    assert.equal(createCalls, 1)
+    rt.unmute()
+    await tick()
+    assert.equal(createCalls, 1, 'unmute() during connecting must not abort and restart the handshake')
+    resolveSession({ provider: 'openai', answerSdp: 'v=0\r\nanswer', instructions: 'Hi' })
+    await startPromise
+    lastDc.readyState = 'open'
+    lastDc.onopen()
+    assert.equal(phases.at(-1), 'listening')
+
+    // Transient disconnect that recovers within grace period stays alive.
+    lastPc.connectionState = 'disconnected'
+    lastPc.onconnectionstatechange()
+    await new Promise(r => setTimeout(r, 15))
+    assert.equal(phases.at(-1), 'listening', 'transient WebRTC disconnect must not tear down immediately')
+    lastPc.connectionState = 'connected'
+    lastPc.onconnectionstatechange()
+    await new Promise(r => setTimeout(r, 50))
+    assert.equal(phases.at(-1), 'listening', 'recovering to connected must cancel disconnect grace timer')
+
+    // Persistent disconnect past grace period tears down cleanly.
+    lastPc.connectionState = 'disconnected'
+    lastPc.onconnectionstatechange()
+    await new Promise(r => setTimeout(r, 65))
+    assert.equal(phases.at(-1), 'muted', 'sustained WebRTC disconnect past grace window must tear down cleanly')
+    rt.stop()
+  } finally {
+    globalThis.document = prevDoc
+    globalThis.window = prevWin
+    if (prevNavDesc) Object.defineProperty(globalThis, 'navigator', prevNavDesc)
+    globalThis.AudioContext = prevAudioCtx
+    globalThis.RTCPeerConnection = prevPc
+    globalThis.fetch = prevFetch
+    globalThis.requestAnimationFrame = prevRaf
+    globalThis.cancelAnimationFrame = prevCaf
+    if (prevDsBotApp !== undefined) globalThis.dsBotApp = prevDsBotApp
+    if (prevDshDesktop !== undefined) globalThis.dshDesktop = prevDshDesktop
   }
 })

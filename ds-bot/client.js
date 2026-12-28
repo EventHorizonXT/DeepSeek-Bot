@@ -122042,7 +122042,9 @@ async function openLiveAudioCapture({ preRollMs = 300, maxUtteranceSeconds = 120
     silentGain.gain.value = 0;
     silentGain.connect(audio.destination);
     let workletMounted = false;
-    const isDesktop = typeof globalThis !== "undefined" && Boolean(globalThis.dsBotApp ?? globalThis.dshDesktop);
+    const isDesktop = Boolean(
+      typeof window !== "undefined" && (window.dsBotApp ?? window.dshDesktop) || typeof globalThis !== "undefined" && (globalThis.dsBotApp ?? globalThis.dshDesktop)
+    );
     if (!isDesktop && audio.audioWorklet && typeof URL.createObjectURL === "function" && typeof Blob === "function") {
       try {
         workletUrl = URL.createObjectURL(new Blob([WORKLET_CODE], { type: "application/javascript" }));
@@ -122796,7 +122798,7 @@ function collectWorkspaceContext({ ui, roster, sessionId, browserPages, panelVis
         return false;
       }
     }
-    if (sessionId && !panelOwnerId && ui?.details !== true && !panelSubject && !wsSession && !termSession && !paneOwnerProven) {
+    if (sessionId && !panelOwnerId && !panelSubject && !wsSession && !termSession && !paneOwnerProven) {
       return false;
     }
     return true;
@@ -123911,6 +123913,9 @@ function createCascadeLiveSession({
         }
         return;
       }
+      if (activeAttemptId !== null && itemAttemptId !== null && itemAttemptId !== activeAttemptId && (streamInFlight || activeReplyTurn)) {
+        return;
+      }
       const wasStreamInFlight = streamInFlight;
       const prevStreamRaw = lastStreamRaw;
       clearZeroTextSilence();
@@ -124519,6 +124524,7 @@ function createCascadeLiveSession({
 var GEMINI_LIVE_WS = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContentConstrained";
 var OPENAI_REALTIME_URL = "https://api.openai.com/v1/realtime";
 var DEFAULT_CONNECT_TIMEOUT_MS = 2e4;
+var DEFAULT_DISCONNECT_GRACE_MS = 4e3;
 var isDesktopShell2 = () => {
   const scope = typeof window === "undefined" ? globalThis : window;
   return Boolean(scope?.dsBotApp ?? scope?.dshDesktop ?? globalThis.dsBotApp ?? globalThis.dshDesktop);
@@ -124571,6 +124577,7 @@ function createRealtimeLiveSession({
   getAttachWorkspace,
   getInitialMuted,
   connectTimeoutMs = DEFAULT_CONNECT_TIMEOUT_MS,
+  disconnectGraceMs = DEFAULT_DISCONNECT_GRACE_MS,
   onState,
   onCaption,
   onLevel,
@@ -124595,6 +124602,7 @@ function createRealtimeLiveSession({
   let sessionCtl = null;
   let cancelHandshake = null;
   let connectTimer = null;
+  let disconnectTimer = null;
   let geminiTurnInFlight = false;
   let geminiAwaitingReply = false;
   let silencedGeminiTurn = false;
@@ -124604,6 +124612,12 @@ function createRealtimeLiveSession({
     if (connectTimer !== null) {
       clearTimeout(connectTimer);
       connectTimer = null;
+    }
+  };
+  const clearDisconnectTimer = () => {
+    if (disconnectTimer !== null) {
+      clearTimeout(disconnectTimer);
+      disconnectTimer = null;
     }
   };
   const safeDcSend = (channel3, payload) => {
@@ -124646,6 +124660,7 @@ function createRealtimeLiveSession({
     silencedGeminiTurn = false;
     activeGeminiToolCalls.clear();
     clearConnectTimer();
+    clearDisconnectTimer();
     sessionCtl?.abort();
     sessionCtl = null;
     const rejectHandshake = cancelHandshake;
@@ -124814,12 +124829,29 @@ function createRealtimeLiveSession({
     };
     peer.onconnectionstatechange = () => {
       if (!active2 || ownStart !== startGen || pc !== peer) return;
-      if (peer.connectionState === "failed" || peer.connectionState === "closed" || peer.connectionState === "disconnected") {
+      if (peer.connectionState === "connected") {
+        clearDisconnectTimer();
+        return;
+      }
+      if (peer.connectionState === "failed" || peer.connectionState === "closed") {
         startGen += 1;
         teardownTransport();
         muted = true;
         onNote?.("Realtime session disconnected");
         emitPhase("muted");
+        return;
+      }
+      if (peer.connectionState === "disconnected" && disconnectTimer === null) {
+        disconnectTimer = setTimeout(() => {
+          disconnectTimer = null;
+          if (!active2 || ownStart !== startGen || pc !== peer || peer.connectionState !== "disconnected") return;
+          startGen += 1;
+          teardownTransport();
+          muted = true;
+          onNote?.("Realtime session disconnected");
+          emitPhase("muted");
+        }, disconnectGraceMs);
+        disconnectTimer?.unref?.();
       }
     };
     for (const track of capture.stream.getTracks()) peer.addTrack(track, capture.stream);
@@ -125184,6 +125216,13 @@ function createRealtimeLiveSession({
     },
     unmute() {
       if (!active2) return;
+      if (phase === "connecting") {
+        muted = false;
+        suspendedByReadAloud = false;
+        capture?.setMuted(false);
+        if (remoteAudio) remoteAudio.muted = false;
+        return;
+      }
       if (!connected || !capture) {
         void start({ ignoreInitialMuted: true });
         return;

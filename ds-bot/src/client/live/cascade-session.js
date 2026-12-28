@@ -1143,6 +1143,16 @@ export function createCascadeLiveSession({
         }
         return
       }
+      if (
+        activeAttemptId !== null
+        && itemAttemptId !== null
+        && itemAttemptId !== activeAttemptId
+        && (streamInFlight || activeReplyTurn)
+      ) {
+        // Delayed settled message from an unrecognized/pre-mount attempt while a newer
+        // attempt is actively streaming: ignore without resetting active streaming state.
+        return
+      }
       const wasStreamInFlight = streamInFlight
       const prevStreamRaw = lastStreamRaw
       clearZeroTextSilence()
