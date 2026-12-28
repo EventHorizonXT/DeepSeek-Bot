@@ -5258,9 +5258,10 @@ export function install(rt) {
       if (batch.length > 0) parts.push({ messages: batch.splice(0), receipt: false })
     }
     for (const msg of unreadMessages) {
-      if (isCardReceiptInboxMessage(msg) || (splitWorkers && isWorkerResultSource(msg.payload))) {
+      const card = isCardReceiptInboxMessage(msg)
+      if (card || (splitWorkers && isWorkerResultSource(msg.payload))) {
         flushBatch()
-        parts.push({ messages: [msg], receipt: true })
+        parts.push({ messages: [msg], receipt: true, card })
       } else {
         batch.push(msg)
       }
@@ -8965,7 +8966,7 @@ export function install(rt) {
     const inboxParts = partitionInboxParts(unreadMessages)
     const isPartialDelivery = inboxParts.length > 1
     const selectedPart = isPartialDelivery
-      ? (inboxParts.find(part => part.receipt) ?? inboxParts[0])
+      ? (inboxParts.find(part => part.card) ?? inboxParts.find(part => part.receipt) ?? inboxParts[0])
       : inboxParts[0]
     const partMessages = selectedPart.messages
     const exactSeq = isPartialDelivery && partMessages.length === 1 && Number.isInteger(partMessages[0]?.seq)

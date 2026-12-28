@@ -86,6 +86,7 @@ test('a waiting sibling survives restart, a late result cannot wake twice, and a
     assert.match(inbox[0].payload.renderedText, /Selected B/)
     assert.match(inbox[0].payload.renderedText, /Drafted/)
     assert.equal(db.peekReady().length, 1)
+    assert.deepEqual(rt.publicWorkersOf('b').map(w => w.batchClosed), [true, true])
     assert.equal(db.workers.settle(revision, done, assert.fail), undefined)
     const next = db.workers.amend(db.workers.get(first.id), 'Check', 'later').worker
     assert.equal(next.delivery, 'synthesize', 'the batch is closed, so a later round needs its own reply')

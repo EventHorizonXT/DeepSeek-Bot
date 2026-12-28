@@ -4308,6 +4308,40 @@ describe('W2-A dsh-adapter + delivery + resume', () => {
     }
   })
 
+  it('a card receipt runs before Worker results that arrived first', async () => {
+    const home = makeHome()
+    const fgAgent = makeFakeAgent('sess-fg')
+    const ctx = makeFakeCtx({ agentsMap: new Map([['sess-fg', fgAgent]]) })
+    const rt = {
+      ctx, home, readOnly: () => undefined, warn: () => {},
+      resolveAgent: async id => ctx.get('agents').get(id),
+      localAgentCapability: () => ({ isLocalAgent: false, supportsSteer: true, serialPerSession: false, exclusiveWorkspace: false }),
+    }
+    installCoordDb(rt)
+    installAdapter(rt)
+    const { work: fg } = rt.coordDb.ensureForegroundWork({ botId: 'botA', sessionId: 'sess-fg' })
+    rt.coordDb.receiveMessage({
+      workId: fg.workId, kind: 'result', wake: true, dedupKey: 'worker:0',
+      payload: { role: 'reply', senderName: 'Job', workRef: 'ws_0', renderedText: 'worker-result' },
+    })
+    rt.coordDb.receiveMessage({
+      workId: fg.workId, kind: 'answer', wake: true, dedupKey: 'secret:0',
+      payload: { role: 'secret', callId: 'call-1', rootCallId: 'call-1', renderedText: 'card-receipt' },
+    })
+    for (const [i, expected] of ['card-receipt', 'worker-result'].entries()) {
+      await rt.kickScheduler()
+      assert.equal(fgAgent.followups.length, i + 1)
+      const { source, content } = fgAgent.followups[i].msg
+      assert.equal(content[0].text, expected)
+      rt.notifyTurnLifecycle({ type: 'turn/started', sessionId: 'sess-fg', turn: i + 1 })
+      rt.notifyTurnLifecycle({ type: 'turn/user-message', sessionId: 'sess-fg', turn: i + 1, source })
+      rt.notifyTurnLifecycle({ type: 'turn/ended', sessionId: 'sess-fg', turn: i + 1, info: source, hadUserMessage: true })
+      await new Promise(resolve => setImmediate(resolve))
+    }
+    assert.equal(rt.coordDb.listInbox(fg.workId, { unreadOnly: true, includeNotes: false }).length, 0)
+    ctx.dispose()
+  })
+
   it('coordination delivery keeps a delegated request carrying its coordination callId batched with the answer that follows it', async () => {
     const home = makeHome()
     const fgAgent = makeFakeAgent('sess-fg')

@@ -38,6 +38,7 @@ const briefOf = w => ({
   parentSessionId: w.parentSessionId, parentTurn: w.parentTurn,
   resultSessionId: w.resultSessionId, resultTurn: w.resultTurn, finishedAt: w.finishedAt,
   ...(w.hasOlder ? { hasOlder: true } : {}),
+  ...(w.batchClosed ? { batchClosed: true } : {}),
   updatedAt: w.updatedAt, pending: w.edits?.length ?? 0,
   ...(w.report ? { report: { ...w.report, evidence: undefined } } : {}),
 })
