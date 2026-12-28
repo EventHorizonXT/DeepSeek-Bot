@@ -9099,8 +9099,11 @@ export function install(rt) {
         const isForegroundWork = liveWork.kind === 'foreground'
         let batchMixed = false
         let batchExplicitNull = false
+        let batchHasReturn = false
+        let batchHasReparentedStripped = false
         let batchReturnOmitsOrigin = false
         let batchReviseOmitsOrigin = false
+        const batchReturnRefGroups = []
         let batchOrigin
         let batchEffectiveOrigin
         let batchHasPlain = false
@@ -9175,10 +9178,26 @@ export function install(rt) {
             batchMixed = true
             continue
           }
+          if (role === 'reply' || role === 'report') {
+            batchHasReturn = true
+            const refReplyTo = typeof p.replyTo === 'string' && p.replyTo !== ''
+              ? p.replyTo
+              : (typeof p.source?.replyTo === 'string' && p.source.replyTo !== '' ? p.source.replyTo : undefined)
+            const refCallId = typeof p.callId === 'string' && p.callId !== ''
+              ? p.callId
+              : (typeof p.source?.callId === 'string' && p.source.callId !== '' ? p.source.callId : undefined)
+            batchReturnRefGroups.push([
+              refCallId,
+              refReplyTo,
+              refReplyTo !== undefined ? `room-report:${refReplyTo}` : undefined,
+              refReplyTo !== undefined ? `call:report:${refReplyTo}` : undefined,
+            ].filter(Boolean))
+          }
           const reparentedStripped = isForegroundWork
             && typeof p.reparentedFrom === 'string'
             && p.reparentedFrom !== ''
             && !Object.hasOwn(p, 'imOrigin')
+          if (reparentedStripped) batchHasReparentedStripped = true
           const mExplicitNull = reparentedStripped
             || (Object.hasOwn(p, 'imOrigin') && p.imOrigin === null)
             || (p.workMeta && typeof p.workMeta === 'object' && Object.hasOwn(p.workMeta, 'imOrigin') && p.workMeta.imOrigin === null)
@@ -9277,14 +9296,19 @@ export function install(rt) {
           || (workIsProactive && batchEffectiveOrigin !== undefined)
         const explicitNullConflictsWork = batchExplicitNull
           && ((workOriginAuthoritative !== undefined && workOriginAuthoritative.mixed !== true) || workIsProactive)
+        const explicitNullReturn = batchExplicitNull && (batchHasReparentedStripped || batchHasReturn)
+        const plainConflictsProactiveWork = workIsProactive && batchHasPlain
         const reviseConflictsWork = batchReviseOmitsOrigin
           && ((workOriginAuthoritative !== undefined && workOriginAuthoritative.mixed !== true) || workIsProactive)
-        const resolvedImOrigin = (workOriginMixed || batchMixed || payloadConflictsWork || proactiveConflictsWork || explicitNullConflictsWork || reviseConflictsWork)
+        const resolvedImOrigin = (workOriginMixed || batchMixed || payloadConflictsWork || proactiveConflictsWork || explicitNullConflictsWork || explicitNullReturn || plainConflictsProactiveWork || reviseConflictsWork)
           ? { mixed: true }
           : (workOriginExplicitNull || batchExplicitNull || batchReturnOmitsOrigin
             ? undefined
             : (batchOrigin ?? workOriginAuthoritative))
         const mixedMultiBatch = batchMixed && msgs.length > 1
+        const batchReturnRefs = !mixedMultiBatch && batchHasProactive && batchReturnRefGroups.length > 1
+          ? batchReturnRefGroups
+          : undefined
         if (mixedMultiBatch) {
           delete extraSource.replyTo
           delete extraSource.callId
@@ -9330,6 +9354,7 @@ export function install(rt) {
             ...(resolvedRoomId ? { roomId: resolvedRoomId } : {}),
             ...(resolvedWorkRef ? { workRef: resolvedWorkRef } : {}),
             ...(resolvedReplyTo ? { replyTo: resolvedReplyTo } : {}),
+            ...(batchReturnRefs !== undefined ? { batchReturnRefGroups: batchReturnRefs } : {}),
             ...(resolvedSenderName ? { senderName: resolvedSenderName } : {}),
             ...(resolvedImOrigin ? { imOrigin: resolvedImOrigin } : {}),
             ...(resolvedLength !== undefined ? { length: resolvedLength } : {}),

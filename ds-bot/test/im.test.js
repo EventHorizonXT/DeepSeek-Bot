@@ -11924,3 +11924,172 @@ test('R31: held paused report does not keep roomHasLiveWork busy across live Web
   assert.equal(s.agentOf('a-r31-revise-p').lastFollowup.source.imOrigin?.mixed, true, 'R31: proactive revise into IM work must emit mixed:true')
   s.rt.coordDb.settleWork({ workId: wImReviseProactive.workId, outcome: 'stopped', force: true, summary: 'cleanup', notifyParents: false })
 })
+
+test('R32: reparented room returns fail closed without resurrecting stripped IM origin, coalesced cross-round proactive returns fail closed, and clean 2-hop IM & proactive delegations preserve task work origin (#1836, #1894)', async (t) => {
+  const seed = TEAM()
+  seed.rooms.r1.sessions = { a: 'ga', b: 'gb' }
+  const s = await start({ seed })
+  t.after(s.stop)
+  const { one } = await pairedConn(s)
+  one.chats['dm-u1'] = { kind: 'dm', title: 'Alice', target: { botId: 'a' }, at: 1 }
+  one.chats.g1 = { kind: 'group', title: 'Ops IM', target: { roomId: 'r1' }, at: 1 }
+  await s.rt.save()
+  const room = s.rt.roomOf('r1')
+  const dmOrigin = { connId: one.id, chatKey: 'dm-u1', senderId: 'u1', binding: 'bot:a' }
+
+  // 1) Neon P1 #1: Reparented room report whose payload.imOrigin was stripped by coordination-db.js
+  //    MUST emit `imOrigin: { mixed: true }` on fg:<botId> so im/index.js cannot resurrect it from replyTo/imReplyOrigin!
+  const fgA = s.rt.ensureForegroundWorkForBot('a')
+  s.rt.openRoomReportCall(room, {
+    id: 'rep-r32-reparented',
+    botId: 'a',
+    name: 'Chief',
+    status: 'tracking',
+    fromSeq: room.seq + 1,
+    imOrigin: dmOrigin,
+  })
+  s.rt.rememberImReplyOrigin('rep-r32-reparented', dmOrigin)
+  s.rt.coordDb.receiveMessage({
+    workId: fgA.workId,
+    kind: 'result',
+    senderAddress: 'room:r1',
+    bodyPreview: 'Reparented room report',
+    payload: {
+      role: 'report',
+      roomId: 'r1',
+      replyTo: 'rep-r32-reparented',
+      reparentedFrom: 'rw-r32-stopped-parent',
+      renderedText: '[Group chat]\nReparented room report',
+      source: { replyTo: 'rep-r32-reparented' },
+    },
+    wake: true,
+  })
+  s.agentOf('a').lastFollowup = undefined
+  await s.rt.kickScheduler({ botId: 'a', workId: fgA.workId })
+  await waitFor(() => s.agentOf('a').lastFollowup !== undefined)
+  assert.equal(s.agentOf('a').lastFollowup.source.imOrigin?.mixed, true, 'R32: reparented stripped room report must emit mixed:true so im/index.js never resurrects dm-u1')
+  s.emitEvent('a', 'turn/start', { turn: 320 })
+  s.emitEvent('a', 'user/message', { source: s.agentOf('a').lastFollowup.source, content: s.agentOf('a').lastFollowup.content })
+  assert.equal(s.rt.captureImOrigin('a'), undefined, 'R32: reparented room report must not claim Bot A DM IM origin')
+  s.emitEvent('a', 'turn/end', { turn: 320, reason: { kind: 'completed' } })
+  s.rt.dropRoomReport('rep-r32-reparented')
+
+  // 2) Neon P1 #3 (2-hop IM & 2-hop proactive): Clean 2nd-hop reply returning onto a non-foreground
+  //    task work `wB` on `chatOf(Bot B)` keeps Bot B's chat off IM without tainting `wB`!
+  const wBIm = s.rt.coordDb.createWork({
+    workId: 'w-r32-2hop-im',
+    botId: 'b',
+    kind: 'task',
+    logicalAddress: 'work:b:w-r32-2hop-im',
+    status: 'running',
+    priority: 'interactive',
+    sessionId: 'b',
+    imOrigin: dmOrigin,
+    meta: { imOrigin: dmOrigin },
+  }).work
+  const wChildIm = s.rt.coordDb.createWork({
+    workId: 'w-r32-2hop-im-child',
+    botId: 'a',
+    kind: 'task',
+    logicalAddress: 'work:a:w-r32-2hop-im-child',
+    status: 'done',
+    priority: 'interactive',
+    parentWorkId: wBIm.workId,
+    imOrigin: dmOrigin,
+    meta: { imOrigin: dmOrigin },
+  }).work
+  s.emitEvent('b', 'turn/start', { turn: 321 })
+  s.emitEvent('b', 'user/message', {
+    source: { kind: 'bot', role: 'reply', coordWorkId: wBIm.workId, replyTo: wChildIm.workId, imOrigin: dmOrigin },
+    content: [{ type: 'text', text: '2-hop IM child reply' }],
+  })
+  assert.equal(s.rt.captureImOrigin('b'), undefined, 'R32: Bot B chat must stay off IM during 2-hop IM delegation return')
+  assert.equal(s.rt.coordWorkImOrigin(wBIm.workId)?.chatKey, 'dm-u1', 'R32: clean 2-hop IM delegation return must NOT taint wB')
+  s.emitEvent('b', 'turn/end', { turn: 321, reason: { kind: 'completed' } })
+  s.rt.coordDb.settleWork({ workId: wBIm.workId, outcome: 'done', force: true, summary: 'done', notifyParents: false })
+
+  const wBPro = s.rt.coordDb.createWork({
+    workId: 'w-r32-2hop-pro',
+    botId: 'b',
+    kind: 'task',
+    logicalAddress: 'work:b:w-r32-2hop-pro',
+    status: 'running',
+    priority: 'interactive',
+    sessionId: 'b',
+    meta: { proactiveOrigin: true },
+  }).work
+  const wChildPro = s.rt.coordDb.createWork({
+    workId: 'w-r32-2hop-pro-child',
+    botId: 'a',
+    kind: 'task',
+    logicalAddress: 'work:a:w-r32-2hop-pro-child',
+    status: 'done',
+    priority: 'interactive',
+    parentWorkId: wBPro.workId,
+    meta: { proactiveOrigin: true },
+  }).work
+  s.emitEvent('b', 'turn/start', { turn: 322 })
+  s.emitEvent('b', 'user/message', {
+    source: { kind: 'bot', role: 'reply', coordWorkId: wBPro.workId, replyTo: wChildPro.workId },
+    content: [{ type: 'text', text: '2-hop proactive child reply' }],
+  })
+  assert.equal(s.rt.coordWorkImOrigin(wBPro.workId), undefined, 'R32: clean 2-hop proactive delegation return must NOT taint wB')
+  assert.notEqual(s.rt.coordDb.getWork(wBPro.workId)?.apiMeta?.imOriginMixed, true, 'R32: clean 2-hop proactive wB must stay untainted in SQLite')
+  s.emitEvent('b', 'turn/end', { turn: 322, reason: { kind: 'completed' } })
+  s.rt.coordDb.settleWork({ workId: wBPro.workId, outcome: 'done', force: true, summary: 'done', notifyParents: false })
+
+  // 3) Neon P1 #2: Coalesced 2-result proactive batch carrying `batchReturnRefGroups` MUST fail closed
+  //    when the first return lacks matching active-round delegation provenance!
+  const wCoalescedParent = s.rt.coordDb.createWork({
+    workId: 'w-r32-pro-coalesce-parent',
+    botId: 'a',
+    kind: 'room_work',
+    roomId: 'r1',
+    logicalAddress: 'room:r1:a-r32-coalesce',
+    status: 'waiting',
+    priority: 'interactive',
+    sessionId: 'ga',
+    meta: { proactiveOrigin: true },
+  }).work
+  const wCoalesced1 = s.rt.coordDb.createWork({
+    workId: 'w-r32-pro-c1',
+    botId: 'b',
+    kind: 'task',
+    logicalAddress: 'work:b:w-r32-pro-c1',
+    status: 'done',
+    priority: 'interactive',
+    meta: { proactiveOrigin: true },
+  }).work
+  const wCoalesced2 = s.rt.coordDb.createWork({
+    workId: 'w-r32-pro-c2',
+    botId: 'b',
+    kind: 'task',
+    logicalAddress: 'work:b:w-r32-pro-c2',
+    status: 'done',
+    priority: 'interactive',
+    meta: { proactiveOrigin: true },
+  }).work
+  s.rt.coordDb.receiveMessage({
+    workId: wCoalescedParent.workId,
+    kind: 'result',
+    senderAddress: wCoalesced1.logicalAddress,
+    senderBotId: 'b',
+    bodyPreview: 'Proactive return from stale round 1',
+    payload: { role: 'reply', replyTo: wCoalesced1.workId, callId: 'c-r32-p1', renderedText: 'Round 1 proactive' },
+    wake: false,
+  })
+  s.rt.coordDb.receiveMessage({
+    workId: wCoalescedParent.workId,
+    kind: 'result',
+    senderAddress: wCoalesced2.logicalAddress,
+    senderBotId: 'b',
+    bodyPreview: 'Proactive return from round 2',
+    payload: { role: 'reply', replyTo: wCoalesced2.workId, callId: 'c-r32-p2', renderedText: 'Round 2 proactive' },
+    wake: true,
+  })
+  s.agentOf('ga').lastFollowup = undefined
+  await s.rt.kickScheduler({ botId: 'a', workId: wCoalescedParent.workId })
+  await waitFor(() => s.agentOf('ga').lastFollowup !== undefined)
+  assert.equal(s.agentOf('ga').lastFollowup.source.batchReturnRefGroups?.length, 2, 'R32: coalesced proactive batch must attach batchReturnRefGroups for every message')
+  s.rt.coordDb.settleWork({ workId: wCoalescedParent.workId, outcome: 'done', force: true, summary: 'done', notifyParents: false })
+})

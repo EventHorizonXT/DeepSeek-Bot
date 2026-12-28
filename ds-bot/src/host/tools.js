@@ -328,7 +328,18 @@ export function install(rt) {
     if (owner !== undefined) {
       return rt.captureImOrigin?.(sessionId, owner.roomId) ?? rt.captureCleanRoomReportOrigin?.(sessionId)
     }
-    return rt.captureImOrigin?.(sessionId)
+    const liveOrigin = rt.captureImOrigin?.(sessionId)
+    if (liveOrigin !== undefined) return liveOrigin
+    const coordDb = typeof rt.existingCoordDb === 'function' ? rt.existingCoordDb() : rt.coordDb
+    if (coordDb && !coordDb.isClosed?.() && typeof coordDb.getWorkBySessionId === 'function') {
+      const activeWork = coordDb.getWorkBySessionId(sessionId)
+      if (activeWork && activeWork.kind === 'task' && !['done', 'failed', 'stopped', 'idle'].includes(activeWork.status)) {
+        const coordOrigin = rt.coordWorkImOrigin?.(activeWork.workId) ?? rt.workImOrigin?.(activeWork.workId)
+        if (coordOrigin?.mixed === true) return undefined
+        if (coordOrigin !== undefined) return coordOrigin
+      }
+    }
+    return undefined
   }
 
   const sectionNameOf = id => (state.sections ?? []).find(sec => sec.id === id)?.name

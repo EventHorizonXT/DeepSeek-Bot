@@ -7092,7 +7092,7 @@ export function install(rt) {
   // (`reply` / `report`). Never lets an async return retroactively claim a turn that began
   // with non-IM input, and never re-arms a group while a live Web round or late Web member
   // is still working in that group.
-  const restoreSavedOrigin = (sessionId, saved, { roomId, requireBinding = false, dropWhenUnsaved = false, excludeWorkIds, memberProvenance, isReportReturn = false, reportReplyTo, dispatchCallId, coordWorkId } = {}) => {
+  const restoreSavedOrigin = (sessionId, saved, { roomId, requireBinding = false, dropWhenUnsaved = false, excludeWorkIds, memberProvenance, isReportReturn = false, reportReplyTo, dispatchCallId, coordWorkId, childProactiveClean = false } = {}) => {
     if (roomId !== undefined) {
       const room = rt.roomOf(roomId)
       const roomSid = room === undefined ? undefined : rt.sessionOfRoom(room)
@@ -7229,6 +7229,31 @@ export function install(rt) {
       && originFromSaved(saved) !== undefined
       && (!requireBinding || (ownerBotId !== undefined && saved.binding === `bot:${ownerBotId}`))
     if (!valid || nonImTurn.has(sessionId)) {
+      if (
+        typeof coordWorkId === 'string' && coordWorkId !== '' && !coordWorkId.startsWith('fg:')
+        && !origins.has(sessionId)
+        && !mixed.has(sessionId)
+        && !apiOrigins.has(sessionId)
+        && !nonImInput.has(sessionId)
+      ) {
+        const db = readableCoordDb()
+        const targetWork = db?.getWork(coordWorkId)
+        if (targetWork !== undefined && targetWork.kind === 'task' && targetWork.sessionId === sessionId) {
+          const targetOrigin = extractWorkImOrigin(targetWork)
+          const clean2HopIm = saved !== undefined && saved.mixed !== true
+            && originFromSaved(saved) !== undefined
+            && targetOrigin !== undefined && targetOrigin.mixed !== true
+            && sameImOrigin(targetOrigin, saved)
+          const clean2HopProactive = saved === undefined
+            && targetOrigin === undefined
+            && targetWork.meta?.proactiveOrigin === true
+            && childProactiveClean === true
+          if (clean2HopIm || clean2HopProactive) {
+            nonImTurn.add(sessionId)
+            return
+          }
+        }
+      }
       if (!valid && !origins.has(sessionId)) nonImTurn.add(sessionId)
       if (nonImTurn.has(sessionId) || saved !== undefined || dropWhenUnsaved) {
         if (saved !== undefined) {
@@ -7530,14 +7555,72 @@ export function install(rt) {
             }
           }
           const owner = rt.groupOwners.get(session.id)
-          let memberProvenance = owner !== undefined
-            ? consumeMemberDelegation(session.id, [
+          const batchRefGroups = Array.isArray(source.batchReturnRefGroups) && source.batchReturnRefGroups.length > 1
+            ? source.batchReturnRefGroups
+            : undefined
+          let memberProvenance
+          if (owner !== undefined) {
+            if (batchRefGroups !== undefined) {
+              let unified
+              for (const groupKeys of batchRefGroups) {
+                const prov = consumeMemberDelegation(session.id, groupKeys)
+                if (prov === undefined || prov.mixed === true) {
+                  unified = { mixed: true }
+                  break
+                }
+                if (unified === undefined) {
+                  unified = prov
+                } else if (
+                  unified.kind !== prov.kind
+                  || unified.roomId !== prov.roomId
+                  || unified.seq !== prov.seq
+                  || unified.proactiveKind !== prov.proactiveKind
+                  || (unified.origin !== undefined || prov.origin !== undefined
+                    ? !sameImOrigin(unified.origin, prov.origin)
+                    : false)
+                ) {
+                  unified = { mixed: true }
+                  break
+                }
+              }
+              memberProvenance = unified ?? { mixed: true }
+            } else {
+              memberProvenance = consumeMemberDelegation(session.id, [
                 dispatchCallId,
                 source.replyTo,
                 typeof source.replyTo === 'string' && source.replyTo !== '' ? `room-report:${source.replyTo}` : undefined,
                 typeof source.replyTo === 'string' && source.replyTo !== '' ? `call:report:${source.replyTo}` : undefined,
               ])
-            : undefined
+            }
+          }
+          const isCleanProactiveRef = (keys) => {
+            const db = readableCoordDb()
+            if (!db) return false
+            let sawClean = false
+            for (const key of keys) {
+              if (typeof key !== 'string' || key === '') continue
+              const call = db.getCall(key)
+              const work = (call?.childWorkId ? db.getWork(call.childWorkId) : undefined)
+                ?? db.getWork(key)
+                ?? db.getWorkByRef(key)
+              if (!work) continue
+              if (extractWorkImOrigin(work) !== undefined) return false
+              if (work.meta?.proactiveOrigin !== true) return false
+              sawClean = true
+            }
+            return sawClean
+          }
+          const childProactiveClean = owner === undefined
+            && saved === undefined
+            && typeof source.coordWorkId === 'string' && source.coordWorkId !== '' && !source.coordWorkId.startsWith('fg:')
+            && (batchRefGroups !== undefined
+              ? batchRefGroups.every(isCleanProactiveRef)
+              : isCleanProactiveRef([
+                  dispatchCallId,
+                  source.replyTo,
+                  typeof source.replyTo === 'string' && source.replyTo !== '' ? `room-report:${source.replyTo}` : undefined,
+                  typeof source.replyTo === 'string' && source.replyTo !== '' ? `call:report:${source.replyTo}` : undefined,
+                ]))
           if (
             owner !== undefined
             && memberProvenance === undefined
@@ -7572,6 +7655,7 @@ export function install(rt) {
             reportReplyTo: source.replyTo,
             dispatchCallId,
             coordWorkId: source.coordWorkId,
+            childProactiveClean,
           })
         } else if (typeof rpcId === 'string' && rpcId.startsWith('im:')) {
           admitImRpc(session.id, rpcId, savedRequest, event.seq)
@@ -7718,6 +7802,7 @@ export function install(rt) {
                     if (workOrigin?.mixed === true) return false
                     if (liveRoomOrigin !== undefined && (workOrigin === undefined || !sameImOrigin(workOrigin, liveRoomOrigin))) return false
                     if (activeReportOrigin !== undefined && (workOrigin === undefined || !sameImOrigin(workOrigin, activeReportOrigin))) return false
+                    if (liveRoomOrigin === undefined && activeReportOrigin === undefined && (workOrigin !== undefined || work.meta?.proactiveOrigin !== true)) return false
                   }
                   return true
                 } catch {

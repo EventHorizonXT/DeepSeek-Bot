@@ -676,6 +676,7 @@ export function createRoomReports(rt, deps) {
         fromTaskId: extra.fromTaskId,
         fromRoomId: extra.fromRoomId,
         fromPart: extra.fromPart,
+        proactiveOrigin: extra.proactiveOrigin === true,
       })
     }
   }
@@ -708,6 +709,7 @@ export function createRoomReports(rt, deps) {
         fromTaskId: postExtra.fromTaskId,
         fromRoomId: postExtra.fromRoomId,
         fromPart: postExtra.fromPart,
+        proactiveOrigin: postExtra.proactiveOrigin === true,
       })
     }
   }
@@ -924,7 +926,8 @@ export function createRoomReports(rt, deps) {
     const coordDbExpected = writeLease.expectCoordDb || hasCoordDbConfigured()
     if (coordDbExpected && liveHandle === null) return
 
-    if (orphanedFromRoom && replyOrigin !== undefined) {
+    const hasTrackedOrigin = replyOrigin !== undefined || report.proactiveOrigin === true
+    if (orphanedFromRoom && hasTrackedOrigin) {
       patchReport(report.id, { imOrigin: null, imOriginMixed: true })
       if (report.sub !== undefined && report.sub !== report.id) {
         rt.rememberImReplyOrigin?.(reportKey, { mixed: true })
@@ -938,7 +941,7 @@ export function createRoomReports(rt, deps) {
     if (safeOrigin !== undefined) {
       rt.rememberImReplyOrigin?.(reportKey, safeOrigin)
     }
-    const metaImOrigin = orphanedFromRoom && replyOrigin !== undefined ? { mixed: true } : safeOrigin
+    const metaImOrigin = orphanedFromRoom && hasTrackedOrigin ? { mixed: true } : safeOrigin
 
     // Atomic single-settlement in SQLite: writes `inbox(kind='result')` onto the caller's work,
     // resolves `wait(kind='call')`, and enqueues `ready` in ONE transaction. `dsh-adapter.js`
