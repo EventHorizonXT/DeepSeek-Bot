@@ -7091,11 +7091,23 @@ export function install(rt) {
   }
   const ownsNotice = (sessionId, message) => {
     const { kind, id } = noticeIdentity(message)
-    const launch = kind === 'job' ? turnWork.get(sessionId)?.jobs.get(id)
-      : kind === 'child' ? turnWork.get(sessionId)?.children.get(id)?.origin
+    const work = turnWork.get(sessionId)
+    const jobRecorded = kind === 'job' && work?.jobs.has(id) === true
+    const child = kind === 'child' ? work?.children.get(id) : undefined
+    const launch = jobRecorded ? work.jobs.get(id)
+      : kind === 'child' ? child?.origin
         : undefined
     if (rt.groupOwners.has(sessionId)) {
       return memberProvenanceMatchesRoom(sessionId, launch, { restore: false, updateMemberRound: true })
+    }
+    // A same-turn non-IM launch (e.g. a delegated Bot) must not taint work that
+    // carries a caller's IM origin; a live/mixed/API claim or room still fails closed.
+    const sameTurnNonIm = (jobRecorded && launch === null) || (child !== undefined && child.origin === null)
+    if (sameTurnNonIm) {
+      return rt.roomOf(sessionId) === undefined
+        && !origins.has(sessionId)
+        && !mixed.has(sessionId)
+        && !apiOrigins.has(sessionId)
     }
     return sameImOrigin(launch, origins.get(sessionId)) && originOf(sessionId) !== undefined
   }
@@ -7467,7 +7479,10 @@ export function install(rt) {
     }
     if (event.type === 'job/registered' && event.data?.owner === session.id && typeof event.data.jobId === 'string') {
       const origin = rt.groupOwners.has(session.id) ? captureMemberLaunchProvenance(session.id) : captureImOrigin(session.id)
-      if (origin !== undefined) turnWork.get(session.id)?.jobs.set(event.data.jobId, origin)
+      const jobs = turnWork.get(session.id)?.jobs
+      if (origin !== undefined) jobs?.set(event.data.jobId, origin)
+      // null records a same-turn non-IM launch.
+      else if (jobs !== undefined && !rt.groupOwners.has(session.id) && rt.roomOf(session.id) === undefined) jobs.set(event.data.jobId, null)
     }
     // A job whose owner or the whole service is being torn down never reports a
     // completion notice (`deliverSettlement` skips `teardown` settlements), so its
@@ -7483,7 +7498,9 @@ export function install(rt) {
     if (event.type === 'subagent/catalog' && Number.isInteger(event.data?.version) && event.data.version >= 0
       && ['one-shot', 'continuable'].includes(event.data.mode) && typeof event.data.childId === 'string') {
       const origin = rt.groupOwners.has(session.id) ? captureMemberLaunchProvenance(session.id) : captureImOrigin(session.id)
-      if (origin !== undefined) turnWork.get(session.id)?.children.set(event.data.childId, { origin, mode: event.data.mode })
+      const children = turnWork.get(session.id)?.children
+      if (origin !== undefined) children?.set(event.data.childId, { origin, mode: event.data.mode })
+      else if (children !== undefined && !rt.groupOwners.has(session.id) && rt.roomOf(session.id) === undefined) children.set(event.data.childId, { origin: null, mode: event.data.mode })
     }
     if (event.type === 'user/message') {
       // In-place surface replacements (e.g. cold-cache skill/catalog archiving) rewrite
