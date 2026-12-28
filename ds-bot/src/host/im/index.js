@@ -27,6 +27,11 @@ import { turnFailure } from '../turns.js'
 import { extractTurnUsage, formatCompactTokens, formatElapsed, formatHelperErrorNotice, formatTruncationNotice, formatTurnErrorNotice, matchImSlashCommand, sanitizeImReason } from './turn-notice.js'
 
 const RECONCILE_MS = 15_000
+// Bot-to-Bot coordination inputs a clean delegated turn may be fed by: a
+// `delegate_work` request, its reply/answer/revise return, or a blocking
+// ask_back/answer exchange. Any other input makes a turn ineligible for the
+// same-turn non-IM notice exemption in `ownsNotice`.
+const DELEGATION_INPUT_ROLES = new Set(['request', 'reply', 'ask_back', 'answer', 'revise'])
 const RUNTIME_SAVE_MS = 400
 const RECENT_VIEW_CODES_KEEP = 100
 const VIEW_REPLY_VERSION = 3
@@ -7101,13 +7106,18 @@ export function install(rt) {
       return memberProvenanceMatchesRoom(sessionId, launch, { restore: false, updateMemberRound: true })
     }
     // A same-turn non-IM launch (e.g. a delegated Bot) must not taint work that
-    // carries a caller's IM origin; a live/mixed/API claim or room still fails closed.
+    // carries a caller's IM origin. Only a clean delegated turn (its non-context
+    // input is all Bot-to-Bot delegation relays, with no Web/Desktop/other input
+    // joined) qualifies; a live/mixed/API claim, room, or proactive round still
+    // fails closed.
     const sameTurnNonIm = (jobRecorded && launch === null) || (child !== undefined && child.origin === null)
     if (sameTurnNonIm) {
-      return rt.roomOf(sessionId) === undefined
+      return work?.delegationInputOnly === true
+        && rt.roomOf(sessionId) === undefined
         && !origins.has(sessionId)
         && !mixed.has(sessionId)
         && !apiOrigins.has(sessionId)
+        && !proactiveTurns.has(sessionId)
     }
     return sameImOrigin(launch, origins.get(sessionId)) && originOf(sessionId) !== undefined
   }
@@ -8063,6 +8073,16 @@ export function install(rt) {
               nonImInput.add(session.id)
               proactiveTurns.delete(session.id)
               proactiveTainted.add(session.id)
+              // Only a turn fed solely by Bot-to-Bot delegation relays
+              // (`delegate_work` requests/returns, ask/answer, revise) may own a
+              // same-turn non-IM notice. Any Web/Desktop/API input, greeting
+              // kickoff or user `continue` keeps the turn from qualifying.
+              const work = turnWork.get(session.id)
+              if (work !== undefined) {
+                work.delegationInputOnly = work.delegationInputOnly !== false
+                  && source?.kind === SOURCE_KIND
+                  && DELEGATION_INPUT_ROLES.has(source.role)
+              }
             }
           }
         }

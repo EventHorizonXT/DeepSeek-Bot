@@ -14,6 +14,7 @@ import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import * as toolJobs from '@deepseek-ai/dsh-tool-jobs'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import { createRuntime } from '../index.js'
+import { SOURCE_KIND } from '../src/host/constants.js'
 import { fakeContext } from './fake-ctx.js'
 import { adapters } from '../src/host/im/platforms/index.js'
 
@@ -1004,7 +1005,7 @@ test('reply origin: #2033 non-IM job progress notice in an IM turn still fails c
 // #4808: a delegate Bot (no IM origin) auto-backgrounds a command during its
 // delegated turn. The same-turn settlement notice must not taint the delegated
 // work that carries the caller's IM origin, or the caller's relay is withheld.
-const runDelegateFlow = async (s, { priorWebTurn = false, child = false } = {}) => {
+const runDelegateFlow = async (s, { priorWebTurn = false, child = false, webJoins = false } = {}) => {
   await pairedConn(s)
   await dm(s, 'u1', 'ask Writer to find the file')
   const reqId = s.prompts.at(-1).requestId
@@ -1032,6 +1033,9 @@ const runDelegateFlow = async (s, { priorWebTurn = false, child = false } = {}) 
 
   s.emitEvent('b', 'turn/start', { turn: 2 })
   s.emitEvent('b', 'user/message', { source: sentToB.source, content: sentToB.content })
+  if (webJoins) {
+    s.emitEvent('b', 'user/message', { source: { kind: 'web' }, content: [{ type: 'text', text: 'desktop: private follow-up' }] })
+  }
   if (child) {
     s.emitEvent('b', 'subagent/catalog', { version: 3, childId: 'sub-4808', mode: 'one-shot', childCreatedAt: 1, label: 'Review', name: 'review-1' })
     s.emitEvent('b', 'user/message', childNotice('sub-4808'))
@@ -1081,3 +1085,95 @@ test('reply origin: #4808 a same-turn subagent settlement in a delegate Bot does
   assert.notEqual(work?.apiMeta?.imOriginMixed, true, 'same-turn delegate child must not taint the work')
   assert.deepEqual(s.fake.sent.map(entry => [entry.chat.key, entry.text]), [['dm-u1', 'The file is at src/app.js.']])
 })
+
+// PR #4860 review P1: a Web-started non-IM turn is not a clean delegated turn. Its
+// same-turn job/subagent settlement must still drop the origin and mix the turn,
+// so a paired IM DM that joins the turn afterwards cannot claim it and receive
+// the desktop-private output.
+for (const [kind, launch, notice] of [
+  ['job', ['job/registered', { jobId: 'bash-web-p1', owner: 'a' }],
+    jobNotice('bash-web-p1', 'background job bash-web-p1 finished [status: completed]. Output:\ndesktop-private output')],
+  ['subagent', ['subagent/catalog', { version: 3, childId: 'sub-web-p1', mode: 'one-shot', childCreatedAt: 1, label: 'Review', name: 'review-1' }],
+    childNotice('sub-web-p1', 'Background subagent review-1 finished. Output: desktop-private output')],
+]) {
+  test(`reply origin: a same-turn ${kind} settlement in a Web-started turn still blocks a later IM DM`, async (t) => {
+    const s = await start()
+    t.after(s.stop)
+    await pairedConn(s)
+    s.emitEvent('a', 'turn/start', { turn: 1 })
+    s.emitEvent('a', 'user/message', { source: { kind: 'web' }, content: [{ type: 'text', text: 'desktop: run a job' }] })
+    s.emitEvent('a', ...launch)
+    s.emitEvent('a', 'user/message', notice)
+    // A paired IM DM joins the same turn after the settlement notice.
+    await dm(s, 'u1', 'what is the result?')
+    s.emitEvent('a', 'user/message', { source: { kind: 'user', rpcId: s.prompts.at(-1).requestId }, content: [{ type: 'text', text: 'what is the result?' }] })
+    reply(s, 'desktop-private output')
+    endTurn(s, 1)
+    await s.flush()
+    assert.deepEqual(s.fake.sent, [], 'a Web-started turn claimed by a later IM DM must fail closed')
+  })
+}
+
+// PR #4860 review P1: even a genuine delegated turn loses the exemption once any
+// non-SOURCE_KIND input (here a Web message) joins it before the notice.
+test('reply origin: #4808 a Web message joining a delegated turn before the same-turn notice fails closed', async (t) => {
+  const s = await start()
+  t.after(s.stop)
+  const { workId } = await runDelegateFlow(s, { webJoins: true })
+  const work = s.rt.coordDb.getWork(workId)
+  assert.equal(work?.apiMeta?.imOriginMixed, true, 'a Web message joining the delegated turn must taint the work')
+  assert.deepEqual(s.fake.sent, [], 'withheld relay must not leak to IM')
+})
+
+// PR #4860 review P1 (isolated): a turn that mixes a Bot relay with Web input has
+// no IM origin and no running coord work for taintCoordForSession to catch, so
+// only ownsNotice's own narrowing keeps a later IM DM from claiming the turn.
+test('reply origin: a same-turn job in a Bot-relay turn mixing Web input blocks a later IM DM', async (t) => {
+  const s = await start()
+  t.after(s.stop)
+  await pairedConn(s)
+  s.emitEvent('a', 'turn/start', { turn: 1 })
+  s.emitEvent('a', 'user/message', {
+    source: { kind: SOURCE_KIND, form: 'relay', role: 'request', senderName: 'Writer' },
+    content: [{ type: 'text', text: 'a delegated request' }],
+  })
+  s.emitEvent('a', 'user/message', { source: { kind: 'web' }, content: [{ type: 'text', text: 'desktop: private follow-up' }] })
+  s.emitEvent('a', 'job/registered', { jobId: 'bash-mixed-input', owner: 'a' })
+  s.emitEvent('a', 'user/message', jobNotice('bash-mixed-input', 'background job bash-mixed-input finished [status: completed]. Output:\ndesktop-private output'))
+  await dm(s, 'u1', 'what is the result?')
+  s.emitEvent('a', 'user/message', { source: { kind: 'user', rpcId: s.prompts.at(-1).requestId }, content: [{ type: 'text', text: 'what is the result?' }] })
+  reply(s, 'desktop-private output')
+  endTurn(s, 1)
+  await s.flush()
+  assert.deepEqual(s.fake.sent, [], 'a mixed Bot-relay/Web turn claimed by a later IM DM must fail closed')
+})
+
+// PR #4860 review P2: a proactive (schedule/event) turn was previously fail-closed
+// for same-turn job/subagent settlements. It must stay withheld instead of being
+// pushed to opted-in IM chats.
+for (const [kind, trigger, launch, notice] of [
+  ['job', { kind: 'schedule', id: 'sch-4860' },
+    ['job/registered', { jobId: 'bash-proactive-4860', owner: 'a' }],
+    jobNotice('bash-proactive-4860', 'background job bash-proactive-4860 finished [status: completed]. Output:\nprivate digest')],
+  ['subagent', { kind: SOURCE_KIND, role: 'event', eventId: 'ev-4860' },
+    ['subagent/catalog', { version: 3, childId: 'sub-proactive-4860', mode: 'one-shot', childCreatedAt: 1, label: 'Review', name: 'review-1' }],
+    childNotice('sub-proactive-4860', 'Background subagent review-1 finished. Output: private digest')],
+]) {
+  test(`reply origin: a proactive turn with a same-turn ${kind} settlement stays withheld`, async (t) => {
+    const s = await start()
+    t.after(s.stop)
+    const { conn } = await pairedConn(s)
+    await dm(s, 'u1', 'hello')
+    await s.rt.imProactiveSet({ connId: conn.id, chatKey: 'dm-u1', schedules: true, events: true })
+    s.fake.sent.length = 0
+
+    s.emitEvent('a', 'turn/start', { turn: 1 })
+    s.emitEvent('a', 'user/message', { source: trigger, content: [{ type: 'text', text: '[SCHEDULE REMINDER]\nRun digest' }] })
+    s.emitEvent('a', ...launch)
+    s.emitEvent('a', 'user/message', notice)
+    s.emitEvent('a', 'assistant/message', { message: { content: [{ type: 'text', text: 'Digest ready.' }] } })
+    endTurn(s, 1)
+    await s.flush()
+    assert.deepEqual(s.fake.sent, [], 'proactive delivery must fail closed after a same-turn settlement')
+  })
+}
