@@ -154,9 +154,10 @@ export function cardScene(card) {
 function playScene(node, height, { copy, labels, title }) {
   // Every place is read before anything is drawn: a write in between lays the page out again
   // and may scroll it under the reads that follow.
+  if (!node.parentElement?.matches('.bt-q-inline')) return
   const box = node.getBoundingClientRect()
   const frame = node.parentElement.getBoundingClientRect()
-  const rows = [...node.querySelectorAll('.bt-q-summary .bt-q-label')].map(label => ({ label, to: placeOf(label, box) }))
+  const rows = [...node.querySelectorAll('.bt-q-summary .bt-q-label')].map(label => ({ label, row: label.closest('.bt-q-opt'), to: placeOf(label, box) })).filter(item => item.row)
   const glide = { duration: SPRING_SLIDE.duration, easing: SPRING_SLIDE.easing }
   const heading = node.querySelector('.bt-q-title')
   if (title && heading) {
@@ -169,15 +170,14 @@ function playScene(node, height, { copy, labels, title }) {
     copy.querySelector('.bt-q-title').style.visibility = 'hidden'
   }
   const picked = new Set()
-  for (const { label, to } of rows) {
+  for (const { label, row, to } of rows) {
     const from = labels.find(item => item.text === label.textContent && !picked.has(item))
-    const row = label.closest('.bt-q-opt')
     if (!from) { row.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 160, easing: 'ease-out' }); continue }
     picked.add(from)
     row.animate([{ transform: `translate(${from.x - to.x}px, ${from.y - to.y}px)` }, { transform: 'none' }], glide)
   }
   ;[...copy.querySelectorAll(LABELS)].forEach((label, index) => {
-    if (picked.has(labels[index])) label.closest('.bt-q-opt, .dv-q-opt').style.visibility = 'hidden'
+    if (picked.has(labels[index])) label.closest('.bt-q-opt, .dv-q-opt')?.style.setProperty('visibility', 'hidden')
   })
   for (const item of [copy, ...copy.querySelectorAll('[id]')]) item.removeAttribute('id')
   copy.setAttribute('aria-hidden', 'true')

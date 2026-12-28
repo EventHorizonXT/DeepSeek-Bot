@@ -79,6 +79,13 @@ function useKnobGlide(track, ratio, dragging, inset) {
     state.paint()
   }, [ratio, dragging])
   useEffect(() => () => own.current.springs.stop(), [])
+  // A knob taken on its way loses its speed, or it would run on from under the pointer.
+  return () => {
+    const { left, springs } = own.current
+    if (left === 0) return
+    springs.seed({ x: left })
+    springs.shift('x', 0, SPRING_TAP)
+  }
 }
 
 // Unified continuous or discrete stepped Slider.
@@ -137,7 +144,7 @@ export function Slider({
     : (max > min ? clamp((shownContinuous - min) / (max - min), 0, 1) : 0)
   const ratio = dragRatio ?? restRatio
   const inset = isStepped ? 11 : 8
-  useKnobGlide(track, ratio, dragRatio !== null, inset)
+  const arrest = useKnobGlide(track, ratio, dragRatio !== null, inset)
 
   const ratioAt = (clientX) => {
     const rect = track.current?.getBoundingClientRect()
@@ -171,7 +178,9 @@ export function Slider({
     // Still gliding, it is not yet at its value.
     const shown = Number.parseFloat(track.current?.style?.getPropertyValue?.('--bt-effort-p'))
     const off = rect ? rect.left + inset + (Number.isFinite(shown) ? shown : restRatio) * (rect.width - inset * 2) - event.clientX : 0
-    const grab = rect && Math.hypot(off, rect.top + rect.height / 2 - event.clientY) <= 9 ? off : 0
+    const held = rect && Math.hypot(off, rect.top + rect.height / 2 - event.clientY) <= 9
+    const grab = held ? off : 0
+    if (held) arrest()
     const val = updateFromRatio(ratioAt(event.clientX + grab), false)
     drag.current = { id: event.pointerId, startX: event.clientX, grab, moved: false, value: val }
   }

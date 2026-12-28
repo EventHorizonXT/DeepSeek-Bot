@@ -127,9 +127,11 @@ test('a knob taken while it still glides stays under the pointer', async (t) => 
     const taken = middle()
     press('pointerdown', taken + 6)
     press('pointermove', taken + 10)
-    for (let index = 0; index < 40; index += 1) await new Promise(done => requestAnimationFrame(done))
-    return { taken, end, rest: middle() }
+    let peak = 0
+    for (let index = 0; index < 40; index += 1) { await new Promise(done => requestAnimationFrame(done)); peak = Math.max(peak, middle()) }
+    return { taken, end, peak, rest: middle() }
   })
   assert.ok(seen.taken < seen.end - 30, 'it was taken on its way')
+  assert.ok(seen.peak - seen.taken < 8, `it ran on to ${seen.peak}`)
   assert.ok(Math.abs(seen.rest - seen.taken - 4) < 3, `taken at ${seen.taken}, it went to ${seen.rest}`)
 })

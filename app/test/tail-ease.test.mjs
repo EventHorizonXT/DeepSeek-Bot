@@ -85,6 +85,36 @@ test('the page stays put for a reader who has scrolled away, and for a new view 
   assert.equal(page.drawn(), 0, 'the composer growing carries the page along')
 })
 
+test('a reader who scrolls away mid-glide keeps what is on screen, and nothing moves after', () => {
+  const page = chat([800, 300, 200])
+  const ease = createTailEase(page.node, (top) => { page.node.lift = page.node.scrollHeight - page.node.clientHeight - top })
+  ease.sync()
+  page.flow.rows.push(page.row(90))
+  ease.sync()
+  tick()
+  page.node.lift = 200
+  const seen = page.top(1)
+  ease.release()
+  assert.ok(Math.abs(page.top(1) - seen) < 1e-9, 'the scroller took the offset over')
+  assert.equal(page.drawn(), 0)
+  assert.equal(page.parent.style.overflowY, '')
+  for (let index = 0; index < 30; index += 1) tick()
+  assert.ok(Math.abs(page.top(1) - seen) < 1e-9)
+})
+
+test('a chat hidden mid-glide stops', () => {
+  const page = chat([800, 300, 200])
+  const ease = createTailEase(page.node)
+  ease.sync()
+  page.flow.rows.push(page.row(90))
+  ease.sync()
+  assert.notEqual(page.drawn(), 0)
+  page.node.clientHeight = 0
+  ease.sync()
+  assert.equal(page.drawn(), 0)
+  assert.equal(frame, null)
+})
+
 test('reduced motion draws the page where it belongs at once', () => {
   globalThis.window = { matchMedia: () => ({ matches: true, addEventListener() {} }) }
   try {

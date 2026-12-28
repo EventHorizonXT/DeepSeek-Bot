@@ -53034,6 +53034,12 @@ function useKnobGlide(track, ratio, dragging, inset) {
     state.paint();
   }, [ratio, dragging]);
   (0, import_react19.useEffect)(() => () => own.current.springs.stop(), []);
+  return () => {
+    const { left, springs } = own.current;
+    if (left === 0) return;
+    springs.seed({ x: left });
+    springs.shift("x", 0, SPRING_TAP);
+  };
 }
 function Slider({
   label,
@@ -53083,7 +53089,7 @@ function Slider({
   const restRatio = isStepped ? count <= 1 ? 1 : safeIndex / (count - 1) : max > min ? clamp3((shownContinuous - min) / (max - min), 0, 1) : 0;
   const ratio = dragRatio ?? restRatio;
   const inset = isStepped ? 11 : 8;
-  useKnobGlide(track, ratio, dragRatio !== null, inset);
+  const arrest = useKnobGlide(track, ratio, dragRatio !== null, inset);
   const ratioAt = (clientX) => {
     const rect = track.current?.getBoundingClientRect();
     if (!rect || rect.width <= 0) return restRatio;
@@ -53115,7 +53121,9 @@ function Slider({
     const rect = track.current?.getBoundingClientRect();
     const shown = Number.parseFloat(track.current?.style?.getPropertyValue?.("--bt-effort-p"));
     const off = rect ? rect.left + inset + (Number.isFinite(shown) ? shown : restRatio) * (rect.width - inset * 2) - event.clientX : 0;
-    const grab = rect && Math.hypot(off, rect.top + rect.height / 2 - event.clientY) <= 9 ? off : 0;
+    const held = rect && Math.hypot(off, rect.top + rect.height / 2 - event.clientY) <= 9;
+    const grab = held ? off : 0;
+    if (held) arrest();
     const val = updateFromRatio(ratioAt(event.clientX + grab), false);
     drag.current = { id: event.pointerId, startX: event.clientX, grab, moved: false, value: val };
   };
@@ -56726,9 +56734,10 @@ function cardScene(card) {
   return { copy: card.cloneNode(true), labels: labels3, title: title ? { ...placeOf(title, box), size: parseFloat(look.fontSize), color: look.color } : null };
 }
 function playScene(node, height, { copy: copy2, labels: labels3, title }) {
+  if (!node.parentElement?.matches(".bt-q-inline")) return;
   const box = node.getBoundingClientRect();
   const frame3 = node.parentElement.getBoundingClientRect();
-  const rows2 = [...node.querySelectorAll(".bt-q-summary .bt-q-label")].map((label) => ({ label, to: placeOf(label, box) }));
+  const rows2 = [...node.querySelectorAll(".bt-q-summary .bt-q-label")].map((label) => ({ label, row: label.closest(".bt-q-opt"), to: placeOf(label, box) })).filter((item) => item.row);
   const glide2 = { duration: SPRING_SLIDE.duration, easing: SPRING_SLIDE.easing };
   const heading = node.querySelector(".bt-q-title");
   if (title && heading) {
@@ -56741,9 +56750,8 @@ function playScene(node, height, { copy: copy2, labels: labels3, title }) {
     copy2.querySelector(".bt-q-title").style.visibility = "hidden";
   }
   const picked = /* @__PURE__ */ new Set();
-  for (const { label, to } of rows2) {
+  for (const { label, row, to } of rows2) {
     const from = labels3.find((item) => item.text === label.textContent && !picked.has(item));
-    const row = label.closest(".bt-q-opt");
     if (!from) {
       row.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 160, easing: "ease-out" });
       continue;
@@ -56753,7 +56761,7 @@ function playScene(node, height, { copy: copy2, labels: labels3, title }) {
   }
   ;
   [...copy2.querySelectorAll(LABELS)].forEach((label, index) => {
-    if (picked.has(labels3[index])) label.closest(".bt-q-opt, .dv-q-opt").style.visibility = "hidden";
+    if (picked.has(labels3[index])) label.closest(".bt-q-opt, .dv-q-opt")?.style.setProperty("visibility", "hidden");
   });
   for (const item of [copy2, ...copy2.querySelectorAll("[id]")]) item.removeAttribute("id");
   copy2.setAttribute("aria-hidden", "true");

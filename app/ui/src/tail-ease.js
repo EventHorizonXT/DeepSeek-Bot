@@ -1,9 +1,8 @@
-import { useLayoutEffect } from 'react'
-import { reducedEffects, reducedMotion } from '../../../ds-bot/src/client/motion.js'
+import { reducedEffects, reducedMotion } from '../../../ds-bot/src/client/effects.js'
 import { liveSprings } from '../../../ds-bot/src/client/springs.js'
 import { SPRINGS } from '../../../ds-bot/src/shared/motion-springs.js'
 
-const atTail = node => node.scrollHeight - node.clientHeight - node.scrollTop <= 1
+export const atTail = node => node.scrollHeight - node.clientHeight - node.scrollTop <= 1
 
 // Where the first message that starts inside the view stands, and the one before it, for when
 // the first is the card that goes. Everything that changes at the tail moves them, and a
@@ -24,7 +23,8 @@ function placesOf(flow, top, drawn) {
 // height, so a card that folds while the next rows come in would throw the page up and down.
 // The page is drawn where it was instead, and one spring takes it to its place, however many
 // changes arrive on the way.
-export function createTailEase(node) {
+// `scrollTo` writes the scroller's place.
+export function createTailEase(node, scrollTo) {
   let flow = null
   let places = []
   let height = 0
@@ -43,11 +43,23 @@ export function createTailEase(node) {
     if (flow && drawn !== 0) draw(0)
     forget()
   }
+  // The reader took the page away from its end. What they see is where they are, so the
+  // scroller takes over the offset. Short of the end there is no such place, and the spring
+  // carries on to it.
+  const release = () => {
+    forget()
+    const top = node.scrollTop - drawn
+    if (drawn === 0 || top < 0 || node.scrollHeight - node.clientHeight - top <= 1) return
+    clear()
+    scrollTo(top)
+  }
   // Runs after the scroller was put back at its end, before the frame is painted.
   const sync = () => {
     const now = node.querySelector('[data-bt-flow]')
     if (now !== flow) { clear(); flow = now }
-    if (!flow || node.clientHeight === 0 || node.scrollHeight <= node.clientHeight || !atTail(node)) { forget(); return }
+    if (!flow || node.clientHeight === 0) { clear(); return }
+    if (node.scrollHeight <= node.clientHeight) { forget(); return }
+    if (!atTail(node)) { release(); return }
     const seen = places.find(({ child }) => child.parentElement === flow && child.getBoundingClientRect().height > 0)
     if (seen && height === node.clientHeight) {
       const by = seen.top - (seen.child.getBoundingClientRect().top - drawn)
@@ -61,28 +73,5 @@ export function createTailEase(node) {
     height = node.clientHeight
     places = placesOf(flow, node.getBoundingClientRect().top, drawn)
   }
-  return { sync, forget, clear }
-}
-
-// `deps` are those of the observer that keeps the scroller at its end, which has to run first.
-export function useTailEase(scrollerRef, sessionId, deps) {
-  useLayoutEffect(() => {
-    const node = scrollerRef.current
-    const column = node?.querySelector?.(':scope > .dsb-column')
-    if (!column || typeof ResizeObserver !== 'function') return undefined
-    const ease = createTailEase(node)
-    // The reader moved the page: what it shows next is no change at the tail.
-    const onScroll = () => { if (!atTail(node)) ease.forget() }
-    const observer = new ResizeObserver(ease.sync)
-    node.dataset.tailEase = ''
-    node.addEventListener('scroll', onScroll, { passive: true })
-    observer.observe(column)
-    observer.observe(node)
-    return () => {
-      observer.disconnect()
-      node.removeEventListener('scroll', onScroll)
-      delete node.dataset.tailEase
-      ease.clear()
-    }
-  }, [scrollerRef, sessionId, ...deps])
+  return { sync, release, clear }
 }
