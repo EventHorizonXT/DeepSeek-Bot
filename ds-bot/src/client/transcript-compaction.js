@@ -3,8 +3,7 @@
 //   1. Collapse consecutive identical failures into one entry carrying `repeatCount`.
 //   2. Group runs of >= 2 consecutive quiet system/collaboration events into one `event-group`.
 //   3. Attach a same-turn DM `changes` row to its owning assistant reply as one changes group.
-import { failedLearningProposalsForBot, mergeLearningProposals } from '../shared/learning-answer.js'
-import { proposalPlacement } from '../shared/learning-card-model.js'
+import { failedLearningProposalsForBot, mergeLearningProposals, proposalPlacement } from '../shared/learning-answer.js'
 import { owningTurn, turnClosed } from './btw-model.js'
 import { extractProviderReason, shouldShowProviderReason } from './diagnostics.js'
 import { contentText, currentPart, isHiddenTurn, isScheduleChangeText, toolArgs, toolName } from './text.js'
