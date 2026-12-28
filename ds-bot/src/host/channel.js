@@ -21,6 +21,7 @@ import { diagnosticsRoutes } from './diagnostics.js'
 import { phoneRoutes } from './phone.js'
 import { providerRoutes } from './providers.js'
 import { telemetryRoutes } from './telemetry.js'
+import { announcementRoutes } from './announcements.js'
 import { mcpCallsRoutes } from './mcp-calls.js'
 import { isHiddenPeerTurnFor } from './steer.js'
 import { sideAppRoutes } from './side-app.js'
@@ -668,7 +669,7 @@ export function install(rt) {
     // The computer-use switch, the provider it mounts, and each Bot's level and app grants.
     computer: rt.computerView?.() ?? { enabled: false },
   })
-  // Per-domain live state caching: each of the 30 live domains tracks an integer
+  // Per-domain live state caching: each live domain tracks an integer
   // version counter prefixed by `liveRun`. Subviews rebuild lazily only when their
   // cached version lags behind the current version, eliminating full rebuilds and
   // `JSON.stringify` hashing on unchanged `state` polls.
@@ -888,6 +889,7 @@ export function install(rt) {
     botTails: () => buildBotTails(),
     telemetryPrompt: () => rt.telemetry?.shouldPromptNotice?.() === true,
     releaseNotes: () => rt.releaseNotesView?.() ?? null,
+    announcements: () => rt.announcements?.view?.() ?? null,
     sideAppOpens: () => rt.sideAppOpensView?.() ?? {},
     corruptSessions: () => rt.corruptSessionsView?.() ?? {},
     resolvedViewsRev: () => rt.resolvedViewsRevView?.() ?? {},
@@ -1014,6 +1016,7 @@ export function install(rt) {
   }
   registerChannelRoutes('diagnostics', diagnosticsRoutes(rt))
   registerChannelRoutes('telemetry', telemetryRoutes(rt))
+  registerChannelRoutes('announcements', announcementRoutes(rt))
   registerChannelRoutes('worker-sessions', {
     'worker-page': {
       readOnly: true,
