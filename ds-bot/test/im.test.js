@@ -12093,3 +12093,195 @@ test('R32: reparented room returns fail closed without resurrecting stripped IM 
   assert.equal(s.agentOf('ga').lastFollowup.source.batchReturnRefGroups?.length, 2, 'R32: coalesced proactive batch must attach batchReturnRefGroups for every message')
   s.rt.coordDb.settleWork({ workId: wCoalescedParent.workId, outcome: 'done', force: true, summary: 'done', notifyParents: false })
 })
+
+test('R33: batchRefGroups compares reportKey across room-proactive-report rounds, re-verifies every proactive ref in coordDb, and clearImOrigin clears pastOwners handoff provenance (#1836, #1894)', async (t) => {
+  const seed = TEAM()
+  seed.rooms.r1.sessions = { a: 'ga', b: 'gb' }
+  const s = await start({ seed })
+  t.after(s.stop)
+  const { one } = await pairedConn(s)
+  one.chats.g1 = { kind: 'group', title: 'Ops IM', target: { roomId: 'r1' }, at: 1 }
+  await s.rt.save()
+  const room = s.rt.roomOf('r1')
+  const g1Origin = { connId: one.id, chatKey: 'g1', senderId: 'u1', binding: 'room:r1' }
+
+  // 1) Neon P1: Two coalesced `room-proactive-report` returns from DIFFERENT proactive report rounds
+  //    (round A vs round B) MUST NOT merge cleanly — `batchRefGroups` must compare `reportKey` and taint round B!
+  s.rt.openRoomReportCall(room, {
+    id: 'rep-r33-round-a',
+    botId: 'a',
+    name: 'Chief',
+    status: 'tracking',
+    fromSeq: room.seq + 1,
+    proactiveOrigin: true,
+  })
+  const provRoundA = s.rt.noteMemberDelegation('ga', ['w-r33-child-a', 'c-r33-a'])
+  assert.equal(provRoundA?.kind, 'room-proactive-report', 'R33: round A must record room-proactive-report provenance')
+  assert.equal(provRoundA?.reportKey, 'room-report:rep-r33-round-a', 'R33: round A reportKey must match')
+  const wChildA = s.rt.coordDb.createWork({
+    workId: 'w-r33-child-a',
+    botId: 'b',
+    kind: 'task',
+    logicalAddress: 'work:b:w-r33-child-a',
+    status: 'done',
+    priority: 'interactive',
+    meta: { proactiveOrigin: true },
+  }).work
+  s.rt.dropRoomReport('rep-r33-round-a')
+  s.rt.clearImOrigin(room.sessionId)
+
+  s.rt.openRoomReportCall(room, {
+    id: 'rep-r33-round-b',
+    botId: 'a',
+    name: 'Chief',
+    status: 'tracking',
+    fromSeq: room.seq + 1,
+    proactiveOrigin: true,
+  })
+  const provRoundB = s.rt.noteMemberDelegation('ga', ['w-r33-child-b', 'c-r33-b'])
+  assert.equal(provRoundB?.kind, 'room-proactive-report', 'R33: round B must record room-proactive-report provenance')
+  assert.equal(provRoundB?.reportKey, 'room-report:rep-r33-round-b', 'R33: round B reportKey must match')
+  const wChildB = s.rt.coordDb.createWork({
+    workId: 'w-r33-child-b',
+    botId: 'b',
+    kind: 'task',
+    logicalAddress: 'work:b:w-r33-child-b',
+    status: 'done',
+    priority: 'interactive',
+    meta: { proactiveOrigin: true },
+  }).work
+
+  s.emitEvent('ga', 'turn/start', { turn: 330 })
+  s.emitEvent('ga', 'user/message', {
+    source: {
+      kind: 'bot',
+      role: 'reply',
+      replyTo: wChildB.workId,
+      callId: 'c-r33-b',
+      batchReturnRefGroups: [
+        ['c-r33-b', wChildB.workId],
+        ['c-r33-a', wChildA.workId],
+      ],
+    },
+    content: [{ type: 'text', text: 'Coalesced round B + stale round A proactive returns' }],
+  })
+  assert.equal(
+    s.rt.coordDb.getWork('room-report:rep-r33-round-b')?.apiMeta?.imOriginMixed,
+    true,
+    'R33: coalescing room-proactive-report returns with different reportKey must fail closed and taint round B',
+  )
+  assert.equal(s.rt.hasCleanProactiveRoomReport('r1'), false, 'R33: tainted room must no longer report clean proactive report')
+  s.emitEvent('ga', 'turn/end', { turn: 330, reason: { kind: 'completed' } })
+  s.rt.dropRoomReport('rep-r33-round-b')
+  s.rt.clearImOrigin(room.sessionId)
+
+  // 2) Helium P2 #2: Same-round coalesced proactive returns where the FIRST group's work was tainted
+  //    in coordDb while the SECOND (lastMsg) work is still clean MUST fail closed via isCleanProactiveRef!
+  s.rt.openRoomReportCall(room, {
+    id: 'rep-r33-round-c',
+    botId: 'a',
+    name: 'Chief',
+    status: 'tracking',
+    fromSeq: room.seq + 1,
+    proactiveOrigin: true,
+  })
+  const wClean1 = s.rt.coordDb.createWork({
+    workId: 'w-r33-c1',
+    botId: 'b',
+    kind: 'task',
+    logicalAddress: 'work:b:w-r33-c1',
+    status: 'done',
+    priority: 'interactive',
+    meta: { proactiveOrigin: true },
+  }).work
+  const wClean2 = s.rt.coordDb.createWork({
+    workId: 'w-r33-c2',
+    botId: 'b',
+    kind: 'task',
+    logicalAddress: 'work:b:w-r33-c2',
+    status: 'done',
+    priority: 'interactive',
+    meta: { proactiveOrigin: true },
+  }).work
+  s.rt.noteMemberDelegation('ga', [wClean1.workId, 'c-r33-c1'])
+  s.rt.noteMemberDelegation('ga', [wClean2.workId, 'c-r33-c2'])
+  // Simulate race: wClean1 gets tainted in coordDb after buildPartMessage but before im/index.js processes user/message
+  s.rt.coordDb.updateApiMeta(wClean1.workId, { imOriginMixed: true })
+  s.emitEvent('ga', 'turn/start', { turn: 331 })
+  s.emitEvent('ga', 'user/message', {
+    source: {
+      kind: 'bot',
+      role: 'reply',
+      replyTo: wClean2.workId,
+      callId: 'c-r33-c2',
+      batchReturnRefGroups: [
+        ['c-r33-c1', wClean1.workId],
+        ['c-r33-c2', wClean2.workId],
+      ],
+    },
+    content: [{ type: 'text', text: 'Coalesced same-round proactive returns with first work tainted' }],
+  })
+  assert.equal(
+    s.rt.coordDb.getWork('room-report:rep-r33-round-c')?.apiMeta?.imOriginMixed,
+    true,
+    'R33: batchRefGroups must verify every proactive work in coordDb so a tainted first group fails closed',
+  )
+  s.emitEvent('ga', 'turn/end', { turn: 331, reason: { kind: 'completed' } })
+  s.rt.dropRoomReport('rep-r33-round-c')
+  s.rt.clearImOrigin(room.sessionId)
+
+  // 3) Helium P2 #1: clearImOrigin(roomSid) must also purge pastOwners member segments from
+  //    handoffSourceProvenance so a retired pre-clear segment cannot be replayed in a later clean IM round.
+  const roomSid = s.rt.sessionOfRoom(room)
+  const roomAgent = s.agentOf(roomSid)
+  const clearMockRoomQueue = () => {
+    s.rt.roomInbox.delete('r1')
+    if (roomAgent.session.promptEvents) roomAgent.session.promptEvents.length = 0
+  }
+  s.rt.clearImOrigin(roomSid)
+  clearMockRoomQueue()
+  await gm(s, 'u1', 'Round 1 IM g1')
+  const g1R1Req = s.prompts.at(-1).requestId
+  s.emitEvent(roomSid, 'turn/start', { turn: 332 })
+  s.emitEvent(roomSid, 'user/message', { source: { kind: 'user', rpcId: g1R1Req }, content: [{ type: 'text', text: 'Round 1 IM g1' }] })
+  assert.equal(s.rt.captureImOrigin(roomSid)?.chatKey, 'g1', 'R33: Round 1 IM g1 must claim room origin')
+  // Seed handoffSourceProvenance on current segment `ga`, then retire `ga` into `pastOwners` and switch `r1.sessions.a` to `ga-r33-new`.
+  s.emitEvent('ga', 'turn/start', { turn: 332 })
+  s.emitEvent('ga', 'user/message', {
+    source: { kind: 'bot', role: 'room', imOrigin: g1Origin },
+    content: [{ type: 'text', text: 'Round 1 member turn' }],
+  })
+  s.emitEvent('ga', 'turn/end', { turn: 332, reason: { kind: 'completed' } })
+  s.emitEvent(roomSid, 'turn/end', { turn: 332, reason: { kind: 'completed' } })
+  s.rt.pastOwners.set('ga', { botId: 'a', roomId: 'r1' })
+  s.rt.groupOwners.delete('ga')
+  room.sessions.a = 'ga-r33-new'
+  s.rt.groupOwners.set('ga-r33-new', { botId: 'a', roomId: 'r1' })
+  // Round 1 finishes completely and clears room origin -> must purge `ga` (in pastOwners) too!
+  s.rt.clearImOrigin(roomSid)
+  clearMockRoomQueue()
+
+  // Round 2 opens in the same IM chat g1; a stale handoff from retired Round 1 segment `ga` MUST fail closed!
+  await gm(s, 'u1', 'Round 2 IM g1')
+  const g1R2Req = s.prompts.at(-1).requestId
+  s.emitEvent(roomSid, 'turn/start', { turn: 333 })
+  s.emitEvent(roomSid, 'user/message', { source: { kind: 'user', rpcId: g1R2Req }, content: [{ type: 'text', text: 'Round 2 IM g1' }] })
+  assert.equal(s.rt.captureImOrigin(roomSid)?.chatKey, 'g1', 'R33: Round 2 IM g1 must claim room origin')
+  s.emitEvent('ga-r33-new', 'turn/start', { turn: 333 })
+  s.emitEvent('ga-r33-new', 'user/message', {
+    source: { kind: 'bot', form: 'relay', role: 'handoff', handoff: true, handoffFrom: 'ga', roomId: 'r1' },
+    content: [{ type: 'text', text: 'Stale handoff from cleared Round 1 retired segment' }],
+  })
+  assert.equal(
+    s.rt.captureImOrigin(roomSid),
+    undefined,
+    'R33: clearImOrigin must clear pastOwners handoffSourceProvenance so retired Round 1 segment cannot pass in Round 2',
+  )
+  s.emitEvent('ga-r33-new', 'turn/end', { turn: 333, reason: { kind: 'completed' } })
+  s.emitEvent(roomSid, 'turn/end', { turn: 333, reason: { kind: 'completed' } })
+  s.rt.pastOwners.delete('ga')
+  room.sessions.a = 'ga'
+  s.rt.groupOwners.delete('ga-r33-new')
+  s.rt.groupOwners.set('ga', { botId: 'a', roomId: 'r1' })
+  clearMockRoomQueue()
+})

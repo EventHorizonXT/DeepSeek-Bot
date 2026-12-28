@@ -2225,6 +2225,11 @@ export function install(rt) {
         handoffTurnMixed.delete(memberSid)
         handoffSourceProvenance.delete(memberSid)
       }
+      for (const [pastSid, pastOwner] of rt.pastOwners?.entries?.() ?? []) {
+        if (pastOwner?.roomId !== room.id || typeof pastSid !== 'string' || pastSid === '') continue
+        handoffTurnMixed.delete(pastSid)
+        handoffSourceProvenance.delete(pastSid)
+      }
     }
   }
   const clearRoomWebRound = (roomId) => {
@@ -7187,7 +7192,7 @@ export function install(rt) {
             }
             delegationWorkClean = foundWork !== undefined
               && foundWork.meta?.proactiveOrigin === true
-              && extractWorkImOrigin(foundWork)?.mixed !== true
+              && extractWorkImOrigin(foundWork) === undefined
           }
           const matchesCleanProvenance = saved === undefined
             && memberProvenance !== undefined
@@ -7558,41 +7563,6 @@ export function install(rt) {
           const batchRefGroups = Array.isArray(source.batchReturnRefGroups) && source.batchReturnRefGroups.length > 1
             ? source.batchReturnRefGroups
             : undefined
-          let memberProvenance
-          if (owner !== undefined) {
-            if (batchRefGroups !== undefined) {
-              let unified
-              for (const groupKeys of batchRefGroups) {
-                const prov = consumeMemberDelegation(session.id, groupKeys)
-                if (prov === undefined || prov.mixed === true) {
-                  unified = { mixed: true }
-                  break
-                }
-                if (unified === undefined) {
-                  unified = prov
-                } else if (
-                  unified.kind !== prov.kind
-                  || unified.roomId !== prov.roomId
-                  || unified.seq !== prov.seq
-                  || unified.proactiveKind !== prov.proactiveKind
-                  || (unified.origin !== undefined || prov.origin !== undefined
-                    ? !sameImOrigin(unified.origin, prov.origin)
-                    : false)
-                ) {
-                  unified = { mixed: true }
-                  break
-                }
-              }
-              memberProvenance = unified ?? { mixed: true }
-            } else {
-              memberProvenance = consumeMemberDelegation(session.id, [
-                dispatchCallId,
-                source.replyTo,
-                typeof source.replyTo === 'string' && source.replyTo !== '' ? `room-report:${source.replyTo}` : undefined,
-                typeof source.replyTo === 'string' && source.replyTo !== '' ? `call:report:${source.replyTo}` : undefined,
-              ])
-            }
-          }
           const isCleanProactiveRef = (keys) => {
             const db = readableCoordDb()
             if (!db) return false
@@ -7609,6 +7579,48 @@ export function install(rt) {
               sawClean = true
             }
             return sawClean
+          }
+          let memberProvenance
+          if (owner !== undefined) {
+            if (batchRefGroups !== undefined) {
+              let unified
+              for (const groupKeys of batchRefGroups) {
+                const prov = consumeMemberDelegation(session.id, groupKeys)
+                if (unified?.mixed === true) continue
+                if (prov === undefined || prov.mixed === true) {
+                  unified = { mixed: true }
+                  continue
+                }
+                if (
+                  (prov.kind === 'room-proactive' || prov.kind === 'room-proactive-report')
+                  && !isCleanProactiveRef(groupKeys)
+                ) {
+                  unified = { mixed: true }
+                  continue
+                }
+                if (unified === undefined) {
+                  unified = prov
+                } else if (
+                  unified.kind !== prov.kind
+                  || unified.roomId !== prov.roomId
+                  || unified.seq !== prov.seq
+                  || unified.reportKey !== prov.reportKey
+                  || (unified.origin !== undefined || prov.origin !== undefined
+                    ? !sameImOrigin(unified.origin, prov.origin)
+                    : false)
+                ) {
+                  unified = { mixed: true }
+                }
+              }
+              memberProvenance = unified ?? { mixed: true }
+            } else {
+              memberProvenance = consumeMemberDelegation(session.id, [
+                dispatchCallId,
+                source.replyTo,
+                typeof source.replyTo === 'string' && source.replyTo !== '' ? `room-report:${source.replyTo}` : undefined,
+                typeof source.replyTo === 'string' && source.replyTo !== '' ? `call:report:${source.replyTo}` : undefined,
+              ])
+            }
           }
           const childProactiveClean = owner === undefined
             && saved === undefined
