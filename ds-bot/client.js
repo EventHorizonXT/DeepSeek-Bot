@@ -39075,7 +39075,8 @@ function createQuestionDrafts({ storage = globalThis.localStorage, storageKey = 
     const results = [];
     for (const [key, entry] of active2) {
       if (entry.kind !== "blocking") continue;
-      const interaction = sessionStatus.get(entry.sessionId)?.pendingInteraction;
+      const snapshot = sessionStatus.get(entry.sessionId);
+      const interaction = snapshot?.pendingInteraction ?? (snapshot?.kind ? snapshot : void 0);
       if (interaction?.kind === "question" && blockingQuestionId(interaction) === entry.id) {
         entry.missing = false;
         continue;
@@ -50457,7 +50458,8 @@ body[data-bt-motion=lively] :is(.bt-row,.bt-tile)>.bt-mark:hover .bt-badge-alert
 .bt-stack>*+*{margin-left:calc(var(--bt-stack-size) * -.3)}
 .bt-stack-more{font-size:11px;line-height:16px;color:var(--bt-ink-3);margin-left:3px!important}
 
-.bt-side{display:flex;flex-direction:column;min-height:0;flex:1 1 auto;gap:2px;padding:0 12px 8px 0;color:var(--bt-ink);font-family:var(--bt-font);user-select:none;-webkit-user-select:none}
+.bt-side{display:flex;flex-direction:column;min-height:0;flex:1 1 auto;gap:2px;padding:0 12px 8px 0;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none;color:var(--bt-ink);font-family:var(--bt-font);user-select:none;-webkit-user-select:none}
+.bt-side::-webkit-scrollbar{display:none}
 .bt-side :is(input,textarea){user-select:text;-webkit-user-select:text}
 .bt-side-top{display:flex;flex-wrap:nowrap;justify-content:flex-start;align-items:center;gap:2px;height:52px;box-sizing:border-box;flex:none;margin-right:-12px;padding:0 2px 0 4px}
 .bt-brand{display:inline-flex;align-items:center;gap:6px;margin-right:auto;padding:4px 8px 4px 4px;border:0;border-radius:8px;background:none;cursor:pointer;font-family:inherit;font-size:15px;line-height:20px;font-weight:600;letter-spacing:-.01em;color:var(--bt-ink);white-space:nowrap}
@@ -50469,7 +50471,7 @@ body[data-bt-motion=lively] :is(.bt-row,.bt-tile)>.bt-mark:hover .bt-badge-alert
 .bt-side-top .bt-round:hover{background:var(--bt-hover);color:var(--bt-ink)}
 .bt-side-top .bt-round svg{width:16px;height:16px}
 @property --bt-sb-alpha{syntax:'<number>';inherits:true;initial-value:0}
-.bt-list{position:relative;display:flex;flex-direction:column;gap:3px;overflow-y:auto;overflow-anchor:none;overscroll-behavior:contain;padding-bottom:8px;min-height:0;flex:1 1 auto}
+.bt-list{position:relative;display:flex;flex-direction:column;gap:3px;overflow-y:auto;overflow-anchor:none;padding-bottom:8px;min-height:96px;flex:1 1 0%}
 /* Chromium ignores ::-webkit-scrollbar when scrollbar-width or scrollbar-color (inherited) is non-auto. */
 .bt-side:not(.bt-rail)>.bt-list{margin-right:-12px;scrollbar-gutter:stable;scrollbar-width:auto;scrollbar-color:auto;--bt-sb-alpha:0;transition:--bt-sb-alpha .32s ease}
 .bt-side:not(.bt-rail)>.bt-list[data-scrolling]{--bt-sb-alpha:.22;transition-duration:.08s}
@@ -50478,7 +50480,7 @@ body[data-bt-motion=lively] :is(.bt-row,.bt-tile)>.bt-mark:hover .bt-badge-alert
 .bt-side:not(.bt-rail)>.bt-list::-webkit-scrollbar-thumb{border:4px solid transparent;border-radius:6px;background:color-mix(in srgb,var(--bt-ink) calc(var(--bt-sb-alpha) * 100%),transparent) padding-box}
 .bt-side:not(.bt-rail)>.bt-list::-webkit-scrollbar-thumb:hover,.bt-side:not(.bt-rail)>.bt-list::-webkit-scrollbar-thumb:active{background:color-mix(in srgb,var(--bt-ink) 32%,transparent) padding-box}
 @media (prefers-reduced-motion:reduce){.bt-side:not(.bt-rail)>.bt-list{transition:none}}
-.bt-tile-wrap{display:flex;justify-content:center;padding:8px 0 14px}
+.bt-tile-wrap{flex:none;display:flex;justify-content:center;padding:8px 0 14px}
 .bt-tile{position:relative;display:flex;flex-direction:column;align-items:center;gap:4px;min-width:95px;max-width:100%;box-sizing:border-box;padding:10px 10px 4px;border-radius:16px;border:0;background:transparent;color:var(--bt-ink);cursor:pointer;font-family:inherit;transition:background-color .12s ease}
 .bt-tile:hover{background:var(--bt-hover)}
 .bt-tile:active{background:var(--bt-active)}
@@ -50525,7 +50527,7 @@ html[data-windows-titlebar]:not([data-fullscreen]) body[data-bt-os=macos] .bt-le
 .bt-leftcol-foot{display:flex;align-items:center;gap:9px;padding-top:8px;flex:none}
 .bt-rail{align-items:center;gap:6px;padding:0}
 .bt-rail .bt-row{justify-content:center;width:56px;height:56px;min-height:56px;padding:0;border-radius:16px;--bt-q-top:1px}
-.bt-rail-top{display:flex;flex-direction:column;align-items:center;gap:8px;padding-bottom:8px}
+.bt-rail-top{flex:none;display:flex;flex-direction:column;align-items:center;gap:8px;padding-bottom:8px}
 @media (max-width:600px) and (min-height:501px){
 .bt-rail-top .bt-round,.bt-leftcol-foot-rail>:is(.bt-round,.bt-account),.bt-leftcol-foot-rail .bt-you{width:56px;height:56px;flex:none}
 .bt-rail-top>.bt-round svg,.bt-leftcol-foot-rail>:is(.bt-round,.bt-account) svg{width:22px;height:22px}
@@ -50692,7 +50694,7 @@ body[data-bt-layout=flat] .bt-claim{margin-left:0}
    chrome top to 0 so that dialog masks also cover the caption band; the panel then reaches
    the top edge, its own surface under the buttons, and the band over it still drags the
    window. Where the chrome top already clears the title bar the band is 0. */
-html[data-windows-titlebar]:not([data-fullscreen]) :is(.bt-pane,.bt-panel){--bt-caption-band:calc(var(--bt-titlebar-h,0px) - var(--bt-chrome-top,0px));padding-top:var(--bt-caption-band)}
+html[data-windows-titlebar]:not([data-fullscreen]) :is(.bt-pane,.bt-panel){--bt-caption-band:max(0px,calc(var(--bt-titlebar-h,0px) - var(--bt-chrome-top,0px)));padding-top:var(--bt-caption-band)}
 html[data-windows-titlebar]:not([data-fullscreen]) :is(.bt-pane,.bt-panel)::before{content:"";position:absolute;top:0;left:0;right:0;height:var(--bt-caption-band);-webkit-app-region:drag}
 html[data-windows-titlebar]:not([data-fullscreen]) body:has(>.bt-title-toggle[data-left=hidden])>.bt-pane::before{left:calc(40px + var(--bt-caption-start,0px))}
 html[data-windows-titlebar]:not([data-fullscreen]) body[data-bt-os=windows] .bt-panel:is(:not([data-view=details]),:has(>.bt-ptabs))::before{border-bottom:.5px solid var(--bt-line);box-sizing:border-box}
@@ -53729,7 +53731,11 @@ var DSH_RETURN_CSS = `
 [data-slot="sidebar.footer.action"]>[data-slot-item]>.bt-return:has(>.bt-return-name){box-sizing:border-box;flex:0 0 100%;min-width:0}
 `;
 var DSH_SHELL_CSS = `
-:root{--bt-left-inset:0px;--bt-chrome-top:var(--dsh-frame-chrome-top,0px);--bt-top-clearance:var(--dsh-frame-top-clearance,var(--dsh-windows-titlebar-height,0px));--bt-overlay-top:var(--dsh-frame-overlay-top,32px);--bt-titlebar-h:var(--dsh-windows-titlebar-height,0px);--bt-reply-font-default:var(--dsh-font-family-text-default,sans-serif)}
+@property --bt-chrome-top{syntax:"<length>";inherits:true;initial-value:0px}
+@property --bt-top-clearance{syntax:"<length>";inherits:true;initial-value:0px}
+@property --bt-titlebar-h{syntax:"<length>";inherits:true;initial-value:0px}
+:root{--bt-left-inset:0px;--bt-host-chrome-top:0px;--bt-chrome-top:max(var(--dsh-frame-chrome-top,0px),env(titlebar-area-height,0px),var(--bt-host-chrome-top,0px));--bt-top-clearance:max(var(--dsh-frame-top-clearance,var(--dsh-windows-titlebar-height,0px)),env(titlebar-area-height,0px),var(--bt-host-chrome-top,0px));--bt-overlay-top:var(--dsh-frame-overlay-top,32px);--bt-titlebar-h:max(var(--dsh-windows-titlebar-height,0px),env(titlebar-area-height,0px),var(--bt-host-chrome-top,0px));--bt-reply-font-default:var(--dsh-font-family-text-default,sans-serif)}
+html[data-fullscreen]{--bt-chrome-top:0px;--bt-top-clearance:0px;--bt-titlebar-h:0px}
 html body{--bt-content-fs:var(--dsh-content-font-size,14px);--bt-reply-font:var(--dsh-font-family-text);--bt-mono:var(--dsh-font-family-code,var(--dsh-font-mono,ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,monospace))}
 [class*="_body"],[class*="_embeddedBody"]{--bt-chat-w:var(--dsh-chat-content-width,748px);--bt-composer-max-w:var(--dsh-composer-card-max-width,748px);--bt-composer-side:var(--dsh-composer-side-clearance,0px);--bt-composer-dock-inset:var(--dsh-composer-dock-inset,8px)}
 [class*="_composerStack"]{--bt-composer-gap:var(--dsh-composer-stack-gap,8px)}
@@ -53779,7 +53785,7 @@ html[data-platform=darwin] .bt-side-top button{-webkit-app-region:no-drag}
    shell.leading seat (narrow drawers <768px and collapsed macOS frames, which also carries
    DSH's New Session button on desktop). Left visible, the leading opener bleeds through
    translucent Bot sidebars and stays underneath our top buttons. */
-[class*="_logoRow"]>[class*="_toggle"],[class*="_topStrip"]>[class*="_toggle"],[data-shell-leading],[data-sidebar-opener]{display:none!important}
+[class*="_logoRow"] [class*="_toggle"],[class*="_topStrip"] [class*="_toggle"],[data-sidebar-toggle],[data-shell-leading],[data-sidebar-opener]{display:none!important}
 [class*="_footArea"]{grid-template-columns:auto minmax(0,1fr);grid-auto-flow:row dense;align-items:center;gap:4px 9px;padding:8px 6px 6px!important}
 html:not([data-windows-titlebar]) [class*="_footArea"],:not([class*="_collapsed"])>[class*="_footArea"]{display:grid!important}
 [class*="_footArea"]>[class*="_footerActions"],[class*="_footArea"]>[class*="_footerActions"]>div,[class*="_footArea"]>[class*="_footerActions"]>div>[data-slot-item]{display:contents!important}
@@ -53807,13 +53813,18 @@ var DSH_CONVERSATION_CSS = `
 [data-trigger-menu] [role=option]>span{text-align:left}
 [data-conversation-scroll]{--bt-composer-h:var(--dsh-composer-height,152px);--bt-composer-inset:var(--dsh-composer-height,152px)}
 [class*="_scroll"]>[class*="_column"]::before{content:var(--bt-first-sep,none);display:block;flex:none;height:28px;margin:17px 0 12px;font-size:12px;line-height:28px;text-align:center;color:var(--bt-ink-2);white-space:nowrap}
+/* Keep step-process bodies visible because DSH's useSearchableHidden applies
+   hidden="until-found" (UA content-visibility: hidden), which would hide inline
+   DS Bot cards and replies. content-visibility is non-inherited, so individual
+   .bt-bubble/.bt-ububble rows still keep content-visibility: auto in styles.js
+   while avoiding issue 3625 blank unpainted message bodies inside process groups. */
 [data-step-process]>div:first-child{display:none!important}
 [data-step-process]>[data-step-process-body]{display:block!important;content-visibility:visible!important;max-height:none!important;overflow:visible!important;mask-image:none!important;scrollbar-gutter:auto!important}
-[data-step-process]:has(.bt-secret)>div:first-child{display:none!important}
-[data-step-process]:has(.bt-secret)>[data-step-process-body]{display:block!important;content-visibility:visible!important;max-height:none!important;overflow:visible!important;mask-image:none!important;scrollbar-gutter:auto!important}
 :is([data-step-process],[data-turn-process-hidden])[hidden]{content-visibility:visible!important}
-[class*="_flowItem"]:has(> [data-slot="conversation.chat.node"]:empty, > [data-slot="conversation.chat.node"][data-bt-emptied]){display:none!important}
-[data-step-process]:has(> [data-step-process-body] [data-slot="conversation.chat.node"][data-bt-emptied]):not(:has(> [data-step-process-body] [data-slot="conversation.chat.node"]:not([data-bt-emptied]))){display:none!important}
+/* adapter-dsh.js mirrors CellEmpty's data-bt-emptied onto _flowItem and
+   [data-step-process] so hiding empty tool groups avoids descendant :has(). */
+[class*="_flowItem"][data-bt-emptied],[class*="_flowItem"]:has(> [data-slot="conversation.chat.node"]:empty){display:none!important}
+[data-step-process][data-bt-emptied]{display:none!important}
 [class*="_header"]:has(.bt-head){border-bottom-color:transparent!important;box-shadow:none!important}
 header[class*="_header"]:has(.bt-head){position:absolute!important;top:0;left:0;right:0;z-index:8;display:flex!important;padding:10px 0 0!important;background:transparent!important;pointer-events:none;justify-content:center}
 header[class*="_header"]:has(.bt-head)::before{content:"";position:absolute;inset:0 0 auto;height:calc(74px + env(safe-area-inset-top,0px));background:linear-gradient(to bottom,var(--bt-main) 0%,var(--bt-main) calc(28px + env(safe-area-inset-top,0px)),color-mix(in srgb,var(--bt-main) 78%,transparent) calc(52px + env(safe-area-inset-top,0px)),color-mix(in srgb,var(--bt-main) 0%,transparent) 100%);pointer-events:none;z-index:-1}
@@ -53931,6 +53942,7 @@ function dshThemeCss(theme) {
 // src/client/chat-room.js
 var hostCollapsedReader = null;
 var hostNodeSync = null;
+var hostSlotEmptiedSync = null;
 function registerHostCollapsed(reader) {
   hostCollapsedReader = typeof reader === "function" ? reader : null;
   return () => {
@@ -53951,6 +53963,15 @@ function registerHostNodeSync(sync2) {
 }
 function syncHostAncestors(node) {
   if (hostNodeSync && node) hostNodeSync(node);
+}
+function registerHostSlotSync(sync2) {
+  hostSlotEmptiedSync = typeof sync2 === "function" ? sync2 : null;
+  return () => {
+    if (hostSlotEmptiedSync === sync2) hostSlotEmptiedSync = null;
+  };
+}
+function syncHostSlotEmptied(slot, emptied2) {
+  if (hostSlotEmptiedSync && slot) hostSlotEmptiedSync(slot, emptied2);
 }
 var room = { rule: null };
 var roomRule = () => {
@@ -54209,25 +54230,36 @@ var FLAG_RULES = [
 ];
 var ALL_SOURCE_SELECTOR = [
   ...FLAG_RULES.flatMap(([, sels]) => sels),
-  ...MIRROR_ATTRS.map(([from]) => `[${from}]`)
+  ...MIRROR_ATTRS.map(([from]) => `[${from}]`),
+  "[data-chat-following-tail]"
 ].join(",");
-var TAIL_NODE_SELECTOR = '[data-chat-following-tail],[class*="_toBottomSlot"],[class*="_toBottomSlot"] > button';
-var TAIL_DESCENDANT_SELECTOR = '[data-chat-following-tail],[class*="_toBottomSlot"] > button';
+var FLOW_SOURCE_SELECTOR = [
+  "[data-chat-flow]",
+  "[data-chat-running]",
+  "[data-chat-flow-key]",
+  "[data-chat-flow-kind]",
+  "[data-chat-group-key]",
+  "[data-slot]"
+].join(",");
+var CHAT_NODE_SLOT_SELECTOR = '[data-slot="conversation.chat.node"]';
 var isElement = (node) => node != null && node.nodeType === 1;
+var classOf = (el) => typeof el.className === "string" ? el.className : "";
+var isCenterClass = (cls) => cls.includes("_centerCol") || cls.includes("dshDesktopConversationSurface");
+var isColumnClass = (cls) => cls.includes("_column") || cls.includes("_scrollBody");
+var isToBottomSlotClass = (cls) => cls.includes("_toBottomSlot");
+var isFlowItemClass = (cls) => cls.includes("_flowItem");
 function setAttrIfChanged(el, name, value) {
-  if (el.getAttribute(name) !== value) el.setAttribute(name, value);
+  if (el.getAttribute(name) === value) return false;
+  el.setAttribute(name, value);
+  return true;
 }
 function removeAttrIfPresent(el, name) {
-  if (el.hasAttribute(name)) el.removeAttribute(name);
+  if (!el.hasAttribute(name)) return false;
+  el.removeAttribute(name);
+  return true;
 }
-function syncTailState(scroller) {
-  if (!isElement(scroller)) return;
-  if (!scroller.hasAttribute("data-conversation-scroll")) {
-    removeAttrIfPresent(scroller, "data-bt-following-tail");
-    return;
-  }
-  const following = scroller.querySelector("[data-chat-following-tail]") !== null ? "true" : scroller.querySelector('[class*="_toBottomSlot"] > button') !== null ? "false" : "true";
-  setAttrIfChanged(scroller, "data-bt-following-tail", following);
+function setBoolFlag(el, name, matched) {
+  return matched ? setAttrIfChanged(el, name, "") : removeAttrIfPresent(el, name);
 }
 function syncFlag(el, attr, selectors) {
   let matched = false;
@@ -54237,34 +54269,7 @@ function syncFlag(el, attr, selectors) {
       break;
     }
   }
-  if (matched) setAttrIfChanged(el, attr, "");
-  else removeAttrIfPresent(el, attr);
-}
-function stampOne(el) {
-  if (!isElement(el)) return;
-  for (const [attr, selectors] of FLAG_RULES) syncFlag(el, attr, selectors);
-  for (const [from, to] of MIRROR_ATTRS) {
-    if (el.hasAttribute(from)) setAttrIfChanged(el, to, el.getAttribute(from) ?? "");
-    else removeAttrIfPresent(el, to);
-  }
-  syncTailState(el);
-}
-function syncDshAncestors(node) {
-  for (let cur = isElement(node) ? node : node?.parentElement; isElement(cur); cur = cur.parentElement) {
-    stampOne(cur);
-  }
-}
-function syncDshNode(root) {
-  if (!root) return;
-  if (isElement(root)) stampOne(root);
-  if (typeof root.querySelectorAll !== "function") return;
-  const matched = root.querySelectorAll(ALL_SOURCE_SELECTOR);
-  for (const el of matched) stampOne(el);
-}
-function touchesTailNode(node) {
-  if (!isElement(node)) return false;
-  if (node.matches?.(TAIL_NODE_SELECTOR)) return true;
-  return Boolean(node.querySelector?.(TAIL_DESCENDANT_SELECTOR));
+  return setBoolFlag(el, attr, matched);
 }
 var DIRECT_FLAG_ATTRS = /* @__PURE__ */ new Map([
   ["data-conversation-scroll", "data-bt-scroll"],
@@ -54275,14 +54280,310 @@ var DIRECT_FLAG_ATTRS = /* @__PURE__ */ new Map([
 ]);
 var COMPOSER_INPUT_SELS = FLAG_RULES.find(([attr]) => attr === "data-bt-composer-input")[1];
 var TO_BOTTOM_SELS = FLAG_RULES.find(([attr]) => attr === "data-bt-to-bottom")[1];
+function syncStepProcessEmpty(group, knownHasEmptied = false) {
+  if (!isElement(group) || !group.hasAttribute("data-step-process")) return;
+  if (!knownHasEmptied && group.querySelector('[data-step-process-body] [data-slot="conversation.chat.node"][data-bt-emptied]') === null) {
+    removeAttrIfPresent(group, "data-bt-emptied");
+    return;
+  }
+  const hasNonEmptied = group.querySelector('[data-step-process-body] [data-slot="conversation.chat.node"]:not([data-bt-emptied])') !== null;
+  setBoolFlag(group, "data-bt-emptied", !hasNonEmptied);
+}
+function syncSlotEmptied(slot, isEmptied) {
+  if (!isElement(slot) || slot.getAttribute("data-slot") !== "conversation.chat.node") return;
+  const item = slot.parentElement;
+  if (isElement(item) && isFlowItemClass(classOf(item))) {
+    setBoolFlag(item, "data-bt-emptied", isEmptied);
+  }
+  const group = slot.closest?.("[data-step-process]");
+  if (!group) return;
+  if (!isEmptied) {
+    removeAttrIfPresent(group, "data-bt-emptied");
+    return;
+  }
+  syncStepProcessEmpty(group, true);
+}
+function createTailTracker() {
+  const refsByScroller = /* @__PURE__ */ new WeakMap();
+  const trackedScrollers = /* @__PURE__ */ new Set();
+  const toBottomSlots = /* @__PURE__ */ new WeakSet();
+  const ensureRefs = (scroller) => {
+    let refs = refsByScroller.get(scroller);
+    if (!refs) {
+      refs = { following: /* @__PURE__ */ new Set(), toBottom: /* @__PURE__ */ new Set(), seeded: false };
+      refsByScroller.set(scroller, refs);
+    }
+    return refs;
+  };
+  const updateTrackedMembership = (scroller, refs) => {
+    if (refs.following.size > 0 || refs.toBottom.size > 0) trackedScrollers.add(scroller);
+    else trackedScrollers.delete(scroller);
+  };
+  const seedScroller = (scroller) => {
+    if (!isElement(scroller)) return null;
+    const refs = ensureRefs(scroller);
+    refs.following.clear();
+    refs.toBottom.clear();
+    if (scroller.hasAttribute("data-chat-following-tail")) refs.following.add(scroller);
+    for (const el of scroller.querySelectorAll?.("[data-chat-following-tail]") ?? []) {
+      refs.following.add(el);
+    }
+    for (const btn of scroller.querySelectorAll?.('[class*="_toBottomSlot"] > button') ?? []) {
+      refs.toBottom.add(btn);
+      if (btn.parentElement) toBottomSlots.add(btn.parentElement);
+    }
+    refs.seeded = true;
+    updateTrackedMembership(scroller, refs);
+    return refs;
+  };
+  const recordFollowing = (el, present) => {
+    const scroller = el.closest?.("[data-conversation-scroll]");
+    if (!scroller) return null;
+    const refs = ensureRefs(scroller);
+    if (present) refs.following.add(el);
+    else refs.following.delete(el);
+    updateTrackedMembership(scroller, refs);
+    return scroller;
+  };
+  const recordToBottomButton = (btn, present, explicitScroller) => {
+    const scroller = explicitScroller ?? btn.closest?.("[data-conversation-scroll]");
+    if (btn.parentElement && present) toBottomSlots.add(btn.parentElement);
+    if (!scroller) return null;
+    const refs = ensureRefs(scroller);
+    if (present) refs.toBottom.add(btn);
+    else refs.toBottom.delete(btn);
+    updateTrackedMembership(scroller, refs);
+    return scroller;
+  };
+  const forgetScroller = (scroller) => {
+    refsByScroller.delete(scroller);
+    trackedScrollers.delete(scroller);
+  };
+  const pruneDetached = (dirtyScrollers) => {
+    for (const scroller of trackedScrollers) {
+      if (!scroller.isConnected || !scroller.hasAttribute("data-conversation-scroll")) {
+        trackedScrollers.delete(scroller);
+        if (scroller.isConnected) dirtyScrollers.add(scroller);
+        else refsByScroller.delete(scroller);
+        continue;
+      }
+      const refs = refsByScroller.get(scroller);
+      if (!refs) {
+        trackedScrollers.delete(scroller);
+        continue;
+      }
+      let changed = false;
+      for (const el of refs.following) {
+        if (!el.isConnected || !el.hasAttribute("data-chat-following-tail") || !scroller.contains(el)) {
+          refs.following.delete(el);
+          changed = true;
+        }
+      }
+      for (const btn of refs.toBottom) {
+        const parent2 = btn.parentElement;
+        if (!btn.isConnected || !parent2 || !isToBottomSlotClass(classOf(parent2)) || !scroller.contains(btn)) {
+          refs.toBottom.delete(btn);
+          changed = true;
+        }
+      }
+      updateTrackedMembership(scroller, refs);
+      if (changed) dirtyScrollers.add(scroller);
+    }
+  };
+  const applyTailState = (scroller) => {
+    if (!isElement(scroller)) return;
+    if (!scroller.hasAttribute("data-conversation-scroll")) {
+      removeAttrIfPresent(scroller, "data-bt-following-tail");
+      forgetScroller(scroller);
+      return;
+    }
+    let refs = refsByScroller.get(scroller);
+    if (!refs || !refs.seeded) refs = seedScroller(scroller);
+    let hasFollowing = false;
+    for (const el of refs.following) {
+      if (el.isConnected && el.hasAttribute("data-chat-following-tail") && scroller.contains(el)) {
+        hasFollowing = true;
+        break;
+      }
+      refs.following.delete(el);
+    }
+    let hasToBottom = false;
+    if (!hasFollowing) {
+      for (const btn of refs.toBottom) {
+        const parent2 = btn.parentElement;
+        if (btn.isConnected && parent2 && isToBottomSlotClass(classOf(parent2)) && scroller.contains(btn)) {
+          hasToBottom = true;
+          break;
+        }
+        refs.toBottom.delete(btn);
+      }
+    }
+    updateTrackedMembership(scroller, refs);
+    setAttrIfChanged(scroller, "data-bt-following-tail", hasFollowing ? "true" : hasToBottom ? "false" : "true");
+  };
+  return {
+    toBottomSlots,
+    seedScroller,
+    ensureRefs,
+    recordFollowing,
+    recordToBottomButton,
+    forgetScroller,
+    pruneDetached,
+    applyTailState
+  };
+}
+var defaultTracker = createTailTracker();
+function stampOneFast(el, tracker, dirtyScrollers, dirtyGroups, deferTail) {
+  if (!isElement(el)) return false;
+  const cls = classOf(el);
+  const centerChanged = isCenterClass(cls) || el.hasAttribute("data-bt-center") ? syncFlag(el, "data-bt-center", CENTER_SELECTORS) : false;
+  const hasScroll = el.hasAttribute("data-conversation-scroll");
+  setBoolFlag(el, "data-bt-scroll", hasScroll);
+  if (isColumnClass(cls) || el.hasAttribute("data-bt-column")) {
+    syncFlag(el, "data-bt-column", COLUMN_SELECTORS);
+  }
+  if (el.tagName === "BUTTON") {
+    const parent2 = el.parentElement;
+    if (parent2 && isToBottomSlotClass(classOf(parent2))) {
+      setAttrIfChanged(el, "data-bt-to-bottom", "");
+      const scroller = tracker?.recordToBottomButton(el, true);
+      if (scroller && dirtyScrollers) dirtyScrollers.add(scroller);
+    } else if (el.hasAttribute("data-bt-to-bottom")) {
+      removeAttrIfPresent(el, "data-bt-to-bottom");
+      const scroller = tracker?.recordToBottomButton(el, false);
+      if (scroller && dirtyScrollers) dirtyScrollers.add(scroller);
+    }
+  } else if (el.hasAttribute("data-bt-to-bottom")) {
+    removeAttrIfPresent(el, "data-bt-to-bottom");
+  }
+  setBoolFlag(el, "data-bt-flow", el.hasAttribute("data-chat-flow"));
+  setBoolFlag(el, "data-bt-running", el.hasAttribute("data-chat-running"));
+  setBoolFlag(el, "data-bt-composer", el.hasAttribute("data-composer-card"));
+  const isCandidateInput = el.hasAttribute("data-composer-input") || el.getAttribute("role") === "textbox" && el.getAttribute("contenteditable") === "true";
+  if (isCandidateInput) {
+    setBoolFlag(el, "data-bt-composer-input", el.hasAttribute("data-composer-input") || Boolean(el.closest?.("[data-composer-card]")));
+  } else if (el.hasAttribute("data-bt-composer-input")) {
+    removeAttrIfPresent(el, "data-bt-composer-input");
+  }
+  setBoolFlag(el, "data-bt-composing", el.hasAttribute("data-composer-composing"));
+  for (const [from, to] of MIRROR_ATTRS) {
+    if (el.hasAttribute(from)) setAttrIfChanged(el, to, el.getAttribute(from) ?? "");
+    else removeAttrIfPresent(el, to);
+  }
+  if (el.hasAttribute("data-chat-following-tail") && tracker) {
+    const scroller = tracker.recordFollowing(el, true);
+    if (scroller && dirtyScrollers) dirtyScrollers.add(scroller);
+  }
+  if (el.getAttribute("data-slot") === "conversation.chat.node") {
+    const isEmptied = el.hasAttribute("data-bt-emptied");
+    const item = el.parentElement;
+    if (isElement(item) && isFlowItemClass(classOf(item))) {
+      setBoolFlag(item, "data-bt-emptied", isEmptied);
+    }
+    const group = el.closest?.("[data-step-process]");
+    if (group && dirtyGroups && (isEmptied || group.hasAttribute("data-bt-emptied"))) {
+      dirtyGroups.add(group);
+    }
+  } else if (isFlowItemClass(cls) && el.hasAttribute("data-bt-emptied")) {
+    if (el.querySelector?.(':scope > [data-slot="conversation.chat.node"][data-bt-emptied]') === null) {
+      removeAttrIfPresent(el, "data-bt-emptied");
+    }
+  }
+  if (hasScroll) {
+    if (deferTail && dirtyScrollers) dirtyScrollers.add(el);
+    else tracker.applyTailState(el);
+  } else if (el.hasAttribute("data-bt-following-tail")) {
+    removeAttrIfPresent(el, "data-bt-following-tail");
+    tracker.forgetScroller(el);
+  }
+  return centerChanged;
+}
+function stampFlowNodeFast(el, dirtyGroups) {
+  if (!isElement(el)) return;
+  setBoolFlag(el, "data-bt-flow", el.hasAttribute("data-chat-flow"));
+  setBoolFlag(el, "data-bt-running", el.hasAttribute("data-chat-running"));
+  for (const [from, to] of MIRROR_ATTRS) {
+    if (el.hasAttribute(from)) setAttrIfChanged(el, to, el.getAttribute(from) ?? "");
+    else removeAttrIfPresent(el, to);
+  }
+  if (el.getAttribute("data-slot") === "conversation.chat.node") {
+    const isEmptied = el.hasAttribute("data-bt-emptied");
+    const item = el.parentElement;
+    if (isElement(item) && isFlowItemClass(classOf(item))) {
+      setBoolFlag(item, "data-bt-emptied", isEmptied);
+    }
+    const group = el.closest?.("[data-step-process]");
+    if (group && dirtyGroups && (isEmptied || group.hasAttribute("data-bt-emptied"))) dirtyGroups.add(group);
+  } else if (isFlowItemClass(classOf(el)) && el.hasAttribute("data-bt-emptied")) {
+    if (el.querySelector?.(':scope > [data-slot="conversation.chat.node"][data-bt-emptied]') === null) {
+      removeAttrIfPresent(el, "data-bt-emptied");
+    }
+  }
+}
+function syncDshAncestors(node) {
+  for (let cur = isElement(node) ? node : node?.parentElement; isElement(cur); cur = cur.parentElement) {
+    stampOneFast(cur, defaultTracker, null, null, false);
+  }
+}
+function syncDshNodeWithTracker(root, tracker, dirtyScrollers, dirtyGroups, { inFlow = false, deferTail = false } = {}) {
+  let centerChanged = false;
+  if (!root) return centerChanged;
+  if (inFlow) {
+    if (isElement(root)) stampFlowNodeFast(root, dirtyGroups);
+    if (root.firstElementChild !== null && typeof root.querySelectorAll === "function") {
+      for (const el of root.querySelectorAll(FLOW_SOURCE_SELECTOR)) stampFlowNodeFast(el, dirtyGroups);
+    }
+    return false;
+  }
+  const scrollers = deferTail && dirtyScrollers ? dirtyScrollers : /* @__PURE__ */ new Set();
+  const resetScrollerRefs = (el) => {
+    if (!el.hasAttribute("data-conversation-scroll")) return;
+    const refs = tracker.ensureRefs(el);
+    refs.following.clear();
+    refs.toBottom.clear();
+    refs.seeded = true;
+  };
+  if (isElement(root)) {
+    resetScrollerRefs(root);
+    if (stampOneFast(root, tracker, scrollers, dirtyGroups, true)) centerChanged = true;
+    if (root.hasAttribute("data-bt-center")) centerChanged = true;
+  }
+  if (root.firstElementChild !== null && typeof root.querySelectorAll === "function") {
+    const matched = root.querySelectorAll(ALL_SOURCE_SELECTOR);
+    for (const el of matched) {
+      resetScrollerRefs(el);
+      if (stampOneFast(el, tracker, scrollers, dirtyGroups, true)) centerChanged = true;
+      if (el.hasAttribute("data-bt-center")) centerChanged = true;
+    }
+  }
+  if (!deferTail) {
+    for (const scroller of scrollers) tracker.applyTailState(scroller);
+  }
+  return centerChanged;
+}
+function syncDshNode(root) {
+  const dirtyGroups = /* @__PURE__ */ new Set();
+  syncDshNodeWithTracker(root, defaultTracker, null, dirtyGroups, { deferTail: false });
+  for (const group of dirtyGroups) syncStepProcessEmpty(group);
+}
 function installDshAdapter(doc = document, subscribeCovered) {
   if (!doc) return () => {
   };
   const root = doc.body ?? doc.documentElement;
   if (!root) return () => {
   };
-  syncDshNode(root);
-  const unregisterSync = registerHostNodeSync(syncDshAncestors);
+  const tracker = createTailTracker();
+  {
+    const dirtyGroups = /* @__PURE__ */ new Set();
+    syncDshNodeWithTracker(root, tracker, null, dirtyGroups, { deferTail: false });
+    for (const group of dirtyGroups) syncStepProcessEmpty(group);
+  }
+  const unregisterSync = registerHostNodeSync((node) => {
+    for (let cur = isElement(node) ? node : node?.parentElement; isElement(cur); cur = cur.parentElement) {
+      stampOneFast(cur, tracker, null, null, false);
+    }
+  });
+  const unregisterSlotSync = registerHostSlotSync(syncSlotEmptied);
   let covered = false;
   const held = /* @__PURE__ */ new Map();
   const release2 = (column, ariaHidden) => {
@@ -54311,34 +54612,47 @@ function installDshAdapter(doc = document, subscribeCovered) {
   });
   const dispose = () => {
     unsubscribeCovered?.();
+    unregisterSlotSync();
     unregisterSync();
     for (const [column, ariaHidden] of held) release2(column, ariaHidden);
   };
   if (typeof MutationObserver !== "function") return dispose;
   const observer2 = new MutationObserver((records) => {
     const dirtyScrollers = /* @__PURE__ */ new Set();
+    const dirtyGroups = /* @__PURE__ */ new Set();
+    let centerChanged = false;
+    let hadRemoved = false;
     for (const record of records) {
       if (record.type === "attributes") {
         const target2 = record.target;
         if (!isElement(target2)) continue;
         const name = record.attributeName;
         if (name === "class") {
-          const cls = typeof target2.className === "string" ? target2.className : "";
-          syncFlag(target2, "data-bt-center", CENTER_SELECTORS);
-          syncFlag(target2, "data-bt-column", COLUMN_SELECTORS);
-          const isSlot = cls.includes("_toBottomSlot");
-          const hadSlotBtn = !isSlot && target2.querySelector?.(":scope > button[data-bt-to-bottom]") !== null;
-          if (isSlot || hadSlotBtn) {
-            for (const child of target2.children ?? []) {
-              if (child.tagName === "BUTTON") syncFlag(child, "data-bt-to-bottom", TO_BOTTOM_SELS);
-            }
+          const cls = classOf(target2);
+          if (isCenterClass(cls) || target2.hasAttribute("data-bt-center")) {
+            if (syncFlag(target2, "data-bt-center", CENTER_SELECTORS)) centerChanged = true;
+          }
+          if (isColumnClass(cls) || target2.hasAttribute("data-bt-column")) {
+            syncFlag(target2, "data-bt-column", COLUMN_SELECTORS);
+          }
+          const isSlot = isToBottomSlotClass(cls);
+          const wasSlot = !isSlot && tracker.toBottomSlots.has(target2);
+          if (isSlot || wasSlot) {
             const scroller = target2.closest?.("[data-conversation-scroll]");
+            if (isSlot) tracker.toBottomSlots.add(target2);
+            else tracker.toBottomSlots.delete(target2);
+            for (const child of target2.children ?? []) {
+              if (child.tagName === "BUTTON") {
+                syncFlag(child, "data-bt-to-bottom", TO_BOTTOM_SELS);
+                if (scroller) tracker.recordToBottomButton(child, isSlot, scroller);
+              }
+            }
             if (scroller) dirtyScrollers.add(scroller);
           }
           continue;
         }
         if (name === "data-chat-following-tail") {
-          const scroller = target2.closest?.("[data-conversation-scroll]");
+          const scroller = tracker.recordFollowing(target2, target2.hasAttribute("data-chat-following-tail"));
           if (scroller) dirtyScrollers.add(scroller);
           continue;
         }
@@ -54346,14 +54660,31 @@ function installDshAdapter(doc = document, subscribeCovered) {
         if (mirrored) {
           if (target2.hasAttribute(name)) setAttrIfChanged(target2, mirrored, target2.getAttribute(name) ?? "");
           else removeAttrIfPresent(target2, mirrored);
+          if (name === "data-slot") {
+            const item = target2.parentElement;
+            if (isElement(item) && isFlowItemClass(classOf(item)) && (target2.getAttribute("data-slot") === "conversation.chat.node" || item.hasAttribute("data-bt-emptied"))) {
+              const hasEmptied = item.querySelector?.(':scope > [data-slot="conversation.chat.node"][data-bt-emptied]') !== null;
+              setBoolFlag(item, "data-bt-emptied", hasEmptied);
+            }
+            const group = target2.closest?.("[data-step-process]");
+            if (group && (target2.getAttribute("data-slot") === "conversation.chat.node" || group.hasAttribute("data-bt-emptied"))) {
+              dirtyGroups.add(group);
+            }
+          }
           continue;
         }
         const flag = DIRECT_FLAG_ATTRS.get(name);
         if (flag) {
-          if (target2.hasAttribute(name)) setAttrIfChanged(target2, flag, "");
-          else removeAttrIfPresent(target2, flag);
+          const present = target2.hasAttribute(name);
+          setBoolFlag(target2, flag, present);
           if (name === "data-conversation-scroll") {
-            syncTailState(target2);
+            if (present) {
+              tracker.seedScroller(target2);
+              dirtyScrollers.add(target2);
+            } else {
+              removeAttrIfPresent(target2, "data-bt-following-tail");
+              tracker.forgetScroller(target2);
+            }
             for (const col of target2.querySelectorAll?.('[class*="_column"], [class*="_scrollBody"], [data-bt-column]') ?? []) {
               syncFlag(col, "data-bt-column", COLUMN_SELECTORS);
             }
@@ -54366,30 +54697,58 @@ function installDshAdapter(doc = document, subscribeCovered) {
           continue;
         }
         if (name === "data-composer-input" || name === "role" || name === "contenteditable") {
-          syncFlag(target2, "data-bt-composer-input", COMPOSER_INPUT_SELS);
+          const isCandidate = target2.hasAttribute("data-composer-input") || target2.getAttribute("role") === "textbox" && target2.getAttribute("contenteditable") === "true";
+          if (isCandidate || target2.hasAttribute("data-bt-composer-input")) {
+            syncFlag(target2, "data-bt-composer-input", COMPOSER_INPUT_SELS);
+          }
         }
         continue;
       }
       if (record.type !== "childList") continue;
       const target = isElement(record.target) ? record.target : null;
+      const inFlow = target !== null && target.closest?.("[data-bt-flow]") !== null;
+      const parentGroup = target?.closest?.("[data-step-process]") ?? null;
       for (const added of record.addedNodes) {
         if (!isElement(added)) continue;
-        syncDshNode(added);
-        if (touchesTailNode(added)) {
-          const scroller = added.closest?.("[data-conversation-scroll]") ?? target?.closest?.("[data-conversation-scroll]");
-          if (scroller) dirtyScrollers.add(scroller);
+        const cls = classOf(added);
+        const staysInFlow = inFlow && !isCenterClass(cls) && !isColumnClass(cls) && !isToBottomSlotClass(cls) && !added.hasAttribute("data-conversation-scroll") && !added.hasAttribute("data-chat-following-tail") && !added.hasAttribute("data-composer-card") && !added.hasAttribute("data-composer-input") && !added.hasAttribute("data-composer-composing");
+        if (syncDshNodeWithTracker(added, tracker, dirtyScrollers, dirtyGroups, { inFlow: staysInFlow, deferTail: true })) {
+          centerChanged = true;
         }
       }
-      for (const removed of record.removedNodes) {
-        if (!isElement(removed)) continue;
-        if (touchesTailNode(removed)) {
-          const scroller = target?.closest?.("[data-conversation-scroll]");
-          if (scroller) dirtyScrollers.add(scroller);
+      if (record.removedNodes.length > 0) {
+        const targetIsFlowItem = target !== null && isFlowItemClass(classOf(target)) && target.hasAttribute("data-bt-emptied");
+        for (const removed of record.removedNodes) {
+          if (!isElement(removed)) continue;
+          hadRemoved = true;
+          const isChatNode = removed.getAttribute("data-slot") === "conversation.chat.node";
+          if (targetIsFlowItem && isChatNode) {
+            if (target.querySelector?.(':scope > [data-slot="conversation.chat.node"][data-bt-emptied]') === null) {
+              removeAttrIfPresent(target, "data-bt-emptied");
+            }
+          }
+          if (parentGroup && (isChatNode || removed.firstElementChild !== null && removed.querySelector?.(CHAT_NODE_SLOT_SELECTOR) !== null)) {
+            dirtyGroups.add(parentGroup);
+          }
         }
       }
     }
-    for (const scroller of dirtyScrollers) syncTailState(scroller);
-    syncCover();
+    if (hadRemoved) {
+      tracker.pruneDetached(dirtyScrollers);
+      if (covered && !centerChanged) {
+        for (const col of held.keys()) {
+          if (!col.isConnected) {
+            centerChanged = true;
+            break;
+          }
+        }
+      }
+    }
+    for (const scroller of dirtyScrollers) tracker.applyTailState(scroller);
+    for (const group of dirtyGroups) {
+      if (group.isConnected) syncStepProcessEmpty(group);
+    }
+    if (centerChanged) syncCover();
   });
   observer2.observe(root, {
     childList: true,
@@ -54423,12 +54782,14 @@ var import_dsh_client_ui_primitives = require("@deepseek-ai/dsh-client-ui-primit
 
 // src/client/sidebar-order.js
 init_text();
+var primaryMainBotId = (roster) => roster?.mainBotId ?? roster?.mainBotIds?.[0] ?? null;
 function teamActivityStampsJson(roster, list) {
   const byId = list?.byId;
   if (!byId || typeof byId !== "object") return "{}";
+  const mainId = primaryMainBotId(roster);
   const stamps = {};
   for (const bot of roster.bots ?? []) {
-    if (bot.id === roster.mainBotId) continue;
+    if (bot.id === mainId) continue;
     const id = currentPart(bot);
     const at3 = activityTime(byId[id]?.updatedAt);
     if (at3 > 0) stamps[id] = at3;
@@ -54449,8 +54810,9 @@ function teamActivityStampsJson(roster, list) {
   return JSON.stringify(stamps);
 }
 function orderedTeamEntries(roster, updatedAtOf) {
+  const mainId = primaryMainBotId(roster);
   const entries3 = [
-    ...(roster.bots ?? []).filter((bot) => bot.id !== roster.mainBotId).map((item) => ({ kind: "bot", item })),
+    ...(roster.bots ?? []).filter((bot) => bot.id !== mainId).map((item) => ({ kind: "bot", item })),
     ...(roster.rooms ?? []).map((item) => ({ kind: "room", item })),
     ...(roster.agents ?? []).map((item) => ({ kind: "agent", item }))
   ];
@@ -55871,20 +56233,110 @@ var emptied = (slot, gone) => {
   }
   return marks2 > 0;
 };
+var hasSlotEmptied = (slot) => typeof slot.hasAttribute === "function" ? slot.hasAttribute("data-bt-emptied") : "btEmptied" in slot.dataset;
+function applySlotEmptied(slot, gone) {
+  const next = emptied(slot, gone);
+  const had = hasSlotEmptied(slot);
+  if (next) {
+    if (!had) slot.dataset.btEmptied = "";
+  } else if (had) {
+    delete slot.dataset.btEmptied;
+  }
+  if (next !== had) syncHostSlotEmptied(slot, next);
+}
+var observersByDoc = /* @__PURE__ */ new WeakMap();
+function retainSlotObserver(slot) {
+  if (typeof MutationObserver !== "function") return () => {
+  };
+  const owner = slot.ownerDocument || slot;
+  if (!owner) return () => {
+  };
+  let state = observersByDoc.get(owner);
+  if (!state) {
+    const counts2 = /* @__PURE__ */ new WeakMap();
+    const observed = /* @__PURE__ */ new WeakSet();
+    const refBySlot = /* @__PURE__ */ new WeakMap();
+    const activeRefs = /* @__PURE__ */ new Set();
+    const observer2 = new MutationObserver((records) => {
+      if (records != null && typeof records[Symbol.iterator] === "function") {
+        const dirty = /* @__PURE__ */ new Set();
+        for (const record of records) {
+          const target = record?.target;
+          if (target && (counts2.get(target) ?? 0) > 0) dirty.add(target);
+        }
+        for (const node of dirty) applySlotEmptied(node);
+        return;
+      }
+      for (const entry of activeRefs) {
+        const target = typeof entry?.deref === "function" ? entry.deref() : entry;
+        if (!target) {
+          activeRefs.delete(entry);
+        } else if ((counts2.get(target) ?? 0) > 0) {
+          applySlotEmptied(target);
+        }
+      }
+    });
+    state = { observer: observer2, counts: counts2, observed, refBySlot, activeRefs, activeCount: 0 };
+    observersByDoc.set(owner, state);
+  }
+  const prev = state.counts.get(slot) ?? 0;
+  state.counts.set(slot, prev + 1);
+  if (prev === 0) {
+    state.activeCount += 1;
+    if (typeof WeakRef === "function") {
+      const ref = new WeakRef(slot);
+      state.refBySlot.set(slot, ref);
+      state.activeRefs.add(ref);
+    } else {
+      state.activeRefs.add(slot);
+    }
+  }
+  if (!state.observed.has(slot)) {
+    state.observed.add(slot);
+    state.observer.observe(slot, { childList: true });
+  }
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    const current2 = state.counts.get(slot) ?? 0;
+    if (current2 <= 1) {
+      if (current2 === 1) {
+        state.counts.delete(slot);
+        state.activeCount -= 1;
+        const ref = state.refBySlot.get(slot);
+        if (ref) {
+          state.activeRefs.delete(ref);
+          state.refBySlot.delete(slot);
+        } else {
+          state.activeRefs.delete(slot);
+        }
+      }
+    } else {
+      state.counts.set(slot, current2 - 1);
+    }
+    if (state.activeCount <= 0) {
+      state.observer.disconnect();
+      if (observersByDoc.get(owner) === state) observersByDoc.delete(owner);
+    }
+  };
+}
 function CellEmpty({ className }) {
   const ref = (0, import_react27.useRef)(null);
   (0, import_react27.useLayoutEffect)(() => {
     const marker = ref.current;
-    syncHostAncestors(marker);
-    const slot = marker?.closest("[data-bt-slot]");
+    if (!marker) return void 0;
+    let slot = marker.parentElement?.hasAttribute?.("data-bt-slot") ? marker.parentElement : null;
+    if (!slot) {
+      syncHostAncestors(marker);
+      slot = marker.closest("[data-bt-slot]");
+    }
     if (!slot) return void 0;
-    const sync2 = (gone) => emptied(slot, gone) ? slot.dataset.btEmptied = "" : delete slot.dataset.btEmptied;
-    sync2();
-    const observer2 = typeof MutationObserver === "function" ? new MutationObserver(() => sync2()) : null;
-    observer2?.observe(slot, { childList: true });
+    applySlotEmptied(slot);
+    const release2 = retainSlotObserver(slot);
     return () => {
-      observer2?.disconnect();
-      sync2(marker);
+      release2();
+      applySlotEmptied(slot, marker);
     };
   }, []);
   return (0, import_react27.createElement)("span", { ref, className, hidden: true, "data-bt-empty": true });
@@ -88541,6 +88993,16 @@ function TriggerCell({ node, sessionId, openFile, useRoster, useSessions, useTur
   }
 }
 var newDividers = /* @__PURE__ */ new Set();
+var newDividerListeners = /* @__PURE__ */ new Set();
+function subscribeNewDividers(listener) {
+  newDividerListeners.add(listener);
+  return () => {
+    newDividerListeners.delete(listener);
+  };
+}
+function notifyNewDividers() {
+  for (const listener of newDividerListeners) listener();
+}
 function newDividerIn(scroller) {
   let first = null;
   for (const node of newDividers) {
@@ -88554,8 +89016,10 @@ function NewDivider() {
   (0, import_react76.useLayoutEffect)(() => {
     const node = ref.current;
     newDividers.add(node);
+    notifyNewDividers();
     return () => {
       newDividers.delete(node);
+      notifyNewDividers();
     };
   }, []);
   return (0, import_react76.createElement)("div", { ref, className: "bt-new-sep", role: "separator", "aria-label": t("New messages") }, (0, import_react76.createElement)("span", null, t("New")));
@@ -89227,6 +89691,11 @@ function findHost() {
 function releaseHost() {
   runningSlot = null;
 }
+function nodeMatchesOrContains(node, selector) {
+  if (!node || node.nodeType !== 1) return false;
+  if (node.matches?.(selector)) return true;
+  return node.firstElementChild !== null && node.querySelector?.(selector) !== null;
+}
 function useRunningHost(active2) {
   const [host, setHost] = (0, import_react77.useState)(null);
   (0, import_react77.useEffect)(() => {
@@ -89238,36 +89707,115 @@ function useRunningHost(active2) {
     let frame3 = 0;
     let currentHost = null;
     let currentSlot = null;
-    let narrowMode = false;
-    const attachSubtree = () => {
-      narrowMode = false;
-      observer2.disconnect();
-      observer2.observe(document.querySelector("[data-bt-scroll]") ?? document.body, { childList: true, subtree: true });
+    let watchMode = "";
+    let watchRoot = null;
+    const hasValidSlot = () => Boolean(
+      currentHost?.isConnected && currentHost.hasAttribute("data-bt-flow") && currentSlot?.isConnected && currentSlot.hasAttribute("data-bt-running") && currentHost.contains(currentSlot)
+    );
+    const observeAncestors = (node) => {
+      for (let cur = node.parentElement; cur && cur.nodeType === 1; cur = cur.parentElement) {
+        observer2.observe(cur, { childList: true });
+        if (cur === document.body) break;
+      }
     };
-    const attachNarrow = (node) => {
-      narrowMode = true;
+    const attachSubtree = (rootNode) => {
+      watchRoot = rootNode;
+      watchMode = "global-subtree";
       observer2.disconnect();
-      observer2.observe(node, { childList: true });
-      if (node.parentElement) observer2.observe(node.parentElement, { childList: true });
+      if (!rootNode) return;
+      observer2.observe(rootNode, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ["data-bt-flow", "data-bt-running", "data-bt-scroll"]
+      });
+      if (rootNode !== document.body && rootNode !== document.documentElement) observeAncestors(rootNode);
+    };
+    const attachNarrow = (node, slot) => {
+      watchRoot = node;
+      watchMode = "narrow";
+      observer2.disconnect();
+      observer2.observe(node, { childList: true, attributes: true, attributeFilter: ["data-bt-flow"] });
+      observeAncestors(node);
+      observer2.observe(slot, { attributes: true, attributeFilter: ["data-bt-running"] });
+      for (let cur = slot.parentElement; cur && cur !== node; cur = cur.parentElement) {
+        observer2.observe(cur, { childList: true });
+      }
+    };
+    const syncObserver = () => {
+      if (hasValidSlot()) {
+        attachNarrow(currentHost, currentSlot);
+        return;
+      }
+      const scrollRoot = document.querySelector("[data-bt-scroll]") ?? document.body;
+      attachSubtree(scrollRoot);
     };
     const find = () => {
       frame3 = 0;
+      const prevHost = currentHost;
+      const prevSlot = currentSlot;
       const node = findHost();
       currentHost = node;
       currentSlot = node && runningSlot?.host === node ? runningSlot.slot : null;
-      if (currentHost?.isConnected && currentSlot?.isConnected && currentSlot.hasAttribute("data-bt-running") && currentHost.contains(currentSlot)) {
-        if (!narrowMode) attachNarrow(currentHost);
-      } else if (narrowMode) {
-        attachSubtree();
+      const staleRoot = watchMode === "global-subtree" && !watchRoot?.isConnected;
+      if (!watchMode || staleRoot || node !== prevHost || currentSlot !== prevSlot || (hasValidSlot() ? watchMode !== "narrow" : watchMode === "narrow")) {
+        syncObserver();
       }
       setHost((prev) => prev === node ? prev : node);
     };
-    const observer2 = new MutationObserver(() => {
-      if (currentHost?.isConnected && currentSlot?.isConnected && currentSlot.hasAttribute("data-bt-running") && currentHost.contains(currentSlot)) return;
-      if (narrowMode) attachSubtree();
+    const isRelevantAncestorChange = (record) => {
+      if (!watchRoot || watchRoot.contains?.(record.target)) return false;
+      if (!watchRoot.isConnected) return true;
+      for (const removed of record.removedNodes) {
+        if (removed.nodeType === 1 && removed.contains?.(watchRoot)) return true;
+      }
+      for (const added of record.addedNodes) {
+        if (nodeMatchesOrContains(added, "[data-bt-flow],[data-bt-running],[data-bt-scroll]")) return true;
+      }
+      return false;
+    };
+    const observer2 = new MutationObserver((records) => {
+      if (hasValidSlot()) return;
+      if (watchMode === "global-subtree") {
+        const selector = "[data-bt-flow],[data-bt-running]";
+        let relevant = false;
+        let ancestorChanged = false;
+        for (const record of records) {
+          if (record.type === "attributes") {
+            relevant = true;
+            if (record.attributeName === "data-bt-scroll") ancestorChanged = true;
+          } else if (watchRoot && !watchRoot.contains?.(record.target)) {
+            if (isRelevantAncestorChange(record)) {
+              relevant = true;
+              ancestorChanged = true;
+            }
+          } else if (currentHost && !currentHost.isConnected) {
+            relevant = true;
+          } else {
+            for (const added of record.addedNodes) {
+              if (nodeMatchesOrContains(added, selector)) {
+                relevant = true;
+                break;
+              }
+            }
+            if (!relevant && !currentHost) {
+              for (const removed of record.removedNodes) {
+                if (nodeMatchesOrContains(removed, selector)) {
+                  relevant = true;
+                  break;
+                }
+              }
+            }
+          }
+          if (relevant && ancestorChanged) break;
+        }
+        if (!relevant) return;
+        if (ancestorChanged) syncObserver();
+      } else if (watchMode === "narrow") {
+        syncObserver();
+      }
       if (!frame3) frame3 = requestAnimationFrame(find);
     });
-    attachSubtree();
     find();
     return () => {
       cancelAnimationFrame(frame3);
@@ -89282,8 +89830,12 @@ function useRowEntrances(replacing) {
   check.current = replacing;
   (0, import_react77.useEffect)(() => {
     const seen = /* @__PURE__ */ new WeakSet();
+    const deferred = /* @__PURE__ */ new Set();
+    const pendingAdded = /* @__PURE__ */ new Set();
     const started = Date.now();
     let column = null;
+    let lastSeen = null;
+    let seeded = false;
     let frame3 = 0;
     let waiting2 = false;
     const settle = (event) => {
@@ -89291,12 +89843,52 @@ function useRowEntrances(replacing) {
       delete event.currentTarget.dataset.btEnter;
       event.currentTarget.removeEventListener("animationend", settle);
     };
+    const isAfterLastSeen = (item) => {
+      if (!lastSeen || !lastSeen.isConnected || lastSeen.parentElement !== column) return false;
+      return Boolean(lastSeen.compareDocumentPosition(item) & 4);
+    };
+    const seedFromTail = (col) => {
+      const trailingZero = [];
+      let found = null;
+      for (let el = col.lastElementChild; el; el = el.previousElementSibling) {
+        if (!el.hasAttribute("data-bt-flow-key")) continue;
+        if (el.offsetHeight > 0) {
+          seen.add(el);
+          found = el;
+          break;
+        }
+        trailingZero.push(el);
+      }
+      if (found) {
+        lastSeen = found;
+        for (let i = trailingZero.length - 1; i >= 0; i -= 1) deferred.add(trailingZero[i]);
+        return true;
+      }
+      for (let i = trailingZero.length - 1; i >= 0; i -= 1) deferred.add(trailingZero[i]);
+      return false;
+    };
+    const recoverLastSeen = (col) => {
+      let fallback = null;
+      for (let el = col.lastElementChild; el; el = el.previousElementSibling) {
+        if (!el.hasAttribute("data-bt-flow-key")) continue;
+        if (seen.has(el)) return el;
+        if (fallback === null && !pendingAdded.has(el) && !deferred.has(el) && el.offsetHeight > 0) {
+          fallback = el;
+        }
+      }
+      if (fallback) seen.add(fallback);
+      return fallback;
+    };
     const scan = () => {
       frame3 = 0;
       const next = column?.isConnected ? column : document.querySelector("[data-bt-flow]");
       if (next !== column) {
         observer2.disconnect();
         column = next;
+        lastSeen = null;
+        seeded = false;
+        deferred.clear();
+        pendingAdded.clear();
         if (column) {
           waiting2 = false;
           observer2.observe(column, { childList: true });
@@ -89305,41 +89897,117 @@ function useRowEntrances(replacing) {
       if (!column) {
         if (!waiting2) {
           waiting2 = true;
-          observer2.observe(document.querySelector("[data-bt-scroll]") ?? document.body, { childList: true, subtree: true });
+          observer2.observe(document.querySelector("[data-bt-scroll]") ?? document.body, {
+            childList: true,
+            subtree: true,
+            attributes: true,
+            attributeFilter: ["data-bt-flow"]
+          });
         }
         return;
       }
-      const items = [];
-      for (const child of column.children) {
-        if (child.hasAttribute("data-bt-flow-key")) items.push(child);
+      if (reducedEffects()) {
+        pendingAdded.clear();
+        deferred.clear();
+        return;
       }
-      let last = -1;
-      for (let index = 0; index < items.length; index += 1) {
-        if (seen.has(items[index])) last = index;
+      if (!seeded) {
+        seeded = seedFromTail(column);
+        pendingAdded.clear();
+        return;
       }
-      if (reducedEffects()) return;
-      if (last < 0 || Date.now() - started < 800) {
-        for (const item of items) {
-          if (!seen.has(item) && item.offsetHeight > 0) seen.add(item);
+      if (lastSeen && (!lastSeen.isConnected || lastSeen.parentElement !== column)) {
+        lastSeen = recoverLastSeen(column);
+      }
+      const candidates = /* @__PURE__ */ new Set();
+      for (const item of deferred) {
+        if (!item.isConnected || item.parentElement !== column) {
+          deferred.delete(item);
+          continue;
+        }
+        if (seen.has(item)) {
+          deferred.delete(item);
+          continue;
+        }
+        candidates.add(item);
+      }
+      for (const item of pendingAdded) {
+        if (!item.isConnected || item.parentElement !== column) continue;
+        if (!item.hasAttribute("data-bt-flow-key")) continue;
+        if (seen.has(item)) continue;
+        candidates.add(item);
+      }
+      pendingAdded.clear();
+      if (candidates.size === 0) return;
+      const inGrace = Date.now() - started < 800;
+      if (!lastSeen || inGrace) {
+        for (const item of candidates) {
+          if (item.offsetHeight > 0) {
+            seen.add(item);
+            deferred.delete(item);
+            if (!lastSeen || isAfterLastSeen(item)) lastSeen = item;
+          } else {
+            deferred.add(item);
+          }
         }
         return;
       }
       const fresh = [];
-      for (let index = 0; index < items.length; index += 1) {
-        const item = items[index];
-        if (seen.has(item)) continue;
-        if (item.offsetHeight > 0) fresh.push({ item, index });
+      for (const item of candidates) {
+        if (!isAfterLastSeen(item)) {
+          deferred.delete(item);
+          seen.add(item);
+          continue;
+        }
+        if (item.offsetHeight > 0) {
+          deferred.delete(item);
+          fresh.push(item);
+        } else {
+          deferred.add(item);
+        }
       }
-      for (const entry of fresh) seen.add(entry.item);
+      if (fresh.length === 0) return;
+      for (const item of fresh) {
+        seen.add(item);
+        if (!lastSeen || isAfterLastSeen(item)) lastSeen = item;
+      }
       if (fresh.length > 3) return;
-      for (const { item, index } of fresh) {
-        if (index < last) continue;
+      for (const item of fresh) {
         const reply = [void 0, "assistant-step", "tool-call"].includes(item.dataset.btFlowKind);
         item.dataset.btEnter = reply && check.current() ? "after-collapse" : "new";
         item.addEventListener("animationend", settle);
       }
     };
-    const observer2 = new MutationObserver(() => {
+    const observer2 = new MutationObserver((records) => {
+      if (waiting2) {
+        let foundFlow = false;
+        for (const record of records) {
+          if (record.type === "attributes") {
+            foundFlow = true;
+            break;
+          }
+          for (const added of record.addedNodes) {
+            if (nodeMatchesOrContains(added, "[data-bt-flow]")) {
+              foundFlow = true;
+              break;
+            }
+          }
+          if (foundFlow) break;
+        }
+        if (!foundFlow) return;
+      } else if (column) {
+        for (const record of records) {
+          for (const added of record.addedNodes) {
+            if (added.nodeType === 1 && !added.classList?.contains("bt-typing")) pendingAdded.add(added);
+          }
+          for (const removed of record.removedNodes) {
+            if (removed.nodeType !== 1) continue;
+            deferred.delete(removed);
+            pendingAdded.delete(removed);
+          }
+        }
+        if (seeded && pendingAdded.size === 0 && deferred.size === 0) return;
+      }
       if (!frame3) frame3 = requestAnimationFrame(scan);
     });
     scan();
@@ -89742,8 +90410,9 @@ var BotRow = memo(function BotRow2({ bot, roster, actions, useSessions, useBotCo
   const unread = pendingInteraction || completionUnread || marked2 && !active2;
   const finished = completionUnread && !active2;
   useMarkedUnread(id, active2, marked2, actions);
-  const main = isMainOf(roster, id);
-  const tile = roster.mainBotId === id;
+  const mainId = primaryMainBotId(roster);
+  const main = isMainOf(roster, id) || mainId === id;
+  const tile = mainId === id;
   const asks = waitsOf(roster, { botId: id });
   const alert = asks.any;
   const doing = useActivity((map) => map[id]);
@@ -90542,7 +91211,8 @@ function TeamSidebar(props) {
     }
     return map;
   }, [order2, sectionSet]);
-  const main = roster.byId[roster.mainBotId];
+  const mainId = primaryMainBotId(roster);
+  const main = mainId ? roster.byId?.[mainId] ?? (roster.bots ?? []).find((bot) => bot.id === mainId) : void 0;
   const glideKey = (0, import_react80.useMemo)(
     () => `${sections.map((s) => wideContent ? s.id : `${s.id}:${s.collapsed ? 1 : 0}`).join(",")}|${order2.map((entry) => `${entry.item.id}:${entry.item.sectionId ?? ""}`).join(",")}`,
     [sections, order2, wideContent]
@@ -91272,6 +91942,7 @@ function TeamSidebar(props) {
     { className: wideContent ? "bt-side" : "bt-side bt-rail", onKeyDown: typeToSearch },
     top,
     wideContent && roster.readOnly ? (0, import_react80.createElement)("div", { className: "bt-hint bt-read-only", role: "status" }, hostText(roster.readOnly)) : null,
+    wideContent ? main ? (0, import_react80.createElement)(BotRow, { ...rowProps, bot: main, marked: markedUnread[main.id] === true }) : roster.ready ? null : bootFailed ? (0, import_react80.createElement)(BootFailed, { actions }) : (0, import_react80.createElement)("div", { className: "bt-hint" }, t("Setting up your Main Bot…")) : null,
     (0, import_react80.createElement)(
       "div",
       {
@@ -91292,7 +91963,6 @@ function TeamSidebar(props) {
         }
       },
       props.renderPluginRows?.(wideContent),
-      wideContent ? main ? (0, import_react80.createElement)(BotRow, { ...rowProps, bot: main, marked: markedUnread[main.id] === true }) : roster.ready ? null : bootFailed ? (0, import_react80.createElement)(BootFailed, { actions }) : (0, import_react80.createElement)("div", { className: "bt-hint" }, t("Setting up your Main Bot…")) : null,
       sections.length > 0 && wideContent ? (0, import_react80.createElement)("div", {
         className: "bt-sec-ungrouped",
         "data-dragging": dragItem?.kind === "entry" ? "true" : void 0,
@@ -91662,7 +92332,7 @@ function useReportReady(drawn, roster) {
         place = void 0;
       }
       if (place === void 0) return app.ready();
-      const mainId = roster.mainBotId;
+      const mainId = primaryMainBotId(roster);
       app.onHandoff?.((from) => {
         try {
           glideOnto(mainMarkOf(mainId), from);
@@ -91680,7 +92350,8 @@ function mainMarkOf(id) {
   return document.querySelector(`.bt-side [data-bot-id="${key}"] .bt-mark`);
 }
 function mainAvatarPlace(roster) {
-  const main = roster?.byId?.[roster.mainBotId];
+  const mainId = primaryMainBotId(roster);
+  const main = mainId ? roster?.byId?.[mainId] ?? (roster?.bots ?? []).find((bot) => bot.id === mainId) : void 0;
   if (main === void 0 || main.avatar?.image || typeof document === "undefined") return void 0;
   const look = lookOf(main);
   if (look.shape !== MAIN_LOOK.shape || look.color !== MAIN_LOOK.color) return void 0;
@@ -91732,7 +92403,8 @@ function glideOnto(mark2, from) {
   setTimeout(land, timing.delay + GLIDE_MS + 500);
 }
 function landingPlan({ mainView, roster, isAgentSession: isAgentSession2, last }) {
-  if (!roster.ready || !roster.mainBotId) return { kind: "wait", key: "wait", nextLast: last };
+  const mainId = primaryMainBotId(roster);
+  if (!roster.ready || !mainId) return { kind: "wait", key: "wait", nextLast: last };
   const [id, blank3] = mainView.split("|");
   const bot = id === "" ? void 0 : roster.byId[id];
   if (bot !== void 0) {
@@ -91753,10 +92425,10 @@ function landingPlan({ mainView, roster, isAgentSession: isAgentSession2, last }
   const lastTarget = lastOwner === void 0 ? "" : last.kind === "room" ? lastOwner.sessionId ?? lastOwner.id : currentPart(lastOwner);
   return {
     kind: "home",
-    id: roster.mainBotId,
+    id: mainId,
     last,
     delay: last ? 0 : 400,
-    key: `home:${roster.mainBotId}:${last?.id ?? ""}:${last?.sessionId ?? ""}:${lastTarget}`,
+    key: `home:${mainId}:${last?.id ?? ""}:${last?.sessionId ?? ""}:${lastTarget}`,
     nextLast: last
   };
 }
@@ -102539,7 +103211,11 @@ var DESKTOP_UNSUPPORTED_UI_BUNDLES = /* @__PURE__ */ new Set([
   "@deepseek-ai/dsh-personalized-recommendations",
   "@deepseek-ai/dsh-deepseek-chat-import",
   "@deepseek-ai/dsh-read-aloud-bundle",
-  "@deepseek-ai/dsh-session-auto-resume"
+  "@deepseek-ai/dsh-session-auto-resume",
+  "@deepseek-ai/dsh-timeline",
+  "@deepseek-ai/dsh-office-frame-forwarding-bundle",
+  "@deepseek-ai/dsh-client-ui-connectors",
+  "@deepseek-ai/dsh-client-ui-exec-host"
 ]);
 var OFFICIAL_SUBAGENT_BUNDLE_RE = /^@deepseek-ai\/dsh-(?:experimental-)?subagent(?:$|-)/i;
 function isBlockedEngineBundle(name, { desktop = false, enabled = false } = {}) {
@@ -120302,47 +120978,130 @@ var SETTINGS_SHELL_CSS = `
 
 // src/client/frame-watch.js
 var DESKTOP_SIDEBAR_SURFACE = ".dshDesktopSidebarSurface";
-var isDshDrawerLayout = (column = typeof document === "undefined" ? null : document.querySelector('[class*="_sidebarCol"]')) => {
+var HOST_CENTER_SELECTOR = '[class*="_centerCol"],.dshDesktopConversationSurface';
+var HOST_TITLEBAR_SELECTOR = '[data-windows-menu],[data-window-controls],[data-desktop-titlebar],[class*="titlebar" i],[class*="windowControls" i]';
+var HOST_CHROME_MIN = 24;
+var HOST_CHROME_MAX = 96;
+function parseCssPx(value) {
+  const n = Number.parseFloat(String(value ?? "").trim());
+  return Number.isFinite(n) ? n : 0;
+}
+function validHostChrome(px) {
+  return Number.isFinite(px) && px >= HOST_CHROME_MIN && px <= HOST_CHROME_MAX ? Math.round(px) : 0;
+}
+var hasAttr = (el, name) => typeof el?.hasAttribute === "function" && Boolean(el.hasAttribute(name));
+var getAttr = (el, name) => typeof el?.getAttribute === "function" ? el.getAttribute(name) : null;
+var queryOne = (node, selector) => typeof node?.querySelector === "function" ? node.querySelector(selector) : null;
+var cssVar = (style, name) => typeof style?.getPropertyValue === "function" ? style.getPropertyValue(name) : "";
+function hostChromeTop(doc = typeof document === "undefined" ? null : document) {
+  if (!doc?.documentElement) return 0;
+  const root = doc.documentElement;
+  if (hasAttr(root, "data-fullscreen") || getAttr(root, "data-dsh-app-layout") === "drawer") return 0;
+  const desktopPlatform = getAttr(queryOne(doc, "[data-desktop-platform]"), "data-desktop-platform") ?? "";
+  if (root.dataset?.platform === "darwin" || desktopPlatform === "darwin") return 0;
+  const nav = doc.defaultView?.navigator ?? (typeof navigator !== "undefined" ? navigator : void 0);
+  const wco = nav?.windowControlsOverlay;
+  if (wco?.visible && typeof wco.getTitlebarAreaRect === "function") {
+    const height = validHostChrome(wco.getTitlebarAreaRect()?.height);
+    if (height > 0) return height;
+  }
+  const isWin = hasAttr(root, "data-windows-titlebar") || doc.body?.dataset?.btOs === "windows" || desktopPlatform === "win32" || nav?.userAgentData?.platform === "Windows" || String(nav?.platform ?? "").startsWith("Win");
+  const center = queryOne(doc, HOST_CENTER_SELECTOR);
+  if (isWin && center && typeof center.getBoundingClientRect === "function") {
+    const rect = center.getBoundingClientRect();
+    if (rect && rect.height > 0) {
+      const top = validHostChrome(rect.top);
+      if (top > 0) return top;
+    }
+  }
+  const view = doc.defaultView;
+  const readStyle = typeof view?.getComputedStyle === "function" ? (el) => view.getComputedStyle(el) : typeof getComputedStyle === "function" ? (el) => getComputedStyle(el) : null;
+  if (readStyle) {
+    const rootStyle = readStyle(root);
+    const rootHasTitlebar = validHostChrome(parseCssPx(cssVar(rootStyle, "--dsh-windows-titlebar-height"))) > 0 || validHostChrome(parseCssPx(cssVar(rootStyle, "--dsh-frame-chrome-top"))) > 0;
+    if (!rootHasTitlebar) {
+      const probe = center ?? queryOne(doc, '.dshDesktopFrame,[class*="_frame"]') ?? doc.body;
+      if (probe && probe !== root) {
+        const probeStyle = readStyle(probe);
+        const fromVar = Math.max(
+          validHostChrome(parseCssPx(cssVar(probeStyle, "--dsh-frame-chrome-top"))),
+          validHostChrome(parseCssPx(cssVar(probeStyle, "--dsh-windows-titlebar-height")))
+        );
+        if (fromVar > 0) return fromVar;
+      }
+    }
+  }
+  if (isWin && typeof doc.querySelectorAll === "function") {
+    let best = 0;
+    for (const el of doc.querySelectorAll(HOST_TITLEBAR_SELECTOR)) {
+      if (typeof el?.closest === "function" && el.closest(".bt-leftcol,.bt-panel,.bt-pane,.bt-ui-dialog-mask")) continue;
+      if (typeof el?.getBoundingClientRect !== "function") continue;
+      const rect = el.getBoundingClientRect();
+      if (!rect || rect.width <= 0 || rect.height <= 0) continue;
+      if (rect.top <= 4) {
+        const h138 = validHostChrome(rect.bottom);
+        if (h138 > best) best = h138;
+      }
+    }
+    if (best > 0) return best;
+  }
+  return 0;
+}
+var isDshDrawerLayout = (column = typeof document === "undefined" ? null : queryOne(document, '[class*="_sidebarCol"]')) => {
   if (typeof document === "undefined") return false;
-  if (document.documentElement?.getAttribute?.("data-dsh-app-layout") === "drawer") return true;
-  if (column) return Boolean(column.closest?.("[data-sidebar-drawer]"));
-  return Boolean(document.querySelector?.("[data-sidebar-drawer]"));
+  if (getAttr(document.documentElement, "data-dsh-app-layout") === "drawer") return true;
+  if (column) return typeof column.closest === "function" && Boolean(column.closest("[data-sidebar-drawer]"));
+  return Boolean(queryOne(document, "[data-sidebar-drawer]"));
 };
 var hasOpenDshDrawer = () => {
   if (typeof document === "undefined") return false;
-  if (document.documentElement?.getAttribute?.("data-dsh-app-layout") === "drawer") return false;
-  return Boolean(document.querySelector?.("[data-sidebar-drawer]:not([data-sidebar-collapsed])"));
+  if (getAttr(document.documentElement, "data-dsh-app-layout") === "drawer") return false;
+  return Boolean(queryOne(document, "[data-sidebar-drawer]:not([data-sidebar-collapsed])"));
 };
-var sidebarTrackWidth = (column = typeof document === "undefined" ? null : document.querySelector('[class*="_sidebarCol"]')) => {
+var sidebarTrackWidth = (column = typeof document === "undefined" ? null : queryOne(document, '[class*="_sidebarCol"]')) => {
   if (!column) return null;
-  const track = column.closest?.(DESKTOP_SIDEBAR_SURFACE) ?? column;
-  const position = typeof getComputedStyle === "function" ? getComputedStyle(track).position : "";
+  const track = (typeof column.closest === "function" ? column.closest(DESKTOP_SIDEBAR_SURFACE) : null) ?? column;
+  const position = typeof getComputedStyle === "function" ? getComputedStyle(track)?.position ?? "" : "";
   if (position === "absolute" || position === "fixed") return 0;
-  return trackRoom(track.getBoundingClientRect());
+  return typeof track.getBoundingClientRect === "function" ? trackRoom(track.getBoundingClientRect()) : null;
 };
-var dshCollapsed2 = (column = typeof document === "undefined" ? null : document.querySelector('[class*="_sidebarCol"]')) => {
+var dshCollapsed2 = (column = typeof document === "undefined" ? null : queryOne(document, '[class*="_sidebarCol"]')) => {
   if (typeof document === "undefined") return null;
   if (!column || isDshDrawerLayout(column)) return null;
-  return Boolean(column.closest?.("[data-sidebar-collapsed]"));
+  return typeof column.closest === "function" && Boolean(column.closest("[data-sidebar-collapsed]"));
 };
-var collapsedTrackWidth = () => document.documentElement.hasAttribute("data-windows-titlebar") || document.documentElement.dataset.platform === "darwin" ? 0 : 56;
-var COLUMNS = `[class*="_sidebarCol"],[class*="_centerCol"],${DESKTOP_SIDEBAR_SURFACE}`;
+var collapsedTrackWidth = () => typeof document !== "undefined" && (hasAttr(document.documentElement, "data-windows-titlebar") || document.documentElement?.dataset?.platform === "darwin") ? 0 : 56;
+var COLUMNS = `[class*="_sidebarCol"],${HOST_CENTER_SELECTOR},${DESKTOP_SIDEBAR_SURFACE}`;
 function installFrameWatch(frame3) {
   const offCollapsed = registerHostCollapsed(() => dshCollapsed2());
   let collapsedWidth = collapsedTrackWidth();
+  let lastHostChrome = -1;
   let raf = 0;
   const watched = /* @__PURE__ */ new Set();
   let sidebarColumn = null;
   let scanned = false;
   let added = false;
   const observer2 = typeof ResizeObserver === "function" ? new ResizeObserver(() => schedule()) : null;
+  const syncHostChrome = () => {
+    const next = hostChromeTop(document);
+    if (next === lastHostChrome) return;
+    lastHostChrome = next;
+    const style = document.documentElement?.style;
+    if (!style) return;
+    if (next > 0) {
+      if (typeof style.setProperty === "function") style.setProperty("--bt-host-chrome-top", `${next}px`);
+    } else if (typeof style.removeProperty === "function") {
+      style.removeProperty("--bt-host-chrome-top");
+    }
+  };
   const read = () => {
-    const column = sidebarColumn?.isConnected ? sidebarColumn : sidebarColumn = document.querySelector('[class*="_sidebarCol"]');
+    syncHostChrome();
+    const column = sidebarColumn?.isConnected ? sidebarColumn : sidebarColumn = queryOne(document, '[class*="_sidebarCol"]');
     const drawerLayout = isDshDrawerLayout(column);
     const hasDesktopSidebar = column !== null && !drawerLayout;
-    const animating = hasDesktopSidebar && column.closest?.("[data-animating]") != null;
+    const animating = hasDesktopSidebar && typeof column.closest === "function" && column.closest("[data-animating]") != null;
     const width = animating ? null : hasDesktopSidebar ? sidebarTrackWidth(column) : null;
-    const collapsed = hasDesktopSidebar ? Boolean(column.closest?.("[data-sidebar-collapsed]")) : null;
+    const collapsed = hasDesktopSidebar ? typeof column.closest === "function" && Boolean(column.closest("[data-sidebar-collapsed]")) : null;
     collapsedWidth = nextCollapsedWidth({ measured: width, collapsed, animating, last: collapsedWidth });
     frame3.set((state) => {
       const next = {
@@ -120367,28 +121126,28 @@ function installFrameWatch(frame3) {
         scan = true;
       }
     }
-    if (scan) {
+    if (scan && typeof document.querySelectorAll === "function") {
       scanned = true;
       for (const column of document.querySelectorAll(COLUMNS)) {
         if (!watched.has(column)) {
           watched.add(column);
           observer2?.observe(column);
         }
-        if (column.matches?.('[class*="_centerCol"]') && !column.hasAttribute("data-bt-center")) {
-          column.setAttribute("data-bt-center", "");
+        if (typeof column.matches === "function" && column.matches('[class*="_centerCol"]') && !hasAttr(column, "data-bt-center")) {
+          if (typeof column.setAttribute === "function") column.setAttribute("data-bt-center", "");
         }
-        if (!sidebarColumn?.isConnected && column.matches?.('[class*="_sidebarCol"]')) sidebarColumn = column;
+        if (!sidebarColumn?.isConnected && typeof column.matches === "function" && column.matches('[class*="_sidebarCol"]')) sidebarColumn = column;
       }
     }
     read();
   };
   const schedule = () => {
-    if (raf === 0) raf = requestAnimationFrame(() => {
+    if (raf === 0 && typeof requestAnimationFrame === "function") raf = requestAnimationFrame(() => {
       raf = 0;
       measure();
     });
   };
-  const addsColumn = (record) => [...record.addedNodes].some((node) => node?.nodeType === 1 && (node.matches?.(COLUMNS) || node.querySelector?.(COLUMNS) !== null));
+  const addsColumn = (record) => [...record.addedNodes ?? []].some((node) => node?.nodeType === 1 && (typeof node.matches === "function" && node.matches(COLUMNS) || queryOne(node, COLUMNS) !== null));
   const relevant = (records) => {
     let hit = false;
     for (const record of records) {
@@ -120397,24 +121156,31 @@ function installFrameWatch(frame3) {
         continue;
       }
       const target = record.target;
-      if (target?.nodeType === 1 && target.closest?.("[data-chat-flow],[data-composer-card]")) continue;
+      if (target?.nodeType === 1 && typeof target.closest === "function" && target.closest("[data-chat-flow],[data-composer-card]")) continue;
       hit = true;
       if (!added && addsColumn(record)) added = true;
     }
     return hit;
   };
   measure();
-  const mutations = new MutationObserver((records) => {
+  const mutations = typeof MutationObserver === "function" ? new MutationObserver((records) => {
     if (relevant(records)) schedule();
-  });
-  mutations.observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-sidebar-collapsed", "data-animating", "data-sidebar-drawer", "data-dsh-app-layout"] });
-  window.addEventListener("resize", schedule);
+  }) : null;
+  if (mutations && document.documentElement) {
+    mutations.observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-sidebar-collapsed", "data-animating", "data-sidebar-drawer", "data-dsh-app-layout", "data-fullscreen", "data-windows-titlebar", "data-desktop-platform", "data-bt-os"] });
+  }
+  window.addEventListener?.("resize", schedule);
+  const wco = window.navigator?.windowControlsOverlay;
+  wco?.addEventListener?.("geometrychange", schedule);
   return () => {
     offCollapsed();
-    cancelAnimationFrame(raf);
-    mutations.disconnect();
+    if (typeof cancelAnimationFrame === "function") cancelAnimationFrame(raf);
+    mutations?.disconnect();
     observer2?.disconnect();
-    window.removeEventListener("resize", schedule);
+    window.removeEventListener?.("resize", schedule);
+    wco?.removeEventListener?.("geometrychange", schedule);
+    const style = document.documentElement?.style;
+    if (typeof style?.removeProperty === "function") style.removeProperty("--bt-host-chrome-top");
   };
 }
 
@@ -124416,14 +125182,138 @@ function InlineCleanHistory({ sessionId, headRef, roster, actions, useUi, onMoun
     let frame3 = 0;
     let scheduled = false;
     let active2 = true;
+    let watchedScope = null;
+    let watchedFlow = null;
+    let watchedMode = "";
+    const ATTR_FILTER = ["data-bt-center", "data-bt-flow", "data-bt-scroll", "data-bt-column"];
+    const STRUCTURE_SELECTOR = "[data-bt-flow],[data-bt-scroll],[data-bt-column]";
+    const isRelevantNode = (node, checkEarlier) => {
+      if (!node || node.nodeType !== 1) return false;
+      if (node === host || host.contains(node)) return false;
+      if (checkEarlier && (node.classList?.contains("bt-earlier") || node.firstElementChild !== null && node.querySelector?.(".bt-earlier") !== null)) return true;
+      if (node.hasAttribute?.("data-bt-flow") || node.hasAttribute?.("data-bt-scroll") || node.hasAttribute?.("data-bt-column")) return true;
+      return node.firstElementChild !== null && node.querySelector?.(STRUCTURE_SELECTOR) !== null;
+    };
     const scopeOf = () => {
       if (headRef) {
         const head = headRef.current;
         if (!head?.isConnected) return null;
-        syncHostAncestors(head);
-        return head.closest?.("[data-bt-center]") ?? null;
+        let scope = head.closest?.("[data-bt-center]") ?? null;
+        if (!scope) {
+          syncHostAncestors(head);
+          scope = head.closest?.("[data-bt-center]") ?? null;
+        }
+        return scope;
       }
       return document.querySelector("[data-bt-center]") ?? null;
+    };
+    const root = document.body ?? document.documentElement;
+    const schedule = () => {
+      if (scheduled) return;
+      scheduled = true;
+      const id = typeof requestAnimationFrame === "function" ? requestAnimationFrame(sync2) : setTimeout(sync2, 0);
+      if (scheduled) frame3 = id;
+    };
+    const observer2 = typeof MutationObserver === "function" && root ? new MutationObserver((records) => {
+      if (records.every((record) => host.contains(record.target))) return;
+      const head = headRef?.current ?? null;
+      if (watchedMode === "scope" && watchedScope?.isConnected) {
+        let relevant = false;
+        for (const record of records) {
+          if (record.type === "attributes") {
+            relevant = true;
+            break;
+          }
+          const target = record.target;
+          if (watchedFlow?.isConnected && target !== watchedFlow && watchedFlow.contains(target)) {
+            for (const n of record.addedNodes) {
+              if (isRelevantNode(n, true)) {
+                relevant = true;
+                break;
+              }
+            }
+            if (!relevant) {
+              for (const n of record.removedNodes) {
+                if (isRelevantNode(n, true)) {
+                  relevant = true;
+                  break;
+                }
+              }
+            }
+            if (relevant) break;
+            continue;
+          }
+          if (watchedFlow && target === watchedFlow) {
+            for (const n of record.addedNodes) {
+              if (isRelevantNode(n, true)) {
+                relevant = true;
+                break;
+              }
+            }
+            if (!relevant) {
+              for (const n of record.removedNodes) {
+                if (isRelevantNode(n, true)) {
+                  relevant = true;
+                  break;
+                }
+              }
+            }
+            if (relevant) break;
+            continue;
+          }
+          const el = target?.nodeType === 1 ? target : target?.parentElement;
+          if (el?.closest?.("[data-bt-composer]")) continue;
+          relevant = true;
+          break;
+        }
+        if (!relevant) return;
+      } else if (watchedMode === "ancestors") {
+        let relevant = false;
+        for (const record of records) {
+          if (record.type === "attributes") {
+            relevant = true;
+            break;
+          }
+          if (head && [...record.removedNodes].some((n) => n === head || n.contains?.(head))) {
+            relevant = true;
+            break;
+          }
+        }
+        if (!relevant) return;
+      } else {
+        const scope = host.isConnected ? scopeOf() : null;
+        if (scope && scope.contains(host)) {
+          const touchesScope = records.some((record) => record.target === scope || scope.contains(record.target) || Boolean(record.target?.contains?.(scope)));
+          if (!touchesScope) return;
+        }
+      }
+      schedule();
+    }) : null;
+    const rebindObserver = (scope, flow) => {
+      if (!observer2) return;
+      observer2.disconnect();
+      watchedScope = scope;
+      watchedFlow = flow;
+      const head = headRef?.current ?? null;
+      if (scope?.isConnected) {
+        watchedMode = "scope";
+        observer2.observe(scope, { childList: true, subtree: true, attributes: true, attributeFilter: ATTR_FILTER });
+        for (let cur = scope.parentElement; cur && cur.nodeType === 1; cur = cur.parentElement) {
+          observer2.observe(cur, { childList: true });
+          if (cur === root) break;
+        }
+        return;
+      }
+      if (head?.isConnected) {
+        watchedMode = "ancestors";
+        for (let cur = head.parentElement; cur && cur.nodeType === 1; cur = cur.parentElement) {
+          observer2.observe(cur, { childList: true, attributes: true, attributeFilter: ATTR_FILTER });
+          if (cur === root) break;
+        }
+        return;
+      }
+      watchedMode = "root";
+      observer2.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ATTR_FILTER });
     };
     const sync2 = () => {
       scheduled = false;
@@ -124435,33 +125325,19 @@ function InlineCleanHistory({ sessionId, headRef, roster, actions, useUi, onMoun
         if (host.isConnected) host.remove();
         setPortal(null);
         report(false);
+        rebindObserver(scope, scope?.querySelector?.("[data-bt-flow]") ?? null);
         return;
       }
       const { parent: parent2, before } = target;
       if (before !== host && (host.parentElement !== parent2 || host.nextSibling !== before)) {
         parent2.insertBefore(host, before);
       }
+      const flow = scope.querySelector("[data-bt-flow]") ?? null;
       const scroller = scope.querySelector("[data-bt-scroll]") ?? parent2;
+      rebindObserver(scope, flow);
       setPortal((prev) => prev?.host === host && prev?.scroller === scroller ? prev : { host, scroller });
       report(true);
     };
-    const schedule = () => {
-      if (scheduled) return;
-      scheduled = true;
-      const id = typeof requestAnimationFrame === "function" ? requestAnimationFrame(sync2) : setTimeout(sync2, 0);
-      if (scheduled) frame3 = id;
-    };
-    const root = document.body ?? document.documentElement;
-    const observer2 = typeof MutationObserver === "function" && root ? new MutationObserver((records) => {
-      if (records.every((record) => host.contains(record.target))) return;
-      const scope = host.isConnected ? scopeOf() : null;
-      if (scope && scope.contains(host)) {
-        const touchesScope = records.some((record) => record.target === scope || scope.contains(record.target) || Boolean(record.target?.contains?.(scope)));
-        if (!touchesScope) return;
-      }
-      schedule();
-    }) : null;
-    observer2?.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-bt-center", "data-bt-flow", "data-bt-scroll", "data-bt-column"] });
     sync2();
     return () => {
       active2 = false;
@@ -124897,6 +125773,12 @@ function useTranscriptView(headRef) {
   (0, import_react134.useEffect)(() => {
     let frame3 = 0;
     let watched = null;
+    let watchedHead = null;
+    let watchedHasTailAttr = false;
+    let layoutDirty = true;
+    let cachedBox = null;
+    let cachedHeaderBottom = 0;
+    let cachedComposerInset = 0;
     const unpinned = pinWatch();
     const inComposer = (record) => {
       const target = record.target;
@@ -124904,65 +125786,109 @@ function useTranscriptView(headRef) {
       return typeof el?.closest === "function" && el.closest("[data-bt-composer]") !== null;
     };
     const observer2 = new MutationObserver((records) => {
-      if (records.length > 0 && records.every(inComposer)) return;
+      let relevant = false;
+      for (const record of records) {
+        if (record.type === "attributes") {
+          if (record.attributeName === "style") layoutDirty = true;
+          relevant = true;
+          continue;
+        }
+        if (!inComposer(record)) relevant = true;
+      }
+      if (!relevant) return;
       schedule();
     });
-    const ro = typeof ResizeObserver === "function" ? new ResizeObserver(() => schedule()) : null;
+    const bindScrollerObserver = (scroller) => {
+      observer2.disconnect();
+      watchedHasTailAttr = Boolean(scroller?.hasAttribute?.("data-bt-following-tail"));
+      if (!scroller) return;
+      if (watchedHasTailAttr) {
+        observer2.observe(scroller, { attributes: true, attributeFilter: ["data-bt-following-tail", "style"] });
+      } else {
+        observer2.observe(scroller, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-bt-following-tail", "style"] });
+      }
+    };
+    const ro = typeof ResizeObserver === "function" ? new ResizeObserver(() => {
+      layoutDirty = true;
+      schedule();
+    }) : null;
     const measure = () => {
       frame3 = 0;
       const scroller = watched?.isConnected ? watched : document.querySelector("[data-bt-scroll]");
+      const headNode = headRef?.current?.isConnected ? headRef.current : null;
       if (scroller !== watched) {
-        observer2.disconnect();
-        ro?.disconnect();
         watched = scroller;
+        watchedHead = headNode;
+        ro?.disconnect();
         if (scroller) {
-          observer2.observe(scroller, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-bt-following-tail"] });
+          bindScrollerObserver(scroller);
           ro?.observe(scroller);
+          if (headNode) ro?.observe(headNode);
+        } else {
+          observer2.disconnect();
+        }
+        layoutDirty = true;
+      } else if (scroller) {
+        const hasTailAttr = Boolean(scroller.hasAttribute?.("data-bt-following-tail"));
+        if (hasTailAttr !== watchedHasTailAttr) bindScrollerObserver(scroller);
+        if (headNode !== watchedHead) {
+          if (watchedHead) ro?.unobserve?.(watchedHead);
+          watchedHead = headNode;
+          if (headNode) ro?.observe(headNode);
+          layoutDirty = true;
         }
       }
       if (!scroller) {
         setView(null);
         return;
       }
-      const box = scroller.getBoundingClientRect();
-      const headNode = headRef?.current?.isConnected ? headRef.current : null;
-      const headerBottom = headNode?.getBoundingClientRect?.().bottom ?? box.top + 50;
+      if (layoutDirty || !cachedBox) {
+        layoutDirty = false;
+        cachedBox = scroller.getBoundingClientRect();
+        cachedHeaderBottom = headNode?.getBoundingClientRect?.().bottom ?? cachedBox.top + 50;
+        cachedComposerInset = parseFloat(getComputedStyle(scroller).getPropertyValue("--bt-composer-inset")) || 0;
+      }
       const sep = newDividerIn(scroller);
       let divider = null;
       if (sep) {
         const at3 = sep.getBoundingClientRect();
-        divider = at3.bottom <= headerBottom ? "above" : at3.top >= box.bottom ? "below" : "in-view";
+        divider = at3.bottom <= cachedHeaderBottom ? "above" : at3.top >= cachedBox.bottom ? "below" : "in-view";
       }
-      const composerInset = parseFloat(getComputedStyle(scroller).getPropertyValue("--bt-composer-inset")) || 0;
       const next = {
         unpinned: unpinned(scroller),
         divider,
-        center: Math.round(box.left + box.width / 2),
-        top: Math.round(headerBottom + 8),
-        bottom: Math.round(viewBottom() - box.bottom + composerInset + 8)
+        center: Math.round(cachedBox.left + cachedBox.width / 2),
+        top: Math.round(cachedHeaderBottom + 8),
+        bottom: Math.round(viewBottom() - cachedBox.bottom + cachedComposerInset + 8)
       };
       setView((prev) => prev && Object.keys(next).every((key) => prev[key] === next[key]) ? prev : next);
     };
     const schedule = () => {
       if (!frame3) frame3 = requestAnimationFrame(measure);
     };
+    const scheduleLayout = () => {
+      layoutDirty = true;
+      schedule();
+    };
     const onScroll = (event) => {
       if (watched?.isConnected && event.target !== watched) return;
       schedule();
     };
+    const unsubscribeDividers = subscribeNewDividers(schedule);
     document.addEventListener("scroll", onScroll, true);
-    window.addEventListener("resize", schedule);
-    window.visualViewport?.addEventListener("resize", schedule);
-    window.visualViewport?.addEventListener("scroll", schedule);
-    schedule();
+    window.addEventListener("resize", scheduleLayout);
+    window.visualViewport?.addEventListener("resize", scheduleLayout);
+    window.visualViewport?.addEventListener("scroll", scheduleLayout);
+    scheduleLayout();
     return () => {
       cancelAnimationFrame(frame3);
       observer2.disconnect();
       ro?.disconnect();
+      unsubscribeDividers();
       document.removeEventListener("scroll", onScroll, true);
-      window.removeEventListener("resize", schedule);
-      window.visualViewport?.removeEventListener("resize", schedule);
-      window.visualViewport?.removeEventListener("scroll", schedule);
+      window.removeEventListener("resize", scheduleLayout);
+      window.visualViewport?.removeEventListener("resize", scheduleLayout);
+      window.visualViewport?.removeEventListener("scroll", scheduleLayout);
     };
   }, []);
   return view;
@@ -126752,8 +127678,8 @@ function probeBtw(roster, sessionId) {
 
 // src/shared/session-corruption.js
 var OFFLINE_REPAIR_DOCS_URL = "https://github.com/Fei-Craft/DS-Bot/blob/main/docs/known-issues.md#a-bot-session-will-not-open-toolresult-is-outside-an-open-turn-or-out-of-step-orphan-toolresult";
-var OFFLINE_REPAIR_DSH_VERSION = "0.2.2-rc.5";
-var OFFLINE_REPAIR_CORDIS_VERSION = "4.1.0";
+var OFFLINE_REPAIR_DSH_VERSION = "0.4.0-rc.1";
+var OFFLINE_REPAIR_CORDIS_VERSION = "4.3.0";
 var REMOTE_CORRUPT_SESSION_MESSAGE = "This session log is corrupt and quarantined read-only on your computer. Open DS Bot on your computer to view offline recovery instructions.";
 var CATALOG_PACKAGE = "@deepseek-ai/dsh-session-format-catalog";
 var DSH_REPAIR_PACKAGES = Object.freeze([
@@ -139019,7 +139945,7 @@ ${rules.join("\n")}` : rules.join("\n");
     onStop: (botId, all) => actions.computerStop(botId, all),
     onAllowForeground: (botId) => actions.computerAllowForeground(botId)
   }), "ds-bot: computer bridge");
-  const face2 = () => ({ actions, hooks: { roster, ui, activity, work, memoryNews, registry: registry2, turnClock, live: live2, computer, cards, heldCards, rescuedDrafts: questionDrafts.rescued, browserPages, browserTabs, browserHolds, botCompletions, surface, update, frame: frame3, sidebarPref, settingsShellHeld, pendingInteractions: sessionStatus.pendingInteractions, mergedSessionStatus: sessionStatus.source } });
+  const face2 = () => ({ actions, hooks: { roster, ui, activity, work, memoryNews, registry: registry2, turnClock, live: live2, computer, cards, heldCards, rescuedDrafts: questionDrafts.rescued, browserPages, browserTabs, browserHolds, botCompletions, surface, update, frame: frame3, sidebarPref, settingsShellHeld, pendingInteractions: sessionStatus.pendingInteractions, sessionStatus: sessionStatus.source, mergedSessionStatus: sessionStatus.source } });
   const hostDrawsUserText = typeof ctx.uiConversation.userText?.register === "function";
   ctx.effect(() => installCommandActions(ctx, { roster, actions }), "ds-bot: bot command actions");
   ctx.inject(["shortcuts"], (scope) => {

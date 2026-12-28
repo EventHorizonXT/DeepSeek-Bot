@@ -1828,6 +1828,16 @@ export function TriggerCell({ node, sessionId, openFile, useRoster, useSessions,
 // The header's new-message pills look for the divider every frame; a query for it
 // walks the whole transcript whenever there is none, so the dividers register here.
 const newDividers = new Set()
+const newDividerListeners = new Set()
+
+export function subscribeNewDividers(listener) {
+  newDividerListeners.add(listener)
+  return () => { newDividerListeners.delete(listener) }
+}
+
+function notifyNewDividers() {
+  for (const listener of newDividerListeners) listener()
+}
 
 export function newDividerIn(scroller) {
   let first = null
@@ -1843,7 +1853,11 @@ export function NewDivider() {
   useLayoutEffect(() => {
     const node = ref.current
     newDividers.add(node)
-    return () => { newDividers.delete(node) }
+    notifyNewDividers()
+    return () => {
+      newDividers.delete(node)
+      notifyNewDividers()
+    }
   }, [])
   return h('div', { ref, className: 'bt-new-sep', role: 'separator', 'aria-label': t('New messages') }, h('span', null, t('New')))
 }
