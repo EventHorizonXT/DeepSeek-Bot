@@ -48158,26 +48158,7 @@ function createBrowserController({
     return bot ? { ownerId: bot.id, detailsId: id, isClassic: false } : null;
   };
   const ownerOf = resolveOwner ?? defaultResolveOwner;
-  const actions = {
-    // The handoff lives on the host; the bridge's view hold is optional because
-    // DSH Desktop's browser bridge has no `views` object.
-    browserTakeover: async (botId) => {
-      const result = await call2("browser-takeover", { botId });
-      await bridge3?.views?.hold?.(botId, true);
-      return result;
-    },
-    browserStop: async (botId) => {
-      const result = await call2("browser-stop", { botId });
-      await bridge3?.views?.hold?.(botId, true);
-      return result;
-    },
-    // `answer` is a handoff card's { callId, holdId, outcome }; the panel's Give back sends none.
-    browserGiveBack: async (botId, answer = {}) => {
-      const result = await call2("browser-give-back", { botId, ...answer });
-      await bridge3?.views?.hold?.(botId, false);
-      return result;
-    }
-  };
+  const actions = {};
   if (hasBrowser) {
     const openBrowserWhenReady = (id, prepareTabs) => {
       const target = ownerOf(id);
@@ -48327,6 +48308,24 @@ function createBrowserController({
       browserExecute: (tabId, script, options) => ensureBrowsers()?.execute(tabId, script, options),
       browserPreview: (tabId, options) => ensureBrowsers()?.setPreview(tabId, options),
       browserClearErrors: (tabId) => ensureBrowsers()?.clearConsoleErrors(tabId),
+      // The handoff lives on the host; the bridge's view hold is optional because
+      // DSH Desktop's browser bridge has no `views` object.
+      browserTakeover: async (botId) => {
+        const result = await call2("browser-takeover", { botId });
+        await bridge3.views?.hold?.(botId, true);
+        return result;
+      },
+      browserStop: async (botId) => {
+        const result = await call2("browser-stop", { botId });
+        await bridge3.views?.hold?.(botId, true);
+        return result;
+      },
+      // `answer` is a handoff card's { callId, holdId, outcome }; the panel's Give back sends none.
+      browserGiveBack: async (botId, answer = {}) => {
+        const result = await call2("browser-give-back", { botId, ...answer });
+        await bridge3.views?.hold?.(botId, false);
+        return result;
+      },
       // Cookie imports, only where the bridge offers them (the desktop app): an installed
       // browser profile, a file, or pasted cookies/cURL is previewed, then applied into
       // the Bot's storage key.
@@ -135560,6 +135559,7 @@ function ItemBody({ item, bot, payload, locked, summary, roster, actions, hooks,
       if (item.surface === "computer") {
         return (0, import_react151.createElement)(PendingComputerHandoff, { sessionId: item.sessionId ?? currentPart(bot), bot, hold: payload, actions: guardedActions, inline: true });
       }
+      if (typeof actions.browserGiveBack !== "function" || typeof actions.browserTakeover !== "function") return openFallback();
       return (0, import_react151.createElement)(PendingHandoff, { sessionId: item.sessionId ?? currentPart(bot), bot, hold: payload, hooks: hooks.browser, actions: guardedActions, inline: true });
     case "room-paused":
       return compact2("Continue", () => {

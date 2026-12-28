@@ -569,7 +569,7 @@ test('browser handoff actions hold the desktop view after a successful host call
   ])
 })
 
-test('browser handoff actions exist and call the host when no browser bridge is present', async () => {
+test('browser handoff actions are absent when no browser bridge is present', async () => {
   const store = createTeamStore({ storage: makeStorage() })
   const calls = []
   const ctrl = createBrowserController({
@@ -581,16 +581,9 @@ test('browser handoff actions exist and call the host when no browser bridge is 
     bridge: null,
   })
   for (const name of ['browserTakeover', 'browserStop', 'browserGiveBack']) {
-    assert.equal(typeof ctrl.actions[name], 'function', `${name} must be callable without a browser bridge`)
+    assert.equal(ctrl.actions[name], undefined, `${name} must stay hidden without a browser bridge`)
   }
-  assert.equal(await ctrl.actions.browserTakeover('bot-a'), true)
-  assert.equal(await ctrl.actions.browserStop('bot-a'), true)
-  assert.equal(await ctrl.actions.browserGiveBack('bot-a', { callId: 'call-1', holdId: 'hold-1', outcome: 'done' }), true)
-  assert.deepEqual(calls, [
-    ['browser-takeover', { botId: 'bot-a' }],
-    ['browser-stop', { botId: 'bot-a' }],
-    ['browser-give-back', { botId: 'bot-a', callId: 'call-1', holdId: 'hold-1', outcome: 'done' }],
-  ])
+  assert.deepEqual(calls, [])
 })
 
 test('team-core assembleTeamActions orchestrates openChanges, steerQueued, openSession, and host hooks uniformly', async () => {
