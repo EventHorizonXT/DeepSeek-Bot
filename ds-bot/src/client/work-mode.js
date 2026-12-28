@@ -1,7 +1,14 @@
 import { createElement as h, Fragment, useState } from 'react'
 import { t } from './i18n.js'
-import { ModelMenu, workerModelLabel } from './model-menu.js'
+import { ModelMenu, modelOf } from './model-menu.js'
 import { Choice } from './ui/controls.js'
+import { isLocalRoute } from '../shared/agent-routes.js'
+
+/** A Worker's model by name. A CLI's own default model is best known by the CLI. */
+export function workerModelLabel(ref, roster) {
+  const model = modelOf({ model: ref }, roster)
+  return isLocalRoute(ref) && ref.endsWith('/default') ? model?.provider : model?.name
+}
 
 export function WorkMode({ mode, model, actions, roster, disabled, change, portalRef, existing = false }) {
   const [pending, setPending] = useState()

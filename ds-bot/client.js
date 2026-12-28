@@ -60,7 +60,7 @@ var init_zh = __esm({
       "Choose a model or local agent for this profile.": "请为该档位选择模型或本地 Agent。",
       "No Worker Sessions yet.": "暂无工作会话。",
       "Follow-up message": "继续追问…",
-      "Needs you": "需要你",
+      "Needs you": "等你处理",
       "Not sent": "未发送",
       "Starts a fresh part. The chat stays free while Worker Sessions do the work.": "将开启新对话段。任务交给独立的工作会话执行，聊天随时可用。",
       "Starts a fresh part. The Bot does the work in the chat again.": "将开启新对话段。Bot 恢复在聊天里直接执行。",
@@ -75299,10 +75299,6 @@ function groupModels(models2) {
 }
 var servedOf = (roster, ref) => (roster.models ?? []).find((model) => model.ref === ref);
 var nameOf = (model) => model.id === "default" && isLocalRoute(model.ref) ? t("CLI default") : model.name;
-function workerModelLabel(ref, roster) {
-  const model = modelOf({ model: ref }, roster);
-  return isLocalRoute(ref) && ref.endsWith("/default") ? model?.provider : model?.name;
-}
 function modelOf(bot, roster) {
   const ref = bot.model ?? bot.appliedModel;
   if (!ref) return void 0;
@@ -80614,6 +80610,10 @@ button[data-armed]{color:var(--bt-warn)}
 // src/client/work-mode.js
 var import_react61 = require("react");
 init_i18n();
+function workerModelLabel(ref, roster) {
+  const model = modelOf({ model: ref }, roster);
+  return isLocalRoute(ref) && ref.endsWith("/default") ? model?.provider : model?.name;
+}
 function WorkMode({ mode, model, actions, roster, disabled, change, portalRef, existing = false }) {
   const [pending, setPending] = (0, import_react61.useState)();
   const [saving, setSaving] = (0, import_react61.useState)(false);
@@ -131178,10 +131178,11 @@ function WorkerListRow({ worker, approval, doing, owner, onOpen }) {
     )
   );
 }
-function WorkerInspectorView({ bot, roster, actions, useWork = NO_HOOK, onOpen }) {
+function WorkerInspectorView({ bot, roster, actions, useWork = NO_HOOK, onOpen, pages }) {
   const doing = useWork((work) => work?.workers) ?? NO_WORK4;
   const approvals = useWork((work) => work?.approvals);
-  const [history, setHistory] = (0, import_react137.useState)();
+  const own = (0, import_react137.useState)();
+  const [history, setHistory] = pages ?? own;
   const latest = bot.workers ?? [];
   const roomId = latest[0]?.roomId;
   const { busy, error, run: load } = useCardAction(async () => {
@@ -131453,18 +131454,19 @@ var TONES3 = { ask: "star", live: "accent", idle: "idle" };
 function WorkerIslandPod({ bot, roster, actions, useWork, open, onToggle, onClose }) {
   const scroll = (0, import_react138.useRef)(null);
   useScrollFade(scroll, { active: open });
-  const work = useWork((value) => value);
+  const doing = useWork((work) => work?.workers);
+  const approvals = useWork((work) => work?.approvals);
   const pending = (bot.workers ?? []).filter(isWorkerPending);
   if (!pending.length) return null;
-  const list = groupWorkers(pending, work?.approvals).flatMap((group) => group.workers);
+  const list = groupWorkers(pending, approvals).flatMap((group) => group.workers);
   const [first] = list;
-  const { label, tone } = workerState(first, approvalOf(work?.approvals, first));
+  const { label, tone } = workerState(first, approvalOf(approvals, first));
   const show2 = (worker) => {
     onClose?.();
     actions.showDetails(bot.sessionId ?? bot.id, `workers:${worker.id}`);
   };
   const several = list.length > 1;
-  const text = `${first.title} · ${tone === "live" ? `${workPhrase(work?.workers?.[first.id])}…` : t(label)}`;
+  const text = `${first.title} · ${tone === "live" ? `${workPhrase(doing?.[first.id])}…` : t(label)}`;
   return (0, import_react138.createElement)(IslandPod, {
     dotTone: TONES3[tone],
     label: tone === "live" ? (0, import_react138.createElement)(Shimmer, null, text) : (0, import_react138.createElement)("span", { className: tone === "ask" ? "bt-mw-ask" : void 0 }, text),
@@ -131479,7 +131481,7 @@ function WorkerIslandPod({ bot, roster, actions, useWork, open, onToggle, onClos
       IslandPanel,
       { label: t("Workers"), className: "bt-mw-island-panel", bodyRef: scroll },
       (0, import_react138.createElement)("div", { className: "bt-mw-island-list", role: "list" }, list.map((worker) => {
-        const approval = approvalOf(work?.approvals, worker);
+        const approval = approvalOf(approvals, worker);
         const state = workerState(worker, approval);
         const owner = worker.roomId ? roster.byId[worker.botId] : null;
         return (0, import_react138.createElement)(
@@ -131496,7 +131498,7 @@ function WorkerIslandPod({ bot, roster, actions, useWork, open, onToggle, onClos
               (0, import_react138.createElement)(
                 "span",
                 { className: "bt-mw-island-sub" },
-                (0, import_react138.createElement)("span", { className: "bt-member-what" }, owner ? `${owner.name} · ` : null, (0, import_react138.createElement)(WorkerLine, { worker, approval, doing: work?.workers?.[worker.id] })),
+                (0, import_react138.createElement)("span", { className: "bt-member-what" }, owner ? `${owner.name} · ` : null, (0, import_react138.createElement)(WorkerLine, { worker, approval, doing: doing?.[worker.id] })),
                 state.tone === "live" && Number.isFinite(worker.startedAt) ? (0, import_react138.createElement)(Elapsed, { at: worker.startedAt, className: "bt-member-time" }) : null
               )
             )
@@ -139075,6 +139077,7 @@ function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, extraMenu
   );
   const [view, setView] = (0, import_react157.useState)(startTab === "settings" && (owner || room2) ? "settings" : startWorker ? "worker" : "overview");
   const [openedWorker, setOpenedWorker] = (0, import_react157.useState)(() => startWorker ? { id: startWorker } : void 0);
+  const workerPages = (0, import_react157.useState)();
   const openedId = openedWorker?.id;
   const seenWorker = (0, import_react157.useRef)(openedWorker);
   const shownWorker = [(owner ?? room2)?.workers?.find((entry) => entry.id === openedId), seenWorker.current, openedWorker].find((entry) => entry?.title && entry.id === openedId);
@@ -139292,6 +139295,7 @@ function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, extraMenu
         roster,
         actions,
         useWork,
+        pages: workerPages,
         onOpen: (worker) => {
           setOpenedWorker(worker);
           setView("worker");

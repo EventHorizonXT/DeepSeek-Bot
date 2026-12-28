@@ -1,6 +1,6 @@
 import { createElement as h, useMemo, useState } from 'react'
 import { SelectMenu } from './select-menu.js'
-import { workerModelLabel } from './model-menu.js'
+import { workerModelLabel } from './work-mode.js'
 import { AddRow, SettingRow, SettingSection } from './ui/controls.js'
 import { useLocalAgents } from './agent-cards.js'
 import { isLocalRoute } from '../shared/agent-routes.js'

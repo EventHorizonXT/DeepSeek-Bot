@@ -11,7 +11,7 @@ export const ZH = {
   'Choose a model or local agent for this profile.': '请为该档位选择模型或本地 Agent。',
   'No Worker Sessions yet.': '暂无工作会话。',
   'Follow-up message': '继续追问…',
-  'Needs you': '需要你',
+  'Needs you': '等你处理',
   'Not sent': '未发送',
   'Starts a fresh part. The chat stays free while Worker Sessions do the work.': '将开启新对话段。任务交给独立的工作会话执行，聊天随时可用。',
   'Starts a fresh part. The Bot does the work in the chat again.': '将开启新对话段。Bot 恢复在聊天里直接执行。',

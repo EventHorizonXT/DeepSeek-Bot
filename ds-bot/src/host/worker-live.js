@@ -4,7 +4,7 @@ import { argsText } from './worker-receipt.js'
 // What each running Worker is doing right now. Process-local and rebuilt from
 // events, like a Bot's own live entry, which never tracks a Worker's Session.
 export function workerLive({ describe, changed }) {
-  /** @type {Map<string, { runId: string, calls: Map<string, any>, step?: string, localDoing?: any }>} */
+  /** @type {Map<string, { runId: string, calls: Map<string, any>, step?: string, asked?: number, localDoing?: any }>} */
   const live = new Map()
   const entryOf = (w) => {
     let entry = live.get(w.id)
@@ -27,7 +27,11 @@ export function workerLive({ describe, changed }) {
       else if (type === 'tool/ptc-dispatch') end(w, data?.subCallId)
       else if (type === 'tool/result') end(w, data?.message?.toolCallId ?? data?.message?.source?.callId ?? data?.callId)
       else if (type === 'assistant/message') entryOf(w).step = stripReasoning(textOf(data?.message?.content)).trim() || undefined
-      else if (type === 'turn/end' && live.delete(w.id)) changed()
+      else if (type === 'user/message') {
+        // Tells an open view that its request is on record.
+        entryOf(w).asked = time
+        changed()
+      } else if (type === 'turn/end' && live.delete(w.id)) changed()
     },
     // A CLI that thinks again is done with its last step, but still waits on a request.
     local(w, doing, keepWaiting = false) {
@@ -42,7 +46,7 @@ export function workerLive({ describe, changed }) {
     clear: () => live.clear(),
     of(w) {
       const entry = live.get(w.id)
-      return entry?.runId === w.runId ? describe(w, entry) : {}
+      return entry?.runId === w.runId ? { ...(entry.asked ? { asked: entry.asked } : {}), ...describe(w, entry) } : {}
     },
   }
 }

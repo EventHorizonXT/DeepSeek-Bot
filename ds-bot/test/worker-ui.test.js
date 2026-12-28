@@ -167,6 +167,8 @@ test('live activity follows the current run and ends with its turn', () => {
   assert.equal(changes, 5)
   live.event(run, { type: 'turn/end' })
   assert.deepEqual(live.of(run), {})
+  live.event(run, { type: 'user/message', time: 7 })
+  assert.equal(live.of(run).asked, 7)
 })
 
 test('a failure code reads as words and a report keeps its own text', () => {

@@ -14,15 +14,16 @@ const TONES = { ask: 'star', live: 'accent', idle: 'idle' }
 export function WorkerIslandPod({ bot, roster, actions, useWork, open, onToggle, onClose }) {
   const scroll = useRef(null)
   useScrollFade(scroll, { active: open })
-  const work = useWork(value => value)
+  const doing = useWork(work => work?.workers)
+  const approvals = useWork(work => work?.approvals)
   const pending = (bot.workers ?? []).filter(isWorkerPending)
   if (!pending.length) return null
-  const list = groupWorkers(pending, work?.approvals).flatMap(group => group.workers)
+  const list = groupWorkers(pending, approvals).flatMap(group => group.workers)
   const [first] = list
-  const { label, tone } = workerState(first, approvalOf(work?.approvals, first))
+  const { label, tone } = workerState(first, approvalOf(approvals, first))
   const show = worker => { onClose?.(); actions.showDetails(bot.sessionId ?? bot.id, `workers:${worker.id}`) }
   const several = list.length > 1
-  const text = `${first.title} · ${tone === 'live' ? `${workPhrase(work?.workers?.[first.id])}…` : t(label)}`
+  const text = `${first.title} · ${tone === 'live' ? `${workPhrase(doing?.[first.id])}…` : t(label)}`
   return h(IslandPod, {
     dotTone: TONES[tone],
     label: tone === 'live' ? h(Shimmer, null, text) : h('span', { className: tone === 'ask' ? 'bt-mw-ask' : undefined }, text),
@@ -34,7 +35,7 @@ export function WorkerIslandPod({ bot, roster, actions, useWork, open, onToggle,
     barAttrs: { 'data-worker-island': '', 'aria-label': `${t('Workers')} · ${text}` },
     panel: several ? h(IslandPanel, { label: t('Workers'), className: 'bt-mw-island-panel', bodyRef: scroll },
       h('div', { className: 'bt-mw-island-list', role: 'list' }, list.map((worker) => {
-        const approval = approvalOf(work?.approvals, worker)
+        const approval = approvalOf(approvals, worker)
         const state = workerState(worker, approval)
         const owner = worker.roomId ? roster.byId[worker.botId] : null
         return h('div', { key: worker.id, className: 'bt-mw-island-row', role: 'listitem', 'data-worker-row': worker.status },
@@ -43,7 +44,7 @@ export function WorkerIslandPod({ bot, roster, actions, useWork, open, onToggle,
             h('span', { className: 'bt-mw-island-text' },
               h('span', { className: 'bt-mw-island-name' }, worker.title),
               h('span', { className: 'bt-mw-island-sub' },
-                h('span', { className: 'bt-member-what' }, owner ? `${owner.name} · ` : null, h(WorkerLine, { worker, approval, doing: work?.workers?.[worker.id] })),
+                h('span', { className: 'bt-member-what' }, owner ? `${owner.name} · ` : null, h(WorkerLine, { worker, approval, doing: doing?.[worker.id] })),
                 state.tone === 'live' && Number.isFinite(worker.startedAt) ? h(Elapsed, { at: worker.startedAt, className: 'bt-member-time' }) : null))),
           roster.readOnly ? null : h(StopWorker, { worker, actions }))
       }))) : null,

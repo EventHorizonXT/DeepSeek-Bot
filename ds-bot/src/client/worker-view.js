@@ -77,10 +77,12 @@ function WorkerListRow({ worker, approval, doing, owner, onOpen }) {
           h(WorkerLine, { worker, approval, doing })))))
 }
 
-export function WorkerInspectorView({ bot, roster, actions, useWork = NO_HOOK, onOpen }) {
+export function WorkerInspectorView({ bot, roster, actions, useWork = NO_HOOK, onOpen, pages }) {
   const doing = useWork(work => work?.workers) ?? NO_WORK
   const approvals = useWork(work => work?.approvals)
-  const [history, setHistory] = useState()
+  const own = useState()
+  // The panel keeps the older pages while one of them is open.
+  const [history, setHistory] = pages ?? own
   const latest = bot.workers ?? []
   const roomId = latest[0]?.roomId
   const { busy, error, run: load } = useCardAction(async () => {

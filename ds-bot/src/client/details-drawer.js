@@ -282,6 +282,7 @@ export function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, ex
   const [view, setView] = useState(startTab === 'settings' && (owner || room) ? 'settings' : startWorker ? 'worker' : 'overview')
   // An older one, opened from the list, is not among the latest the roster carries.
   const [openedWorker, setOpenedWorker] = useState(() => (startWorker ? { id: startWorker } : undefined))
+  const workerPages = useState()
   const openedId = openedWorker?.id
   // One on show stays, with its draft, when newer ones push it off that page.
   const seenWorker = useRef(openedWorker)
@@ -453,7 +454,7 @@ export function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, ex
         h(ScheduleSummary, { key: 'routines', bot, actions }),
       ] : null,
       activeTab === 'workers' ? h(WorkerInspectorView, {
-        bot: bot ?? room, roster, actions, useWork, onOpen: (worker) => { setOpenedWorker(worker); setView('worker') },
+        bot: bot ?? room, roster, actions, useWork, pages: workerPages, onOpen: (worker) => { setOpenedWorker(worker); setView('worker') },
       }) : null,
       bot && activeTab === 'browser' ? h(BrowserCards, { bot, sessionId, roster, actions, useBrowserTabs, useBrowserPages }) : null)]
 }
