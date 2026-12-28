@@ -167,6 +167,8 @@ function mountPod(props) {
   const refs = []
   const effects = []
   let stateIndex = 0
+  let phaseSlot = -1
+  let noteSlot = -1
   let refIndex = 0
   let effectIndex = 0
   let mounted = true
@@ -181,7 +183,12 @@ function mountPod(props) {
     Fragment: 'fragment',
     useState(initial) {
       const idx = stateIndex++
-      if (!(idx in states)) states[idx] = typeof initial === 'function' ? initial() : initial
+      if (!(idx in states)) {
+        const value = typeof initial === 'function' ? initial() : initial
+        states[idx] = value
+        if (phaseSlot === -1 && value === 'connecting') phaseSlot = idx
+        if (noteSlot === -1 && value === '') noteSlot = idx
+      }
       const setState = (next) => {
         if (!mounted) { stateUpdatesAfterUnmount += 1; return }
         states[idx] = typeof next === 'function' ? next(states[idx]) : next
@@ -260,8 +267,8 @@ function mountPod(props) {
     render,
     unmount,
     find: pred => find(lastTree, pred),
-    phase: () => states[1],
-    note: () => states[3],
+    phase: () => states[phaseSlot],
+    note: () => states[noteSlot],
     stateUpdatesAfterUnmount: () => stateUpdatesAfterUnmount,
   }
 }
