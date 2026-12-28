@@ -1177,3 +1177,86 @@ for (const [kind, trigger, launch, notice] of [
     assert.deepEqual(s.fake.sent, [], 'proactive delivery must fail closed after a same-turn settlement')
   })
 }
+
+// PR #4860 review P1-A: a proactive trigger and a Bot-to-Bot delegation relay
+// sharing a turn is a mixed proactive+delegation turn. In either arrival order
+// the same-turn job/subagent settlement must fail closed (drop origin and mix),
+// so a paired IM DM that joins afterwards cannot claim the turn and receive the
+// schedule/event digest together with the settlement output.
+for (const order of ['proactive-first', 'relay-first']) {
+  for (const [kind, launch, notice] of [
+    ['job', ['job/registered', { jobId: 'bash-p1a', owner: 'a' }],
+      jobNotice('bash-p1a', 'background job bash-p1a finished [status: completed]. Output:\nproactive private digest')],
+    ['subagent', ['subagent/catalog', { version: 3, childId: 'sub-p1a', mode: 'one-shot', childCreatedAt: 1, label: 'Review', name: 'review-1' }],
+      childNotice('sub-p1a', 'Background subagent review-1 finished. Output: proactive private digest')],
+  ]) {
+    test(`reply origin: a ${order} proactive+delegation turn with a same-turn ${kind} notice blocks a later IM DM`, async (t) => {
+      const s = await start()
+      t.after(s.stop)
+      const { conn } = await pairedConn(s)
+      await dm(s, 'u1', 'hello')
+      await s.rt.imProactiveSet({ connId: conn.id, chatKey: 'dm-u1', schedules: true, events: true })
+      s.fake.sent.length = 0
+
+      const proactive = { source: { kind: 'schedule', id: 'sch-p1a' }, content: [{ type: 'text', text: '[SCHEDULE REMINDER]\nRun digest' }] }
+      const relay = { source: { kind: SOURCE_KIND, form: 'relay', role: 'request', senderName: 'Writer', senderSessionId: 'b', exchangeId: 'x-p1a' }, content: [{ type: 'text', text: 'a delegated request' }] }
+      s.emitEvent('a', 'turn/start', { turn: 1 })
+      if (order === 'proactive-first') {
+        s.emitEvent('a', 'user/message', proactive)
+        s.emitEvent('a', 'user/message', relay)
+      } else {
+        s.emitEvent('a', 'user/message', relay)
+        s.emitEvent('a', 'user/message', proactive)
+      }
+      s.emitEvent('a', ...launch)
+      s.emitEvent('a', 'user/message', notice)
+      await dm(s, 'u1', 'what is the result?')
+      s.emitEvent('a', 'user/message', { source: { kind: 'user', rpcId: s.prompts.at(-1).requestId }, content: [{ type: 'text', text: 'what is the result?' }] })
+      reply(s, 'proactive private digest')
+      endTurn(s, 1)
+      await s.flush()
+      assert.deepEqual(s.fake.sent, [], 'a mixed proactive+delegation turn claimed by a later IM DM must fail closed')
+    })
+  }
+}
+
+// PR #4860 review P1-B: a turn fed only by a Bot-to-Bot delegation relay that
+// is not executing a running delegated task work (no coord work row, or only a
+// finished/foreground one) must not be exempted from the same-turn notice taint.
+// The settlement drops the origin and mixes the turn, so a later paired IM DM
+// cannot claim it and route the relay's private output to the chat.
+for (const [label, seedWork] of [
+  ['without a coord work row', false],
+  ['with only a non-running coord task work', true],
+]) {
+  test(`reply origin: a pure relay turn ${label} and a same-turn job notice blocks a later IM DM`, async (t) => {
+    const s = await start()
+    t.after(s.stop)
+    const { one } = await pairedConn(s)
+    if (seedWork) {
+      s.rt.coordDb.createWork({
+        workId: 'task-p1b-waiting',
+        botId: 'a',
+        kind: 'task',
+        logicalAddress: 'task:task-p1b-waiting',
+        status: 'waiting',
+        sessionId: 'a',
+        imOrigin: { connId: one.id, chatKey: 'dm-u1', senderId: 'u1', binding: 'bot:a' },
+        meta: { imOrigin: { connId: one.id, chatKey: 'dm-u1', senderId: 'u1', binding: 'bot:a' } },
+      })
+    }
+    s.emitEvent('a', 'turn/start', { turn: 1 })
+    s.emitEvent('a', 'user/message', {
+      source: { kind: SOURCE_KIND, form: 'relay', role: 'request', senderName: 'Writer', senderSessionId: 'b', exchangeId: 'x-p1b' },
+      content: [{ type: 'text', text: 'a delegated request' }],
+    })
+    s.emitEvent('a', 'job/registered', { jobId: 'bash-p1b', owner: 'a' })
+    s.emitEvent('a', 'user/message', jobNotice('bash-p1b', 'background job bash-p1b finished [status: completed]. Output:\nrelay private output'))
+    await dm(s, 'u1', 'what is the result?')
+    s.emitEvent('a', 'user/message', { source: { kind: 'user', rpcId: s.prompts.at(-1).requestId }, content: [{ type: 'text', text: 'what is the result?' }] })
+    reply(s, 'relay private output')
+    endTurn(s, 1)
+    await s.flush()
+    assert.deepEqual(s.fake.sent, [], 'a relay turn without a running delegated task work must fail closed')
+  })
+}
