@@ -13,6 +13,7 @@ import {
   parseAlphaSourceSha,
   parseAlphaVersion,
   parseStableVersion,
+  readAlphaTrainTargetCore,
   stampAlphaVersion,
   summarizeAlphaCommits,
 } from '../../scripts/alpha-version.mjs'
@@ -70,7 +71,7 @@ describe('scripts/alpha-version.mjs', () => {
     assert.throws(() => stampAlphaVersion('0.4.7-alpha.99'), /Android versionCode/u)
   })
 
-  it('supports advancing to a higher target release core (e.g. 0.5.0-alpha.1) and stays on that train', (t) => {
+  it('supports advancing to a higher target release core (e.g. 0.5.0-alpha.1), declarative train floor, and Android bounds', (t) => {
     const start050 = computeNextAlphaVersion('v0.4.15', ['v0.4.15', 'v0.4.16-alpha.14'], { targetCore: '0.5.0' })
     assert.deepEqual(start050, {
       version: '0.5.0-alpha.1',
@@ -89,37 +90,81 @@ describe('scripts/alpha-version.mjs', () => {
     assert.equal(next050.rolledOver, false)
     assert.equal(next050.latestAlphaTag, 'v0.5.0-alpha.1')
 
+    // Explicit targetCore equal to active train core increments smoothly on that core.
+    const same050 = computeNextAlphaVersion('v0.4.15', ['v0.4.15', 'v0.5.0-alpha.1'], { targetCore: '0.5.0' })
+    assert.equal(same050.version, '0.5.0-alpha.2')
+
     // Even if main cuts a 0.4.16 hotfix, dev stays on the 0.5.0 alpha train monotonically.
     const afterHotfix = computeNextAlphaVersion('v0.4.16', ['v0.4.16', 'v0.5.0-alpha.1', 'v0.5.0-alpha.2'])
     assert.equal(afterHotfix.version, '0.5.0-alpha.3')
     assert.equal(afterHotfix.rolledOver, false)
 
-    // Once v0.5.0 promotes to main, the next Alpha moves cleanly to v0.5.1-alpha.1.
-    const after050Stable = computeNextAlphaVersion('v0.5.0', ['v0.5.0-alpha.1', 'v0.5.0-alpha.3', 'v0.5.0'])
+    // Rollover at alpha.98 works on minor trains too, and rejects patch > 999 overflow.
+    const roll050 = computeNextAlphaVersion('v0.4.15', ['v0.5.0-alpha.98'])
+    assert.equal(roll050.version, '0.5.1-alpha.1')
+    assert.equal(roll050.rolledOver, true)
+    assert.throws(() => computeNextAlphaVersion('v0.4.15', ['v0.5.999-alpha.98']), /Android versionCode range/u)
+    assert.throws(() => computeNextAlphaVersion('v0.4.999', []), /Android versionCode range/u)
+
+    // Once v0.5.0 promotes to main, the next Alpha moves cleanly to v0.5.1-alpha.1 (ignoring stale floorCore 0.5.0).
+    const after050Stable = computeNextAlphaVersion(
+      'v0.5.0',
+      ['v0.5.0-alpha.1', 'v0.5.0-alpha.3', 'v0.5.0'],
+      { floorCore: '0.5.0' },
+    )
     assert.equal(after050Stable.version, '0.5.1-alpha.1')
     assert.equal(after050Stable.rolledOver, false)
 
-    // Explicit targetCore validation (fail-closed on invalid, <= main, < active train, or Android range overflow).
+    // Declarative floorCore lifts 0.4.16 -> 0.5.0-alpha.1 ahead of main, and never downgrades past 0.6.0-alpha.1.
+    const floored = computeNextAlphaVersion('v0.4.15', ['v0.4.16-alpha.14'], { floorCore: '0.5.0' })
+    assert.equal(floored.version, '0.5.0-alpha.1')
+    const pastFloor = computeNextAlphaVersion('v0.4.15', ['v0.6.0-alpha.1'], { floorCore: '0.5.0' })
+    assert.equal(pastFloor.version, '0.6.0-alpha.2')
+
+    // Explicit targetCore validation (fail-closed on invalid, <= main, < active train, non-alpha conflict, or Android range overflow).
     assert.throws(() => computeNextAlphaVersion('v0.4.15', [], { targetCore: '0.5.0-alpha.1' }), /Invalid target core/u)
     assert.throws(() => computeNextAlphaVersion('v0.4.15', [], { targetCore: '0.4.15' }), /must be greater than main stable/u)
     assert.throws(() => computeNextAlphaVersion('v0.4.15', ['v0.5.0-alpha.1'], { targetCore: '0.4.17' }), /must not be lower than active alpha core/u)
+    assert.throws(() => computeNextAlphaVersion('v0.4.15', ['v0.5.0-rc.1'], { targetCore: '0.5.0' }), /conflicts with existing non-alpha tag/u)
+    assert.throws(() => computeNextAlphaVersion('v0.4.15', ['v0.5.0'], { targetCore: '0.5.0' }), /conflicts with existing non-alpha tag/u)
     assert.throws(() => computeNextAlphaVersion('v0.4.15', [], { targetCore: '0.1000.0' }), /Android versionCode range/u)
+    assert.throws(() => computeNextAlphaVersion('v0.4.15', [], { targetCore: '21.0.0' }), /Android versionCode range/u)
+    assert.throws(() => computeNextAlphaVersion('v0.4.15', [], { targetCore: '2026.12.28' }), /Android versionCode range/u)
 
-    // CLI --target-core accepts v0.5.0 and ignores empty strings.
+    // CLI reads `.github/alpha-train.json` by default, accepts --target-core / --no-train-file, and fails closed on bare --target-core.
     const dir = mkdtempSync(join(tmpdir(), 'dsb-alpha-cli-'))
     t.after(() => rmSync(dir, { recursive: true, force: true }))
     const tagsFile = join(dir, 'tags.txt')
     writeFileSync(tagsFile, 'v0.4.15\nv0.4.16-alpha.14\n', 'utf8')
-    const cli050 = JSON.parse(execFileSync(process.execPath, [
+    const cliDefaultTrain = JSON.parse(execFileSync(process.execPath, [
       join(import.meta.dirname, '..', '..', 'scripts', 'alpha-version.mjs'),
-      'next', '--main-tag', 'v0.4.15', '--tags-file', tagsFile, '--target-core', 'v0.5.0',
+      'next', '--main-tag', 'v0.4.15', '--tags-file', tagsFile,
     ], { encoding: 'utf8' }))
-    assert.equal(cli050.version, '0.5.0-alpha.1')
-    const cliEmpty = JSON.parse(execFileSync(process.execPath, [
+    assert.equal(cliDefaultTrain.version, '0.5.0-alpha.1')
+
+    const cliNoTrain = JSON.parse(execFileSync(process.execPath, [
       join(import.meta.dirname, '..', '..', 'scripts', 'alpha-version.mjs'),
-      'next', '--main-tag', 'v0.4.15', '--tags-file', tagsFile, '--target-core', '',
+      'next', '--main-tag', 'v0.4.15', '--tags-file', tagsFile, '--no-train-file', '--target-core', '',
     ], { encoding: 'utf8' }))
-    assert.equal(cliEmpty.version, '0.4.16-alpha.15')
+    assert.equal(cliNoTrain.version, '0.4.16-alpha.15')
+
+    const cliExplicit = JSON.parse(execFileSync(process.execPath, [
+      join(import.meta.dirname, '..', '..', 'scripts', 'alpha-version.mjs'),
+      'next', '--main-tag', 'v0.4.15', '--tags-file', tagsFile, '--no-train-file', '--target-core', 'v0.5.0',
+    ], { encoding: 'utf8' }))
+    assert.equal(cliExplicit.version, '0.5.0-alpha.1')
+
+    assert.throws(
+      () => execFileSync(process.execPath, [
+        join(import.meta.dirname, '..', '..', 'scripts', 'alpha-version.mjs'),
+        'next', '--main-tag', 'v0.4.15', '--tags-file', tagsFile, '--target-core',
+      ], { encoding: 'utf8', stdio: 'pipe' }),
+      /Missing value for --target-core/u,
+    )
+
+    const badTrain = join(dir, 'bad-train.json')
+    writeFileSync(badTrain, '{"targetCore":"2026.12.28"}\n', 'utf8')
+    assert.throws(() => readAlphaTrainTargetCore(badTrain), /Android versionCode range/u)
   })
 
   it('formats and parses alpha-source markers safely', () => {

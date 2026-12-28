@@ -17,8 +17,13 @@ const DEFAULT_ROOT = resolve(__dirname, '..')
 
 const STABLE_TAG_RE = /^v?(\d+)\.(\d+)\.(\d+)$/u
 const ALPHA_TAG_RE = /^v?(\d+)\.(\d+)\.(\d+)-alpha\.(\d+)$/u
+const NON_ALPHA_PRERELEASE_OR_STABLE_RE = /^v?(\d+)\.(\d+)\.(\d+)(?:-(?!alpha\.\d+$)[0-9a-z.-]+)?$/iu
 const ALPHA_SOURCE_RE = /<!--\s*alpha-source:\s*([0-9a-f]{7,40})\s*-->/iu
+const MAX_ANDROID_MAJOR = 20
+const MAX_ANDROID_MINOR = 999
+const MAX_ANDROID_PATCH = 999
 const MAX_ANDROID_PRE = 98
+const DEFAULT_TRAIN_FILE = join(DEFAULT_ROOT, '.github', 'alpha-train.json')
 
 /** Parse a stable tag (`vX.Y.Z` or `X.Y.Z`) into numeric parts, or return null. */
 export function parseStableVersion(raw) {
@@ -73,32 +78,112 @@ function coreKey({ major, minor, patch }) {
   return `${major}.${minor}.${patch}`
 }
 
+function assertAndroidVersionCodeRange({ major, minor, patch }, label = 'Target core') {
+  if (
+    !Number.isSafeInteger(major)
+    || !Number.isSafeInteger(minor)
+    || !Number.isSafeInteger(patch)
+    || major < 0
+    || minor < 0
+    || patch < 0
+    || major > MAX_ANDROID_MAJOR
+    || minor > MAX_ANDROID_MINOR
+    || patch > MAX_ANDROID_PATCH
+  ) {
+    throw new Error(
+      `${label} "${major}.${minor}.${patch}" exceeds Android versionCode range (major <= ${MAX_ANDROID_MAJOR}, minor/patch <= ${MAX_ANDROID_MINOR})`,
+    )
+  }
+}
+
+/**
+ * Read the optional declarative target core floor from `.github/alpha-train.json`.
+ * Returns `''` when the file is absent or declares an empty `targetCore`; throws fail-closed
+ * on malformed JSON or invalid semver core strings.
+ */
+export function readAlphaTrainTargetCore(trainFilePath = DEFAULT_TRAIN_FILE) {
+  if (!trainFilePath || !existsSync(trainFilePath)) return ''
+  let parsed
+  try {
+    parsed = JSON.parse(readFileSync(trainFilePath, 'utf8'))
+  } catch (error) {
+    throw new Error(`Invalid JSON in alpha train file "${trainFilePath}": ${error instanceof Error ? error.message : String(error)}`)
+  }
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error(`Alpha train file "${trainFilePath}" must be a JSON object`)
+  }
+  const raw = String(parsed.targetCore ?? '').trim()
+  if (raw === '') return ''
+  const stable = parseStableVersion(raw)
+  if (stable === null) {
+    throw new Error(`Invalid targetCore "${raw}" in "${trainFilePath}"; expected X.Y.Z or vX.Y.Z`)
+  }
+  assertAndroidVersionCodeRange(stable, `Alpha train targetCore in "${trainFilePath}"`)
+  return coreKey(stable)
+}
+
 /**
  * Compute the next semantic alpha version for `dev` ahead of `latestMainTag`.
  * Target core defaults to the highest active alpha core ahead of `main` (or `patch + 1`
- * when no higher alpha train exists), and can be explicitly advanced with `targetCore`
- * (e.g. `0.5.0` to start `v0.5.0-alpha.1`). The alpha counter increments monotonically
- * across existing tags for that target core. If an unusually long cycle ever reaches
- * Android's versionCode prerelease ceiling (98), it rolls forward to the next patch core
- * (`-alpha.1`) so the Alpha train never halts and remains strictly monotonic.
+ * when no higher alpha train exists), optionally floored by `floorCore` (declarative train
+ * file, ignored once `main` catches up) or explicitly advanced with `targetCore` (strict
+ * override, e.g. `0.5.0` to start `v0.5.0-alpha.1`). The alpha counter increments
+ * monotonically across existing tags for that target core. If an unusually long cycle ever
+ * reaches Android's versionCode prerelease ceiling (98), it rolls forward to the next patch
+ * core (`-alpha.1`) so the Alpha train never halts and remains strictly monotonic.
  */
-export function computeNextAlphaVersion(latestMainTag, existingTags = [], { targetCore = '' } = {}) {
+export function computeNextAlphaVersion(latestMainTag, existingTags = [], { targetCore = '', floorCore = '' } = {}) {
   const stable = parseStableVersion(latestMainTag)
   if (stable === null) {
     throw new Error(`Invalid main stable tag "${String(latestMainTag)}"; expected vX.Y.Z`)
   }
   const defaultCore = { major: stable.major, minor: stable.minor, patch: stable.patch + 1 }
   const maxByCore = new Map()
+  const nonAlphaFutureCores = []
   let highestCore = { ...defaultCore }
 
   for (const raw of existingTags) {
-    const parsed = parseAlphaVersion(raw)
-    if (parsed === null || compareStable(parsed, stable) <= 0) continue
-    const key = coreKey(parsed)
-    const prev = maxByCore.get(key) ?? 0
-    if (parsed.number > prev) maxByCore.set(key, parsed.number)
-    if (compareStable(parsed, highestCore) > 0) {
-      highestCore = { major: parsed.major, minor: parsed.minor, patch: parsed.patch }
+    const trimmed = String(raw ?? '').trim()
+    const parsed = parseAlphaVersion(trimmed)
+    if (parsed !== null) {
+      if (compareStable(parsed, stable) <= 0) continue
+      const key = coreKey(parsed)
+      const prev = maxByCore.get(key) ?? 0
+      if (parsed.number > prev) maxByCore.set(key, parsed.number)
+      if (compareStable(parsed, highestCore) > 0) {
+        highestCore = { major: parsed.major, minor: parsed.minor, patch: parsed.patch }
+      }
+      continue
+    }
+    const nonAlphaMatch = NON_ALPHA_PRERELEASE_OR_STABLE_RE.exec(trimmed)
+    if (nonAlphaMatch !== null) {
+      const nonAlphaCore = {
+        major: Number(nonAlphaMatch[1]),
+        minor: Number(nonAlphaMatch[2]),
+        patch: Number(nonAlphaMatch[3]),
+      }
+      if (compareStable(nonAlphaCore, stable) > 0) {
+        nonAlphaFutureCores.push({ tag: trimmed, core: nonAlphaCore })
+      }
+    }
+  }
+
+  const rawFloorCore = String(floorCore ?? '').trim()
+  if (rawFloorCore !== '') {
+    const parsedFloor = parseStableVersion(rawFloorCore)
+    if (parsedFloor === null) {
+      throw new Error(`Invalid floor core "${rawFloorCore}"; expected X.Y.Z or vX.Y.Z`)
+    }
+    assertAndroidVersionCodeRange(parsedFloor, 'Floor core')
+    // Declarative floor only lifts trains strictly ahead of main; once main ships that core it becomes a no-op.
+    if (compareStable(parsedFloor, stable) > 0 && compareStable(parsedFloor, highestCore) > 0) {
+      const blockingFloorTag = nonAlphaFutureCores.find(entry => compareStable(entry.core, parsedFloor) >= 0)
+      if (blockingFloorTag) {
+        throw new Error(
+          `Floor core "${coreKey(parsedFloor)}" conflicts with existing non-alpha tag "${blockingFloorTag.tag}"`,
+        )
+      }
+      highestCore = { ...parsedFloor }
     }
   }
 
@@ -109,27 +194,30 @@ export function computeNextAlphaVersion(latestMainTag, existingTags = [], { targ
     if (requestedCore === null) {
       throw new Error(`Invalid target core "${rawTargetCore}"; expected X.Y.Z or vX.Y.Z`)
     }
-    if (requestedCore.minor > 999 || requestedCore.patch > 999) {
-      throw new Error(`Target core "${coreKey(requestedCore)}" exceeds Android versionCode range (minor/patch <= 999)`)
-    }
+    assertAndroidVersionCodeRange(requestedCore, 'Target core')
     if (compareStable(requestedCore, stable) <= 0) {
       throw new Error(`Target core "${coreKey(requestedCore)}" must be greater than main stable "${coreKey(stable)}"`)
     }
     if (compareStable(requestedCore, highestCore) < 0) {
       throw new Error(`Target core "${coreKey(requestedCore)}" must not be lower than active alpha core "${coreKey(highestCore)}"`)
     }
+    const blockingTag = nonAlphaFutureCores.find(entry => compareStable(entry.core, requestedCore) >= 0)
+    if (blockingTag) {
+      throw new Error(
+        `Target core "${coreKey(requestedCore)}" conflicts with existing non-alpha tag "${blockingTag.tag}"`,
+      )
+    }
   }
 
   let target = requestedCore ? { ...requestedCore } : { ...highestCore }
+  assertAndroidVersionCodeRange(target, 'Target core')
   let rolledOver = target.patch > 0
     && (maxByCore.get(coreKey({ major: target.major, minor: target.minor, patch: target.patch - 1 })) ?? 0) >= MAX_ANDROID_PRE
 
   let maxNumber = maxByCore.get(coreKey(target)) ?? 0
   while (maxNumber >= MAX_ANDROID_PRE) {
     target = { major: target.major, minor: target.minor, patch: target.patch + 1 }
-    if (target.patch > 999) {
-      throw new Error(`Target core "${coreKey(target)}" exceeds Android versionCode range (patch <= 999)`)
-    }
+    assertAndroidVersionCodeRange(target, 'Target core')
     rolledOver = true
     maxNumber = maxByCore.get(coreKey(target)) ?? 0
   }
@@ -760,17 +848,34 @@ function runCli(argv) {
     let mainTag = ''
     let tagsFile = ''
     let targetCore = ''
+    let trainFile = DEFAULT_TRAIN_FILE
+    let useTrainFile = true
     for (let i = 1; i < argv.length; i += 1) {
-      if (argv[i] === '--main-tag') mainTag = argv[++i] ?? ''
-      else if (argv[i] === '--tags-file') tagsFile = argv[++i] ?? ''
-      else if (argv[i] === '--target-core') targetCore = argv[++i] ?? ''
-      else throw new Error(`Unknown option: ${argv[i]}`)
+      if (argv[i] === '--main-tag') {
+        if (i + 1 >= argv.length) throw new Error('Missing value for --main-tag')
+        mainTag = argv[++i]
+      } else if (argv[i] === '--tags-file') {
+        if (i + 1 >= argv.length) throw new Error('Missing value for --tags-file')
+        tagsFile = argv[++i]
+      } else if (argv[i] === '--target-core') {
+        if (i + 1 >= argv.length) throw new Error('Missing value for --target-core')
+        targetCore = argv[++i]
+      } else if (argv[i] === '--train-file') {
+        if (i + 1 >= argv.length) throw new Error('Missing value for --train-file')
+        trainFile = resolve(argv[++i])
+        useTrainFile = true
+      } else if (argv[i] === '--no-train-file') {
+        useTrainFile = false
+      } else {
+        throw new Error(`Unknown option: ${argv[i]}`)
+      }
     }
     const rawTags = tagsFile
       ? readFileSync(tagsFile, 'utf8')
       : (process.stdin.isTTY ? '' : readFileSync(0, 'utf8'))
     const tags = rawTags.split(/\r?\n/u).map(s => s.trim()).filter(Boolean)
-    const plan = computeNextAlphaVersion(mainTag, tags, { targetCore })
+    const floorCore = useTrainFile ? readAlphaTrainTargetCore(trainFile) : ''
+    const plan = computeNextAlphaVersion(mainTag, tags, { targetCore, floorCore })
     process.stdout.write(`${JSON.stringify(plan, null, 2)}\n`)
     return
   }
@@ -800,7 +905,7 @@ function runCli(argv) {
     process.stdout.write(`Stamped alpha version ${result.version}\n`)
     return
   }
-  throw new Error('Usage: node scripts/alpha-version.mjs <next --main-tag vX.Y.Z [--tags-file file] [--target-core X.Y.Z] | stamp X.Y.Z-alpha.N [--root dir] [--notes-entry file]>')
+  throw new Error('Usage: node scripts/alpha-version.mjs <next --main-tag vX.Y.Z [--tags-file file] [--target-core X.Y.Z] [--train-file file | --no-train-file] | stamp X.Y.Z-alpha.N [--root dir] [--notes-entry file]>')
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === __filename) {
