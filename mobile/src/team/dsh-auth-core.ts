@@ -139,14 +139,30 @@ export function createDshAuthClient(deps: {
     rotatedIdentity?: DeviceIdentity,
   ): Promise<boolean> => withStoreLock(async () => {
     if (expectedEpoch !== authEpoch) return false
+    const prevIdentitiesRaw = rotatedIdentity !== undefined
+      ? await deps.store.getItemAsync(IDENTITIES_KEY)
+      : undefined
     if (rotatedIdentity !== undefined) {
-      const idMap = parseJsonRecord(await deps.store.getItemAsync(IDENTITIES_KEY))
+      const idMap = parseJsonRecord(prevIdentitiesRaw ?? null)
       idMap[serverUrl] = rotatedIdentity
       await deps.store.setItemAsync(IDENTITIES_KEY, JSON.stringify(idMap))
     }
-    const map = await readSessionsMap()
-    map[serverUrl] = session
-    await deps.store.setItemAsync(SESSIONS_KEY, JSON.stringify(map))
+    try {
+      const map = await readSessionsMap()
+      map[serverUrl] = session
+      await deps.store.setItemAsync(SESSIONS_KEY, JSON.stringify(map))
+    } catch (error) {
+      if (rotatedIdentity !== undefined) {
+        try {
+          if (prevIdentitiesRaw === null || prevIdentitiesRaw === undefined) {
+            await deps.store.deleteItemAsync(IDENTITIES_KEY)
+          } else {
+            await deps.store.setItemAsync(IDENTITIES_KEY, prevIdentitiesRaw)
+          }
+        } catch {}
+      }
+      throw error
+    }
     sessionEpoch += 1
     return true
   })
@@ -369,8 +385,9 @@ export function createDshAuthClient(deps: {
             } catch (error) {
               if (error instanceof DshApiError && error.code === 'DEVICE_REVOKED') {
                 if (epoch !== authEpoch) return
-                // Generate rotated keypair in memory; persist IDENTITIES_KEY only together
-                // with SESSIONS_KEY after registerDevice succeeds so failures never desync them.
+                // Generate rotated keypair in memory; persist IDENTITIES_KEY only after
+                // registerDevice succeeds (rolling back if SESSIONS_KEY write fails, with
+                // openLink also guarding against crash-between-writes mismatch).
                 const keys = generateKeyPair()
                 clientId = { deviceId: dshDeviceIdFor(keys.publicKey), ...keys }
                 rotatedIdentity = clientId

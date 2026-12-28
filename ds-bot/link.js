@@ -4158,7 +4158,10 @@ function mapHttpStatusToCode(status, serverCode) {
   return "INVALID_MESSAGE";
 }
 function isDshTerminalAuthCode(code) {
-  return code === "DEVICE_REVOKED" || code === "AUTH_INVALID" || code === "AUTH_FORBIDDEN" || code === "ACCOUNT_AUTH_REQUIRED" || code === "ACCOUNT_AUTH_INVALID" || code === "INVALID_REFRESH_TOKEN" || code === "TOKEN_REVOKED";
+  return code === "DEVICE_REVOKED" || code === "AUTH_INVALID" || code === "ACCOUNT_AUTH_REQUIRED" || code === "ACCOUNT_AUTH_INVALID" || code === "INVALID_REFRESH_TOKEN" || code === "TOKEN_REVOKED";
+}
+function isDshExplicitTerminalAuthError(error) {
+  return error.serverCode !== void 0 && isDshTerminalAuthCode(error.code);
 }
 function isDshAuthExpiredCode(code) {
   return code === "AUTH_EXPIRED" || code === "TOKEN_EXPIRED" || code === "ACCOUNT_AUTH_EXPIRED";
@@ -4400,7 +4403,7 @@ var DshCredentialManager = class {
       try {
         refreshed = await this.options.api.refreshTokens(latest.deviceId, latest.refreshToken);
       } catch (error) {
-        const shouldClear = error instanceof DshApiError && (error.serverCode !== void 0 || error.status === 401) && error.code !== "AUTH_FORBIDDEN" && (isDshTerminalAuthCode(error.code) || isDshAuthExpiredCode(error.code));
+        const shouldClear = error instanceof DshApiError && (error.serverCode !== void 0 || error.status === 401) && (isDshTerminalAuthCode(error.code) || isDshAuthExpiredCode(error.code));
         if (shouldClear) {
           await this.options.clear?.(latest);
           const mappedCode = error.code === "DEVICE_REVOKED" ? "DEVICE_REVOKED" : "ACCOUNT_AUTH_EXPIRED";
@@ -7409,7 +7412,7 @@ var DshRemoteTransport = class extends BaseTransport {
       }
     } catch (error) {
       if (error instanceof DshApiError) {
-        if (error.code === "DEVICE_REVOKED") {
+        if (error.code === "DEVICE_REVOKED" && (!tokenLoaded || error.serverCode === "DEVICE_REVOKED")) {
           this.notifyServerAuthError("ACCOUNT_AUTH_INVALID", error.message, "DEVICE_REVOKED");
           throw Object.assign(new Error(error.message), { code: "ACCOUNT_AUTH_INVALID", dshCode: "DEVICE_REVOKED" });
         }
@@ -7419,7 +7422,7 @@ var DshRemoteTransport = class extends BaseTransport {
         if (isDshAuthExpiredCode(error.code) || error.status === 401) {
           throw Object.assign(new Error(error.message), { code: "AUTH_EXPIRED" });
         }
-        if (isDshTerminalAuthCode(error.code) || error.status === 403) {
+        if (isDshExplicitTerminalAuthError(error)) {
           if (tokenLoaded) this.notifyServerAuthError("ACCOUNT_AUTH_INVALID", error.message, error.code);
           throw Object.assign(new Error(error.message), { code: "ACCOUNT_AUTH_INVALID" });
         }
@@ -13278,6 +13281,9 @@ function checkHello(value) {
   return hello;
 }
 function pairingUri(offer) {
+  if (offer.protocol === "dsh-remote" && offer.device === "browser") {
+    throw new Error("DSH Remote pairing does not support browser devices.");
+  }
   const query = new URLSearchParams({
     v: "1",
     ...offer.protocol === "dsh-remote" ? { proto: "dsh" } : {},
@@ -13320,6 +13326,7 @@ function parsePairingUri(uri) {
   };
   const device = url.searchParams.get("device");
   if (device !== null && device !== "browser") throw new Error("The pairing device is invalid.");
+  if (proto === "dsh" && device === "browser") throw new Error("The pairing device is invalid.");
   if (device === "browser") offer.device = device;
   const expectedHostId = proto === "dsh" ? dshDeviceIdFor(offer.hostKey) : deviceIdFor(offer.hostKey);
   if (expectedHostId !== offer.hostDeviceId) throw new Error("The pairing code does not match its computer.");
@@ -14868,7 +14875,7 @@ var DshHostLink = class {
       }
       this.cachedRoute = void 0;
       if (error instanceof DshApiError) {
-        const mapped = error.status === 401 ? "AUTH_EXPIRED" : error.code;
+        const mapped = error.status === 401 ? "AUTH_EXPIRED" : error.serverCode === void 0 && isDshTerminalAuthCode(error.code) ? "SERVER_UNREACHABLE" : error.code;
         this.recordAuthOrServerError(mapped, error.message, { kind: "error", accepted: false, url: sanitizeRelayUrl(this.serverUrl) });
       } else {
         const message = error instanceof Error ? error.message : "Could not resolve relay gateway.";
@@ -19268,6 +19275,7 @@ export {
   isBinaryReply,
   isDshAuthExpiredCode,
   isDshDeviceId,
+  isDshExplicitTerminalAuthError,
   isDshLoopbackHost,
   isDshServerUrl,
   isDshTerminalAuthCode,

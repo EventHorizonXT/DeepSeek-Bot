@@ -339,7 +339,11 @@ export class DshHostLink {
       }
       this.cachedRoute = undefined
       if (error instanceof DshApiError) {
-        const mapped = error.status === 401 ? 'AUTH_EXPIRED' : error.code
+        // Bare HTTP 403 / WAF / CDN responses without a structured serverCode must never
+        // be treated as terminal session revocation on /api/v1/routing/host.
+        const mapped = error.status === 401
+          ? 'AUTH_EXPIRED'
+          : (error.serverCode === undefined && isDshTerminalAuthCode(error.code) ? 'SERVER_UNREACHABLE' : error.code)
         this.recordAuthOrServerError(mapped, error.message, { kind: 'error', accepted: false, url: sanitizeRelayUrl(this.serverUrl) })
       } else {
         const message = error instanceof Error ? error.message : 'Could not resolve relay gateway.'

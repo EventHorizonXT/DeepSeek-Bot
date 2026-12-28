@@ -5,6 +5,7 @@ import {
   DshApiClient,
   DshApiError,
   isDshAuthExpiredCode,
+  isDshExplicitTerminalAuthError,
   isDshTerminalAuthCode,
   normalizeDshServerUrl,
   type DshGatewayRoute,
@@ -221,7 +222,7 @@ export class DshRemoteTransport extends BaseTransport implements SecureHandshake
       }
     } catch (error) {
       if (error instanceof DshApiError) {
-        if (error.code === 'DEVICE_REVOKED') {
+        if (error.code === 'DEVICE_REVOKED' && (!tokenLoaded || error.serverCode === 'DEVICE_REVOKED')) {
           this.notifyServerAuthError('ACCOUNT_AUTH_INVALID', error.message, 'DEVICE_REVOKED')
           throw Object.assign(new Error(error.message), { code: 'ACCOUNT_AUTH_INVALID', dshCode: 'DEVICE_REVOKED' })
         }
@@ -231,7 +232,9 @@ export class DshRemoteTransport extends BaseTransport implements SecureHandshake
         if (isDshAuthExpiredCode(error.code) || error.status === 401) {
           throw Object.assign(new Error(error.message), { code: 'AUTH_EXPIRED' })
         }
-        if (isDshTerminalAuthCode(error.code) || error.status === 403) {
+        // Only treat structured server-originated terminal auth errors as ACCOUNT_AUTH_INVALID;
+        // bare HTTP 403 / WAF / CDN / proxy responses (serverCode === undefined) preserve stored sessions.
+        if (isDshExplicitTerminalAuthError(error)) {
           if (tokenLoaded) this.notifyServerAuthError('ACCOUNT_AUTH_INVALID', error.message, error.code)
           throw Object.assign(new Error(error.message), { code: 'ACCOUNT_AUTH_INVALID' })
         }

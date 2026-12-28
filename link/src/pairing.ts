@@ -84,6 +84,9 @@ function checkHello(value: unknown): HandshakeHello {
 }
 
 export function pairingUri(offer: PairingOffer): string {
+  if (offer.protocol === 'dsh-remote' && offer.device === 'browser') {
+    throw new Error('DSH Remote pairing does not support browser devices.')
+  }
   const query = new URLSearchParams({
     v: '1',
     ...(offer.protocol === 'dsh-remote' ? { proto: 'dsh' } : {}),
@@ -127,6 +130,7 @@ export function parsePairingUri(uri: string): PairingOffer {
   }
   const device = url.searchParams.get('device')
   if (device !== null && device !== 'browser') throw new Error('The pairing device is invalid.')
+  if (proto === 'dsh' && device === 'browser') throw new Error('The pairing device is invalid.')
   if (device === 'browser') offer.device = device
   const expectedHostId = proto === 'dsh' ? dshDeviceIdFor(offer.hostKey) : deviceIdFor(offer.hostKey)
   if (expectedHostId !== offer.hostDeviceId) throw new Error('The pairing code does not match its computer.')

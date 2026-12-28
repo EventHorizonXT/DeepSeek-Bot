@@ -1078,5 +1078,75 @@ describe('DshHostLink <-> DshRemoteTransport end-to-end', () => {
       (err: unknown) => err instanceof DshApiError && err.code === 'AUTH_FORBIDDEN',
     )
     assert.equal(json403Cleared, 0, 'bare HTTP 403 without explicit server auth code must not clear local tokens')
+
+    // 9. Bare HTTP 403 (WAF HTML or JSON without serverCode) on routing preserves BOTH client and host sessions.
+    clearDshClientRouteCache()
+    let client403AuthErrs = 0
+    for (const [body, ct, expectedCode] of [
+      ['<html><body>403 WAF Blocked</body></html>', 'text/html', 'INVALID_MESSAGE'],
+      [JSON.stringify({ message: 'Forbidden by CDN' }), 'application/json', 'AUTH_FORBIDDEN'],
+    ] as const) {
+      const wafClient = new DshRemoteTransport('https://dsh.r2049.cn', {
+        deviceId: clientId,
+        identityKey: clientKeys.publicKey,
+        targetDeviceId: hostId3,
+        getAccessToken: () => freshRequired,
+        onAuthError: () => { client403AuthErrs += 1 },
+        fetch: (async () => new Response(body, { status: 403, headers: { 'content-type': ct } })) as unknown as typeof fetch,
+      })
+      await assert.rejects(
+        () => wafClient.connect(),
+        (err: unknown) => (err as { code?: string })?.code === expectedCode,
+      )
+      await wafClient.close()
+    }
+    assert.equal(client403AuthErrs, 0, 'bare HTTP 403 on client routing must never trigger ACCOUNT_AUTH_INVALID / onAuthError')
+
+    let host403AuthErrs = 0
+    let host403DiagCount = 0
+    const wafHost = new DshHostLink({
+      serverUrl: 'https://dsh.r2049.cn',
+      identity: { deviceId: hostId3, ...hostKeys3 },
+      retryMs: [20, 60],
+      fetch: (async () => new Response(JSON.stringify({ message: 'Forbidden by CDN' }), {
+        status: 403,
+        headers: { 'content-type': 'application/json' },
+      })) as unknown as typeof fetch,
+      getCredentials: () => ({ deviceId: hostId3, accessToken: freshRequired }),
+      onAuthError: () => { host403AuthErrs += 1 },
+      onError: () => { host403DiagCount += 1 },
+      admits: () => false,
+      authorize: () => false,
+      handle: async () => ({ ok: true, value: null }),
+    })
+    t.after(() => wafHost.stop())
+    wafHost.start()
+    const host403Deadline = Date.now() + 2_000
+    while (host403DiagCount === 0 && Date.now() < host403Deadline) {
+      await new Promise(resolve => setTimeout(resolve, 15))
+    }
+    await wafHost.stop()
+    assert.ok(host403DiagCount >= 1)
+    assert.equal(host403AuthErrs, 0, 'bare HTTP 403 on host routing must never trigger ACCOUNT_AUTH_INVALID / onAuthError')
+
+    // 10. proto=dsh + device=browser is rejected by both pairingUri and parsePairingUri.
+    assert.throws(() => pairingUri({
+      protocol: 'dsh-remote',
+      server: 'https://dsh.r2049.cn',
+      hostDeviceId: hostId3,
+      hostKey: hostKeys3.publicKey,
+      code: 'once-code',
+      name: 'Mac',
+      device: 'browser',
+    }))
+    const validDshUri = pairingUri({
+      protocol: 'dsh-remote',
+      server: 'https://dsh.r2049.cn',
+      hostDeviceId: hostId3,
+      hostKey: hostKeys3.publicKey,
+      code: 'once-code',
+      name: 'Mac',
+    })
+    assert.throws(() => parsePairingUri(`${validDshUri}&device=browser`))
   })
 })

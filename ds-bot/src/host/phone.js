@@ -718,6 +718,7 @@ export function install(rt, {
   let dshSecretLoaded = false
   let dshHydrated = false
   let dshSecretTail = Promise.resolve()
+  const dshCredManagers = new Map()
   const withDshSecretLock = (fn) => {
     const run = dshSecretTail.then(fn, fn)
     dshSecretTail = run.then(() => {}, () => {})
@@ -2343,14 +2344,22 @@ export function install(rt, {
     },
   })
 
-  const startOfficialDshLink = (targetServer, myGen) => {
+  const getDshCredManager = (targetServer) => {
+    const cached = dshCredManagers.get(targetServer)
+    if (cached !== undefined) return cached
     const api = new DshApiClient(targetServer, { fetch: fetchFn ?? fetch })
-    const credManager = new DshCredentialManager({
+    const manager = new DshCredentialManager({
       api,
       load: () => readDshTokens(),
       save: (next, previous) => writeDshTokens(next, { expected: previous }),
       clear: (revoked) => deleteDshTokens(revoked),
     })
+    dshCredManagers.set(targetServer, manager)
+    return manager
+  }
+
+  const startOfficialDshLink = (targetServer, myGen) => {
+    const credManager = getDshCredManager(targetServer)
     const hostId = dshIdentity()
     let credSessionEpoch = dshSessionEpoch
     link = new DshHostLink({

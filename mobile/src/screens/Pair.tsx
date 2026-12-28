@@ -336,7 +336,7 @@ export function Pair({ identity, offer, onPaired, onCancel }: { identity: PhoneI
             )}
           </View>
         ) : null}
-        {needsSignIn || cloudSession !== null || (!isWeb && pendingSignIn !== null) ? (
+        {!(dshNeedsSignIn || (!isWeb && dshPending !== null)) && (needsSignIn || cloudSession !== null || (!isWeb && pendingSignIn !== null)) ? (
           <View style={[styles.cloudCard, { backgroundColor: p.hover }]}>
             <Text style={[typeScale.small, { color: p.ink2, fontWeight: '600' }]}>{t('DS Bot')}</Text>
             {cloudSession ? (

@@ -86,4 +86,8 @@ test('pair input accepts dsh-remote official pairing URIs for native phones and 
   const dshUri = pairingUri(dshOffer)
   assert.deepEqual(parsePhonePairingInput(dshUri), dshOffer)
   assert.throws(() => parseWebPairingInput(dshUri))
+  // Even a hand-crafted proto=dsh URI with device=browser is rejected at the protocol parser.
+  const craftedBrowserDshUri = `${dshUri}&device=browser`
+  assert.throws(() => parseWebPairingInput(craftedBrowserDshUri))
+  assert.throws(() => parsePairingInput(craftedBrowserDshUri))
 })

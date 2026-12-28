@@ -228,11 +228,19 @@ function mapHttpStatusToCode(status: number, serverCode: unknown): string {
 export function isDshTerminalAuthCode(code: string | undefined): boolean {
   return code === 'DEVICE_REVOKED'
     || code === 'AUTH_INVALID'
-    || code === 'AUTH_FORBIDDEN'
     || code === 'ACCOUNT_AUTH_REQUIRED'
     || code === 'ACCOUNT_AUTH_INVALID'
     || code === 'INVALID_REFRESH_TOKEN'
     || code === 'TOKEN_REVOKED'
+}
+
+/**
+ * True only when the DSH server itself returned a structured JSON error `code`
+ * representing terminal auth revocation/invalidation — never for bare HTTP 403
+ * (`AUTH_FORBIDDEN`) or WAF/CDN/proxy HTML error responses lacking `serverCode`.
+ */
+export function isDshExplicitTerminalAuthError(error: DshApiError): boolean {
+  return error.serverCode !== undefined && isDshTerminalAuthCode(error.code)
 }
 
 export function isDshAuthExpiredCode(code: string | undefined): boolean {
@@ -531,7 +539,6 @@ export class DshCredentialManager {
         // never on a bare HTTP 403 / WAF / CDN AUTH_FORBIDDEN response lacking an explicit error code.
         const shouldClear = error instanceof DshApiError
           && (error.serverCode !== undefined || error.status === 401)
-          && error.code !== 'AUTH_FORBIDDEN'
           && (isDshTerminalAuthCode(error.code) || isDshAuthExpiredCode(error.code))
         if (shouldClear) {
           await this.options.clear?.(latest)
