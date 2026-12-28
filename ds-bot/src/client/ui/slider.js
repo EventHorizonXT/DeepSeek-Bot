@@ -168,7 +168,9 @@ export function Slider({
     onDragChange?.(true)
     // A press on the knob holds it where it was taken, so it does not hop under the pointer.
     const rect = track.current?.getBoundingClientRect()
-    const off = rect ? rect.left + inset + restRatio * (rect.width - inset * 2) - event.clientX : 0
+    // Still gliding, it is not yet at its value.
+    const shown = Number.parseFloat(track.current?.style?.getPropertyValue?.('--bt-effort-p'))
+    const off = rect ? rect.left + inset + (Number.isFinite(shown) ? shown : restRatio) * (rect.width - inset * 2) - event.clientX : 0
     const grab = rect && Math.hypot(off, rect.top + rect.height / 2 - event.clientY) <= 9 ? off : 0
     const val = updateFromRatio(ratioAt(event.clientX + grab), false)
     drag.current = { id: event.pointerId, startX: event.clientX, grab, moved: false, value: val }

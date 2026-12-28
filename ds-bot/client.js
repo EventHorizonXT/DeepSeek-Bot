@@ -29338,7 +29338,11 @@ var init_motion_springs = __esm({
       // Critically damped layout glide (ω≈31.6, ζ=1) for sidebar row reordering.
       glide: { stiffness: 1e3, damping: 63 },
       // Critically damped pane slide (ω=28, ζ=1, zero overshoot) for bounded edge surfaces.
-      slide: { stiffness: 784, damping: 56 }
+      slide: { stiffness: 784, damping: 56 },
+      // A chat following its end (ζ=1): it rises to a new row on ω=18 and sinks into room left
+      // empty on ω=10, slow enough for the next row to take that room first.
+      follow: { stiffness: 324, damping: 36 },
+      sink: { stiffness: 100, damping: 20 }
     };
     micro = (value) => Math.round(value * 1e6) / 1e6;
     springOf = (w, z2) => ({ mass: 1, stiffness: micro(w * w), damping: micro(2 * z2 * w) });
@@ -30080,7 +30084,7 @@ function stepMenuFocus(menu, event, trigger, rows2 = MENU_ITEMS) {
   items[next]?.focus();
   return true;
 }
-var import_react5, noHover, viewBottom, VERTICAL_SCROLL_OVERFLOW, scrollTrackers, MENU_ITEMS;
+var import_react5, noHover, viewBottom, VERTICAL_SCROLL_OVERFLOW, scrollTrackers, scrollTopBefore, MENU_ITEMS;
 var init_motion = __esm({
   "src/client/motion.js"() {
     import_react5 = require("react");
@@ -30092,6 +30096,7 @@ var init_motion = __esm({
     viewBottom = () => window.visualViewport ? window.visualViewport.height + window.visualViewport.offsetTop : window.innerHeight;
     VERTICAL_SCROLL_OVERFLOW = /* @__PURE__ */ new Set(["auto", "scroll", "overlay"]);
     scrollTrackers = /* @__PURE__ */ new WeakMap();
+    scrollTopBefore = (scroller) => scrollTrackers.get(scroller)?.top ?? scroller.scrollTop ?? 0;
     MENU_ITEMS = 'button[role^="menuitem"]:not(:disabled), a[role^="menuitem"]:not([aria-disabled="true"]), button[role="switch"]:not(:disabled)';
   }
 });
@@ -30787,10 +30792,12 @@ body[data-ds-dark-theme] .bt-q{--bt-q-edge:color-mix(in srgb,var(--bt-ink) 16%,t
 .bt-dialog-log .bt-q-inline{margin:8px 0 4px}
 .bt-q-hold{width:100%;display:flex}
 /* A pending card the settled reply already claimed hides in the same frame so the fold-in never shows two copies. */
-.bt-q-inline:has(>.bt-q-hold[data-claimed]),.bt-q-inline[data-claimed]{display:none}
+.bt-q-inline:has(>.bt-q-hold[data-claimed]),.bt-q-inline[data-claimed],.bt-q-inline:has(>[data-bt-empty]:only-child){display:none}
 .bt-q-hold>.bt-q{margin:0;max-width:min(550px,86%)}
 .bt-q-hold>.bt-q.bt-q-wide{max-width:var(--bt-chat-w,748px)}
 .bt-q-settled{animation:none}
+.bt-q-inline:has(>.bt-q-ghost){position:relative}
+.bt-q-inline>.bt-q.bt-q-ghost{position:absolute;margin:0;max-width:none;overflow:hidden;background:none;box-shadow:none;animation:none;pointer-events:none}
 .bt-q-head{display:flex;align-items:flex-start;gap:8px;min-width:0}
 .bt-q-head-row{display:flex;align-items:center;gap:4px;min-width:0}
 .bt-q-head-row>.bt-q-head{flex:1 1 auto}
@@ -32753,7 +32760,7 @@ button.bt-q-opt:hover::before,button.bt-q-opt:hover+.bt-q-opt::before,.bt-q-opt[
 button.bt-q-opt:hover:not(:disabled){background:var(--bt-hover)}
 button.bt-q-opt:active:not(:disabled){background:var(--bt-active)}
 button.bt-q-opt:disabled{cursor:default}
-button.bt-q-opt:disabled:not([aria-busy]){opacity:.5}
+button.bt-q-opt:disabled:not([aria-busy]){opacity:.5;transition:opacity .15s ease .3s}
 .bt-q-opt:focus-visible{outline:2px solid var(--bt-accent);outline-offset:-2px}
 .bt-q-opt[aria-pressed=true]{background:var(--bt-active)}
 .bt-q :is(button.bt-q-opt:hover,.bt-q-opt[aria-pressed=true]) .bt-key{background:var(--bt-card);color:var(--bt-ink)}
@@ -52360,7 +52367,8 @@ function Slider({
     }
     onDragChange?.(true);
     const rect = track.current?.getBoundingClientRect();
-    const off = rect ? rect.left + inset + restRatio * (rect.width - inset * 2) - event.clientX : 0;
+    const shown = Number.parseFloat(track.current?.style?.getPropertyValue?.("--bt-effort-p"));
+    const off = rect ? rect.left + inset + (Number.isFinite(shown) ? shown : restRatio) * (rect.width - inset * 2) - event.clientX : 0;
     const grab = rect && Math.hypot(off, rect.top + rect.height / 2 - event.clientY) <= 9 ? off : 0;
     const val = updateFromRatio(ratioAt(event.clientX + grab), false);
     drag.current = { id: event.pointerId, startX: event.clientX, grab, moved: false, value: val };
@@ -55507,14 +55515,69 @@ function pruneJustAnswered(now3) {
     }
   }
 }
-function noteJustAnswered(kind, id, height, onClaimed = null) {
+var LABELS = ".bt-q-label, .dv-q-label";
+var placeOf = (label, box) => {
+  const rect = label.getBoundingClientRect();
+  return { x: rect.left - box.left, y: rect.top - box.top };
+};
+function cardScene(card) {
+  if (typeof card?.cloneNode !== "function" || typeof card.querySelectorAll !== "function") return null;
+  const box = card.getBoundingClientRect();
+  const labels3 = [...card.querySelectorAll(LABELS)].map((label) => ({ text: label.textContent, ...placeOf(label, box) }));
+  const title = card.querySelector(".bt-q-title");
+  const look = title ? getComputedStyle(title) : null;
+  return { copy: card.cloneNode(true), labels: labels3, title: title ? { ...placeOf(title, box), size: parseFloat(look.fontSize), color: look.color } : null };
+}
+function playScene(node, height, { copy: copy2, labels: labels3, title }) {
+  const box = node.getBoundingClientRect();
+  const frame3 = node.parentElement.getBoundingClientRect();
+  const rows2 = [...node.querySelectorAll(".bt-q-summary .bt-q-label")].map((label) => ({ label, to: placeOf(label, box) }));
+  const glide2 = { duration: SPRING_SLIDE.duration, easing: SPRING_SLIDE.easing };
+  const heading = node.querySelector(".bt-q-title");
+  if (title && heading) {
+    const to = placeOf(heading, box);
+    const look = getComputedStyle(heading);
+    heading.animate([
+      { transformOrigin: "0 0", transform: `translate(${title.x - to.x}px, ${title.y - to.y}px) scale(${title.size / parseFloat(look.fontSize)})`, color: title.color },
+      { transformOrigin: "0 0", transform: "none", color: look.color }
+    ], glide2);
+    copy2.querySelector(".bt-q-title").style.visibility = "hidden";
+  }
+  const picked = /* @__PURE__ */ new Set();
+  for (const { label, to } of rows2) {
+    const from = labels3.find((item) => item.text === label.textContent && !picked.has(item));
+    const row = label.closest(".bt-q-opt");
+    if (!from) {
+      row.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 160, easing: "ease-out" });
+      continue;
+    }
+    picked.add(from);
+    row.animate([{ transform: `translate(${from.x - to.x}px, ${from.y - to.y}px)` }, { transform: "none" }], glide2);
+  }
+  ;
+  [...copy2.querySelectorAll(LABELS)].forEach((label, index) => {
+    if (picked.has(labels3[index])) label.closest(".bt-q-opt, .dv-q-opt").style.visibility = "hidden";
+  });
+  for (const item of [copy2, ...copy2.querySelectorAll("[id]")]) item.removeAttribute("id");
+  copy2.setAttribute("aria-hidden", "true");
+  copy2.inert = true;
+  copy2.classList.add("bt-q-ghost");
+  Object.assign(copy2.style, { left: `${box.left - frame3.left}px`, top: `${box.top - frame3.top}px`, width: `${box.width}px`, height: `${box.height}px` });
+  node.after(copy2);
+  copy2.animate([{ height: `${height}px` }, { height: `${box.height}px` }], glide2);
+  const fade = copy2.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 90, easing: "ease-out", fill: "forwards" });
+  const drop = () => copy2.remove();
+  fade.onfinish = drop;
+  fade.oncancel = drop;
+}
+function noteJustAnswered(kind, id, height, onClaimed = null, scene = null) {
   if (!id || typeof height !== "number" || height <= 0) return;
   const now3 = Date.now();
   pruneJustAnswered(now3);
   const key = answerKey(kind, id);
   const existing = justAnswered.get(key);
   if (existing?.timer && typeof clearTimeout === "function") clearTimeout(existing.timer);
-  const entry = { height, at: now3, onClaimed: typeof onClaimed === "function" ? onClaimed : null, timer: null };
+  const entry = { height, at: now3, onClaimed: typeof onClaimed === "function" ? onClaimed : null, scene, timer: null };
   if (typeof setTimeout === "function") {
     entry.timer = setTimeout(() => {
       if (justAnswered.get(key) === entry && Date.now() - entry.at >= JUST_ANSWERED_TTL) {
@@ -55558,11 +55621,13 @@ function useAnswerMorph(cardRef, kind, id) {
     if (!id || !justAnswered.has(answerKey(kind, id))) return void 0;
     const node = cardRef.current;
     const scroller = node ? findScrollParent(node) : null;
-    const savedTop = scroller ? scroller.scrollTop ?? 0 : null;
+    const savedTop = scroller ? scrollTopBefore(scroller) : null;
+    const { scene } = justAnswered.get(answerKey(kind, id));
     const from = takeJustAnswered(kind, id, node);
     if (from === void 0 || !node || reducedEffects() || typeof node.animate !== "function") return void 0;
     const to = node.offsetHeight;
     const shrunkMax = to < from && scroller ? Math.max(0, (scroller.scrollHeight ?? 0) - (scroller.clientHeight ?? 0)) : null;
+    if (scene) playScene(node, from, scene);
     if (Math.abs(from - to) < 1) return void 0;
     node.dataset.morph = "";
     const animation = node.animate([{ height: `${from}px` }, { height: `${to}px` }], {
@@ -55791,7 +55856,7 @@ function PendingQuestion({ sessionId, question, actions, inline, enterToSend = t
         if (current2.dataset) current2.dataset.claimed = "";
         setAnswered(question.id);
         return true;
-      });
+      }, reducedEffects() ? null : cardScene(boxRef.current?.firstElementChild));
     }
     void runAction({
       make: () => actions.answerQuestion(sessionId, question.id, { selected: answer.selected ?? [], custom: answer.custom ?? "" }),
@@ -55912,18 +55977,18 @@ function AnsweredCell({ node }) {
 var placedViewKey = (turn, viewId) => `@${turn}:${viewId}`;
 var isPlacedKey = (key) => key.startsWith("@");
 var savedCallKey = ({ turn, step, callId }) => Number.isInteger(turn) && Number.isInteger(step) ? `${callId}@${turn}.${step}` : callId;
-var placeOf = (value) => Number.isInteger(value) ? value : 0;
+var placeOf2 = (value) => Number.isInteger(value) ? value : 0;
 var ownOf = (saved, key) => saved !== void 0 && Object.hasOwn(saved, key) ? saved[key] : void 0;
 var KNOWN_BY = ["step", "callTime", "revision"];
 var markOf = (call2) => ({
   callId: call2.callId,
-  base: placeOf(call2.baseRevision),
+  base: placeOf2(call2.baseRevision),
   ...Object.fromEntries(KNOWN_BY.filter((key) => Number.isFinite(call2[key])).map((key) => [key, call2[key]]))
 });
 var isCall = (mark2, call2) => {
   if (mark2.callId !== call2.callId) return false;
   const known = KNOWN_BY.find((key) => Number.isFinite(mark2[key]) && Number.isFinite(call2[key]));
-  return known === void 0 ? mark2.base === placeOf(call2.baseRevision) : mark2[known] === call2[known];
+  return known === void 0 ? mark2.base === placeOf2(call2.baseRevision) : mark2[known] === call2[known];
 };
 var drewIt = (mark2, call2) => isCall(mark2, call2) && (KNOWN_BY.some((key) => Number.isFinite(call2[key])) || !Number.isInteger(mark2.revision));
 var viewRevisionNote = (viewId, revision) => ` (view_id: ${viewId}, revision: ${revision})`;
@@ -55965,7 +56030,7 @@ var savedCallView = (call2, content) => ({ ...content, viewId: call2.viewId, ...
 function savedCall(saved, call2, viewId) {
   const { turn, step, callId } = call2;
   if (call2.baseRevision === void 0) return void 0;
-  const isOwn = (entry) => entry.viewId === viewId && entry.base === placeOf(call2.baseRevision) && isCall(entry, call2);
+  const isOwn = (entry) => entry.viewId === viewId && entry.base === placeOf2(call2.baseRevision) && isCall(entry, call2);
   const keys = Number.isInteger(turn) && !Number.isInteger(step) ? Object.keys(saved).filter((item) => item.startsWith(`${callId}@${turn}.`)).reverse() : [savedCallKey(call2)];
   const own = [...keys, callId].map((key) => ownOf(saved, key)).find((entry) => entry?.viewId !== void 0 && isOwn(entry));
   if (own !== void 0) return own;
@@ -57730,6 +57795,8 @@ var viewStyles = `
 .dvui-root .dvui-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; padding-top: 2px; }
 .dvui-root .dvui-submit,.dvui-root .dvui-button { flex: none; }
 .dvui-root button:disabled { opacity: .45; cursor: default; }
+/* An answer that lands at once does not dim the options first. */
+.dvui-root button.dvui-option:disabled { transition: opacity .15s ease .3s; }
 .dvui-root .dvui-badge { display: inline-flex; align-items: center; min-height: 20px; padding: 1px 8px; border-radius: 999px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 18px; }
 .dvui-root .dvui-badge[data-tone=good] { background: var(--dvui-good-bg); color: var(--dvui-good-ink); }
 .dvui-root .dvui-badge[data-tone=warn] { background: var(--dvui-warn-bg); color: var(--dvui-warn-ink); }
@@ -69805,7 +69872,9 @@ function OptionsInput({ node, ctx, t: t2 }) {
   };
   const globalKeys = ctx.keys === true;
   const globalHints = useOptionKeys2(globalKeys && ctx.editable ? options.length : 0, (index) => choose(options[index].label), ownRef);
-  const showHints = globalKeys ? globalHints : true;
+  const lastHints = (0, import_react43.useRef)(false);
+  if (ctx.editable) lastHints.current = globalHints;
+  const showHints = globalKeys ? lastHints.current : true;
   const customTrimmed = customText.trim();
   const chooseCustom = () => {
     if (!ctx.editable || customTrimmed === "") return;
@@ -69837,7 +69906,7 @@ function OptionsInput({ node, ctx, t: t2 }) {
         className: "dvui-option dv-q-opt",
         disabled: !ctx.editable,
         "aria-pressed": staged ? selected : void 0,
-        "aria-keyshortcuts": showHints ? keyLetter2(index).toLowerCase() : void 0,
+        "aria-keyshortcuts": showHints && ctx.editable ? keyLetter2(index).toLowerCase() : void 0,
         onClick: () => choose(option.label)
       },
       showHints ? /* @__PURE__ */ import_react43.default.createElement("span", { className: "dvui-key dv-key", "aria-hidden": "true" }, keyLetter2(index)) : null,
@@ -72902,7 +72971,7 @@ function PendingView({ sessionId, view, actions, inline, bare: bare3 = false }) 
         if (current2.dataset) current2.dataset.claimed = "";
         setAnswered(view.id);
         return true;
-      });
+      }, reducedEffects() ? null : cardScene(boxRef.current?.firstElementChild));
     }
     void runAction({
       make: () => actions.answerView(sessionId, view.id, action, values),
@@ -79882,7 +79951,7 @@ function WorkMode({ mode, model, actions, roster, disabled, change, portalRef, e
 // src/client/approval-settings.js
 var import_react64 = require("react");
 init_i18n();
-var LABELS = { allow: "Approved once", reject: "Rejected", manual: "Manual review", cancelled: "Cancelled" };
+var LABELS2 = { allow: "Approved once", reject: "Rejected", manual: "Manual review", cancelled: "Cancelled" };
 var reviewsFor = (entries3, id, group) => (entries3 ?? []).filter((entry) => group ? entry.roomId === id : entry.botId === id && !entry.roomId).slice(-20).reverse();
 function ApprovalSettings({ target, group = false, roster, Card }) {
   const entries3 = reviewsFor(roster.approvalReviews, target.id, group);
@@ -79897,7 +79966,7 @@ function ApprovalSettings({ target, group = false, roster, Card }) {
       entries3.map((entry) => (0, import_react64.createElement)(
         "div",
         { key: entry.id, className: "bt-set-row bt-bs-stack" },
-        (0, import_react64.createElement)("span", { className: "bt-bs-label" }, entry.tool, " · ", t(LABELS[entry.outcome] ?? "Manual review")),
+        (0, import_react64.createElement)("span", { className: "bt-bs-label" }, entry.tool, " · ", t(LABELS2[entry.outcome] ?? "Manual review")),
         (0, import_react64.createElement)("span", { className: "bt-set-hint" }, entry.reason),
         (0, import_react64.createElement)("span", { className: "bt-set-hint" }, new Date(entry.at).toLocaleString(), entry.model ? " · " + entry.model : "")
       ))
@@ -89267,7 +89336,7 @@ function ActivityIndicator({ sessionId, away = false, useRoster, useSessionStatu
     const before = shift.current;
     shift.current = null;
     const scroller = document.querySelector("[data-bt-scroll]");
-    if (before === null || !scroller || reducedMotion()) return;
+    if (before === null || !scroller || scroller.dataset?.tailEase !== void 0 || reducedMotion()) return;
     const delta = before - scroller.scrollTop;
     if (delta > 0) scroller.querySelector("[data-bt-flow]")?.animate([{ transform: `translateY(${-delta}px)` }, { transform: "none" }], { duration: 140, easing: "cubic-bezier(.23,1,.32,1)" });
   }, [phase]);
@@ -97456,7 +97525,7 @@ var import_react94 = require("react");
 var import_react_dom17 = require("react-dom");
 init_icons();
 init_i18n();
-var LABELS2 = {
+var LABELS3 = {
   "read-only": "Read only",
   "workspace-write": "Workspace",
   "danger-full-access": "Full access",
@@ -97470,7 +97539,7 @@ var DESCRIPTIONS = {
 };
 var DANGER = /* @__PURE__ */ new Set(["danger-full-access"]);
 var presetDanger = (value) => DANGER.has(value);
-var presetName = (value, catalog) => LABELS2[value] ? t(LABELS2[value]) : catalog?.options?.find((option) => option.value === value)?.name ?? value;
+var presetName = (value, catalog) => LABELS3[value] ? t(LABELS3[value]) : catalog?.options?.find((option) => option.value === value)?.name ?? value;
 var presetDescription = (option) => DESCRIPTIONS[option.value] ? t(DESCRIPTIONS[option.value]) : option.description;
 function PresetIcon({ value }) {
   const props = { width: 15, height: 15, viewBox: "0 0 20 20", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true };
