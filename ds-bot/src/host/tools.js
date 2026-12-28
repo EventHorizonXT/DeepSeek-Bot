@@ -341,14 +341,36 @@ export function install(rt) {
   const callerImOrigin = (exec) => {
     const sessionId = exec.agent?.id
     if (sessionId === undefined) return undefined
-    const taskOrigin = rt.taskBySession?.(sessionId)?.task?.imOrigin
-    if (taskOrigin !== undefined) return taskOrigin
+    const taskEntry = rt.taskBySession?.(sessionId)
+    if (taskEntry?.task !== undefined) {
+      const taskId = taskEntry.task.id
+      const coordOrigin = taskId === undefined
+        ? undefined
+        : (rt.coordWorkImOrigin?.(`task:${taskId}`) ?? rt.workImOrigin?.(`task:${taskId}`))
+      if (coordOrigin?.mixed === true) return undefined
+      if (coordOrigin !== undefined) return coordOrigin
+      const coordDb = typeof rt.existingCoordDb === 'function' ? rt.existingCoordDb() : rt.coordDb
+      if (taskId !== undefined && coordDb && !coordDb.isClosed?.() && coordDb.getWork?.(`task:${taskId}`) !== undefined) {
+        return undefined
+      }
+      return taskEntry.task.imOrigin?.mixed === true ? undefined : taskEntry.task.imOrigin
+    }
     const owner = rt.groupOwners.get(sessionId)
     if (owner !== undefined) {
-      const room = rt.roomOf(owner.roomId)
-      return room === undefined ? undefined : rt.captureImOrigin?.(rt.sessionOfRoom(room))
+      return rt.captureImOrigin?.(sessionId, owner.roomId) ?? rt.captureCleanRoomReportOrigin?.(sessionId)
     }
-    return rt.captureImOrigin?.(sessionId)
+    const liveOrigin = rt.captureImOrigin?.(sessionId)
+    if (liveOrigin !== undefined) return liveOrigin
+    const coordDb = typeof rt.existingCoordDb === 'function' ? rt.existingCoordDb() : rt.coordDb
+    if (coordDb && !coordDb.isClosed?.() && typeof coordDb.getWorkBySessionId === 'function') {
+      const activeWork = coordDb.getWorkBySessionId(sessionId)
+      if (activeWork && activeWork.kind === 'task' && !['done', 'failed', 'stopped', 'idle'].includes(activeWork.status)) {
+        const coordOrigin = rt.coordWorkImOrigin?.(activeWork.workId) ?? rt.workImOrigin?.(activeWork.workId)
+        if (coordOrigin?.mixed === true) return undefined
+        if (coordOrigin !== undefined) return coordOrigin
+      }
+    }
+    return undefined
   }
 
   const sectionNameOf = id => (state.sections ?? []).find(sec => sec.id === id)?.name
@@ -856,6 +878,22 @@ export function install(rt) {
       }
 
       const targetChat = rt.chatOf(target.id)
+      const askCallerProv = fromSessionId !== undefined && imOrigin === undefined
+        ? rt.noteMemberDelegation?.(fromSessionId, [])
+        : undefined
+      const askCallerWork = fromSessionId !== undefined ? rt.resolveWorkForSession?.(fromSessionId) : undefined
+      const askProactiveOrigin = imOrigin === undefined && (
+        askCallerProv?.kind === 'room-proactive'
+        || askCallerProv?.kind === 'room-proactive-report'
+        || (askCallerWork?.meta?.proactiveOrigin === true && rt.coordWorkImOrigin?.(askCallerWork.workId)?.mixed !== true)
+      )
+      const askProactiveTriggerKind = askProactiveOrigin
+        ? (typeof askCallerProv?.triggerKind === 'string' && askCallerProv.triggerKind !== ''
+            ? askCallerProv.triggerKind
+            : (typeof askCallerWork?.meta?.proactiveTriggerKind === 'string' && askCallerWork.meta.proactiveTriggerKind !== ''
+                ? askCallerWork.meta.proactiveTriggerKind
+                : undefined))
+        : undefined
       let created
       try {
         created = rt.openCall({
@@ -893,7 +931,12 @@ export function install(rt) {
               pairExchange: { id: exchangeId, from: sender.id, to: target.id, work: exchangeId },
             },
           },
-          meta: { ...(fromPart ? { fromPart } : {}), when, ...rt.givenBy?.(fromSessionId) },
+          meta: {
+            ...(fromPart ? { fromPart } : {}),
+            ...(askProactiveOrigin ? { proactiveOrigin: true, ...(askProactiveTriggerKind ? { proactiveTriggerKind: askProactiveTriggerKind } : {}) } : {}),
+            when,
+            ...rt.givenBy?.(fromSessionId),
+          },
         })
       } catch (error) {
         if (error?.code === 'coordination/wait_cycle') {
@@ -908,6 +951,9 @@ export function install(rt) {
       }
 
       const boundSessionId = targetChat
+      if (fromSessionId !== undefined && created?.workId !== undefined) {
+        rt.noteMemberDelegation?.(fromSessionId, [created.workId, created.call?.callId, created.callId, `c_${created.workId}`])
+      }
 
       try {
         await rt.recordPairExchange?.({
@@ -2111,6 +2157,21 @@ export function install(rt) {
       const missingFiles = folder === undefined ? [] : missingFileRefs(text, folder)
       const claims = missingFiles.length > 0 ? { missingFiles } : undefined
 
+      const delegationProv = reportBack && reportId !== undefined
+        ? rt.noteMemberDelegation?.(exec.agent?.id, [reportId, `room-report:${reportId}`, `call:report:${reportId}`])
+        : undefined
+      const proactiveOrigin = imOrigin === undefined && (
+        delegationProv?.kind === 'room-proactive'
+        || delegationProv?.kind === 'room-proactive-report'
+        || (activeWork?.meta?.proactiveOrigin === true && rt.coordWorkImOrigin?.(activeWork.workId)?.mixed !== true)
+      )
+      const proactiveTriggerKind = proactiveOrigin
+        ? (typeof delegationProv?.triggerKind === 'string' && delegationProv.triggerKind !== ''
+            ? delegationProv.triggerKind
+            : (typeof activeWork?.meta?.proactiveTriggerKind === 'string' && activeWork.meta.proactiveTriggerKind !== ''
+                ? activeWork.meta.proactiveTriggerKind
+                : undefined))
+        : undefined
       let posted
       try {
         posted = await rt.postToRoom(room, sender, long.text, {
@@ -2127,6 +2188,7 @@ export function install(rt) {
             ...(callerReturn ? { returnAddress: callerReturn } : {}),
             ...(fromTaskId ? { fromTaskId } : {}),
             ...(imOrigin ? { imOrigin } : {}),
+            ...(proactiveOrigin ? { proactiveOrigin: true, ...(proactiveTriggerKind ? { proactiveTriggerKind } : {}) } : {}),
             ...callerRoom(exec),
             ...callerPart(exec),
           } : {}),
@@ -2220,7 +2282,9 @@ export function install(rt) {
         options,
         multiSelect: args.multiSelect === true,
         ...(args.allowCustom === true ? { allowCustom: true } : {}),
-        ...(owner === undefined ? {} : { imOrigin: rt.captureImOrigin?.(rt.roomOf(owner.roomId)?.sessionId ?? owner.roomId) }),
+        // Group question cards intentionally only forward to the group's own `room:<roomId>` IM binding,
+        // never cross-channel `room-report` callers (enforced by `cardOrigin` / `restoreCardRoomOrigin`).
+        ...(owner === undefined ? {} : { imOrigin: rt.captureImOrigin?.(id, owner.roomId) }),
         askedAt: Date.now(),
       }
       state.questions[id] = card
@@ -2413,7 +2477,11 @@ export function install(rt) {
         }
         return `The view is on screen.${revisionNote}`
       }
-      const imOrigin = rt.captureImOrigin?.(owner === undefined ? id : rt.roomOf(owner.roomId)?.sessionId ?? owner.roomId)
+      // Group view cards intentionally only forward to the group's own `room:<roomId>` IM binding,
+      // never cross-channel `room-report` callers (enforced by `cardOrigin` / `restoreCardRoomOrigin`).
+      const imOrigin = owner === undefined
+        ? rt.captureImOrigin?.(id)
+        : rt.captureImOrigin?.(id, owner.roomId)
       const prevView = rt.own(state.views, id)
       const mark = callMark(rt, id, exec.callId)
       if (prevView !== undefined && ((prevView.callSessionId ?? id) !== id || !isWaitingCall(prevView, { callId: exec.callId, ...mark }))) {
