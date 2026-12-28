@@ -225,7 +225,7 @@ test('after the idle eviction, healthy probes grow the AIMD window back from 1',
 })
 
 test('a stream that already yielded finish is not given a second TIMEOUT finish if its consumer stops before done', async () => {
-  const { rt, stream } = createGate({ config: { providerGateIdleTimeoutMs: 40 } })
+  const { rt, warnings, stream } = createGate({ config: { providerGateIdleTimeoutMs: 40 } })
   const finished = stream({ sessionId: 'finished' }, () => (async function* () {
     yield { type: 'finish', reason: { kind: 'stop' } }
   })())
@@ -235,6 +235,240 @@ test('a stream that already yielded finish is not given a second TIMEOUT finish 
 
   await sleep(80)
   assert.equal(rt.providerGateSnapshot().relay.inFlight, 0, 'the idle lease still releases a finished-but-unconsumed stream')
+  assert.equal(warnings.filter(line => /stream was idle/.test(line)).length, 0, 'must not log misleading no-chunks idle WARN after a real finish')
   const end = await finished.next()
   assert.equal(end.done, true, 'no duplicate TIMEOUT finish chunk after a real finish')
+})
+
+test('production timeout ratio (idleTimeoutMs > recoveryMs): dead-lease eviction at limit=1 keeps limit=1 and resets cleanStreak instead of blowing open to Infinity', async () => {
+  // Mirror the production 10:1 ratio (600s idle lease > 60s recovery window) using
+  // scaled values (250ms idle > 100ms recovery) so eviction occurs well past recoveryMs.
+  const { rt, stream } = createGate({
+    config: { providerGateIdleTimeoutMs: 250, providerGateRecoveryMs: 100 },
+  })
+  await tightenToLimitOne(stream)
+  assert.equal(rt.providerGateSnapshot().relay.limit, 1)
+
+  // Seed cleanStreak = 1 before the dead lease hangs so we also verify eviction resets cleanStreak.
+  await collect(stream({ sessionId: 'pre-hang-ok' }, () => stopStream('pre-ok')))
+  assert.equal(rt.providerGateSnapshot().relay.cleanStreak, 1)
+  assert.equal(rt.providerGateSnapshot().relay.limit, 1)
+
+  const hung = stream({ sessionId: 'hung-prod-ratio' }, () => ({
+    [Symbol.asyncIterator]() {
+      return {
+        next: () => new Promise(() => {}),
+        return: () => Promise.resolve({ done: true }),
+      }
+    },
+  }))
+  const timeout = await Promise.race([
+    hung.next(),
+    sleep(1000).then(() => { throw new Error('hung stream was not reclaimed within idle lease') }),
+  ])
+  assert.equal(timeout.value?.reason?.failure?.code, 'TIMEOUT')
+  await hung.next()
+
+  // 1. Immediately after dead-lease eviction, limit must stay 1 (NOT reset to Infinity)
+  //    and cleanStreak must be cleared back to 0.
+  assert.equal(rt.providerGateSnapshot().relay.inFlight, 0)
+  assert.equal(rt.providerGateSnapshot().relay.limit, 1, 'limit must remain 1 after eviction even when idleTimeoutMs > recoveryMs')
+  assert.equal(rt.providerGateSnapshot().relay.cleanStreak, 0, 'eviction must reset cleanStreak to 0')
+
+  // 2. A subsequent failing probe (peakConcurrency === 1) keeps limit at 1 and refreshes congestion.
+  await collect(stream({ sessionId: 'probe-fail' }, () => (async function* () {
+    yield { type: 'finish', reason: { kind: 'error', failure: { code: 'RATE_LIMIT', message: 'still busy' } } }
+  })()))
+  assert.equal(rt.providerGateSnapshot().relay.limit, 1, 'failing probe must keep limit at 1')
+  assert.equal(rt.providerGateSnapshot().relay.cleanStreak, 0)
+
+  // 3. Only 1 healthy probe is not enough; 2 consecutive healthy probes grow limit from 1 to 2.
+  await collect(stream({ sessionId: 'probe-ok-1' }, () => stopStream('ok-1')))
+  assert.equal(rt.providerGateSnapshot().relay.limit, 1, 'single healthy probe must keep limit at 1')
+  assert.equal(rt.providerGateSnapshot().relay.cleanStreak, 1)
+
+  await collect(stream({ sessionId: 'probe-ok-2' }, () => stopStream('ok-2')))
+  assert.equal(rt.providerGateSnapshot().relay.limit, 2, 'two consecutive healthy probes grow limit to 2')
+  assert.equal(rt.providerGateSnapshot().relay.cleanStreak, 0)
+})
+
+test('aborted stream releases slot before yielding abortedChunk and expireIdle skips WARN/recordFailure when signal is already aborted', async () => {
+  // Subcase A: step.aborted releases slot & abandons iterator immediately before yielding abortedChunk.
+  {
+    const { rt, warnings, stream } = createGate({ config: { providerGateIdleTimeoutMs: 40 } })
+    const holdB = Promise.withResolvers()
+    const streamB = stream({ sessionId: 'peer-b' }, async function* () {
+      yield { type: 'text-delta', index: 0, text: 'b' }
+      await holdB.promise
+      yield { type: 'finish', reason: { kind: 'stop' } }
+    })
+    const bFirst = await streamB.next()
+    assert.equal(bFirst.value?.type, 'text-delta')
+
+    const ac = new AbortController()
+    const enteredA = Promise.withResolvers()
+    let returnsA = 0
+    const streamA = stream({ sessionId: 'abort-a', signal: ac.signal }, () => ({
+      [Symbol.asyncIterator]() {
+        return {
+          next() {
+            enteredA.resolve()
+            return new Promise(() => {})
+          },
+          return() {
+            returnsA += 1
+            return Promise.resolve({ done: true })
+          },
+        }
+      },
+    }))
+    const aNext = streamA.next()
+    await enteredA.promise
+    // Overlap records peakConcurrency === 2 on streamA; finish peer cleanly before idle sleep.
+    assert.equal(rt.providerGateSnapshot().relay.inFlight, 2)
+    holdB.resolve()
+    await collect(streamB)
+    assert.equal(rt.providerGateSnapshot().relay.inFlight, 1)
+
+    ac.abort()
+    const aRes = await aNext
+    assert.equal(aRes.value?.reason?.kind, 'aborted')
+    // Consumer stops pulling after abortedChunk: slot & timer MUST already be released.
+    assert.equal(rt.providerGateSnapshot().relay.inFlight, 0, 'step.aborted must release slot before yielding abortedChunk')
+    assert.equal(returnsA, 1, 'step.aborted must abandon underlying iterator before yielding abortedChunk')
+
+    await sleep(80)
+    assert.equal(warnings.filter(line => /stream was idle/.test(line)).length, 0)
+    assert.equal(rt.providerGateSnapshot().relay.limit, Infinity, 'aborted stream must not clamp concurrent provider limit')
+    await streamA.next()
+  }
+
+  // Subcase B: signal aborts while generator is suspended at yield value and consumer stops pulling until expireIdle fires.
+  {
+    const { rt, warnings, stream } = createGate({ config: { providerGateIdleTimeoutMs: 40 } })
+    const holdB = Promise.withResolvers()
+    const streamB = stream({ sessionId: 'peer-b2' }, async function* () {
+      yield { type: 'text-delta', index: 0, text: 'b2' }
+      await holdB.promise
+      yield { type: 'finish', reason: { kind: 'stop' } }
+    })
+    await streamB.next()
+
+    const ac = new AbortController()
+    let returnsA = 0
+    let stepCount = 0
+    const streamA = stream({ sessionId: 'abort-paused', signal: ac.signal }, () => ({
+      [Symbol.asyncIterator]() {
+        return {
+          async next() {
+            stepCount += 1
+            if (stepCount === 1) return { done: false, value: { type: 'text-delta', index: 0, text: 'first' } }
+            return new Promise(() => {})
+          },
+          return() {
+            returnsA += 1
+            return Promise.resolve({ done: true })
+          },
+        }
+      },
+    }))
+    const first = await streamA.next()
+    assert.equal(first.value?.type, 'text-delta')
+    assert.equal(rt.providerGateSnapshot().relay.inFlight, 2)
+    holdB.resolve()
+    await collect(streamB)
+    assert.equal(rt.providerGateSnapshot().relay.inFlight, 1)
+
+    ac.abort()
+    await sleep(80)
+    assert.equal(rt.providerGateSnapshot().relay.inFlight, 0, 'expireIdle must still release slot on aborted stream')
+    assert.equal(returnsA, 1, 'expireIdle must abandon iterator on aborted stream')
+    assert.equal(warnings.filter(line => /stream was idle/.test(line)).length, 0, 'expireIdle must not log idle WARN when signal.aborted')
+    assert.equal(rt.providerGateSnapshot().relay.limit, Infinity, 'expireIdle must not recordFailure(TIMEOUT) when signal.aborted')
+
+    const after = await streamA.next()
+    assert.equal(after.value?.reason?.kind, 'aborted', 'resuming aborted stream after expireIdle must yield aborted, not TIMEOUT')
+    await streamA.next()
+  }
+})
+
+test('aborted finish chunk followed by paused consumer reclaims slot without idle WARN or false TIMEOUT congestion', async () => {
+  const { rt, warnings, stream } = createGate({ config: { providerGateIdleTimeoutMs: 40 } })
+  const holdB = Promise.withResolvers()
+  const streamB = stream({ sessionId: 'peer-finish-b' }, async function* () {
+    yield { type: 'text-delta', index: 0, text: 'b' }
+    await holdB.promise
+    yield { type: 'finish', reason: { kind: 'stop' } }
+  })
+  await streamB.next()
+
+  let returnsA = 0
+  let stepA = 0
+  const streamA = stream({ sessionId: 'finish-aborted-a' }, () => ({
+    [Symbol.asyncIterator]() {
+      return {
+        async next() {
+          stepA += 1
+          if (stepA === 1) {
+            return {
+              done: false,
+              value: { type: 'finish', reason: { kind: 'aborted', failure: { code: 'ABORTED', message: 'cancelled' } } },
+            }
+          }
+          return { done: true }
+        },
+        return() {
+          returnsA += 1
+          return Promise.resolve({ done: true })
+        },
+      }
+    },
+  }))
+  const first = await streamA.next()
+  assert.equal(first.value?.reason?.kind, 'aborted')
+  assert.equal(rt.providerGateSnapshot().relay.inFlight, 2)
+  holdB.resolve()
+  await collect(streamB)
+  assert.equal(rt.providerGateSnapshot().relay.inFlight, 1)
+
+  // Consumer stops before pulling `{ done: true }` across the idle timeout.
+  await sleep(80)
+  assert.equal(rt.providerGateSnapshot().relay.inFlight, 0, 'slot must still be reclaimed when consumer stops after finish')
+  assert.equal(returnsA, 1)
+  assert.equal(warnings.filter(line => /stream was idle/.test(line)).length, 0, 'must not emit no-chunks idle WARN after sawFinish')
+  assert.equal(rt.providerGateSnapshot().relay.limit, Infinity, 'aborted finish must not trigger TIMEOUT congestion under concurrency')
+  assert.equal((await streamA.next()).done, true, 'no duplicate finish chunk after sawFinish')
+})
+
+test('nextWithAbort removes abort listeners cleanly when iterator.next() throws synchronously', async () => {
+  const { rt, stream } = createGate({ config: { providerGateIdleTimeoutMs: 200 } })
+  const ac = new AbortController()
+  let added = 0
+  let removed = 0
+  const trackedSignal = {
+    get aborted() { return ac.signal.aborted },
+    addEventListener(type, fn, opts) {
+      if (type === 'abort') added += 1
+      return ac.signal.addEventListener(type, fn, opts)
+    },
+    removeEventListener(type, fn, opts) {
+      if (type === 'abort') removed += 1
+      return ac.signal.removeEventListener(type, fn, opts)
+    },
+  }
+
+  const syncBoom = new Error('synchronous iterator.next failure')
+  const failing = stream({ sessionId: 'sync-throw', signal: trackedSignal }, () => ({
+    [Symbol.asyncIterator]() {
+      return {
+        next() { throw syncBoom },
+        return() { return Promise.resolve({ done: true }) },
+      }
+    },
+  }))
+
+  await assert.rejects(() => failing.next(), err => err === syncBoom)
+  assert.equal(added, 1, 'must have attached abort listener before calling iterator.next()')
+  assert.equal(removed, 1, 'must remove abort listener even when iterator.next() throws synchronously')
+  assert.equal(rt.providerGateSnapshot().relay.inFlight, 0, 'slot must be released after synchronous iterator.next() throw')
 })

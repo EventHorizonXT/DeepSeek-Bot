@@ -303,7 +303,18 @@ export function install(rt) {
 
   const recordFailure = (state, entry, failure) => {
     const kind = congestionKind(failure)
-    if (kind === undefined || entry.peakConcurrency < 2) return
+    if (kind === undefined) return
+    if (entry.peakConcurrency < 2) {
+      // Once AIMD has narrowed the window (e.g. limit=1 prevents concurrent admission),
+      // a single-stream congestion failure or dead-lease eviction still proves the
+      // provider is unhealthy: refresh lastCongestedAt and reset cleanStreak so
+      // maybeRecoverIdle() cannot immediately blow limit back to Infinity.
+      if (Number.isFinite(state.limit)) {
+        state.lastCongestedAt = Date.now()
+        state.cleanStreak = 0
+      }
+      return
+    }
     state.lastCongestedAt = Date.now()
     state.cleanStreak = 0
     if (entry.epoch < state.congestedEpoch && (kind !== 'timeout' || state.limit <= 1)) return
@@ -338,18 +349,26 @@ export function install(rt) {
         cleanup()
         resolve(outcome)
       }
+      const fail = (error) => {
+        if (settled) return
+        settled = true
+        cleanup()
+        reject(error)
+      }
       const onAbort = () => finish({ aborted: true })
       const onIdle = () => finish({ timedOut: true })
       signal?.addEventListener('abort', onAbort, { once: true })
       idleSignal?.addEventListener('abort', onIdle, { once: true })
-      iterator.next().then(
+      let pending
+      try {
+        pending = iterator.next()
+      } catch (error) {
+        fail(error)
+        return
+      }
+      Promise.resolve(pending).then(
         (result) => finish({ aborted: false, result }),
-        (error) => {
-          if (settled) return
-          settled = true
-          cleanup()
-          reject(error)
-        },
+        fail,
       )
     })
   }
@@ -404,17 +423,25 @@ export function install(rt) {
       }
       const expireIdle = () => {
         if (timedOut || completed || slot.entry === undefined) return
-        timedOut = true
         idleTimer = undefined
+        if (signal?.aborted) {
+          releaseSlot()
+          abandon()
+          idleAbort.abort()
+          return
+        }
+        timedOut = true
         const entry = slot.entry
-        store.activeRt?.warn?.(
-          'ds-bot: provider %s stream was idle for %dms without chunks; reclaiming its concurrency slot',
-          state.provider,
-          armedIdleMs,
-        )
-        if (!recorded) {
-          recorded = true
-          recordFailure(state, entry, { code: 'TIMEOUT', message: `provider stream idle for ${armedIdleMs}ms` })
+        if (!sawFinish) {
+          store.activeRt?.warn?.(
+            'ds-bot: provider %s stream was idle for %dms without chunks; reclaiming its concurrency slot',
+            state.provider,
+            armedIdleMs,
+          )
+          if (!recorded) {
+            recorded = true
+            recordFailure(state, entry, { code: 'TIMEOUT', message: `provider stream idle for ${armedIdleMs}ms` })
+          }
         }
         releaseSlot()
         abandon()
@@ -458,7 +485,9 @@ export function install(rt) {
             return
           }
           if (step.aborted) {
-            yield abortedChunk('Request aborted')
+            abandon()
+            releaseSlot()
+            if (!sawFinish) yield abortedChunk('Request aborted')
             return
           }
           const { done, value } = step.result
