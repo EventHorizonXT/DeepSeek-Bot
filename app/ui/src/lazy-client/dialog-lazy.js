@@ -6,13 +6,13 @@ import { t } from '../../../../ds-bot/src/client/i18n.js'
 import { createChunkLoader, createRetryableLazy } from '../retryable-lazy.js'
 
 const DIALOG_RE = /\/dialog(?:-[^/?#]+)?\.js(?:$|[?#])/i
-const NON_DISMISS_VARIANTS = new Set(['inline', 'coach', 'sheet', 'stage'])
 const baseLoad = createChunkLoader(() => import('../../../../ds-bot/src/client/ui/dialog.js'), DIALOG_RE)
 
 const chunkErrorObjects = new WeakSet()
 const chunkErrorPrimitives = new Set()
 const notedErrors = new WeakSet()
 let loadFailed = false
+let loadInFlight = false
 
 function recordChunkError(err) {
   if (err !== null && (typeof err === 'object' || typeof err === 'function')) {
@@ -30,28 +30,37 @@ function isChunkError(err) {
   return chunkErrorPrimitives.has(err)
 }
 
-const loadDialog = (attempt = 0) => Promise.resolve()
-  .then(() => baseLoad(attempt))
-  .then(
-    (mod) => { loadFailed = false; return mod },
-    (err) => { loadFailed = true; recordChunkError(err); throw err },
-  )
+const loadDialog = (attempt = 0) => {
+  loadInFlight = true
+  return Promise.resolve()
+    .then(() => baseLoad(attempt))
+    .then(
+      (mod) => { loadInFlight = false; loadFailed = false; return mod },
+      (err) => { loadInFlight = false; loadFailed = true; recordChunkError(err); throw err },
+    )
+}
 
 const LazyDialog = createRetryableLazy(loadDialog, mod => mod.Dialog)
+const resetDialogOnFailure = () => {
+  if (!loadFailed || loadInFlight || LazyDialog.isLoaded?.()) return
+  loadFailed = false
+  LazyDialog.reset()
+}
 const resetDialog = () => {
+  loadInFlight = false
   loadFailed = false
   LazyDialog.reset()
 }
 
-function shouldBindEscape({ variant = 'modal', dismiss, registerEscape, onClose }) {
-  if (registerEscape === false || typeof onClose !== 'function') return false
-  const effectiveDismiss = dismiss ?? (NON_DISMISS_VARIANTS.has(variant) ? 'none' : 'backdrop')
-  return effectiveDismiss !== 'none'
+function shouldBindEscape({ variant = 'modal', registerEscape, onClose }) {
+  return variant !== 'inline' && registerEscape !== false && typeof onClose === 'function'
 }
 
 function resolvePortalNode(portalTarget, portal) {
-  if (portalTarget) return portalTarget
-  if (portal && typeof document !== 'undefined' && document.body) return document.body
+  if (portalTarget && typeof portalTarget === 'object' && portalTarget.nodeType === 1) return portalTarget
+  if ((portalTarget === 'body' || portalTarget === 'popup' || portal) && typeof document !== 'undefined' && document.body) {
+    return document.body
+  }
   return null
 }
 
@@ -73,7 +82,7 @@ class DialogChunkBoundary extends Component {
       } else {
         noteClientError('dialog', error)
       }
-      resetDialog()
+      resetDialogOnFailure()
     }
   }
 
@@ -85,7 +94,6 @@ class DialogChunkBoundary extends Component {
     if (
       prevState.failed !== this.state.failed
       || prevProps.variant !== this.props.variant
-      || prevProps.dismiss !== this.props.dismiss
       || prevProps.registerEscape !== this.props.registerEscape
       || prevProps.onClose !== this.props.onClose
     ) {
@@ -100,7 +108,8 @@ class DialogChunkBoundary extends Component {
   onKeyDown = (event) => {
     if (event.key === 'Escape' && !event.defaultPrevented && shouldBindEscape(this.props)) {
       event.preventDefault()
-      resetDialog()
+      resetDialogOnFailure()
+      this.setState({ failed: false, rethrow: null })
       this.props.onClose()
     }
   }
@@ -114,12 +123,12 @@ class DialogChunkBoundary extends Component {
   }
 
   retry = () => {
-    resetDialog()
+    resetDialogOnFailure()
     this.setState({ failed: false, rethrow: null })
   }
 
   close = () => {
-    resetDialog()
+    resetDialogOnFailure()
     this.setState({ failed: false, rethrow: null })
     this.props.onClose?.()
   }
@@ -141,17 +150,16 @@ class DialogChunkBoundary extends Component {
 export function Dialog(props) {
   const attemptedRef = useRef(false)
   useEffect(() => () => {
-    if (loadFailed) resetDialog()
+    resetDialogOnFailure()
   }, [])
   if (props?.open === false && !props?.leaving) {
     attemptedRef.current = false
     return null
   }
-  if (loadFailed && !attemptedRef.current) resetDialog()
+  if (!attemptedRef.current) resetDialogOnFailure()
   attemptedRef.current = true
   return h(DialogChunkBoundary, {
     variant: props?.variant,
-    dismiss: props?.dismiss,
     registerEscape: props?.registerEscape,
     portal: props?.portal,
     portalTarget: props?.portalTarget,
