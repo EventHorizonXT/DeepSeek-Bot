@@ -101,8 +101,12 @@ function assertAndroidVersionCodeRange({ major, minor, patch }, label = 'Target 
  * Returns `''` when the file is absent or declares an empty `targetCore`; throws fail-closed
  * on malformed JSON or invalid semver core strings.
  */
-export function readAlphaTrainTargetCore(trainFilePath = DEFAULT_TRAIN_FILE) {
-  if (!trainFilePath || !existsSync(trainFilePath)) return ''
+export function readAlphaTrainTargetCore(trainFilePath = DEFAULT_TRAIN_FILE, { required = false } = {}) {
+  if (!trainFilePath) return ''
+  if (!existsSync(trainFilePath)) {
+    if (required) throw new Error(`Alpha train file not found: ${trainFilePath}`)
+    return ''
+  }
   let parsed
   try {
     parsed = JSON.parse(readFileSync(trainFilePath, 'utf8'))
@@ -112,7 +116,10 @@ export function readAlphaTrainTargetCore(trainFilePath = DEFAULT_TRAIN_FILE) {
   if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
     throw new Error(`Alpha train file "${trainFilePath}" must be a JSON object`)
   }
-  const raw = String(parsed.targetCore ?? '').trim()
+  if (parsed.targetCore !== undefined && parsed.targetCore !== null && typeof parsed.targetCore !== 'string') {
+    throw new Error(`Invalid targetCore in "${trainFilePath}"; expected a version string`)
+  }
+  const raw = (parsed.targetCore ?? '').trim()
   if (raw === '') return ''
   const stable = parseStableVersion(raw)
   if (stable === null) {
@@ -177,12 +184,6 @@ export function computeNextAlphaVersion(latestMainTag, existingTags = [], { targ
     assertAndroidVersionCodeRange(parsedFloor, 'Floor core')
     // Declarative floor only lifts trains strictly ahead of main; once main ships that core it becomes a no-op.
     if (compareStable(parsedFloor, stable) > 0 && compareStable(parsedFloor, highestCore) > 0) {
-      const blockingFloorTag = nonAlphaFutureCores.find(entry => compareStable(entry.core, parsedFloor) >= 0)
-      if (blockingFloorTag) {
-        throw new Error(
-          `Floor core "${coreKey(parsedFloor)}" conflicts with existing non-alpha tag "${blockingFloorTag.tag}"`,
-        )
-      }
       highestCore = { ...parsedFloor }
     }
   }
@@ -201,12 +202,6 @@ export function computeNextAlphaVersion(latestMainTag, existingTags = [], { targ
     if (compareStable(requestedCore, highestCore) < 0) {
       throw new Error(`Target core "${coreKey(requestedCore)}" must not be lower than active alpha core "${coreKey(highestCore)}"`)
     }
-    const blockingTag = nonAlphaFutureCores.find(entry => compareStable(entry.core, requestedCore) >= 0)
-    if (blockingTag) {
-      throw new Error(
-        `Target core "${coreKey(requestedCore)}" conflicts with existing non-alpha tag "${blockingTag.tag}"`,
-      )
-    }
   }
 
   let target = requestedCore ? { ...requestedCore } : { ...highestCore }
@@ -220,6 +215,13 @@ export function computeNextAlphaVersion(latestMainTag, existingTags = [], { targ
     assertAndroidVersionCodeRange(target, 'Target core')
     rolledOver = true
     maxNumber = maxByCore.get(coreKey(target)) ?? 0
+  }
+
+  const blockingTag = nonAlphaFutureCores.find(entry => compareStable(entry.core, target) >= 0)
+  if (blockingTag) {
+    throw new Error(
+      `Target core "${coreKey(target)}" conflicts with existing non-alpha tag "${blockingTag.tag}"`,
+    )
   }
 
   const targetStable = coreKey(target)
@@ -849,6 +851,7 @@ function runCli(argv) {
     let tagsFile = ''
     let targetCore = ''
     let trainFile = DEFAULT_TRAIN_FILE
+    let trainFileExplicit = false
     let useTrainFile = true
     for (let i = 1; i < argv.length; i += 1) {
       if (argv[i] === '--main-tag') {
@@ -863,8 +866,10 @@ function runCli(argv) {
       } else if (argv[i] === '--train-file') {
         if (i + 1 >= argv.length) throw new Error('Missing value for --train-file')
         trainFile = resolve(argv[++i])
+        trainFileExplicit = true
         useTrainFile = true
       } else if (argv[i] === '--no-train-file') {
+        trainFileExplicit = false
         useTrainFile = false
       } else {
         throw new Error(`Unknown option: ${argv[i]}`)
@@ -874,7 +879,7 @@ function runCli(argv) {
       ? readFileSync(tagsFile, 'utf8')
       : (process.stdin.isTTY ? '' : readFileSync(0, 'utf8'))
     const tags = rawTags.split(/\r?\n/u).map(s => s.trim()).filter(Boolean)
-    const floorCore = useTrainFile ? readAlphaTrainTargetCore(trainFile) : ''
+    const floorCore = useTrainFile ? readAlphaTrainTargetCore(trainFile, { required: trainFileExplicit }) : ''
     const plan = computeNextAlphaVersion(mainTag, tags, { targetCore, floorCore })
     process.stdout.write(`${JSON.stringify(plan, null, 2)}\n`)
     return

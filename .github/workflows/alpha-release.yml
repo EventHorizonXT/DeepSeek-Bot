@@ -134,19 +134,24 @@ jobs:
                   }
                 ' "$prev_alpha_tag" "$main_tag" "$target_stable" "${TARGET_VERSION:-}")"
                 if [ "$orphan_action" = "conflict" ]; then
-                  echo "::error::Orphaned tag $prev_alpha_tag at $short_sha has no GitHub Release; resume it without target_version or pass force=true to advance to $tag."
+                  echo "::error::Orphaned tag $prev_alpha_tag at $short_sha has no GitHub Release and does not match target_version=$TARGET_VERSION; clear target_version or pass force=true to publish $tag."
                   exit 1
-                elif [ "$orphan_action" = "resume" ]; then
-                  tag="$prev_alpha_tag"
-                  version="${prev_alpha_tag#v}"
-                  echo "Orphaned tag $prev_alpha_tag for $short_sha has no GitHub Release; resuming publish for $tag." | tee -a "$GITHUB_STEP_SUMMARY"
+                else
+                  orphaned_tag="$prev_alpha_tag"
+                  if [ "$orphan_action" = "resume" ]; then
+                    tag="$orphaned_tag"
+                    version="${orphaned_tag#v}"
+                    echo "Orphaned tag $orphaned_tag for $short_sha has no GitHub Release; resuming publish for $tag." | tee -a "$GITHUB_STEP_SUMMARY"
+                  else
+                    echo "Orphaned tag $orphaned_tag at $short_sha is behind $main_tag or target $target_stable; advancing to $tag." | tee -a "$GITHUB_STEP_SUMMARY"
+                  fi
                   prev_alpha_tag="$(node --input-type=module -e '
                     import { readFileSync } from "node:fs";
                     import { findLatestAlphaTag } from "./scripts/alpha-version.mjs";
                     const skip = process.argv[1];
                     const tags = readFileSync(process.argv[2], "utf8").split(/\r?\n/u).map(s => s.trim()).filter(t => t && t !== skip);
                     process.stdout.write(findLatestAlphaTag(tags) || "");
-                  ' "$tag" "$RUNNER_TEMP/tags.txt")"
+                  ' "$orphaned_tag" "$RUNNER_TEMP/tags.txt")"
                   prev_alpha_source=""
                   if [ -n "$prev_alpha_tag" ] && git rev-parse --verify "refs/tags/${prev_alpha_tag}^{commit}" >/dev/null 2>&1; then
                     tagged_sha="$(git rev-parse "refs/tags/${prev_alpha_tag}^{commit}")"
@@ -156,8 +161,6 @@ jobs:
                       prev_alpha_source="$(git rev-parse "${tagged_sha}^")"
                     fi
                   fi
-                else
-                  echo "Orphaned tag $prev_alpha_tag at $short_sha is behind $main_tag or target $target_stable; advancing to $tag." | tee -a "$GITHUB_STEP_SUMMARY"
                 fi
               fi
             fi

@@ -127,20 +127,49 @@ describe('scripts/alpha-version.mjs', () => {
     assert.throws(() => computeNextAlphaVersion('v0.4.15', ['v0.5.0-alpha.1'], { targetCore: '0.4.17' }), /must not be lower than active alpha core/u)
     assert.throws(() => computeNextAlphaVersion('v0.4.15', ['v0.5.0-rc.1'], { targetCore: '0.5.0' }), /conflicts with existing non-alpha tag/u)
     assert.throws(() => computeNextAlphaVersion('v0.4.15', ['v0.5.0'], { targetCore: '0.5.0' }), /conflicts with existing non-alpha tag/u)
+    // Final-target non-alpha conflict guard also protects active trains and alpha.98 rollovers,
+    // while still allowing an operator to advance past a blocked floor via explicit targetCore.
+    assert.throws(
+      () => computeNextAlphaVersion('v0.4.15', ['v0.5.0-alpha.1', 'v0.5.0-rc.1'], { floorCore: '0.5.0' }),
+      /conflicts with existing non-alpha tag/u,
+    )
+    assert.throws(
+      () => computeNextAlphaVersion('v0.4.15', ['v0.5.0-alpha.98', 'v0.5.1-rc.1'], { floorCore: '0.5.0' }),
+      /conflicts with existing non-alpha tag/u,
+    )
+    const overridePastRc = computeNextAlphaVersion(
+      'v0.4.15',
+      ['v0.4.16-alpha.14', 'v0.5.0-rc.1'],
+      { floorCore: '0.5.0', targetCore: '0.5.1' },
+    )
+    assert.equal(overridePastRc.version, '0.5.1-alpha.1')
     assert.throws(() => computeNextAlphaVersion('v0.4.15', [], { targetCore: '0.1000.0' }), /Android versionCode range/u)
     assert.throws(() => computeNextAlphaVersion('v0.4.15', [], { targetCore: '21.0.0' }), /Android versionCode range/u)
     assert.throws(() => computeNextAlphaVersion('v0.4.15', [], { targetCore: '2026.12.28' }), /Android versionCode range/u)
 
-    // CLI reads `.github/alpha-train.json` by default, accepts --target-core / --no-train-file, and fails closed on bare --target-core.
+    // CLI reads `.github/alpha-train.json` by default, accepts --train-file / --target-core / --no-train-file,
+    // and fails closed on bare flags or missing explicit --train-file.
     const dir = mkdtempSync(join(tmpdir(), 'dsb-alpha-cli-'))
     t.after(() => rmSync(dir, { recursive: true, force: true }))
     const tagsFile = join(dir, 'tags.txt')
     writeFileSync(tagsFile, 'v0.4.15\nv0.4.16-alpha.14\n', 'utf8')
+    const fixtureTrain = join(dir, 'train.json')
+    writeFileSync(fixtureTrain, '{"targetCore":"0.5.0"}\n', 'utf8')
+
+    const cliFixtureTrain = JSON.parse(execFileSync(process.execPath, [
+      join(import.meta.dirname, '..', '..', 'scripts', 'alpha-version.mjs'),
+      'next', '--main-tag', 'v0.4.15', '--tags-file', tagsFile, '--train-file', fixtureTrain,
+    ], { encoding: 'utf8' }))
+    assert.equal(cliFixtureTrain.version, '0.5.0-alpha.1')
+
+    // Validate live repo `.github/alpha-train.json` dynamically so future train bumps stay green.
+    const liveFloor = readAlphaTrainTargetCore()
+    const expectedLive = computeNextAlphaVersion('v0.4.15', ['v0.4.15', 'v0.4.16-alpha.14'], { floorCore: liveFloor })
     const cliDefaultTrain = JSON.parse(execFileSync(process.execPath, [
       join(import.meta.dirname, '..', '..', 'scripts', 'alpha-version.mjs'),
       'next', '--main-tag', 'v0.4.15', '--tags-file', tagsFile,
     ], { encoding: 'utf8' }))
-    assert.equal(cliDefaultTrain.version, '0.5.0-alpha.1')
+    assert.equal(cliDefaultTrain.version, expectedLive.version)
 
     const cliNoTrain = JSON.parse(execFileSync(process.execPath, [
       join(import.meta.dirname, '..', '..', 'scripts', 'alpha-version.mjs'),
@@ -161,10 +190,20 @@ describe('scripts/alpha-version.mjs', () => {
       ], { encoding: 'utf8', stdio: 'pipe' }),
       /Missing value for --target-core/u,
     )
+    assert.throws(
+      () => execFileSync(process.execPath, [
+        join(import.meta.dirname, '..', '..', 'scripts', 'alpha-version.mjs'),
+        'next', '--main-tag', 'v0.4.15', '--tags-file', tagsFile, '--train-file', join(dir, 'missing-train.json'),
+      ], { encoding: 'utf8', stdio: 'pipe' }),
+      /Alpha train file not found/u,
+    )
 
     const badTrain = join(dir, 'bad-train.json')
     writeFileSync(badTrain, '{"targetCore":"2026.12.28"}\n', 'utf8')
     assert.throws(() => readAlphaTrainTargetCore(badTrain), /Android versionCode range/u)
+    const nonStringTrain = join(dir, 'non-string-train.json')
+    writeFileSync(nonStringTrain, '{"targetCore":[]}\n', 'utf8')
+    assert.throws(() => readAlphaTrainTargetCore(nonStringTrain), /expected a version string/u)
   })
 
   it('formats and parses alpha-source markers safely', () => {
