@@ -7,18 +7,38 @@ export { MarkdownImageSession, isLocalMarkdownImage, normalizeMarkdownImageConte
 
 const MARKDOWN_IMAGE_RE = /\/markdown-image(?:-[^/?#]+)?\.js(?:$|[?#])/i
 const baseLoad = createChunkLoader(() => import('../markdown-image.js'), MARKDOWN_IMAGE_RE)
-let lastChunkError = null
+
+const chunkErrorObjects = new WeakSet()
+const chunkErrorPrimitives = new Set()
+const notedErrors = new WeakSet()
+let loadFailed = false
+
+function recordChunkError(err) {
+  if (err !== null && (typeof err === 'object' || typeof err === 'function')) {
+    chunkErrorObjects.add(err)
+  } else {
+    if (chunkErrorPrimitives.size >= 16) chunkErrorPrimitives.clear()
+    chunkErrorPrimitives.add(err)
+  }
+}
+
+function isChunkError(err) {
+  if (err !== null && (typeof err === 'object' || typeof err === 'function')) {
+    return chunkErrorObjects.has(err)
+  }
+  return chunkErrorPrimitives.has(err)
+}
 
 const loadMarkdownImage = (attempt = 0) => Promise.resolve()
   .then(() => baseLoad(attempt))
   .then(
-    (mod) => { lastChunkError = null; return mod },
-    (err) => { lastChunkError = err; throw err },
+    (mod) => { loadFailed = false; return mod },
+    (err) => { loadFailed = true; recordChunkError(err); throw err },
   )
 
 const LazyMarkdownImage = createRetryableLazy(loadMarkdownImage, mod => mod.MarkdownImage)
 const resetMarkdownImage = () => {
-  lastChunkError = null
+  loadFailed = false
   LazyMarkdownImage.reset()
 }
 
@@ -26,15 +46,20 @@ class MarkdownImageChunkBoundary extends Component {
   state = { failed: false, rethrow: null }
 
   static getDerivedStateFromError(error) {
-    if (lastChunkError !== null && error === lastChunkError) {
-      return { failed: true, rethrow: null }
-    }
+    if (isChunkError(error)) return { failed: true, rethrow: null }
     return { failed: false, rethrow: error }
   }
 
   componentDidCatch(error) {
-    if (lastChunkError !== null && error === lastChunkError) {
-      noteClientError('markdown-image', error)
+    if (isChunkError(error)) {
+      if (error !== null && (typeof error === 'object' || typeof error === 'function')) {
+        if (!notedErrors.has(error)) {
+          notedErrors.add(error)
+          noteClientError('markdown-image', error)
+        }
+      } else {
+        noteClientError('markdown-image', error)
+      }
       resetMarkdownImage()
     }
   }
@@ -61,9 +86,9 @@ class MarkdownImageChunkBoundary extends Component {
 export function MarkdownImage(props) {
   const attemptedRef = useRef(false)
   useEffect(() => () => {
-    if (lastChunkError !== null) resetMarkdownImage()
+    if (loadFailed) resetMarkdownImage()
   }, [])
-  if (lastChunkError !== null && !attemptedRef.current) resetMarkdownImage()
+  if (loadFailed && !attemptedRef.current) resetMarkdownImage()
   attemptedRef.current = true
   return h(MarkdownImageChunkBoundary, { alt: props?.alt, inLink: Boolean(props?.inLink) },
     h(Suspense, { fallback: h('span', { className: 'bt-md-img-pending', 'data-bt-img-pending': '' }) },
