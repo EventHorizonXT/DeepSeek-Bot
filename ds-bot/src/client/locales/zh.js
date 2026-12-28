@@ -1206,7 +1206,7 @@ export const ZH = {
   'Click a group row to change its members, admin, or shared folder.': '点击已有群聊可调整成员、管理员和群文件夹。',
   'Click "+ New task" to pick a Bot, schedule, and prompt.': '点「新建任务」，选好执行 Bot、时间和提示词即可自动运行。',
   'Click "+ Custom" to add your own MCP server.': '点「自定义」添加自己的 MCP 服务。',
-  'Click "Connect" on any card to sign in or paste credentials.': '点任意卡片右侧的「连接」，按提示授权或填写密钥。',
+  'Click + on any app to sign in or paste credentials.': '点应用右侧的 +，按提示登录或填写密钥。',
   'Click "New token", then choose the allowed targets and scopes before creating it.': '点「新建令牌」，选好允许的对象和权限再创建。',
   'Click a platform below and follow its steps to bind a Bot.': '选一个聊天平台点击「连接」，按步骤填好凭证并绑定 Bot。',
   'Click "Turn on & pair" to show a one-time QR code, then scan it on your phone.': '点「开启并配对」生成一次性二维码，用手机端扫码即可连上。',
@@ -2404,6 +2404,8 @@ export const ZH = {
   'No folders inside.': '里面没有文件夹。',
   'Some folders are not shown.': '还有一些文件夹没有显示。',
   'Waiting for sign-in…': '等待登录…',
+  'Connect {name}': '连接 {name}',
+  '{name} is connected': '{name} 已连接',
   'This service needs an app client ID': '该服务需要应用 Client ID',
   'Remote MCP unavailable': '暂不支持远程连接',
   '{name} remote MCP only allows approved clients.': '{name} 远程 MCP 目前仅对官方白名单客户端开放。',
@@ -3565,6 +3567,12 @@ export const ZH = {
 // Host errors stay English, since Bots read them too; they are translated where the
 // interface shows them. Static ones go through ZH, these carry names or numbers.
 export const HOST_ERRORS = [
+  [/^Could not connect$/, '连接失败'],
+  [/^Could not reach (.+)\. Check your network and try again\.$/, '连不上 $1，请检查网络后重试。'],
+  [/^(.+) did not accept the connection\. Check the key and try again\.$/, '$1 没有接受这次连接，请检查密钥后重试。'],
+  [/^(.+) is getting too many requests\. Try again in a moment\.$/, '$1 请求太多，稍后再试。'],
+  [/^(.+) did not accept the connection\. Check that your account or key has access\.$/, '$1 没有接受这次连接，请检查账号或密钥是否有权限。'],
+  [/^No MCP server answered at this address\. Check it and try again\.$/, '这个地址没有 MCP 服务器应答，请检查后重试。'],
   [/^No model is available yet\. Add one in Settings\.$/, '还没有可用的模型，请在设置里添加。'],
   [/^The request contains a secret$/, '这句话里有密钥，没有发给模型。'],
   [/^The request contains a saved secret$/, '这句话里有已保存的密钥，没有发给模型。'],
