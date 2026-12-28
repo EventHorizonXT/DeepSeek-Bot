@@ -2641,12 +2641,16 @@ test('Google sign-in retries get a fresh URL and a success clears the pending ro
     if (endpoint === 'secret-set' && body.name === mailSecretName(address, 'REFRESH')) storedRefresh.resolve(saved)
     return saved
   })
+  const request = { id: 'r1', connectorId: 'mail', status: 'pending' }
+  rt.state.connectorRequests = { m1: [request] }
   callback.search = `?code=C&state=${url.searchParams.get('state')}`
   const [ok] = await Promise.all([fetch(callback), storedRefresh.promise])
   assert.match(await ok.text(), /Signed in/)
   const view = await rt.connectorEndpoint('mail-rule-set', {})
   assert.ok(view.accounts.some(a => a.address === address), 'account never landed')
   assert.ok(!view.pending?.length, 'pending row must be gone after a successful sign-in: ' + JSON.stringify({ second: second.pending[0].url, leftover: view.pending }))
+  for (let i = 0; i < 200 && request.status === 'pending'; i++) await new Promise(resolve => setTimeout(resolve, 5))
+  assert.equal(request.status, 'connected', 'the Bot that asked for a mailbox hears about it')
 })
 
 test('Google mailbox refresh uses discovered/Google token endpoint, deduplicates, handles races, and persists error state', async (t) => {
