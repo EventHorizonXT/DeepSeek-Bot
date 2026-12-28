@@ -51165,7 +51165,7 @@ button.bt-set-row:hover .bt-collapse-chevron{color:var(--bt-ink-2)}
 .bt-plg-sec-meta{font-size:12px;line-height:16px;color:var(--bt-ink-3);white-space:nowrap}
 .bt-plg-all{display:inline-flex;align-items:center;min-height:28px;border:0;border-radius:6px;background:none;padding:0 6px;color:var(--bt-ink-3);font:inherit;font-size:12px;white-space:nowrap;cursor:pointer;transition:background-color .12s ease,color .12s ease}
 .bt-plg-all:hover{color:var(--bt-ink);background:var(--bt-hover)}
-.bt-plg-stage{position:relative;overflow:hidden;border-radius:12px;border:1px solid var(--bt-line);background:var(--bt-card);box-shadow:0 1px 2px rgba(0,0,0,.03);transition:border-color .14s ease,background-color .14s ease,box-shadow .14s ease}
+.bt-plg-stage{position:relative;overflow:hidden;border-radius:12px;border:1px solid var(--bt-line);background:var(--bt-card);box-shadow:var(--bt-card-shadow);transition:border-color .14s ease,background-color .14s ease,box-shadow .14s ease}
 .bt-plg-stage:hover{border-color:var(--bt-line-2)}
 .bt-plg-stage-body{display:flex;align-items:center;gap:14px;padding:14px 16px}
 .bt-plg-stage-end{flex:none;display:inline-flex;align-items:center;gap:10px}
@@ -51191,11 +51191,11 @@ button.bt-set-row:hover .bt-collapse-chevron{color:var(--bt-ink-2)}
 .bt-plg-stage-alert-text{flex:1;min-width:0;font-size:12px;line-height:18px;color:var(--bt-danger);text-wrap:pretty;overflow-wrap:anywhere}
 .bt-plg-stage[data-fresh] .bt-plg-icon{animation:bt-plg-pop ${SPRING_POP.duration}ms ${SPRING_POP.easing}}
 .bt-plg-stage[data-fresh]::after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(105deg,transparent 28%,color-mix(in srgb,var(--bt-ink) 7%,transparent) 44%,color-mix(in srgb,var(--bt-ink) 2%,transparent) 50%,color-mix(in srgb,var(--bt-ink) 7%,transparent) 56%,transparent 72%);background-size:300% 100%;border-radius:inherit;animation:bt-plg-shine .9s cubic-bezier(.25,.8,.3,1) both}
-.bt-plg-list{display:flex;flex-direction:column;border:1px solid var(--bt-line);border-radius:12px;background:var(--bt-card);box-shadow:0 1px 2px rgba(0,0,0,.03);overflow:clip}
+.bt-plg-list{display:flex;flex-direction:column;border:1px solid var(--bt-line);border-radius:12px;background:var(--bt-card);box-shadow:var(--bt-card-shadow);overflow:clip}
 .bt-plg-list>.bt-plg-tile{margin:0;min-height:60px;padding:12px 16px;border-radius:0}
 .bt-plg-list>.bt-plg-tile+.bt-plg-tile{border-top:.5px solid var(--bt-line)}
 .bt-plg-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:stretch}
-.bt-plg-grid>.bt-plg-tile{margin:0;flex-direction:column;align-items:stretch;gap:8px;min-height:0;padding:14px 16px;border:1px solid var(--bt-line);border-radius:12px;background:var(--bt-card);box-shadow:0 1px 2px rgba(0,0,0,.03)}
+.bt-plg-grid>.bt-plg-tile{margin:0;flex-direction:column;align-items:stretch;gap:8px;min-height:0;padding:14px 16px;border:1px solid var(--bt-line);border-radius:12px;background:var(--bt-card);box-shadow:var(--bt-card-shadow)}
 .bt-plg-grid>.bt-plg-tile:hover{border-color:var(--bt-line-2);background:color-mix(in srgb,var(--bt-hover) 24%,var(--bt-card))}
 .bt-plg-grid>.bt-plg-tile[data-active]{border-color:color-mix(in srgb,var(--bt-accent) 26%,var(--bt-line))}
 .bt-plg-grid>.bt-plg-tile .bt-plg-main::after{content:"";position:absolute;inset:0;border-radius:inherit}
@@ -103564,7 +103564,7 @@ function BrowserStage({ plugin, slotStatus, slotError = null, isOff = false, onT
   const modeTrait = meta.traits[0] ? t(meta.traits[0]) : "";
   const unsupportedBlocked = isUnsupportedPlatform(plugin) && !plugin.enabled && !plugin.active;
   const showConsent = Boolean(plugin.consentRequired && !plugin.killed && plugin.status !== "unverifiable" && !unsupportedBlocked && !isReservedCuaPlugin(plugin));
-  const needsInstall = Boolean(!plugin.installed && plugin.kind === "dsh" && !plugin.killed && plugin.status !== "unverifiable" && !unsupportedBlocked && !isReservedCuaPlugin(plugin));
+  const needsInstall = Boolean(!plugin.installed && (plugin.kind === "dsh" || plugin.kind === "mcp") && !plugin.killed && plugin.status !== "unverifiable" && !unsupportedBlocked && !isReservedCuaPlugin(plugin));
   const statusTone = showConsent ? "warn" : slotStatus === "error" || slotStatus === "unavailable" || plugin.error ? "error" : slotStatus === "restart-required" || plugin.status === "restart-required" ? "warn" : isOff ? "off" : "ready";
   const statusLabel = showConsent ? t("Approval needed") : statusTone === "error" ? t("Unavailable") : statusTone === "warn" ? t("Restart required") : statusTone === "off" ? t("Off") : t("In use");
   const stageEnd = showConsent || needsInstall ? (0, import_react103.createElement)(PluginAction, {
@@ -104845,7 +104845,7 @@ function PluginsPage({ roster, actions, Section: Section2, Row: Row4, only = nul
           slotStatus: stageSlotStatus,
           slotError: browserSlotError,
           isOff: stageIsOff,
-          onToggle: !stagePlugin.killed && stagePlugin.status !== "unverifiable" && !stagePlugin.consentRequired && (stagePlugin.id === "builtin:bot-browser" || !stageIsOff) ? handleToggle : null,
+          onToggle: !stagePlugin.killed && stagePlugin.status !== "unverifiable" && !stagePlugin.consentRequired && !(isUnsupportedPlatform(stagePlugin) && !stagePlugin.enabled && !stagePlugin.active) && !isReservedCuaPlugin(stagePlugin) && (stagePlugin.id === "builtin:bot-browser" || !stageIsOff) ? handleToggle : null,
           managerAvailable: view?.managerAvailable === true,
           busyId,
           readOnly,

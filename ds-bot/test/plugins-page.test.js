@@ -1646,6 +1646,45 @@ test('PluginsPage isolates unrelated banners in only/detail views and offers one
   await flush()
   assert.deepEqual(consentPage.calls[0], ['consent', consentBrowser.id])
 
+  // 4c. Uninstalled desired MCP browser plugin delegates to PluginAction (Use) instead of Switch,
+  // and an inactive platform-unsupported desired browser plugin renders no misleading toggle switch.
+  const uninstalledMcpBrowser = {
+    id: 'mcp:custom-browser', name: 'Custom MCP Browser', description: 'Remote MCP browser',
+    category: 'browser', slot: 'browser', kind: 'mcp', installed: false, enabled: false, active: false, desired: true,
+    status: 'unavailable', error: 'MCP browser unavailable', builtin: false, supportsPerBot: false, offFor: [],
+  }
+  const mcpStagePage = mountPluginsPage({
+    view: {
+      ...brokenBrowserView,
+      slots: { browser: { ...brokenBrowserView.slots.browser, desired: uninstalledMcpBrowser.id, error: uninstalledMcpBrowser.error } },
+      plugins: [...brokenBrowserView.plugins, uninstalledMcpBrowser],
+    },
+  })
+  mcpStagePage.draw()
+  await flush()
+  const mcpTree = mcpStagePage.draw()
+  const mcpStage = findAll(mcpTree, n => n.type === 'div' && n.props?.className === 'bt-plg-stage')[0]
+  assert.equal(findAll(mcpStage, n => n.type === 'button' && n.props?.role === 'switch').length, 0)
+  assert.equal(findAll(mcpStage, n => n.type === 'button' && textOf(n) === 'Use').length, 1)
+
+  const unsupportedBrowser = {
+    id: 'dsh:mac-only-browser', name: 'Mac Only Browser', description: 'Unsupported browser',
+    category: 'browser', slot: 'browser', kind: 'dsh', installed: true, enabled: false, active: false, desired: true,
+    status: 'error', unsupportedPlatform: true, error: 'unsupported-platform', builtin: false, supportsPerBot: false, offFor: [],
+  }
+  const unsupStagePage = mountPluginsPage({
+    view: {
+      ...brokenBrowserView,
+      slots: { browser: { ...brokenBrowserView.slots.browser, desired: unsupportedBrowser.id, error: 'unsupported-platform' } },
+      plugins: [...brokenBrowserView.plugins, unsupportedBrowser],
+    },
+  })
+  unsupStagePage.draw()
+  await flush()
+  const unsupTree = unsupStagePage.draw()
+  const unsupStage = findAll(unsupTree, n => n.type === 'div' && n.props?.className === 'bt-plg-stage')[0]
+  assert.equal(findAll(unsupStage, n => n.type === 'button' && n.props?.role === 'switch').length, 0)
+
   // 5. On a host where Bot Browser has no usable backend (`available: false`),
   // `Use Bot Browser` recovery must not be offered so clicking it cannot clobber the user's saved slot.
   const noBackendView = {

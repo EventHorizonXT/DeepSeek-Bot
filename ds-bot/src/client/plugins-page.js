@@ -196,7 +196,7 @@ function BrowserStage({ plugin, slotStatus, slotError = null, isOff = false, onT
   const modeTrait = meta.traits[0] ? t(meta.traits[0]) : ''
   const unsupportedBlocked = isUnsupportedPlatform(plugin) && !plugin.enabled && !plugin.active
   const showConsent = Boolean(plugin.consentRequired && !plugin.killed && plugin.status !== 'unverifiable' && !unsupportedBlocked && !isReservedCuaPlugin(plugin))
-  const needsInstall = Boolean(!plugin.installed && plugin.kind === 'dsh' && !plugin.killed && plugin.status !== 'unverifiable' && !unsupportedBlocked && !isReservedCuaPlugin(plugin))
+  const needsInstall = Boolean(!plugin.installed && (plugin.kind === 'dsh' || plugin.kind === 'mcp') && !plugin.killed && plugin.status !== 'unverifiable' && !unsupportedBlocked && !isReservedCuaPlugin(plugin))
   const statusTone = showConsent
     ? 'warn'
     : slotStatus === 'error' || slotStatus === 'unavailable' || plugin.error
@@ -1369,7 +1369,14 @@ export function PluginsPage({ roster, actions, Section, Row, only = null, initia
             slotStatus: stageSlotStatus,
             slotError: browserSlotError,
             isOff: stageIsOff,
-            onToggle: !stagePlugin.killed && stagePlugin.status !== 'unverifiable' && !stagePlugin.consentRequired && (stagePlugin.id === 'builtin:bot-browser' || !stageIsOff) ? handleToggle : null,
+            onToggle: !stagePlugin.killed
+              && stagePlugin.status !== 'unverifiable'
+              && !stagePlugin.consentRequired
+              && !(isUnsupportedPlatform(stagePlugin) && !stagePlugin.enabled && !stagePlugin.active)
+              && !isReservedCuaPlugin(stagePlugin)
+              && (stagePlugin.id === 'builtin:bot-browser' || !stageIsOff)
+              ? handleToggle
+              : null,
             managerAvailable: view?.managerAvailable === true,
             busyId,
             readOnly,
