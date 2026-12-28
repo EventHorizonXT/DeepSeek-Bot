@@ -82,7 +82,8 @@ export async function wantsSignIn(serverUrl, { fetch: request = fetch } = {}) {
     if (probe.status !== 401 && probe.status !== 403) return false
     // A server that asks for a password (Basic) or a signature is not asking for a browser.
     const challenge = probe.headers.get('www-authenticate')
-    if (challenge !== null && !/(?:^|,)\s*Bearer\b/i.test(challenge)) return false
+    // What stands in quotes is a parameter's text, not a scheme.
+    if (challenge !== null && !/(?:^|,)\s*Bearer\b/i.test(challenge.replace(/"(?:\\.|[^"\\])*"/g, '""'))) return false
     const found = await discover(serverUrl, { fetch: request, probe })
     if (found.metadata === undefined) return false
     // A bare 403 counts only when this very address points to a sign-in: its origin may publish one for something else.

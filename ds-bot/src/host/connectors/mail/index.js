@@ -1101,6 +1101,7 @@ export function install(rt, host) {
           throw error
         }
         syncTools()
+        await tellBots()
         return mailView()
       })()
       adding.set(address, pending)
@@ -1600,6 +1601,10 @@ export function install(rt, host) {
   const googlePendings = createTrackedMap(notifyConnectors)
   // Back from Google, by attempt: 'finishing' while the account is being saved, 'failed' if it was not.
   const googleResult = createTrackedMap(notifyConnectors)
+  // The Bots that asked for a mailbox hear about it. The mailbox is saved by now: a note that fails does not undo it.
+  const tellBots = async () => {
+    try { await host.settleRequests?.('mail') } catch (error) { rt.warn('ds-bot: mailbox note failed: %s', host.reason(error)) }
+  }
   const googleOutcome = state => [...googleResult.values()].some(result => result.state === state)
   const forgetGoogleFailure = () => {
     for (const [key, result] of [...googleResult]) if (result.state === 'failed') googleResult.delete(key)
@@ -1795,6 +1800,7 @@ export function install(rt, host) {
       }
     })
     syncTools()
+    await tellBots()
   }
   async function googleEmail(token) {
     const response = await (rt.config.mail?.fetch ?? fetch)('https://openidconnect.googleapis.com/v1/userinfo', {
