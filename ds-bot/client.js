@@ -80648,16 +80648,17 @@ function WorkMode({ mode, model, actions, roster, disabled, change, portalRef, e
     }
   }) : null;
   if (!existing) {
-    return (0, import_react61.createElement)(import_react61.Fragment, null, modes, models2 ? (0, import_react61.createElement)("div", { className: "bt-field" }, (0, import_react61.createElement)("span", { className: "bt-field-label" }, t("Worker model")), models2) : null);
+    return (0, import_react61.createElement)(
+      import_react61.Fragment,
+      null,
+      (0, import_react61.createElement)("div", { className: "bt-field" }, (0, import_react61.createElement)("span", { className: "bt-field-label" }, t("Work mode")), modes),
+      models2 ? (0, import_react61.createElement)("div", { className: "bt-field" }, (0, import_react61.createElement)("span", { className: "bt-field-label" }, t("Worker model")), models2) : null
+    );
   }
   return (0, import_react61.createElement)(
     import_react61.Fragment,
     null,
-    (0, import_react61.createElement)(
-      "div",
-      { className: "bt-set-row bt-bs-row", "data-work-mode": mode ?? "direct" },
-      modes
-    ),
+    (0, import_react61.createElement)("div", { className: "bt-set-row bt-bs-row", "data-work-mode": mode ?? "direct" }, modes),
     pending ? (0, import_react61.createElement)(
       "div",
       { className: "bt-set-row bt-bs-row", "data-work-mode-confirm": pending },
@@ -98900,20 +98901,15 @@ function CreateBot({ roster, actions, start, brief = "", onBack, canGoBack, onCr
         }, onPickEffort: (picked) => local ? setAgentEffort(picked ?? null) : setEffort(picked ?? null) }),
         !chosen ? (0, import_react92.createElement)("span", { className: "bt-note" }, modelsFor(roster.models).length > 0 ? t("Pick a model here, or the Bot asks for one in its chat.") : t("Add a provider and a model in DeepSeek Harness first, or pick one in the Bot's chat later.")) : null
       ) : null,
-      !local ? (0, import_react92.createElement)(
-        "div",
-        { className: "bt-field" },
-        (0, import_react92.createElement)("span", { className: "bt-field-label" }, t("Work mode")),
-        (0, import_react92.createElement)(WorkMode, {
-          mode: routing.workMode,
-          model: routing.workerModel,
-          actions,
-          roster,
-          portalRef,
-          disabled: busy,
-          change: (patch) => setRouting((prev) => ({ ...prev, ...patch }))
-        })
-      ) : null,
+      !local ? (0, import_react92.createElement)(WorkMode, {
+        mode: routing.workMode,
+        model: routing.workerModel,
+        actions,
+        roster,
+        portalRef,
+        disabled: busy,
+        change: (patch) => setRouting((prev) => ({ ...prev, ...patch }))
+      }) : null,
       !local ? (0, import_react92.createElement)(
         "div",
         { className: "bt-field" },

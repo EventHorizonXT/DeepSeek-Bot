@@ -25,11 +25,12 @@ export function WorkMode({ mode, model, actions, roster, disabled, change, porta
     onStageEngineSwitch: staged => { if (staged) pick(staged.target) },
   }) : null
   if (!existing) {
-    return h(Fragment, null, modes, models ? h('div', { className: 'bt-field' }, h('span', { className: 'bt-field-label' }, t('Worker model')), models) : null)
+    return h(Fragment, null,
+      h('div', { className: 'bt-field' }, h('span', { className: 'bt-field-label' }, t('Work mode')), modes),
+      models ? h('div', { className: 'bt-field' }, h('span', { className: 'bt-field-label' }, t('Worker model')), models) : null)
   }
   return h(Fragment, null,
-    h('div', { className: 'bt-set-row bt-bs-row', 'data-work-mode': mode ?? 'direct' },
-      modes),
+    h('div', { className: 'bt-set-row bt-bs-row', 'data-work-mode': mode ?? 'direct' }, modes),
     pending ? h('div', { className: 'bt-set-row bt-bs-row', 'data-work-mode-confirm': pending },
       h('span', { className: 'bt-set-copy' }, h('span', { className: 'bt-set-hint' }, pending === 'router'
         ? t('Starts a fresh part. The chat stays free while Worker Sessions do the work.')
