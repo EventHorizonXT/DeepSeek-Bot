@@ -10815,4 +10815,28 @@ test('R36: pure-visible postToRoom marks openingPost, taints before ledger.writt
     false,
     'R36: unrelated pure-visible opening post must never appear in report body',
   )
+
+  // R37 (Helium P1): Even if `progress: true` is passed alongside `externalPost: true` or `reportBack: true`,
+  // `openingBotPost` must remain true so it still taints active IM reports and stamps `openingPost: true`.
+  rt.openRoomReportCall(room, {
+    id: 'rep-r37-progress-external',
+    botId: 'a',
+    name: 'Chief',
+    status: 'tracking',
+    fromSeq: room.seq + 1,
+    imOrigin: dmOrigin,
+  })
+  await rt.postToRoom(room, rt.botOf('b'), 'EXTERNAL_PROGRESS_POST_R37', {
+    progress: true,
+    externalPost: true,
+    route: { kind: 'visible' },
+  })
+  assert.equal(
+    rt.coordDb.getWork('room-report:rep-r37-progress-external')?.apiMeta?.imOriginMixed,
+    true,
+    'R37: externalPost with progress:true must still taint active IM report',
+  )
+  const extProgRec = rt.ledger.records(book).find(r => r.text === 'EXTERNAL_PROGRESS_POST_R37')
+  assert.equal(extProgRec?.openingPost, true, 'R37: externalPost with progress:true must still stamp openingPost: true')
+  rt.dropRoomReport('rep-r37-progress-external')
 })

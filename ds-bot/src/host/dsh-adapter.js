@@ -9113,9 +9113,15 @@ export function install(rt) {
           const replyTo = typeof p.replyTo === 'string' && p.replyTo !== ''
             ? p.replyTo
             : (typeof p.source?.replyTo === 'string' && p.source.replyTo !== '' ? p.source.replyTo : undefined)
-          const callId = typeof p.callId === 'string' && p.callId !== ''
-            ? p.callId
-            : (typeof p.source?.callId === 'string' && p.source.callId !== '' ? p.source.callId : undefined)
+          const reportId = typeof p.reportId === 'string' && p.reportId !== ''
+            ? p.reportId
+            : (typeof p.source?.reportId === 'string' && p.source.reportId !== '' ? p.source.reportId : undefined)
+          const callIds = [...new Set([
+            typeof p.coordCallId === 'string' && p.coordCallId !== '' ? p.coordCallId : undefined,
+            typeof p.source?.coordCallId === 'string' && p.source.coordCallId !== '' ? p.source.coordCallId : undefined,
+            typeof p.callId === 'string' && p.callId !== '' ? p.callId : undefined,
+            typeof p.source?.callId === 'string' && p.source.callId !== '' ? p.source.callId : undefined,
+          ].filter(Boolean))]
           const check = (candidate) => {
             if (!candidate || typeof candidate !== 'object') return undefined
             return candidate.mixed === true ? { mixed: true } : candidate
@@ -9133,19 +9139,19 @@ export function install(rt) {
             const checked = check(raw)
             if (checked !== undefined) originsFound.push(checked)
           }
-          if (replyTo !== undefined) {
-            collectOrigin(rt.coordWorkImOrigin?.(replyTo))
-            collectOrigin(rt.coordWorkImOrigin?.(`room-report:${replyTo}`))
-            collectOrigin(rt.workImOrigin?.(replyTo))
-            collectOrigin(rt.workImOrigin?.(`room-report:${replyTo}`))
-            collectOrigin(rt.imReplyOrigin?.(replyTo))
+          for (const key of [...new Set([replyTo, reportId].filter(Boolean))]) {
+            collectOrigin(rt.coordWorkImOrigin?.(key))
+            collectOrigin(rt.coordWorkImOrigin?.(`room-report:${key}`))
+            collectOrigin(rt.workImOrigin?.(key))
+            collectOrigin(rt.workImOrigin?.(`room-report:${key}`))
+            collectOrigin(rt.imReplyOrigin?.(key))
             if (!coordDb.isClosed?.()) {
-              const directWork = coordDb.getWork?.(replyTo)
-              const reportWork = coordDb.getWork?.(`room-report:${replyTo}`)
+              const directWork = coordDb.getWork?.(key)
+              const reportWork = coordDb.getWork?.(`room-report:${key}`)
               if (isCleanProactiveWork(directWork) || isCleanProactiveWork(reportWork)) proactive = true
             }
           }
-          if (callId !== undefined) {
+          for (const callId of callIds) {
             collectOrigin(rt.coordWorkImOrigin?.(callId))
             if (!coordDb.isClosed?.()) {
               const call = coordDb.getCall?.(callId)
@@ -9183,15 +9189,25 @@ export function install(rt) {
             const refReplyTo = typeof p.replyTo === 'string' && p.replyTo !== ''
               ? p.replyTo
               : (typeof p.source?.replyTo === 'string' && p.source.replyTo !== '' ? p.source.replyTo : undefined)
+            const refReportId = typeof p.reportId === 'string' && p.reportId !== ''
+              ? p.reportId
+              : (typeof p.source?.reportId === 'string' && p.source.reportId !== '' ? p.source.reportId : undefined)
+            const refCoordCallId = typeof p.coordCallId === 'string' && p.coordCallId !== ''
+              ? p.coordCallId
+              : (typeof p.source?.coordCallId === 'string' && p.source.coordCallId !== '' ? p.source.coordCallId : undefined)
             const refCallId = typeof p.callId === 'string' && p.callId !== ''
               ? p.callId
               : (typeof p.source?.callId === 'string' && p.source.callId !== '' ? p.source.callId : undefined)
-            batchReturnRefGroups.push([
+            batchReturnRefGroups.push([...new Set([
+              refCoordCallId,
               refCallId,
               refReplyTo,
+              refReportId,
               refReplyTo !== undefined ? `room-report:${refReplyTo}` : undefined,
               refReplyTo !== undefined ? `call:report:${refReplyTo}` : undefined,
-            ].filter(Boolean))
+              refReportId !== undefined ? `room-report:${refReportId}` : undefined,
+              refReportId !== undefined ? `call:report:${refReportId}` : undefined,
+            ].filter(Boolean))])
           }
           const reparentedStripped = isForegroundWork
             && typeof p.reparentedFrom === 'string'

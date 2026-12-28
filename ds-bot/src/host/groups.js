@@ -11601,7 +11601,12 @@ export function install(rt) {
       && (noticeOnly
         ? !round.starting && (!round.abort?.signal.aborted || round.slots?.some(slot => slot.id === sender.id))
         : round.nudge !== undefined && !round.closed && !round.abort?.signal.aborted))
-    const openingBotPost = postExtra.late !== true && postExtra.progress !== true && !noticeOnly
+    const openingBotPost = !noticeOnly && (
+      postExtra.reportBack === true
+      || postExtra.externalPost === true
+      || postOrigin !== undefined
+      || (postExtra.late !== true && postExtra.progress !== true)
+    )
 
     if (running !== undefined) {
       const releasePendingPost = enterPendingRoomPost(room.id)
@@ -11627,7 +11632,7 @@ export function install(rt) {
           // The round must not go on as if the book had the line: draw only once it landed.
           // `record.seq` is the number this line took; it is the seq the caller reports, and it
           // is known even when the write later fails (which throws and reports nothing).
-          const record = appendLine(room, { who: sender.name, botId: sender.id, text: line, route: postExtra.route, ...(files.length > 0 ? { files } : {}), ...(postExtra.externalPost === true && Number.isInteger(postExtra.length) ? { overflow: true } : {}), ...(presented.length > 0 ? { presented } : {}), ...(postExtra.claims === undefined ? {} : { claims: postExtra.claims }), ...(postExtra.changes === undefined ? {} : { changes: postExtra.changes }), ...(postExtra.duration === undefined ? {} : { duration: postExtra.duration }), ...(postExtra.late !== true && postExtra.progress !== true ? { openingPost: true } : {}) }, undefined, { externalPost: postExtra.externalPost === true, called })
+          const record = appendLine(room, { who: sender.name, botId: sender.id, text: line, route: postExtra.route, ...(files.length > 0 ? { files } : {}), ...(postExtra.externalPost === true && Number.isInteger(postExtra.length) ? { overflow: true } : {}), ...(presented.length > 0 ? { presented } : {}), ...(postExtra.claims === undefined ? {} : { claims: postExtra.claims }), ...(postExtra.changes === undefined ? {} : { changes: postExtra.changes }), ...(postExtra.duration === undefined ? {} : { duration: postExtra.duration }), ...(openingBotPost ? { openingPost: true } : {}) }, undefined, { externalPost: postExtra.externalPost === true, called })
           const write = lineWrites.get(lineWriteKey(room, record.seq)) ?? rt.ledger.written?.(bookOf(room.id))
           try {
             await write

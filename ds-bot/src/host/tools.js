@@ -2134,6 +2134,13 @@ export function install(rt) {
         || delegationProv?.kind === 'room-proactive-report'
         || (activeWork?.meta?.proactiveOrigin === true && rt.coordWorkImOrigin?.(activeWork.workId)?.mixed !== true)
       )
+      const proactiveTriggerKind = proactiveOrigin
+        ? (typeof delegationProv?.triggerKind === 'string' && delegationProv.triggerKind !== ''
+            ? delegationProv.triggerKind
+            : (typeof activeWork?.meta?.proactiveTriggerKind === 'string' && activeWork.meta.proactiveTriggerKind !== ''
+                ? activeWork.meta.proactiveTriggerKind
+                : undefined))
+        : undefined
       let posted
       try {
         posted = await rt.postToRoom(room, sender, long.text, {
@@ -2150,7 +2157,7 @@ export function install(rt) {
             ...(callerReturn ? { returnAddress: callerReturn } : {}),
             ...(fromTaskId ? { fromTaskId } : {}),
             ...(imOrigin ? { imOrigin } : {}),
-            ...(proactiveOrigin ? { proactiveOrigin: true } : {}),
+            ...(proactiveOrigin ? { proactiveOrigin: true, ...(proactiveTriggerKind ? { proactiveTriggerKind } : {}) } : {}),
             ...callerRoom(exec),
             ...callerPart(exec),
           } : {}),

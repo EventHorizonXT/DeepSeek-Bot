@@ -1487,12 +1487,13 @@ export function install(rt) {
       return { mixed: true }
     }
     const direct = normalizeCoordImOrigin(call.meta?.imOrigin)
+    let fromParent
     if (db && call.parentWorkId) {
       const parent = db.getWork(call.parentWorkId)
       if (taintedCoordWorks.has(call.parentWorkId) && (parent === undefined || parent.kind !== 'foreground')) {
         return { mixed: true }
       }
-      const fromParent = (parent === undefined || parent.kind === 'foreground') ? undefined : extractWorkImOrigin(parent)
+      fromParent = (parent === undefined || parent.kind === 'foreground') ? undefined : extractWorkImOrigin(parent)
       if (fromParent?.mixed === true) return { mixed: true }
       if (fromParent !== undefined && direct !== undefined && !sameImOrigin(fromParent, direct)) {
         return { mixed: true }
@@ -1508,6 +1509,7 @@ export function install(rt) {
         if (child.apiMeta !== undefined && child.apiMeta !== null && Object.hasOwn(child.apiMeta, 'imOrigin')) {
           if (child.apiMeta.imOrigin === null) return direct !== undefined ? { mixed: true } : undefined
           if (fromChild !== undefined && direct !== undefined && !sameImOrigin(fromChild, direct)) return { mixed: true }
+          if (fromChild !== undefined && fromParent !== undefined && !sameImOrigin(fromParent, fromChild)) return { mixed: true }
           return fromChild
         }
         if (child.meta !== undefined && child.meta !== null && Object.hasOwn(child.meta, 'imOrigin') && child.meta.imOrigin === null) {
@@ -1515,6 +1517,7 @@ export function install(rt) {
         }
         if (fromChild !== undefined) {
           if (direct !== undefined && !sameImOrigin(fromChild, direct)) return { mixed: true }
+          if (fromParent !== undefined && !sameImOrigin(fromParent, fromChild)) return { mixed: true }
           return fromChild
         }
       }
@@ -7107,7 +7110,7 @@ export function install(rt) {
   // (`reply` / `report`). Never lets an async return retroactively claim a turn that began
   // with non-IM input, and never re-arms a group while a live Web round or late Web member
   // is still working in that group.
-  const restoreSavedOrigin = (sessionId, saved, { roomId, requireBinding = false, dropWhenUnsaved = false, excludeWorkIds, memberProvenance, isReportReturn = false, reportReplyTo, dispatchCallId, coordWorkId, childProactiveClean = false } = {}) => {
+  const restoreSavedOrigin = (sessionId, saved, { roomId, requireBinding = false, dropWhenUnsaved = false, excludeWorkIds, memberProvenance, isReportReturn = false, reportReplyTo, reportId, dispatchCallId, coordWorkId, childProactiveClean = false } = {}) => {
     if (roomId !== undefined) {
       const room = rt.roomOf(roomId)
       const roomSid = room === undefined ? undefined : rt.sessionOfRoom(room)
@@ -7182,9 +7185,14 @@ export function install(rt) {
           if (isProactiveDelegation) {
             const db = readableCoordDb()
             const lookupIds = isReportReturn
-              ? [typeof reportReplyTo === 'string' && reportReplyTo !== ''
-                  ? (reportReplyTo.startsWith('room-report:') ? reportReplyTo : `room-report:${reportReplyTo}`)
-                  : undefined]
+              ? [
+                  typeof reportReplyTo === 'string' && reportReplyTo !== ''
+                    ? (reportReplyTo.startsWith('room-report:') ? reportReplyTo : `room-report:${reportReplyTo}`)
+                    : undefined,
+                  typeof reportId === 'string' && reportId !== ''
+                    ? (reportId.startsWith('room-report:') ? reportId : `room-report:${reportId}`)
+                    : undefined,
+                ]
               : [dispatchCallId, reportReplyTo]
             let foundWork
             if (db) {
@@ -7666,8 +7674,11 @@ export function install(rt) {
               memberProvenance = consumeMemberDelegation(session.id, [
                 dispatchCallId,
                 source.replyTo,
+                source.reportId,
                 typeof source.replyTo === 'string' && source.replyTo !== '' ? `room-report:${source.replyTo}` : undefined,
                 typeof source.replyTo === 'string' && source.replyTo !== '' ? `call:report:${source.replyTo}` : undefined,
+                typeof source.reportId === 'string' && source.reportId !== '' ? `room-report:${source.reportId}` : undefined,
+                typeof source.reportId === 'string' && source.reportId !== '' ? `call:report:${source.reportId}` : undefined,
               ])
             }
           }
@@ -7687,8 +7698,11 @@ export function install(rt) {
                 : [[
                     dispatchCallId,
                     source.replyTo,
+                    source.reportId,
                     typeof source.replyTo === 'string' && source.replyTo !== '' ? `room-report:${source.replyTo}` : undefined,
                     typeof source.replyTo === 'string' && source.replyTo !== '' ? `call:report:${source.replyTo}` : undefined,
+                    typeof source.reportId === 'string' && source.reportId !== '' ? `room-report:${source.reportId}` : undefined,
+                    typeof source.reportId === 'string' && source.reportId !== '' ? `call:report:${source.reportId}` : undefined,
                   ]],
               target2HopTriggerKind,
             )
@@ -7734,6 +7748,7 @@ export function install(rt) {
             memberProvenance,
             isReportReturn: source.role === 'report',
             reportReplyTo: source.replyTo,
+            reportId: source.reportId,
             dispatchCallId,
             coordWorkId: source.coordWorkId,
             childProactiveClean,

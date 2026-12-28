@@ -196,6 +196,7 @@ export function createRoomReports(rt, deps) {
       ...(merged.fromRoomId ? { fromRoomId: merged.fromRoomId } : {}),
       ...(merged.fromPart ? { fromPart: merged.fromPart } : {}),
       ...(merged.proactiveOrigin === true ? { proactiveOrigin: true } : {}),
+      ...(typeof merged.proactiveTriggerKind === 'string' && merged.proactiveTriggerKind !== '' ? { proactiveTriggerKind: merged.proactiveTriggerKind } : {}),
       ...(merged.returnAddress ? { returnAddress: merged.returnAddress } : {}),
       ...(imOrigin !== undefined ? { imOrigin } : {}),
       ...(imOriginMixed ? { imOriginMixed: true } : {}),
@@ -274,6 +275,7 @@ export function createRoomReports(rt, deps) {
     imOrigin,
     imOriginMixed = false,
     proactiveOrigin = false,
+    proactiveTriggerKind,
     given,
   }) => {
     const handle = writableDb()
@@ -323,7 +325,7 @@ export function createRoomReports(rt, deps) {
         returnAddress: lockedReturn,
         ...(effectiveOrigin ? { imOrigin: effectiveOrigin } : {}),
         ...(imOriginMixed ? { imOriginMixed: true } : {}),
-        ...(proactiveOrigin ? { proactiveOrigin: true } : {}),
+        ...(proactiveOrigin ? { proactiveOrigin: true, ...(typeof proactiveTriggerKind === 'string' && proactiveTriggerKind !== '' ? { proactiveTriggerKind } : {}) } : {}),
         ...given,
       }
       const created = handle.createWork({
@@ -622,6 +624,7 @@ export function createRoomReports(rt, deps) {
       imOrigin,
       imOriginMixed: tainted,
       proactiveOrigin: postExtra.proactiveOrigin === true,
+      proactiveTriggerKind: postExtra.proactiveTriggerKind,
       // Whether the turn it is asked for in was started by a Bot itself (`givenBy`).
       given: postExtra.fromTaskId === undefined
         ? rt.givenBy?.(postExtra.fromRoomId === undefined ? rt.chatOf(sender.id) : rt.roomOf(postExtra.fromRoomId)?.sessions?.[sender.id])
@@ -649,6 +652,7 @@ export function createRoomReports(rt, deps) {
         fromRoomId: post.fromRoomId,
         fromPart: post.fromPart,
         proactiveOrigin: post.proactiveOrigin === true,
+        proactiveTriggerKind: post.proactiveTriggerKind,
       })
     }
   }
@@ -679,6 +683,7 @@ export function createRoomReports(rt, deps) {
         fromRoomId: extra.fromRoomId,
         fromPart: extra.fromPart,
         proactiveOrigin: extra.proactiveOrigin === true,
+        proactiveTriggerKind: extra.proactiveTriggerKind,
       })
     }
   }
@@ -712,6 +717,7 @@ export function createRoomReports(rt, deps) {
         fromRoomId: postExtra.fromRoomId,
         fromPart: postExtra.fromPart,
         proactiveOrigin: postExtra.proactiveOrigin === true,
+        proactiveTriggerKind: postExtra.proactiveTriggerKind,
       })
     }
   }
@@ -955,6 +961,7 @@ export function createRoomReports(rt, deps) {
         role: 'report',
         roomId: room.id,
         replyTo: reportKey,
+        ...(report.id !== reportKey ? { reportId: report.id } : {}),
         renderedText,
         ...(target ? { sessionId: target } : {}),
         ...(long?.files ? { files: long.files } : {}),
@@ -963,6 +970,7 @@ export function createRoomReports(rt, deps) {
         ...(work ? { work } : {}),
         source: {
           replyTo: reportKey,
+          ...(report.id !== reportKey ? { reportId: report.id } : {}),
           ...(work ? { work } : {}),
         },
       }

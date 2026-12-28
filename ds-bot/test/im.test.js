@@ -12480,4 +12480,50 @@ test('R35: 2-hop proactive fan-out batches stay untainted when triggerKind match
   )
   s.emitEvent('b', 'turn/end', { turn: 351, reason: { kind: 'completed' } })
   s.rt.coordDb.settleWork({ workId: wParentMixed.workId, outcome: 'done', force: true, summary: 'done', notifyParents: false })
+
+  // 3) R37 (Neon P2 #1 + Helium P2 #1):
+  //    (a) extractCallImOrigin cross-checks parentWork vs childWork when call.meta.imOrigin is unset.
+  //    (b) dsh-adapter.js buildPartMessage resolves coordCallId (without callId) when checking coord origins.
+  const { one } = await pairedConn(s)
+  one.chats['dm-u1'] = { kind: 'dm', title: 'Alice', target: { botId: 'a' }, at: 1 }
+  one.chats['dm-u2'] = { kind: 'dm', title: 'Bob', target: { botId: 'b' }, at: 1 }
+  await s.rt.save()
+  const dm1 = { connId: one.id, chatKey: 'dm-u1', senderId: 'u1', binding: 'bot:a' }
+  const dm2 = { connId: one.id, chatKey: 'dm-u2', senderId: 'u2', binding: 'bot:b' }
+  const wP = s.rt.coordDb.createWork({
+    workId: 'w-r37-parent-dm1',
+    botId: 'a',
+    kind: 'task',
+    logicalAddress: 'work:a:w-r37-parent-dm1',
+    status: 'running',
+    priority: 'interactive',
+    imOrigin: dm1,
+    meta: { imOrigin: dm1 },
+  }).work
+  const wC = s.rt.coordDb.createWork({
+    workId: 'w-r37-child-dm2',
+    botId: 'b',
+    kind: 'task',
+    logicalAddress: 'work:b:w-r37-child-dm2',
+    status: 'running',
+    priority: 'interactive',
+    parentWorkId: wP.workId,
+    imOrigin: dm2,
+    meta: { imOrigin: dm2 },
+  }).work
+  s.rt.coordDb.createCall({
+    callId: 'c-r37-divergent',
+    parentWorkId: wP.workId,
+    childWorkId: wC.workId,
+    callerBotId: 'a',
+    calleeBotId: 'b',
+    meta: {},
+  })
+  assert.equal(
+    s.rt.coordWorkImOrigin('c-r37-divergent')?.mixed,
+    true,
+    'R37: extractCallImOrigin must return mixed:true when call.meta.imOrigin is unset and parent/child IM origins diverge',
+  )
+  s.rt.coordDb.settleWork({ workId: wC.workId, outcome: 'done', force: true, summary: 'done', notifyParents: false })
+  s.rt.coordDb.settleWork({ workId: wP.workId, outcome: 'done', force: true, summary: 'done', notifyParents: false })
 })
