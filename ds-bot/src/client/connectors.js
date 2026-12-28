@@ -143,7 +143,7 @@ function useCodeCopies(userCode) {
     const retry = (event) => {
       // A button does its own thing: Cancel must leave the clipboard alone.
       if (event.target?.closest?.('button')) return
-      if ((codeCopies.get(userCode) ?? 0) === 0) void autoCopyCode(userCode)
+      if (copiedNow(userCode) === 0) void autoCopyCode(userCode)
     }
     window.addEventListener('focus', retry)
     window.addEventListener('pointerup', retry, true)
@@ -578,7 +578,7 @@ export function ConnectorRow({ connector, actions, readOnly = false, onUseLocal 
         showCliPanel ? h(CliPanel, { connector, actions, run, onCliConnect: signIn, readOnly, busy, xMode, onModeChange: (next) => { setXMode(next); setError(null) } }) : null,
         showAllowlist ? h(AllowlistPanel, { connector, onUseLocal, readOnly }) : null,
         showClient ? h(ClientPanel, { connector, actions, run, busy }) : null,
-        showToken ? h(TokenPanel, { connector, actions, run, onDone: () => { setForm(null); setError(null) } }) : null) : null,
+        showToken ? h(TokenPanel, { connector, actions, run, busy, onDone: () => { setForm(null); setError(null) } }) : null) : null,
       error ? h('div', { className: 'bt-conn-error', role: 'alert' }, hostText(error)) : null,
       showReadOnly ? h('div', { className: 'bt-set-card' },
         h(SwitchRow, { label: t('Read-only'), on: connector.readOnly === true, disabled: readOnly, onChange: checked => { if (!readOnly) void run(actions.connectorSet(connector.id, { readOnly: checked })) } })) : null)
@@ -597,7 +597,7 @@ export function ConnectorRow({ connector, actions, readOnly = false, onUseLocal 
     connector.auth?.kind === 'cli' ? h(CliPanel, { connector, actions, run, onCliConnect: signIn, readOnly, busy, xMode, onModeChange: (next) => { setXMode(next); setError(null) } }) : null,
     showAllowlist ? h(AllowlistPanel, { connector, onUseLocal, readOnly }) : null,
     showClient ? h(ClientPanel, { connector, actions, run, busy }) : null,
-    showToken ? h(TokenPanel, { connector, actions, run, onDone: () => { setForm(null); setError(null) } }) : null,
+    showToken ? h(TokenPanel, { connector, actions, run, busy, onDone: () => { setForm(null); setError(null) } }) : null,
     error ? h('div', { className: 'bt-connector-error', role: 'alert' }, hostText(error)) : null)
 }
 
@@ -933,7 +933,8 @@ export function useConnect({ apps, mail = null, actions, readOnly = false, onUse
   const live = useRef(null)
   const setLive = (next) => { live.current = next; setFlow(next) }
   useEffect(() => () => { live.current = null }, [])
-  const patch = (key, next) => { if (live.current?.key === key) setLive({ ...live.current, ...next }) }
+  // An answer that comes late, after its dialog closed or gave way to another, changes nothing.
+  const patch = (key, next) => { if (key !== undefined && live.current?.key === key) setLive({ ...live.current, ...next }) }
   // `signing`: the task leads to a sign-in, so closing the dialog before its page is ready ends it.
   const run = (task, after, failed, signing = false) => {
     const key = live.current?.key
@@ -989,7 +990,7 @@ export function useConnect({ apps, mail = null, actions, readOnly = false, onUse
     flow: flow !== null && !flow.quiet && app !== null ? flow : null,
     app, mail, actions, run,
     onStart: () => app && go(app),
-    onForm: form => patch(live.current?.key, { form, error: null }),
+    onForm: (key, form) => patch(key, { form, error: null }),
     // The mail form sends its own request; closing the dialog has to end that one too.
     onSigning: (key, on) => patch(key, { busy: on, signing: on }),
     onClose: () => close(),
@@ -1056,13 +1057,13 @@ function ConnectSteps({ flow, app, leaving, mail, actions, run, onStart, onForm,
     ]
   } else if (step === 'device') {
     content = h(DeviceCode, { app, onLeave: leave, links: [
-      usesToken ? quiet(t('Use a token instead'), () => void run(actions.connectorCancel(app.id), () => onForm('token'))) : null,
+      usesToken ? quiet(t('Use a token instead'), () => void run(actions.connectorCancel(app.id), () => onForm(flow.key, 'token'))) : null,
       quiet(t('Cancel'), onCancel),
     ] })
   } else if (step === 'stopped') {
     content = [
       h('button', { key: 'main', type: 'button', className: 'bt-send bt-cx-wide', onClick: onStart }, error === null ? t('Connect') : t('Try again')),
-      usesToken ? h('div', { key: 'links', className: 'bt-cx-links' }, quiet(t('Use a token instead'), () => onForm('token'))) : null,
+      usesToken ? h('div', { key: 'links', className: 'bt-cx-links' }, quiet(t('Use a token instead'), () => onForm(flow.key, 'token'))) : null,
     ]
   } else if (step === 'busy' && app.cli?.setup) {
     content = h('div', { className: 'bt-cx-links' }, quiet(t('Cancel'), onCancel))

@@ -82249,7 +82249,7 @@ function useCodeCopies(userCode) {
     if (typeof window === "undefined" || typeof window.addEventListener !== "function") return void 0;
     const retry = (event) => {
       if (event.target?.closest?.("button")) return;
-      if ((codeCopies.get(userCode) ?? 0) === 0) void autoCopyCode(userCode);
+      if (copiedNow(userCode) === 0) void autoCopyCode(userCode);
     };
     window.addEventListener("focus", retry);
     window.addEventListener("pointerup", retry, true);
@@ -82783,7 +82783,7 @@ function ConnectorRow({ connector, actions, readOnly = false, onUseLocal = null,
         } }) : null,
         showAllowlist ? (0, import_react68.createElement)(AllowlistPanel, { connector, onUseLocal, readOnly }) : null,
         showClient ? (0, import_react68.createElement)(ClientPanel, { connector, actions, run: run2, busy }) : null,
-        showToken ? (0, import_react68.createElement)(TokenPanel, { connector, actions, run: run2, onDone: () => {
+        showToken ? (0, import_react68.createElement)(TokenPanel, { connector, actions, run: run2, busy, onDone: () => {
           setForm(null);
           setError(null);
         } }) : null
@@ -82829,7 +82829,7 @@ function ConnectorRow({ connector, actions, readOnly = false, onUseLocal = null,
     } }) : null,
     showAllowlist ? (0, import_react68.createElement)(AllowlistPanel, { connector, onUseLocal, readOnly }) : null,
     showClient ? (0, import_react68.createElement)(ClientPanel, { connector, actions, run: run2, busy }) : null,
-    showToken ? (0, import_react68.createElement)(TokenPanel, { connector, actions, run: run2, onDone: () => {
+    showToken ? (0, import_react68.createElement)(TokenPanel, { connector, actions, run: run2, busy, onDone: () => {
       setForm(null);
       setError(null);
     } }) : null,
@@ -83245,7 +83245,7 @@ function useConnect({ apps, mail = null, actions, readOnly = false, onUseLocal =
     live2.current = null;
   }, []);
   const patch = (key, next) => {
-    if (live2.current?.key === key) setLive({ ...live2.current, ...next });
+    if (key !== void 0 && live2.current?.key === key) setLive({ ...live2.current, ...next });
   };
   const run2 = (task, after, failed, signing = false) => {
     const key = live2.current?.key;
@@ -83297,7 +83297,7 @@ function useConnect({ apps, mail = null, actions, readOnly = false, onUseLocal =
     actions,
     run: run2,
     onStart: () => app && go(app),
-    onForm: (form) => patch(live2.current?.key, { form, error: null }),
+    onForm: (key, form) => patch(key, { form, error: null }),
     // The mail form sends its own request; closing the dialog has to end that one too.
     onSigning: (key, on2) => patch(key, { busy: on2, signing: on2 }),
     onClose: () => close(),
@@ -83367,13 +83367,13 @@ function ConnectSteps({ flow, app, leaving, mail, actions, run: run2, onStart, o
     ];
   } else if (step === "device") {
     content = (0, import_react68.createElement)(DeviceCode, { app, onLeave: leave, links: [
-      usesToken ? quiet2(t("Use a token instead"), () => void run2(actions.connectorCancel(app.id), () => onForm("token"))) : null,
+      usesToken ? quiet2(t("Use a token instead"), () => void run2(actions.connectorCancel(app.id), () => onForm(flow.key, "token"))) : null,
       quiet2(t("Cancel"), onCancel)
     ] });
   } else if (step === "stopped") {
     content = [
       (0, import_react68.createElement)("button", { key: "main", type: "button", className: "bt-send bt-cx-wide", onClick: onStart }, error === null ? t("Connect") : t("Try again")),
-      usesToken ? (0, import_react68.createElement)("div", { key: "links", className: "bt-cx-links" }, quiet2(t("Use a token instead"), () => onForm("token"))) : null
+      usesToken ? (0, import_react68.createElement)("div", { key: "links", className: "bt-cx-links" }, quiet2(t("Use a token instead"), () => onForm(flow.key, "token"))) : null
     ];
   } else if (step === "busy" && app.cli?.setup) {
     content = (0, import_react68.createElement)("div", { className: "bt-cx-links" }, quiet2(t("Cancel"), onCancel));

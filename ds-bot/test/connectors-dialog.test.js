@@ -315,8 +315,9 @@ test('closing the dialog before Google has a sign-in page ends that sign-in', as
 test('the code is copied again when its dialog opens after the link was copied', async (t) => {
   const ui = mount(t)
   const written = []
+  let refuse = false
   const real = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
-  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { clipboard: { writeText: text => { written.push(text); return Promise.resolve() } } } })
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { clipboard: { writeText: text => { if (refuse) return Promise.reject(new Error('not focused')); written.push(text); return Promise.resolve() } } } })
   t.after(() => { Object.defineProperty(globalThis, 'navigator', real) })
   const app = { id: 'github', name: 'GitHub', category: 'dev', about: '', auth: { kind: 'oauth', token: true, client: { id: 'c' } }, state: 'connecting', pending: { kind: 'device', userCode: 'AGAIN-01', verificationUri: 'https://gh.test/login' }, offFor: [], tools: 0 }
   await connectors(ui, app, {})
@@ -326,6 +327,18 @@ test('the code is copied again when its dialog opens after the link was copied',
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 250)) })
   await ui.click('Continue')
   assert.deepEqual(written, ['AGAIN-01', 'https://gh.test/login', 'AGAIN-01'])
+
+  // Refused on reopening: coming back to the window tries again.
+  await ui.click('Copy link')
+  await ui.click('Close')
+  await wait(250)
+  written.length = 0
+  refuse = true
+  await ui.click('Continue')
+  assert.deepEqual(written, [])
+  refuse = false
+  await act(async () => { window.dispatchEvent(new window.Event('focus')) })
+  assert.deepEqual(written, ['AGAIN-01'])
 })
 
 test('device-flow Open in browser copies the code inside the click, and reserves the page where only an async copy works', async (t) => {
@@ -478,4 +491,45 @@ test('ClientPanel, AllowlistPanel, and CliPanel clear their Copied badge when an
   await connectors(ui, xApp, {})
   await ui.click('Connect X')
   assert.doesNotMatch(ui.$('.bt-cx .bt-connector-copied').textContent, /Copied/)
+})
+
+test('Use a token instead that answers late neither changes another app\'s dialog nor brings the closed one back', async (t) => {
+  const ui = mount(t)
+  const auth = { kind: 'oauth', token: true, client: { id: 'c' } }
+  const github = { id: 'github', name: 'GitHub', category: 'dev', about: '', auth, state: 'connecting', pending: { kind: 'device', userCode: 'LATE-001', verificationUri: 'https://gh.test/device' }, offFor: [], tools: 0 }
+  const other = { ...acme, state: 'needs-client', redirectUri: 'http://127.0.0.1:4100/callback' }
+  const answers = []
+  const actions = { connectorCancel: () => new Promise(resolve => answers.push(resolve)) }
+  const draw = apps => ui.draw(h(ui.ConnectorsPage, { roster: { connectors: { connectors: apps, mail: { accounts: [] } } }, actions }))
+  const continueAt = index => act(async () => { [...document.querySelectorAll('button')].filter(node => node.textContent === 'Continue')[index].click() })
+  const late = () => act(async () => { for (const answer of answers.splice(0)) answer({}) })
+  await draw([github])
+  await ui.click('Continue')
+  await ui.click('Use a token instead')
+  await ui.click('Close')
+  await wait(250)
+  assert.equal(ui.step(), null)
+  await draw([other])
+  await continueAt(0)
+  assert.equal(ui.step(), 'client')
+  await late()
+  // The other app leaves its client form: a token form set by the late answer would show now.
+  await draw([{ ...acme, state: 'off' }])
+  assert.equal(ui.step(), 'stopped')
+  await ui.click('Close')
+  await wait(250)
+
+  await draw([github])
+  await ui.click('Continue')
+  await ui.click('Use a token instead')
+  await ui.click('Close')
+  await wait(250)
+  await late()
+  assert.equal(ui.step(), null, 'the closed dialog stays closed')
+  await draw([github])
+  await ui.click('Continue')
+  await ui.click('Use a token instead')
+  await late()
+  await draw([{ ...github, state: 'off', pending: undefined }])
+  assert.equal(ui.step(), 'token', 'an answer in time still leads to the token form')
 })
