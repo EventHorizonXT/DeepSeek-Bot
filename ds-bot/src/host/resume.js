@@ -1338,7 +1338,21 @@ export function install(rt) {
             if (target !== undefined) pendingSecretTargetIds.add(target.targetId)
           }
         }
-        coordDb.sweepStarvedWaitingWorks?.({ busySessionIds, pendingSecretTargetIds })
+        // Pending question/view cards are the only live owners of `user_question`
+        // waits: a wait whose card is gone from both maps can never be answered and
+        // would leave its work parked in `waiting` forever after a restart.
+        const pendingQuestionTargetIds = new Set()
+        for (const [sessionId, card] of Object.entries(rt.state.questions ?? {})) {
+          if (card === undefined || card === null) continue
+          const cardId = typeof card.id === 'string' && card.id !== '' ? card.id : undefined
+          pendingQuestionTargetIds.add(cardId === undefined ? `question:${sessionId}` : `question:${cardId}`)
+        }
+        for (const [sessionId, card] of Object.entries(rt.state.views ?? {})) {
+          if (card === undefined || card === null) continue
+          const viewId = typeof card.id === 'string' && card.id !== '' ? card.id : undefined
+          pendingQuestionTargetIds.add(viewId === undefined ? `view:${sessionId}` : `view:${viewId}`)
+        }
+        coordDb.sweepStarvedWaitingWorks?.({ busySessionIds, pendingSecretTargetIds, pendingQuestionTargetIds })
       } catch (error) {
         rt.warn?.('ds-bot: starved-waiter invariant sweep failed: %s', error?.message ?? error)
       }

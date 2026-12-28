@@ -4801,7 +4801,7 @@ export function openCoordinationDb({
     `).get() !== undefined
   }
 
-  function sweepStarvedWaitingWorks({ reason = 'startup_invariant_sweep', includeStrandedIdleChildren = true, busySessionIds, pendingSecretTargetIds } = {}) {
+  function sweepStarvedWaitingWorks({ reason = 'startup_invariant_sweep', includeStrandedIdleChildren = true, busySessionIds, pendingSecretTargetIds, pendingQuestionTargetIds } = {}) {
     if (!includeStrandedIdleChildren && !hasRuntimeReconcileCandidates()) {
       return { swept: 0, cancelledWaits: 0, archivedCalls: 0, results: [] }
     }
@@ -4841,6 +4841,22 @@ export function openCoordinationDb({
       let cancelledWaits = stmt.cancelActiveWorksStaleRequiredCallWaits.run(ts, ts).changes
         + stmt.cancelActiveWorksOrphanedCallWaits.run(ts, ts).changes
         + stmt.cancelActiveWorksStaleAskWaits.run(ts, ts).changes
+      const pendingQuestions = pendingQuestionTargetIds instanceof Set || Array.isArray(pendingQuestionTargetIds)
+        ? new Set(pendingQuestionTargetIds)
+        : undefined
+      if (pendingQuestions !== undefined) {
+        const openQuestionWaits = prepareCached("SELECT wait_id, target_id FROM waits WHERE kind = 'user_question' AND status = 'open'").all()
+        for (const wait of openQuestionWaits) {
+          if (pendingQuestions.has(wait.target_id)) continue
+          prepareCached(`
+            UPDATE waits
+            SET status = 'cancelled', resolution_json = json_object('reason', 'orphan_user_question'),
+                updated_at = ?, resolved_at = ?
+            WHERE wait_id = ? AND status = 'open'
+          `).run(ts, ts, wait.wait_id)
+          cancelledWaits += 1
+        }
+      }
       const pendingSecrets = pendingSecretTargetIds instanceof Set || Array.isArray(pendingSecretTargetIds)
         ? JSON.stringify([...pendingSecretTargetIds])
         : null
