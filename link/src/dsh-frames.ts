@@ -102,10 +102,14 @@ export function createDshFrame<TPayload>(type: string, payload: TPayload, id = r
   }
 }
 
+function positiveFrameLimit(value: unknown, fallback: number): number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? Math.min(value, fallback) : fallback
+}
+
 function assertDshFrameSize(byteLength: number, type: string, limits: ControlFrameByteLimits): void {
   const cap = type === 'relay'
-    ? Math.min(MAX_RELAY_FRAME_BYTES, limits.maxRelayFrameBytes ?? MAX_RELAY_FRAME_BYTES)
-    : Math.min(MAX_CONTROL_FRAME_BYTES, limits.maxControlFrameBytes ?? MAX_CONTROL_FRAME_BYTES)
+    ? positiveFrameLimit(limits.maxRelayFrameBytes, MAX_RELAY_FRAME_BYTES)
+    : positiveFrameLimit(limits.maxControlFrameBytes, MAX_CONTROL_FRAME_BYTES)
   if (byteLength > cap) {
     throw new Error(`DSH ${type} frame exceeds the ${cap}-byte limit.`)
   }

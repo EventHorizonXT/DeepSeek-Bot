@@ -8,6 +8,23 @@ import {
 import type { SavedComputer } from '../store.ts'
 import { isDshComputer } from './dsh-auth-core.ts'
 
+const BACKGROUND_AUTH_STOP_CODES = new Set([
+  'ACCOUNT_AUTH_REQUIRED',
+  'ACCOUNT_AUTH_EXPIRED',
+  'ACCOUNT_AUTH_INVALID',
+  'DEVICE_REVOKED',
+])
+
+/**
+ * True when background keepalive failed because the user is signed out or their
+ * relay session expired/was revoked, so retrying every 5s would only drain battery
+ * and flicker the notification until the user signs in again.
+ */
+export function isBackgroundAuthStopError(error: unknown): boolean {
+  const code = (error as { code?: unknown } | null | undefined)?.code
+  return typeof code === 'string' && BACKGROUND_AUTH_STOP_CODES.has(code)
+}
+
 export function isDialableComputerServer(computer: Pick<SavedComputer, 'protocol' | 'server'> | null | undefined): boolean {
   if (!computer || typeof computer.server !== 'string') return false
   const server = computer.server.trim()

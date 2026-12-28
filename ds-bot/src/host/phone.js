@@ -1682,7 +1682,7 @@ export function install(rt, {
       link.reconnectNow()
     }
     rt.notifyLive?.('phone')
-    if (existing?.accessToken) {
+    if (existing?.accessToken && existing.serverUrl === targetServer) {
       const api = new DshApiClient(targetServer, { fetch: fetchFn ?? fetch })
       await api.revokeSelf(existing.accessToken).catch(() => {})
     }

@@ -5,6 +5,7 @@ import { listComputers, loadComputer, loadIdentity, readPrefs } from '../store.t
 import { resolvedLang, setLang, t } from '../ui/i18n.ts'
 import {
   findComputersForPushEnvelope,
+  isBackgroundAuthStopError,
   isDialableComputerServer,
   openPushFromCandidates,
 } from './background-helpers.ts'
@@ -451,7 +452,7 @@ async function handleKeepalive(): Promise<void> {
           }
         }
       } catch (failure) {
-        if ((failure as { code?: unknown })?.code === 'ANDROID_RELAY_TLS_REQUIRED') {
+        if ((failure as { code?: unknown })?.code === 'ANDROID_RELAY_TLS_REQUIRED' || isBackgroundAuthStopError(failure)) {
           break
         }
         /* backoff before retry */

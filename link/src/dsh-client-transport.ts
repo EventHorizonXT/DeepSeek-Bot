@@ -229,14 +229,16 @@ export class DshRemoteTransport extends BaseTransport implements SecureHandshake
         if (error.code === 'ACCOUNT_AUTH_EXPIRED' && !tokenLoaded) {
           throw Object.assign(new Error(error.message), { code: 'ACCOUNT_AUTH_EXPIRED' })
         }
-        if (isDshAuthExpiredCode(error.code) || error.status === 401) {
-          throw Object.assign(new Error(error.message), { code: 'AUTH_EXPIRED' })
-        }
-        // Only treat structured server-originated terminal auth errors as ACCOUNT_AUTH_INVALID;
-        // bare HTTP 403 / WAF / CDN / proxy responses (serverCode === undefined) preserve stored sessions.
+        // Check structured server-originated terminal auth errors BEFORE HTTP 401 expiry
+        // handling so explicit revocations (e.g. HTTP 401 + TOKEN_REVOKED / AUTH_INVALID)
+        // clear the session immediately instead of triggering a wasted refresh retry, while
+        // bare HTTP 403 / WAF / CDN / proxy responses (serverCode === undefined) preserve sessions.
         if (isDshExplicitTerminalAuthError(error)) {
           if (tokenLoaded) this.notifyServerAuthError('ACCOUNT_AUTH_INVALID', error.message, error.code)
           throw Object.assign(new Error(error.message), { code: 'ACCOUNT_AUTH_INVALID' })
+        }
+        if (isDshAuthExpiredCode(error.code) || error.status === 401) {
+          throw Object.assign(new Error(error.message), { code: 'AUTH_EXPIRED' })
         }
         throw Object.assign(new Error(error.message), { code: error.code })
       }

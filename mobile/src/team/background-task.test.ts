@@ -760,20 +760,22 @@ test('keepalive serializes overlapping settle timer and state poll Live Activity
   assert.equal(mocks.liveClears, 1)
 })
 
-test('keepalive exits immediately on ANDROID_RELAY_TLS_REQUIRED without looping to Reconnecting', async () => {
-  resetMocks()
-  mocks.prefs = { notifyEnabled: 'on', notifyBgMode: 'instant' }
-  mocks.savedCursor = { boot: 'boot-1', seq: 1 }
+test('keepalive exits immediately on ANDROID_RELAY_TLS_REQUIRED and terminal account auth errors without looping to Reconnecting', async () => {
+  for (const authCode of ['ANDROID_RELAY_TLS_REQUIRED', 'ACCOUNT_AUTH_REQUIRED', 'ACCOUNT_AUTH_EXPIRED', 'ACCOUNT_AUTH_INVALID'] as const) {
+    resetMocks()
+    mocks.prefs = { notifyEnabled: 'on', notifyBgMode: 'instant' }
+    mocks.savedCursor = { boot: 'boot-1', seq: 1 }
 
-  let openCount = 0
-  mocks.openImpl = async () => {
-    openCount += 1
-    throw Object.assign(new Error('TLS is required for nonlocal Android relay addresses'), { code: 'ANDROID_RELAY_TLS_REQUIRED' })
+    let openCount = 0
+    mocks.openImpl = async () => {
+      openCount += 1
+      throw Object.assign(new Error(`Stop keepalive: ${authCode}`), { code: authCode })
+    }
+
+    await bgMod.runBackgroundTask({ kind: 'keepalive' })
+    assert.equal(openCount, 1, `keepalive must not retry ${authCode}`)
+    assert.ok(!mocks.statusTexts.includes('Reconnecting…'), `keepalive must not cycle notification to Reconnecting… on ${authCode}`)
   }
-
-  await bgMod.runBackgroundTask({ kind: 'keepalive' })
-  assert.equal(openCount, 1, 'keepalive must not retry ANDROID_RELAY_TLS_REQUIRED')
-  assert.ok(!mocks.statusTexts.includes('Reconnecting…'), 'keepalive must not cycle notification to Reconnecting…')
 })
 
 test('background push wakeup and periodic sync support official DSH Remote HTTPS computers and rotated phone identities', async () => {

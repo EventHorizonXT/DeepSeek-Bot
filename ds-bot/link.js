@@ -4449,8 +4449,11 @@ function createDshFrame(type, payload, id = randomFrameId()) {
     payload
   };
 }
+function positiveFrameLimit(value, fallback) {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? Math.min(value, fallback) : fallback;
+}
 function assertDshFrameSize(byteLength, type, limits) {
-  const cap = type === "relay" ? Math.min(MAX_RELAY_FRAME_BYTES, limits.maxRelayFrameBytes ?? MAX_RELAY_FRAME_BYTES) : Math.min(MAX_CONTROL_FRAME_BYTES, limits.maxControlFrameBytes ?? MAX_CONTROL_FRAME_BYTES);
+  const cap = type === "relay" ? positiveFrameLimit(limits.maxRelayFrameBytes, MAX_RELAY_FRAME_BYTES) : positiveFrameLimit(limits.maxControlFrameBytes, MAX_CONTROL_FRAME_BYTES);
   if (byteLength > cap) {
     throw new Error(`DSH ${type} frame exceeds the ${cap}-byte limit.`);
   }
@@ -7419,12 +7422,12 @@ var DshRemoteTransport = class extends BaseTransport {
         if (error.code === "ACCOUNT_AUTH_EXPIRED" && !tokenLoaded) {
           throw Object.assign(new Error(error.message), { code: "ACCOUNT_AUTH_EXPIRED" });
         }
-        if (isDshAuthExpiredCode(error.code) || error.status === 401) {
-          throw Object.assign(new Error(error.message), { code: "AUTH_EXPIRED" });
-        }
         if (isDshExplicitTerminalAuthError(error)) {
           if (tokenLoaded) this.notifyServerAuthError("ACCOUNT_AUTH_INVALID", error.message, error.code);
           throw Object.assign(new Error(error.message), { code: "ACCOUNT_AUTH_INVALID" });
+        }
+        if (isDshAuthExpiredCode(error.code) || error.status === 401) {
+          throw Object.assign(new Error(error.message), { code: "AUTH_EXPIRED" });
         }
         throw Object.assign(new Error(error.message), { code: error.code });
       }
@@ -14875,7 +14878,7 @@ var DshHostLink = class {
       }
       this.cachedRoute = void 0;
       if (error instanceof DshApiError) {
-        const mapped = error.status === 401 ? "AUTH_EXPIRED" : error.serverCode === void 0 && isDshTerminalAuthCode(error.code) ? "SERVER_UNREACHABLE" : error.code;
+        const mapped = isDshExplicitTerminalAuthError(error) ? error.code : error.status === 401 ? "AUTH_EXPIRED" : error.serverCode === void 0 && isDshTerminalAuthCode(error.code) ? "SERVER_UNREACHABLE" : error.code;
         this.recordAuthOrServerError(mapped, error.message, { kind: "error", accepted: false, url: sanitizeRelayUrl(this.serverUrl) });
       } else {
         const message = error instanceof Error ? error.message : "Could not resolve relay gateway.";

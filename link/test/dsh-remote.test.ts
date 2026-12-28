@@ -1148,5 +1148,33 @@ describe('DshHostLink <-> DshRemoteTransport end-to-end', () => {
       name: 'Mac',
     })
     assert.throws(() => parsePairingUri(`${validDshUri}&device=browser`))
+
+    // 11. Malformed hello.ack frame limits (NaN / non-positive) fall back safely to MAX_CONTROL_FRAME_BYTES,
+    //     and HTTP 401 with structured terminal serverCode (e.g. TOKEN_REVOKED) fires onAuthError immediately.
+    assert.throws(
+      () => encodeDshFrame(createDshFrame('ping', { pad: 'x'.repeat(70 * 1024) }), { maxControlFrameBytes: Number.NaN }),
+      /exceeds/,
+    )
+    assert.ok(encodeDshFrame(createDshFrame('ping', {}), { maxControlFrameBytes: -1 }).length > 0)
+    let client401TerminalErrs = 0
+    let client401TokenCalls = 0
+    const terminal401Client = new DshRemoteTransport('https://dsh.r2049.cn', {
+      deviceId: clientId,
+      identityKey: clientKeys.publicKey,
+      targetDeviceId: hostId3,
+      getAccessToken: () => { client401TokenCalls += 1; return freshRequired },
+      onAuthError: () => { client401TerminalErrs += 1 },
+      fetch: (async () => new Response(JSON.stringify({ error: { code: 'TOKEN_REVOKED', message: 'Revoked' } }), {
+        status: 401,
+        headers: { 'content-type': 'application/json' },
+      })) as unknown as typeof fetch,
+    })
+    await assert.rejects(
+      () => terminal401Client.connect(),
+      (err: unknown) => (err as { code?: string })?.code === 'ACCOUNT_AUTH_INVALID',
+    )
+    await terminal401Client.close()
+    assert.equal(client401TokenCalls, 1, 'HTTP 401 with structured TOKEN_REVOKED must not waste a refresh retry')
+    assert.equal(client401TerminalErrs, 1)
   })
 })

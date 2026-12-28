@@ -5,6 +5,7 @@ import {
   DshApiClient,
   DshApiError,
   isDshAuthExpiredCode,
+  isDshExplicitTerminalAuthError,
   isDshTerminalAuthCode,
   normalizeDshServerUrl,
   type DshGatewayRoute,
@@ -339,11 +340,14 @@ export class DshHostLink {
       }
       this.cachedRoute = undefined
       if (error instanceof DshApiError) {
-        // Bare HTTP 403 / WAF / CDN responses without a structured serverCode must never
-        // be treated as terminal session revocation on /api/v1/routing/host.
-        const mapped = error.status === 401
-          ? 'AUTH_EXPIRED'
-          : (error.serverCode === undefined && isDshTerminalAuthCode(error.code) ? 'SERVER_UNREACHABLE' : error.code)
+        // Explicit server-originated terminal auth codes (even on HTTP 401, e.g. DEVICE_REVOKED /
+        // TOKEN_REVOKED) take precedence over 401 refresh retries; bare HTTP 403 / WAF / CDN
+        // responses without a structured serverCode are never treated as terminal revocation.
+        const mapped = isDshExplicitTerminalAuthError(error)
+          ? error.code
+          : error.status === 401
+            ? 'AUTH_EXPIRED'
+            : (error.serverCode === undefined && isDshTerminalAuthCode(error.code) ? 'SERVER_UNREACHABLE' : error.code)
         this.recordAuthOrServerError(mapped, error.message, { kind: 'error', accepted: false, url: sanitizeRelayUrl(this.serverUrl) })
       } else {
         const message = error instanceof Error ? error.message : 'Could not resolve relay gateway.'
