@@ -1639,7 +1639,7 @@ export function install(rt) {
     if (!db || !sessionId) return false
     let tainted = false
     const checkWork = (work) => {
-      if (!work || work.kind === 'foreground' || work.status === 'idle' || work.status === 'queued') return
+      if (!work || work.kind === 'foreground' || work.status === 'idle' || (work.status === 'queued' && work.kind !== 'task')) return
       if (excludeWorkId !== undefined && work.workId === excludeWorkId) return
       const shouldReject = !rejectOnlyRunning || work.status === 'running'
       if (work.meta?.proactiveOrigin === true) {
@@ -1680,7 +1680,7 @@ export function install(rt) {
     }
     return tainted
   }
-  const taintCoordForRoom = (roomId, incomingOrigin, { excludeReportId, ignoreHeldForReturn = false } = {}) => {
+  const taintCoordForRoom = (roomId, incomingOrigin, { excludeReportId, ignoreHeldForReturn = false, proactiveOrigin = false } = {}) => {
     let tainted = false
     if (roomId) {
       try {
@@ -1712,7 +1712,7 @@ export function install(rt) {
         if (origin !== undefined && (origin.mixed === true || !sameImOrigin(origin, incomingOrigin))) {
           markCoordTainted(work.workId)
           if (countsForReturn) tainted = true
-        } else if (origin === undefined && incomingOrigin !== undefined) {
+        } else if (origin === undefined && (incomingOrigin !== undefined || proactiveOrigin === true)) {
           markCoordTainted(work.workId)
           if (countsForReturn) tainted = true
         }
@@ -7592,7 +7592,7 @@ export function install(rt) {
                 && (hadWebRound
                   || hasActiveWebWork(room, session.id, undefined, { excludeInboxEventSeq: event.seq })
                   || rt.roomHasLiveWork?.(room.id, { excludeInboxEventSeq: event.seq }) === true)
-              const taintedRoomWork = taintCoordForRoom(room.id, undefined)
+              const taintedRoomWork = taintCoordForRoom(room.id, undefined, { proactiveOrigin: true })
               const conflicted = origins.has(session.id)
                 || taintedRoomWork
                 || (prior !== undefined && prior.kind !== proactiveTrigger.kind)
@@ -7653,7 +7653,11 @@ export function install(rt) {
                   roomWebRounds.add(room.id)
                 }
               } else if (ownProactiveOpeningReport) {
-                const taintedOther = taintCoordForRoom(room.id, undefined, { excludeReportId: openingReportId })
+                const taintedOther = taintCoordForRoom(room.id, undefined, { excludeReportId: openingReportId, proactiveOrigin: true })
+                const hasLiveMemberWork = (rt.workingInRoom?.(room) ?? []).some(entry => entry.bot?.id !== undefined)
+                  || (room.members ?? []).some(id => (rt.botOf(id)?.tasks ?? []).some(
+                    task => task && task.roomId === room.id && ['running', 'waiting_work', 'waiting_approval'].includes(task.status),
+                  ))
                 const conflicted = origins.has(session.id)
                   || proactiveTurns.has(session.id)
                   || mixed.has(session.id)
@@ -7661,6 +7665,7 @@ export function install(rt) {
                   || nonImTurn.has(session.id)
                   || roomWebRounds.has(room.id)
                   || taintedOther
+                  || hasLiveMemberWork
                 proactiveTurns.delete(session.id)
                 proactiveTainted.add(session.id)
                 if (conflicted) {
@@ -7671,7 +7676,7 @@ export function install(rt) {
                 }
               } else {
                 nonImTurn.add(session.id)
-                const taintedRoomWork = taintCoordForRoom(room.id, undefined)
+                const taintedRoomWork = taintCoordForRoom(room.id, undefined, { proactiveOrigin: true })
                 if (origins.has(session.id) || proactiveTurns.has(session.id) || taintedRoomWork) {
                   dropOrigin(session.id)
                 }

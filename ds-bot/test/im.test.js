@@ -11804,3 +11804,123 @@ test('R29: multi-user paired group card answers keep room IM origin, apiMeta.pau
   assert.equal(s.rt.captureImOrigin('a'), undefined, 'R29: conflicting callId (u1) and replyTo (u2) must fail closed and drop origin')
   s.emitEvent('a', 'turn/end', { turn: 292, reason: { kind: 'completed' } })
 })
+
+test('R31: held paused report does not keep roomHasLiveWork busy across live Web->IM turns, proactive cold post taints against active non-IM coordDb room_work, and revise omitting imOrigin or carrying proactiveOrigin taints IM work (#1836, #1894)', async (t) => {
+  const seed = TEAM()
+  seed.rooms.r1.sessions = { a: 'ga', b: 'gb' }
+  const s = await start({ seed })
+  t.after(s.stop)
+  const { one } = await pairedConn(s)
+  one.chats['dm-u1'] = { kind: 'dm', title: 'Alice', target: { botId: 'a' }, at: 1 }
+  one.chats.g1 = { kind: 'group', title: 'Ops IM', target: { roomId: 'r1' }, at: 1 }
+  await s.rt.save()
+  const room = s.rt.roomOf('r1')
+  const roomSid = s.rt.sessionOfRoom(room)
+  const dmOrigin = { connId: one.id, chatKey: 'dm-u1', senderId: 'u1', binding: 'bot:a' }
+
+  // 1) Neon P1 #1: Live process (no restart) where a prior Web turn sets nonImTurn/roomWebRounds
+  //    and leaves a held (paused) room-report: once the Web turn ends, roomHasLiveWork MUST return
+  //    false so the next fresh IM turn resets stale nonImTurn/mixed and claims g1!
+  s.rt.openRoomReportCall(room, {
+    id: 'rep-r31-held',
+    botId: 'b',
+    name: 'Writer',
+    status: 'tracking',
+    fromSeq: room.seq + 1,
+    paused: true,
+  })
+  s.emitEvent(roomSid, 'turn/start', { turn: 310 })
+  s.emitEvent(roomSid, 'user/message', { source: { kind: 'user' }, content: [{ type: 'text', text: 'web round while held report exists' }] })
+  s.rt.roomInbox.delete('r1')
+  s.emitEvent(roomSid, 'turn/end', { turn: 310, reason: { kind: 'completed' } })
+  assert.equal(s.rt.roomHasLiveWork('r1'), false, 'R31: held paused report must not keep roomHasLiveWork permanently busy')
+  await gm(s, 'u1', 'fresh g1 IM turn after live Web turn with held report')
+  const g1Req = s.prompts.at(-1).requestId
+  s.emitEvent(roomSid, 'turn/start', { turn: 311 })
+  s.emitEvent(roomSid, 'user/message', { source: { kind: 'user', rpcId: g1Req }, content: [{ type: 'text', text: 'fresh g1 IM turn' }] })
+  assert.equal(s.rt.captureImOrigin(roomSid)?.chatKey, 'g1', 'R31: fresh IM turn must reset stale live nonImTurn and claim g1 despite held report')
+  s.emitEvent(roomSid, 'turn/end', { turn: 311, reason: { kind: 'completed' } })
+  s.rt.dropRoomReport('rep-r31-held')
+
+  // 2) Helium P1 #2: Active non-IM coordDb room_work must taint incoming proactive room-report opening post!
+  s.rt.coordDb.createWork({
+    workId: 'rw-r31-web-active',
+    botId: 'b',
+    kind: 'room_work',
+    logicalAddress: 'room:r1:b-web',
+    status: 'waiting',
+    priority: 'background',
+    roomId: 'r1',
+    originKind: 'group',
+    meta: { kind: 'room_call', roomId: 'r1' },
+  })
+  s.rt.openRoomReportCall(room, {
+    id: 'rep-r31-proactive',
+    botId: 'a',
+    name: 'Chief',
+    status: 'tracking',
+    fromSeq: room.seq + 1,
+    proactiveOrigin: true,
+  })
+  s.emitEvent(roomSid, 'turn/start', { turn: 312 })
+  s.emitEvent(roomSid, 'user/message', {
+    source: { kind: 'ds-bot-group', form: 'relay', role: 'post', openingPost: true, reportId: 'rep-r31-proactive', proactiveOrigin: true, roomId: 'r1' },
+    content: [{ type: 'text', text: 'proactive cold opening post' }],
+  })
+  assert.equal(s.rt.coordWorkImOrigin('room-report:rep-r31-proactive')?.mixed, true, 'R31: active non-IM coordDb room_work must taint proactive opening report')
+  s.emitEvent(roomSid, 'turn/end', { turn: 312, reason: { kind: 'completed' } })
+  s.rt.coordDb.settleWork({ workId: 'rw-r31-web-active', outcome: 'stopped', force: true, summary: 'cleanup', notifyParents: false })
+  s.rt.dropRoomReport('rep-r31-proactive')
+
+  // 3) Helium P1 #3: `revise` message omitting `imOrigin` or carrying `proactiveOrigin: true`
+  //    sent to an IM-origin non-foreground work MUST emit `{ mixed: true }` (tainting the work)!
+  const wImRevise = s.rt.coordDb.createWork({
+    workId: 'w-r31-im-revise',
+    botId: 'a',
+    kind: 'task',
+    logicalAddress: 'work:a:w-r31-im-revise',
+    status: 'waiting',
+    priority: 'interactive',
+    sessionId: 'a-r31-revise',
+    imOrigin: dmOrigin,
+    meta: { imOrigin: dmOrigin },
+  }).work
+  s.rt.coordDb.receiveMessage({
+    workId: wImRevise.workId,
+    kind: 'revise',
+    senderAddress: 'user:web',
+    bodyPreview: 'Unattributed web revise omitting imOrigin',
+    payload: { renderedText: 'Unattributed web revise omitting imOrigin' },
+    wake: true,
+  })
+  s.agentOf('a-r31-revise').lastFollowup = undefined
+  await s.rt.kickScheduler({ botId: 'a', workId: wImRevise.workId })
+  await waitFor(() => s.agentOf('a-r31-revise').lastFollowup !== undefined)
+  assert.equal(s.agentOf('a-r31-revise').lastFollowup.source.imOrigin?.mixed, true, 'R31: unattributed revise omitting imOrigin on IM work must emit mixed:true')
+  s.rt.coordDb.settleWork({ workId: wImRevise.workId, outcome: 'stopped', force: true, summary: 'cleanup', notifyParents: false })
+
+  const wImReviseProactive = s.rt.coordDb.createWork({
+    workId: 'w-r31-im-revise-proactive',
+    botId: 'a',
+    kind: 'task',
+    logicalAddress: 'work:a:w-r31-im-revise-proactive',
+    status: 'waiting',
+    priority: 'interactive',
+    sessionId: 'a-r31-revise-p',
+    imOrigin: dmOrigin,
+    meta: { imOrigin: dmOrigin },
+  }).work
+  s.rt.coordDb.receiveMessage({
+    workId: wImReviseProactive.workId,
+    kind: 'revise',
+    senderAddress: 'schedule:s1',
+    bodyPreview: 'Proactive revise into IM work',
+    payload: { proactiveOrigin: true, renderedText: 'Proactive revise into IM work' },
+    wake: true,
+  })
+  s.agentOf('a-r31-revise-p').lastFollowup = undefined
+  await s.rt.kickScheduler({ botId: 'a', workId: wImReviseProactive.workId })
+  await waitFor(() => s.agentOf('a-r31-revise-p').lastFollowup !== undefined)
+  assert.equal(s.agentOf('a-r31-revise-p').lastFollowup.source.imOrigin?.mixed, true, 'R31: proactive revise into IM work must emit mixed:true')
+  s.rt.coordDb.settleWork({ workId: wImReviseProactive.workId, outcome: 'stopped', force: true, summary: 'cleanup', notifyParents: false })
+})

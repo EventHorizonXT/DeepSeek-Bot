@@ -498,7 +498,7 @@ export function createRoomReports(rt, deps) {
   const clearRoomOriginIfIdle = (room) => {
     if (room === undefined) return
     if (isRoomWorking(room)) return
-    if (listActiveReports(room.id).length > 0) return
+    if (listActiveReports(room.id).some(r => r.held !== true && r.paused !== true)) return
     if (typeof isRoomIdle === 'function' && !isRoomIdle(room)) {
       onRoomIdle?.(room)
       return

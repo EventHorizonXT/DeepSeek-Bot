@@ -9100,6 +9100,7 @@ export function install(rt) {
         let batchMixed = false
         let batchExplicitNull = false
         let batchReturnOmitsOrigin = false
+        let batchReviseOmitsOrigin = false
         let batchOrigin
         let batchEffectiveOrigin
         let batchHasPlain = false
@@ -9174,7 +9175,12 @@ export function install(rt) {
             batchMixed = true
             continue
           }
-          const mExplicitNull = (Object.hasOwn(p, 'imOrigin') && p.imOrigin === null)
+          const reparentedStripped = isForegroundWork
+            && typeof p.reparentedFrom === 'string'
+            && p.reparentedFrom !== ''
+            && !Object.hasOwn(p, 'imOrigin')
+          const mExplicitNull = reparentedStripped
+            || (Object.hasOwn(p, 'imOrigin') && p.imOrigin === null)
             || (p.workMeta && typeof p.workMeta === 'object' && Object.hasOwn(p.workMeta, 'imOrigin') && p.workMeta.imOrigin === null)
           if (mExplicitNull) {
             batchExplicitNull = true
@@ -9204,8 +9210,11 @@ export function install(rt) {
           if (cleanInlineOrigin === undefined && (role === 'report' || role === 'reply' || msg?.kind === 'revise')) {
             batchReturnOmitsOrigin = true
           }
+          if (cleanInlineOrigin === undefined && msg?.kind === 'revise') {
+            batchReviseOmitsOrigin = true
+          }
           if (effectiveMOrigin === undefined) {
-            if (coordInfo.proactive || (msg?.kind !== 'revise' && (p.proactiveOrigin === true || p.workMeta?.proactiveOrigin === true))) {
+            if (coordInfo.proactive || p.proactiveOrigin === true || p.workMeta?.proactiveOrigin === true) {
               batchHasProactive = true
             } else {
               batchHasPlain = true
@@ -9268,7 +9277,9 @@ export function install(rt) {
           || (workIsProactive && batchEffectiveOrigin !== undefined)
         const explicitNullConflictsWork = batchExplicitNull
           && ((workOriginAuthoritative !== undefined && workOriginAuthoritative.mixed !== true) || workIsProactive)
-        const resolvedImOrigin = (workOriginMixed || batchMixed || payloadConflictsWork || proactiveConflictsWork || explicitNullConflictsWork)
+        const reviseConflictsWork = batchReviseOmitsOrigin
+          && ((workOriginAuthoritative !== undefined && workOriginAuthoritative.mixed !== true) || workIsProactive)
+        const resolvedImOrigin = (workOriginMixed || batchMixed || payloadConflictsWork || proactiveConflictsWork || explicitNullConflictsWork || reviseConflictsWork)
           ? { mixed: true }
           : (workOriginExplicitNull || batchExplicitNull || batchReturnOmitsOrigin
             ? undefined

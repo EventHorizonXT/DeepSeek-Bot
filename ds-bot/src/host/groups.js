@@ -5611,7 +5611,7 @@ export function install(rt) {
     const handle = existingDb()
     const ignoredBotIdle = ignoreTaskId !== undefined && ignoreBotId !== undefined && !activeInRoom(room, ignoreBotId, ignoreTaskId)
     for (const work of works) {
-      if (isHeldRoomStatus(work.status)) continue
+      if (isHeldRoomStatus(work.status) || work.apiMeta?.paused === true || work.meta?.paused === true) continue
       if (Array.isArray(memberIds) && !memberIds.includes(work.botId)) continue
       if (waitingForUser?.(room, work.botId) === true) continue
       if (ignoredBotIdle && work.botId === ignoreBotId) continue
@@ -9572,7 +9572,7 @@ export function install(rt) {
       if (waiter.roomId === room.id) return false
     }
     if (hasActiveRoomCalls(room.id)) return false
-    if (roomReports.isRoomWorking(room, { ignoreRoomInbox: true }) || roomReports.listActiveReports(room.id).length > 0) {
+    if (roomReports.isRoomWorking(room, { ignoreRoomInbox: true }) || roomReports.listActiveReports(room.id).some(r => r.held !== true && r.paused !== true)) {
       return false
     }
     const roomSid = rt.sessionOfRoom(room)
