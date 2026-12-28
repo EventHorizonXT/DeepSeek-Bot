@@ -847,7 +847,7 @@ export function install(rt) {
   tool('worker_report', 'Report the result to the Router, then end this turn. Never claim unchecked success.', {
     status: required('completed, partial, failed, blocked or needs_input'), summary: required('One concise factual result or specific question'),
     gap: { type: 'string', description: 'Anything missing or not verified' },
-    artifacts: { type: 'string', description: 'Paths or references of actual deliverables' },
+    artifacts: { type: 'string', description: 'Paths or references of actual deliverables, one path per line in backticks' },
     verification: { type: 'string', description: 'Checks actually performed, with results' },
   })
   tool('worker_ask_router', 'Pause for one decision from the Router, then end the turn. In groups, the question goes to the original room.', {
@@ -857,19 +857,26 @@ export function install(rt) {
   function publicWorkersOf(botId, roomId, before) {
     const members = roomId ? rt.roomOf(roomId)?.members ?? [] : undefined
     const page = rt.existingCoordDb?.()?.workers?.page(botId, roomId, before, members) ?? []
-    return page.map(w => {
-      const row = { ...briefOf(w), startedAt: w.startedAt, workDir: w.workDir }
-      // A turn may only become hidden at turn/end, after the receipt landed.
-      if (!roomId && w.report) {
-        const sid = w.resultSessionId ?? w.parentSessionId
-        const turn = w.resultSessionId ? w.resultTurn : w.parentTurn
-        if (sid && rt.state?.exchangeTurns?.[sid]?.includes(turn)) {
-          row.resultSessionId = sid
-          row.resultTurn = visibleTurn(sid, turn)
-        }
+    return page.map(w => publicRow(w))
+  }
+  /** One Worker of a chat, however old: a card can point past the pages the roster carries. */
+  function publicWorkerOf(botId, roomId, id) {
+    const w = rt.existingCoordDb?.()?.workers?.get(id)
+    if (!w || w.status === 'retired' || w.roomId !== roomId || (!roomId && w.botId !== botId) || !hasOwner(w)) throw new Error('Unknown Worker')
+    return publicRow(w)
+  }
+  function publicRow(w) {
+    const row = { ...briefOf(w), startedAt: w.startedAt, workDir: w.workDir }
+    // A turn may only become hidden at turn/end, after the receipt landed.
+    if (!w.roomId && w.report) {
+      const sid = w.resultSessionId ?? w.parentSessionId
+      const turn = w.resultSessionId ? w.resultTurn : w.parentTurn
+      if (sid && rt.state?.exchangeTurns?.[sid]?.includes(turn)) {
+        row.resultSessionId = sid
+        row.resultTurn = visibleTurn(sid, turn)
       }
-      return row
-    })
+    }
+    return row
   }
   // The run of every Worker that holds an execution slot, by Worker ID.
   function workerWorkView() {
@@ -889,6 +896,6 @@ export function install(rt) {
     redactWorkerText: (sessionId, text) => redact(workerOf(sessionId), text),
     isRouterPrimarySession: router, workerToolAllowed: allowed, recoverWorkers,
     stopWorker, stopRoomWorkers, sendWorker, retireWorkers, inspectWorker,
-    publicWorkersOf,
+    publicWorkersOf, publicWorkerOf,
   })
 }

@@ -43,13 +43,24 @@ export function groupWorkers(workers, approvals) {
   return groups.filter(group => group.workers.length > 0)
 }
 
-// A space before the first folder reads as a sentence: "Wrote output to dist/app.js".
-const FILE = /^(?:[A-Za-z]:)?(?!(?:[^/\\]*\s))[^\n:*?"<>|]*[^\s/\\:*?"<>|.]\.[A-Za-z0-9]{1,8}$/
+const FILE = /^(?:[A-Za-z]:)?[^\n:*?"<>|]*[^\s/\\:*?"<>|.]\.[A-Za-z0-9]{1,8}$/
 
 /** The files a report names, or none when it names anything else: that stays text. */
 export function reportFiles(artifacts) {
-  const parts = String(artifacts ?? '').split(/[\n,;]+/).map(part => part.trim().replace(/^[-*]\s+/, '').replace(/^`(.*)`$/, '$1')).filter(Boolean)
-  return parts.length > 0 && parts.every(part => FILE.test(part) && !/^\w+:\/\//.test(part)) ? [...new Set(parts)] : []
+  const parts = String(artifacts ?? '').split(/[\n,;]+/).map(part => part.trim().replace(/^[-*]\s+/, '')).filter(Boolean)
+  const files = parts.map((part) => {
+    const [, quoted] = /^`(.*)`$/.exec(part) ?? []
+    const path = quoted ?? part
+    // Unquoted, a space before the first folder reads as a sentence: "Wrote output to dist/app.js".
+    return FILE.test(path) && !/^\w+:\/\//.test(path) && (quoted !== undefined || !/^[^/\\]*\s/.test(path)) ? path : undefined
+  })
+  return files.includes(undefined) ? [] : [...new Set(files)]
+}
+
+/** The steps of a live run that ended. Those under way are its live line, several at once included. */
+export function endedSteps(lines) {
+  const run = lines.findLastIndex(line => line.role === 'request')
+  return lines.filter((line, index) => index < run || line.role !== 'tool' || line.ok !== undefined)
 }
 
 /** Consecutive tool steps read as one stretch of work between two messages. */

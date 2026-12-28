@@ -1489,6 +1489,8 @@ export interface HostRuntime {
   /** @owner src/host/requests.js */
   pruneOrphanRequests: any
   /** @owner src/host/worker-sessions.js */
+  publicWorkerOf: any
+  /** @owner src/host/worker-sessions.js */
   publicWorkersOf: any
   /** @owner src/host/connectors/index.js */
   publishDsBotIssue: any

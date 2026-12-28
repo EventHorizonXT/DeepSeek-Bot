@@ -400,6 +400,7 @@ export function teamActions({ call, after, partFor, roster, ui, live, cards, hel
     sendWorker: (botId, workerId, message, revision, roomId) => after(call('worker-send', { botId, workerId, roomId, message, revision, requestId: newSendRequestId() })),
     stopWorker: (botId, workerId, revision, roomId) => after(call('worker-stop', { botId, workerId, revision, roomId })),
     inspectWorker: (botId, workerId, roomId) => call('worker-inspect', { botId, workerId, roomId }),
+    workerRow: (botId, roomId, workerId) => call('worker-page', { botId, roomId, workerId }).then(([row]) => row),
     workerPage: (botId, roomId, before) => call('worker-page', { botId, roomId, before }),
     // Give up one wait the Bot has on a hand-off that will not come back.
     abandonWork: id => after(call('abandon-work', { id })),

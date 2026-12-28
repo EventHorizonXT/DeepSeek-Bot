@@ -1028,6 +1028,7 @@ export function install(rt) {
       handler: async ({ body }) => {
         await rt.load()
         if (body.roomId ? !rt.roomOf(body.roomId) || body.botId : !rt.botOf(body.botId)) throw invalid('Unknown conversation')
+        if (body.workerId) return [rt.publicWorkerOf(body.botId, body.roomId, body.workerId)]
         return rt.publicWorkersOf(body.botId, body.roomId, body.before)
       },
     },

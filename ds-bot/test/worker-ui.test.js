@@ -8,7 +8,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { workerLive } from '../src/host/worker-live.js'
 import { workerHistory } from '../src/host/worker-receipt.js'
 import { FAILURE_SHORT_LABELS } from '../src/shared/failure-reason.js'
-import { groupSteps, groupWorkers, reportFiles, workerState, workerSummary } from '../src/client/worker-model.js'
+import { endedSteps, groupSteps, groupWorkers, reportFiles, workerState, workerSummary } from '../src/client/worker-model.js'
 
 const { outputFiles } = await build({
   stdin: { contents: "export * from './src/client/worker-result.js'; export { WorkerFiles } from './src/client/worker-view.js'; export { WorkMode } from './src/client/work-mode.js'; export { WorkerRoutingSection } from './src/client/worker-settings.js'", resolveDir: fileURLToPath(new URL('..', import.meta.url)) },
@@ -99,12 +99,20 @@ test('files are offered as files only when the report names nothing else', () =>
   assert.deepEqual(reportFiles('Wrote output to dist/app.js'), [])
   assert.deepEqual(reportFiles('Created report.pdf'), [])
   assert.deepEqual(reportFiles('/tmp/a b/c.md\nout/Q3 report.md'), ['/tmp/a b/c.md', 'out/Q3 report.md'])
+  assert.deepEqual(reportFiles('`summary.md`\n`Q3 report.pdf`'), ['summary.md', 'Q3 report.pdf'])
+  assert.deepEqual(reportFiles('`not a file`'), [])
   assert.deepEqual(reportFiles(undefined), [])
 })
 
 test('consecutive steps fold into one stretch between messages', () => {
   const tool = { role: 'tool', text: 'bash' }
   assert.deepEqual(groupSteps([{ role: 'request' }, tool, tool, { role: 'answer' }, tool]).map(item => item.steps?.length ?? item.role), ['request', 2, 'answer', 1])
+})
+
+test('steps under way together all wait to be listed, a cut-off earlier run keeps its own', () => {
+  const step = (text, ok) => ({ role: 'tool', text, ok })
+  const lines = [{ role: 'request' }, step('cut off'), { role: 'request' }, step('done', true), step('a'), step('b', false), step('c')]
+  assert.deepEqual(endedSteps(lines).filter(line => line.role === 'tool').map(line => line.text), ['cut off', 'done', 'b'])
 })
 
 test('history names each step and how it ended, never its arguments or output', () => {

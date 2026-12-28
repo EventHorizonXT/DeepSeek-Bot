@@ -561,7 +561,7 @@ export function HeaderPill({ sessionId, useRoster, useSessions, useSessionStatus
     if (showLiveVoiceRef.current) closeVoiceRef.current?.()
   }, [])
   const workerOwner = room ?? bot
-  const pendingWorkers = !away && (room || bot?.sessionId === sessionId) ? workerOwner?.workers?.filter(isWorkerPending).length ?? 0 : 0
+  const pendingWorkers = !away && (room ? currentPart(room) : bot?.sessionId) === sessionId ? workerOwner?.workers?.filter(isWorkerPending).length ?? 0 : 0
   const workersExpandable = pendingWorkers > 1
   const [openExtraPod, setOpenExtraPod] = useState(null)
   const externalPodOpen = goalOpen || goalCompose || approvalOpen

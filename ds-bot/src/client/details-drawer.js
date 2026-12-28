@@ -289,6 +289,17 @@ export function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, ex
   const shownWorker = [(owner ?? room)?.workers?.find(entry => entry.id === openedId), seenWorker.current, openedWorker]
     .find(entry => entry?.title && entry.id === openedId)
   seenWorker.current = shownWorker
+  const listed = (owner ?? room)?.workers?.some(entry => entry.id === openedId) === true
+  useEffect(() => {
+    if (!openedId || listed) return
+    let live = true
+    Promise.resolve(actions.workerRow(room ? undefined : owner?.id, room?.id, openedId)).then((row) => {
+      if (!live) return
+      seenWorker.current = undefined
+      setOpenedWorker(row)
+    }).catch(error => live && actions.reportError?.(error, 'worker'))
+    return () => { live = false }
+  }, [openedId, listed])
   const [editing, setEditing] = useState(Boolean(startRenaming && (roster.byId[sessionId] || roster.roomsById[sessionId])))
   const [draftName, setDraftName] = useState(roster.byId[sessionId]?.name ?? (roster.roomsById[sessionId]?.named ? roster.roomsById[sessionId].name : ''))
   const cancellingRename = useRef(false)

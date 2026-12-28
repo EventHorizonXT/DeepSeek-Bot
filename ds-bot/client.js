@@ -42236,6 +42236,7 @@ function teamActions({ call: call2, after, partFor, roster, ui, live: live2, car
     sendWorker: (botId, workerId, message, revision, roomId) => after(call2("worker-send", { botId, workerId, roomId, message, revision, requestId: newSendRequestId() })),
     stopWorker: (botId, workerId, revision, roomId) => after(call2("worker-stop", { botId, workerId, revision, roomId })),
     inspectWorker: (botId, workerId, roomId) => call2("worker-inspect", { botId, workerId, roomId }),
+    workerRow: (botId, roomId, workerId) => call2("worker-page", { botId, roomId, workerId }).then(([row]) => row),
     workerPage: (botId, roomId, before) => call2("worker-page", { botId, roomId, before }),
     // Give up one wait the Bot has on a hand-off that will not come back.
     abandonWork: (id) => after(call2("abandon-work", { id })),
@@ -131105,10 +131106,19 @@ function groupWorkers(workers, approvals) {
   groups[2].workers.sort((a, b2) => (b2.finishedAt ?? 0) - (a.finishedAt ?? 0));
   return groups.filter((group) => group.workers.length > 0);
 }
-var FILE = /^(?:[A-Za-z]:)?(?!(?:[^/\\]*\s))[^\n:*?"<>|]*[^\s/\\:*?"<>|.]\.[A-Za-z0-9]{1,8}$/;
+var FILE = /^(?:[A-Za-z]:)?[^\n:*?"<>|]*[^\s/\\:*?"<>|.]\.[A-Za-z0-9]{1,8}$/;
 function reportFiles(artifacts) {
-  const parts = String(artifacts ?? "").split(/[\n,;]+/).map((part) => part.trim().replace(/^[-*]\s+/, "").replace(/^`(.*)`$/, "$1")).filter(Boolean);
-  return parts.length > 0 && parts.every((part) => FILE.test(part) && !/^\w+:\/\//.test(part)) ? [...new Set(parts)] : [];
+  const parts = String(artifacts ?? "").split(/[\n,;]+/).map((part) => part.trim().replace(/^[-*]\s+/, "")).filter(Boolean);
+  const files = parts.map((part) => {
+    const [, quoted3] = /^`(.*)`$/.exec(part) ?? [];
+    const path2 = quoted3 ?? part;
+    return FILE.test(path2) && !/^\w+:\/\//.test(path2) && (quoted3 !== void 0 || !/^[^/\\]*\s/.test(path2)) ? path2 : void 0;
+  });
+  return files.includes(void 0) ? [] : [...new Set(files)];
+}
+function endedSteps(lines) {
+  const run2 = lines.findLastIndex((line) => line.role === "request");
+  return lines.filter((line, index) => index < run2 || line.role !== "tool" || line.ok !== void 0);
 }
 function groupSteps(lines) {
   const out = [];
@@ -131364,7 +131374,7 @@ function WorkerDetail({ worker, owner, roster, actions, useWork = NO_HOOK, move,
   }, [lines, worker.updatedAt, doing, approval]);
   const profile = roster.prefs?.workerConfig?.profiles?.find((entry) => entry.id === worker.profile)?.name;
   const time = pending ? tone === "live" && Number.isFinite(worker.startedAt) ? (0, import_react137.createElement)(Elapsed, { at: worker.startedAt }) : null : Number.isFinite(worker.startedAt) && Number.isFinite(worker.finishedAt) ? (0, import_react137.createElement)("span", null, `· ${elapsedLabel(Math.max(1e3, worker.finishedAt - worker.startedAt))}`) : null;
-  const settled = tone === "live" && lines?.at(-1)?.role === "tool" && lines.at(-1).ok === void 0 ? lines.slice(0, -1) : lines;
+  const settled = tone === "live" && lines ? endedSteps(lines) : lines;
   const story = worker.report && settled?.at(-1)?.role === "answer" && worker.report.summary?.includes(settled.at(-1).text) ? settled.slice(0, -1) : settled;
   return (0, import_react137.createElement)(
     import_react137.Fragment,
@@ -132024,7 +132034,7 @@ function HeaderPill({ sessionId, useRoster, useSessions, useSessionStatus, useSe
     if (showLiveVoiceRef.current) closeVoiceRef.current?.();
   }, []);
   const workerOwner = room2 ?? bot;
-  const pendingWorkers = !away && (room2 || bot?.sessionId === sessionId) ? workerOwner?.workers?.filter(isWorkerPending).length ?? 0 : 0;
+  const pendingWorkers = !away && (room2 ? currentPart(room2) : bot?.sessionId) === sessionId ? workerOwner?.workers?.filter(isWorkerPending).length ?? 0 : 0;
   const workersExpandable = pendingWorkers > 1;
   const [openExtraPod, setOpenExtraPod] = (0, import_react139.useState)(null);
   const externalPodOpen = goalOpen || goalCompose || approvalOpen;
@@ -139094,6 +139104,19 @@ function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, extraMenu
   const seenWorker = (0, import_react157.useRef)(openedWorker);
   const shownWorker = [(owner ?? room2)?.workers?.find((entry) => entry.id === openedId), seenWorker.current, openedWorker].find((entry) => entry?.title && entry.id === openedId);
   seenWorker.current = shownWorker;
+  const listed = (owner ?? room2)?.workers?.some((entry) => entry.id === openedId) === true;
+  (0, import_react157.useEffect)(() => {
+    if (!openedId || listed) return;
+    let live2 = true;
+    Promise.resolve(actions.workerRow(room2 ? void 0 : owner?.id, room2?.id, openedId)).then((row) => {
+      if (!live2) return;
+      seenWorker.current = void 0;
+      setOpenedWorker(row);
+    }).catch((error2) => live2 && actions.reportError?.(error2, "worker"));
+    return () => {
+      live2 = false;
+    };
+  }, [openedId, listed]);
   const [editing, setEditing] = (0, import_react157.useState)(Boolean(startRenaming && (roster.byId[sessionId] || roster.roomsById[sessionId])));
   const [draftName, setDraftName] = (0, import_react157.useState)(roster.byId[sessionId]?.name ?? (roster.roomsById[sessionId]?.named ? roster.roomsById[sessionId].name : ""));
   const cancellingRename = (0, import_react157.useRef)(false);

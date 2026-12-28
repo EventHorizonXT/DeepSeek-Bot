@@ -14,7 +14,7 @@ import { DeepViewFileRows } from './ui/file-rows.js'
 import { useCardAction } from './ui/deep-view-blocks.js'
 import { isWorkerPending } from './transcript-compaction.js'
 import { plainMarkdownText } from '../shared/text-count.js'
-import { approvalOf, asksUser, groupSteps, groupWorkers, reportFiles, workerState, workerSummary } from './worker-model.js'
+import { approvalOf, asksUser, endedSteps, groupSteps, groupWorkers, reportFiles, workerState, workerSummary } from './worker-model.js'
 
 const NO_WORK = {}
 const NO_HOOK = select => select(NO_WORK)
@@ -221,7 +221,7 @@ export function WorkerDetail({ worker, owner, roster, actions, useWork = NO_HOOK
     : Number.isFinite(worker.startedAt) && Number.isFinite(worker.finishedAt)
       ? h('span', null, `· ${elapsedLabel(Math.max(1000, worker.finishedAt - worker.startedAt))}`) : null
   // The step under way is the live line; the closing line of a settled run often repeats its report.
-  const settled = tone === 'live' && lines?.at(-1)?.role === 'tool' && lines.at(-1).ok === undefined ? lines.slice(0, -1) : lines
+  const settled = tone === 'live' && lines ? endedSteps(lines) : lines
   const story = worker.report && settled?.at(-1)?.role === 'answer' && worker.report.summary?.includes(settled.at(-1).text) ? settled.slice(0, -1) : settled
   return h(Fragment, null,
     h('div', { className: 'bt-subhead', 'data-move': move, 'data-window-drag': windowDrag },
