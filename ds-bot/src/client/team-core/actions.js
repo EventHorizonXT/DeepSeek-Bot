@@ -1128,7 +1128,26 @@ export function createBrowserController({
   }
   const ownerOf = resolveOwner ?? defaultResolveOwner
 
-  const actions = {}
+  const actions = {
+    // The handoff lives on the host; the bridge's view hold is optional because
+    // DSH Desktop's browser bridge has no `views` object.
+    browserTakeover: async (botId) => {
+      const result = await call('browser-takeover', { botId })
+      await bridge?.views?.hold?.(botId, true)
+      return result
+    },
+    browserStop: async (botId) => {
+      const result = await call('browser-stop', { botId })
+      await bridge?.views?.hold?.(botId, true)
+      return result
+    },
+    // `answer` is a handoff card's { callId, holdId, outcome }; the panel's Give back sends none.
+    browserGiveBack: async (botId, answer = {}) => {
+      const result = await call('browser-give-back', { botId, ...answer })
+      await bridge?.views?.hold?.(botId, false)
+      return result
+    },
+  }
   if (hasBrowser) {
     // Wait until the browser controller has a readable active tab before committing
     // `view: 'browser'`, and cancel if the user closed the panel, toggled back, or
@@ -1296,22 +1315,6 @@ export function createBrowserController({
       browserExecute: (tabId, script, options) => ensureBrowsers()?.execute(tabId, script, options),
       browserPreview: (tabId, options) => ensureBrowsers()?.setPreview(tabId, options),
       browserClearErrors: tabId => ensureBrowsers()?.clearConsoleErrors(tabId),
-      browserTakeover: bridge.views ? async (botId) => {
-        const result = await call('browser-takeover', { botId })
-        await bridge.views.hold(botId, true)
-        return result
-      } : undefined,
-      browserStop: bridge.views ? async (botId) => {
-        const result = await call('browser-stop', { botId })
-        await bridge.views.hold(botId, true)
-        return result
-      } : undefined,
-      // `answer` is a handoff card's { callId, holdId, outcome }; the panel's Give back sends none.
-      browserGiveBack: bridge.views ? async (botId, answer = {}) => {
-        const result = await call('browser-give-back', { botId, ...answer })
-        await bridge.views.hold(botId, false)
-        return result
-      } : undefined,
       // Cookie imports, only where the bridge offers them (the desktop app): an installed
       // browser profile, a file, or pasted cookies/cURL is previewed, then applied into
       // the Bot's storage key.
