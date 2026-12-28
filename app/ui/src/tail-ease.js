@@ -29,12 +29,18 @@ export function createTailEase(node, { liveSprings, still, scrollTo }) {
   let places = []
   let height = 0
   let drawn = 0
+  let clipped = null
   const draw = (y) => {
     const ratio = globalThis.devicePixelRatio || 1
     drawn = Math.round(y * ratio) / ratio
     flow.style.translate = drawn === 0 ? '' : `0 ${drawn}px`
     // Drawn low, the flow would add to the scroll range it is measured against.
-    if (flow.parentElement) flow.parentElement.style.overflowY = drawn > 0 ? 'clip' : ''
+    const column = drawn > 0 ? flow.parentElement : null
+    if (clipped !== column) {
+      if (clipped) clipped.style.overflowY = ''
+      if (column) column.style.overflowY = 'clip'
+      clipped = column
+    }
   }
   const springs = liveSprings(({ y }) => { if (flow) draw(y) })
   const forget = () => { places = [] }

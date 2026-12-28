@@ -46,7 +46,8 @@ const flights = new WeakMap()
 // fast it went, for whatever moves the node next.
 export function stopGlide(node, track = 'y') {
   const last = flights.get(node)?.get(track)
-  if (last?.animation?.playState !== 'running') return { offset: 0, velocity: 0 }
+  const state = last?.animation?.playState
+  if (!state || state === 'finished' || state === 'idle') return { offset: 0, velocity: 0 }
   const ms = Number(last.animation.currentTime) || 0
   last.animation.cancel()
   flights.get(node).delete(track)

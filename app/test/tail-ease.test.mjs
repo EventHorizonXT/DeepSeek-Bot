@@ -118,6 +118,19 @@ test('a chat hidden mid-glide stops', () => {
   assert.equal(frame, null)
 })
 
+test('a chat replaced mid-glide leaves its column unclipped', () => {
+  const page = chat([800, 300, 200])
+  const ease = easeOf(page.node)
+  ease.sync()
+  page.flow.rows.push(page.row(90))
+  ease.sync()
+  assert.equal(page.parent.style.overflowY, 'clip')
+  page.flow.parentElement = null
+  page.node.querySelector = () => null
+  ease.sync()
+  assert.equal(page.parent.style.overflowY, '')
+})
+
 test('reduced motion draws the page where it belongs at once', () => {
   const page = chat([800, 300, 200])
   const ease = easeOf(page.node, { still: () => true })

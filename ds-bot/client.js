@@ -31293,7 +31293,8 @@ function launch(node, frames, options) {
 }
 function stopGlide(node, track = "y") {
   const last = flights.get(node)?.get(track);
-  if (last?.animation?.playState !== "running") return { offset: 0, velocity: 0 };
+  const state = last?.animation?.playState;
+  if (!state || state === "finished" || state === "idle") return { offset: 0, velocity: 0 };
   const ms = Number(last.animation.currentTime) || 0;
   last.animation.cancel();
   flights.get(node).delete(track);
@@ -52848,11 +52849,13 @@ function useKnobGlide(track, ratio, dragging, inset) {
     if (span <= 0 || reducedMotion()) {
       state.left = 0;
       state.springs.seed({ x: 0 });
-    } else if (!follows) {
-      const by = jump * span + state.left * (span / state.span - 1);
+    } else {
+      const by = (follows ? 0 : jump * span) + state.left * (span / state.span - 1);
       state.span = span;
-      state.left += by;
-      state.springs.shift("x", by, SPRING_TAP);
+      if (by !== 0) {
+        state.left += by;
+        state.springs.shift("x", by, SPRING_TAP);
+      }
     }
     state.paint();
   }, [ratio, dragging]);
@@ -108126,7 +108129,10 @@ function DragList({
   const move = (event) => {
     const state = drag.current;
     if (!state) return;
-    state.dy = event.clientY - state.startY;
+    const dy = event.clientY - state.startY;
+    const up = dy < state.dy;
+    const down = dy > state.dy;
+    state.dy = dy;
     const elapsed = event.timeStamp - state.at;
     if (elapsed >= 8) {
       state.v = state.v * 0.4 + (state.dy - state.from) / elapsed * 600;
@@ -108140,8 +108146,8 @@ function DragList({
     nodes.forEach((node, index) => {
       if (node === state.node) return;
       const middle = node.offsetTop + node.offsetHeight / 2;
-      if (index < from && center < middle) to = Math.min(to, index);
-      if (index > from && center > middle) to = Math.max(to, index);
+      if (up && index < from && center < middle) to = Math.min(to, index);
+      if (down && index > from && center > middle) to = Math.max(to, index);
     });
     if (to !== from && from >= 0) onMove(rows2[from].index, rows2[to].index);
     else positionDragged();

@@ -70,11 +70,13 @@ function useKnobGlide(track, ratio, dragging, inset) {
     if (span <= 0 || reducedMotion()) {
       state.left = 0
       state.springs.seed({ x: 0 })
-    } else if (!follows) {
-      const by = jump * span + state.left * (span / state.span - 1)
+    } else {
+      const by = (follows ? 0 : jump * span) + state.left * (span / state.span - 1)
       state.span = span
-      state.left += by
-      state.springs.shift('x', by, SPRING_TAP)
+      if (by !== 0) {
+        state.left += by
+        state.springs.shift('x', by, SPRING_TAP)
+      }
     }
     state.paint()
   }, [ratio, dragging])

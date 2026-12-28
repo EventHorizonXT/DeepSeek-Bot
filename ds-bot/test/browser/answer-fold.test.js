@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { build } from 'esbuild'
@@ -32,6 +33,8 @@ async function open(t, contents) {
     stdin: { resolveDir: fileURLToPath(new URL('../..', import.meta.url)), contents },
     bundle: true, write: false, platform: 'browser', format: 'iife',
     external: ['@deepseek-ai/dsh-client-ui-primitives'], banner: { js: 'var require = () => ({});' },
+    // The drag list is private to its file.
+    plugins: [{ name: 'drag-list', setup: b => b.onLoad({ filter: /model-editor\.js$/ }, args => ({ contents: `${readFileSync(args.path, 'utf8')}\nexport { DragList }`, loader: 'js' })) }],
   })
   await page.addScriptTag({ content: outputFiles[0].text })
   return page
@@ -134,4 +137,54 @@ test('a knob taken while it still glides stays under the pointer', async (t) => 
   assert.ok(seen.taken < seen.end - 30, 'it was taken on its way')
   assert.ok(seen.peak - seen.taken < 8, `it ran on to ${seen.peak}`)
   assert.ok(Math.abs(seen.rest - seen.taken - 4) < 3, `taken at ${seen.taken}, it went to ${seen.rest}`)
+})
+
+test('a row caught while it steps aside is not traded back by a drag away from there', async (t) => {
+  const page = await open(t, `${SETUP}
+    import { useRef } from 'react'
+    import { DragList } from './src/client/model-editor.js'
+    import { useFlip } from './src/client/motion.js'
+    const none = () => {}
+    function App() {
+      const [ids, setIds] = useState(['a', 'b', 'c', 'd'])
+      const list = useRef(null)
+      useFlip(list, ids.join(), '[data-flip]:not([data-dragging])')
+      const onMove = (from, to) => setIds((old) => { const next = [...old]; next.splice(to, 0, next.splice(from, 1)[0]); return next })
+      return h('div', { style: { position: 'relative' } }, h('style', null, '[data-row]{height:50px;position:relative}[data-flip=b]{height:120px}'), h(DragList, {
+        listRef: list, open: null, draggable: true, detail: { models: [], catalog: [], levels: [] },
+        rows: ids.map((id, index) => ({ id, index, model: { id, name: id } })), modelTests: {},
+        onMove, onToggle: none, onRemove: none, onContext: none, renderEditor: none,
+      }))
+    }
+    createRoot(document.getElementById('root')).render(h(App))
+  `)
+  if (!page) return
+  await page.locator('[data-flip="b"] .bt-pv-grip').focus()
+  const seen = await page.evaluate(async () => {
+    const order = () => [...document.querySelectorAll('[data-flip]')].map(node => node.dataset.flip).join('')
+    const row = document.querySelector('[data-flip="c"]')
+    const grip = row.querySelector('.bt-pv-grip')
+    grip.setPointerCapture = () => {}
+    const send = (type, y) => grip.dispatchEvent(new PointerEvent(type, { bubbles: true, button: 0, clientY: 100 + y, pointerId: 1 }))
+    const wait = ms => new Promise(done => setTimeout(done, ms))
+    document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))
+    await wait(0)
+    const stepped = order()
+    for (const animation of row.getAnimations()) { animation.pause(); animation.currentTime = 20 }
+    const aside = new DOMMatrix(getComputedStyle(row).transform).m42 + (parseFloat(getComputedStyle(row).translate.split(' ')[1]) || 0)
+    send('pointerdown', 0)
+    await wait(20)
+    send('pointermove', -3)
+    await wait(20)
+    const nudged = order()
+    send('pointermove', -250)
+    await wait(20)
+    const lifted = order()
+    send('pointerup', -250)
+    return { stepped, aside, nudged, lifted }
+  })
+  assert.equal(seen.stepped, 'acbd')
+  assert.ok(seen.aside > 90, `it was still ${seen.aside}px away`)
+  assert.equal(seen.nudged, 'acbd')
+  assert.equal(seen.lifted, 'cabd', 'a real drag still moves it')
 })
