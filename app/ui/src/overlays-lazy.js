@@ -122,6 +122,11 @@ export function Overlays({ useRoster, useUi, useSessions, useSessionStatus, useA
   const frameSnap = useReadFrame(value => value)
   const pref = useReadSidebarPref(value => value)
   const updateNotesUrl = useReadUpdate(value => value?.notesUrl ?? null)
+  const updateChannel = useReadUpdate(value => (
+    value?.source === 'app' && typeof value?.ownApp?.channel === 'string'
+      ? (value.ownApp.channel === 'alpha' ? 'alpha' : 'stable')
+      : null
+  ))
   const current = useSessions(list => Object.values(list.byId).find(session => (session?.retainedBy?.mainView ?? 0) > 0)?.id ?? null)
 
   const previous = useRef(current)
@@ -535,7 +540,7 @@ export function Overlays({ useRoster, useUi, useSessions, useSessionStatus, useA
       name: 'settings', active: !settingsLeaving, notify: !settingsLeaving,
       reset: `${settings.page}:${settings.id ?? ''}`,
       onDismiss: () => actions.closeSettings?.(), actions,
-    }, createPortal(h(SettingsDialog, { page: settings.page, id: settings.id, roster, actions, useUpdate, dsh, dshBridgeProps, leaving: settingsLeaving }), document.body)) : null,
+    }, createPortal(h(SettingsDialog, { key: settings.session, page: settings.page, id: settings.id, roster, actions, useUpdate, dsh, dshBridgeProps, leaving: settingsLeaving }), document.body)) : null,
     owner ? h(OverlayBoundary, {
       name: 'memory', active: !memoryLeaving, notify: !memoryLeaving,
       reset: owner.id,
@@ -555,6 +560,9 @@ export function Overlays({ useRoster, useUi, useSessions, useSessionStatus, useA
       notesUrl: releaseNotesOpen.notesUrl ?? updateNotesUrl,
       leaving: releaseNotesLeaving,
       readOnly: Boolean(roster.readOnly),
+      prefs: roster.prefs ?? null,
+      updateChannel,
+      platform: 'desktop',
       actions,
       onClose: closeReleaseNotes,
     })), document.body)) : null,

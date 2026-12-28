@@ -50,8 +50,18 @@ export function teamActions({ call, after, partFor, roster, ui, live, cards, hel
     ui.set(state => ({ ...state, details: sessionId, view: 'side', side: chatId ?? null, renaming: false, tab: null, panelYield: yieldTo(state, 'side') }))
   }
   const clearShortcutsPatch = state => (state.shortcuts ? { shortcuts: false } : {})
+  let settingsSession = 0
   // `id` opens one Bot (page 'bots') or one group chat (page 'groups').
-  const openSettings = (page = 'overview', id = null) => { ui.set(state => ({ ...state, ...clearShortcutsPatch(state), settings: { page, id }, menu: null, palette: null, newChat: null })) }
+  const openSettings = (page = 'overview', id = null, options) => {
+    ui.set(state => {
+      // A preview opened over About must start in the selected layout, even when
+      // the existing Settings window has already expanded or is still exiting.
+      if (options?.reopen) settingsSession = Math.max(settingsSession, state.settings?.session ?? 0) + 1
+      const session = options?.reopen ? settingsSession : (state.settings?.session ?? 0)
+      const settings = session ? { page, id, session } : { page, id }
+      return { ...state, ...clearShortcutsPatch(state), settings, menu: null, palette: null, newChat: null }
+    })
+  }
   const MAX_TURN_CLOCK_SESSIONS = 40
   const turnClockOrder = new Set()
   const setTurnClock = (state, sessionId, turns) => {
@@ -467,7 +477,21 @@ export function teamActions({ call, after, partFor, roster, ui, live, cards, hel
     deleteBot: id => after(call('delete-bot', { id })),
     releasePrivate: id => after(call('private-release', { id })),
     duplicateBot: id => after(call('duplicate-bot', { id })),
-    setPrefs: prefs => after(call('set-prefs', prefs)),
+    setPrefs: (prefs) => after(Promise.resolve(call('set-prefs', prefs)).then((res) => {
+      if (prefs !== null && typeof prefs === 'object' && ('settingsExpanded' in prefs || 'enterToSend' in prefs || 'memoryAutoRecall' in prefs)) {
+        roster.set((state) => {
+          const nextPrefs = { ...state.prefs }
+          if (prefs.settingsExpanded === true) nextPrefs.settingsExpanded = true
+          else if (prefs.settingsExpanded === false || prefs.settingsExpanded === null) delete nextPrefs.settingsExpanded
+          if (prefs.enterToSend === false) nextPrefs.enterToSend = false
+          else if (prefs.enterToSend === true || prefs.enterToSend === null) delete nextPrefs.enterToSend
+          if (prefs.memoryAutoRecall === false) nextPrefs.memoryAutoRecall = false
+          else if (prefs.memoryAutoRecall === true || prefs.memoryAutoRecall === null) delete nextPrefs.memoryAutoRecall
+          return { ...state, prefs: nextPrefs }
+        })
+      }
+      return res
+    })),
     // Plans only: what it returns is shown first and saved through the actions above.
     planSettings: (request, signal) => call('settings-intent', request, signal),
     // Background pictures and a chat's own background (docs/plans/2026-11-21-appearance.md).
@@ -595,7 +619,7 @@ export function teamActions({ call, after, partFor, roster, ui, live, cards, hel
     connectorDisconnect: id => after(call('connector-disconnect', { id })),
     connectorRetry: id => call('connector-retry', { id }).then(value => after(Promise.resolve(value)), async (error) => { await after(Promise.resolve()).catch(() => {}); throw error }),
     connectorSignInCode: (id, input) => after(call('connector-sign-in-code', { id, input })),
-    connectorCancel: id => after(call('connector-cancel', { id })),
+    connectorCancel: (id, which = {}) => after(call('connector-cancel', { ...which, id })),
     connectorClient: (id, clientId, clientSecret) => after(call('connector-client', { id, clientId, clientSecret })),
     connectorSet: (id, patch) => after(call('connector-set', { id, ...patch })),
     connectorAdd: spec => after(call('connector-add', spec)),
@@ -1018,7 +1042,15 @@ export function createUpdateController({
     openOwnApp: async () => { await getOwnAppUpdates()?.open?.() },
     downloadOwnApp: async () => { await getOwnAppUpdates()?.download?.() },
     setOwnAppAutoUpdate: async (enabled) => { await getOwnAppUpdates()?.setAutoUpdate?.(enabled === true) },
-    setOwnAppUpdateChannel: async (channel) => { await getOwnAppUpdates()?.setChannel?.(channel) },
+    setOwnAppUpdateChannel: async (channel) => {
+      const own = getOwnAppUpdates()
+      if (typeof own?.setChannel !== 'function') throw new Error('Update channel unavailable')
+      const next = await own.setChannel(channel)
+      if (!next || typeof next !== 'object') throw new Error('Update channel unavailable')
+      update.set(previous => ({ ...previous, ownApp: next }))
+      if (next.channel !== channel) throw new Error('Update channel unchanged')
+      return next
+    },
     listOwnAppVersions: async (options) => (
       await getOwnAppUpdates()?.listVersions?.({ fresh: options?.fresh === true })
     ) ?? { supported: false, canInstall: false, versions: [] },

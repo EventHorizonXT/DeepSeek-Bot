@@ -229,7 +229,7 @@ export function useFoldCard(cardRef, bodyRef, hasDetail) {
   useEffect(() => {
     if (open || !leaving) return undefined
     if (reducedMotion() || typeof setTimeout !== 'function') { setLeaving(false); return undefined }
-    const timer = setTimeout(() => setLeaving(false), 220)
+    const timer = setTimeout(() => setLeaving(false), SPRING_SLIDE.duration)
     return () => clearTimeout(timer)
   }, [open, leaving])
   const toggle = () => {

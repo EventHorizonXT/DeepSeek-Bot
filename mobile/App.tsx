@@ -15,6 +15,7 @@ import { currentAppVersion } from './src/team/app-version.ts'
 import { checkMobileReleaseNotes, openMobileReleaseNotes, seedFreshInstallReleaseNotes } from './src/team/release-notes.ts'
 import { startMobileAnnouncementMonitor } from './src/team/announcements.ts'
 import { AnnouncementModal } from './src/ui/AnnouncementModal.tsx'
+import { ConfirmHost } from './src/nav/ConfirmHost.tsx'
 import { ReleaseNotesModal } from './src/ui/ReleaseNotesModal.tsx'
 import { stopBackgroundSync, stopHeadlessKeepalive } from './src/team/background-task.ts'
 import { errorText } from './src/team/link.ts'
@@ -130,6 +131,7 @@ function ThemedShell({ lang, openLink, onOpenLinkHandled, announcementsReady = f
           <ShellB openLink={openLink} onOpenLinkHandled={onOpenLinkHandled} />
           <ReleaseNotesModal host="auto" />
           <AnnouncementModal host="auto" ready={announcementsReady && onRootChat} />
+          <ConfirmHost />
         </ErrorBoundary>
       </NavigationContainer>
     </ThemeContext.Provider>
