@@ -4676,6 +4676,9 @@ test('R5 P2 polish: Auto ASR pill shows Ready with DeepSeek, system TTS clears s
     Segmented: ({ children }) => fakeReact.createElement('div', null, children),
     SelectMenu: () => fakeReact.createElement('select', null),
   }
+  hookSlots.length = 0
+  effects.length = 0
+  hookCursor = 0
   const renderPage = () => {
     hookCursor = 0
     const tree = VmVoiceSettingsPage(pageProps)

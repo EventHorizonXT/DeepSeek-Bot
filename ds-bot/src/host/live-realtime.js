@@ -164,6 +164,15 @@ function originOf(url) {
   try { return new URL(url.trim()).origin } catch { return 'unparseable' }
 }
 
+function launchEnvironmentOf(ctx) {
+  return ctx.get?.('launchEnvironment') ?? {
+    get: name => (process.env[name] === undefined ? undefined : { value: process.env[name], source: 'process' }),
+    getFrom: (name, sources) => (sources?.includes?.('process') === true && process.env[name] !== undefined
+      ? { value: process.env[name], source: 'process' }
+      : undefined),
+  }
+}
+
 // Resolve an official provider API key with gateway isolation (matching
 // deepseek-services.js): inspect profile.baseURL, entry.baseURLEnv, baseUrlEnvs,
 // and entry.defaultBaseURL across every matching provider entry; block any
@@ -179,12 +188,7 @@ function resolveProviderKeySpec(ctx, { providerIds, defaultRefs, officialOrigin,
   // Mirror deepseek-services.js / launchEnvironmentOf(ctx): when the host does not seed
   // the launchEnvironment slot, resolve against process.env as the inherited process layer;
   // an injected launchEnvironment remains authoritative and is never bypassed.
-  const launchEnvironment = ctx.get?.('launchEnvironment') ?? {
-    get: name => (process.env[name] === undefined ? undefined : { value: process.env[name], source: 'process' }),
-    getFrom: (name, sources) => (sources?.includes?.('process') === true && process.env[name] !== undefined
-      ? { value: process.env[name], source: 'process' }
-      : undefined),
-  }
+  const launchEnvironment = launchEnvironmentOf(ctx)
   const envGet = key => launchEnvironment?.get?.(key)?.value
   const ENV_URL_LAYERS = ['process', 'project-env', 'user-env']
   const envGetLayers = (key) => {
@@ -360,7 +364,7 @@ async function describeCredential(ctx, refs, blockedEnvRefs = new Set()) {
       }
     } catch {}
     if (!blockedEnvRefs.has(ref)) {
-      const envVal = ctx.get?.('launchEnvironment')?.get?.(ref)?.value
+      const envVal = launchEnvironmentOf(ctx)?.get?.(ref)?.value
       if (typeof envVal === 'string' && envVal.trim() !== '') {
         return { ref, configured: true }
       }
@@ -391,7 +395,7 @@ async function resolveCredential(ctx, refs, blockedEnvRefs = new Set()) {
       }
     } catch {}
     if (!blockedEnvRefs.has(ref)) {
-      const envVal = ctx.get?.('launchEnvironment')?.get?.(ref)?.value
+      const envVal = launchEnvironmentOf(ctx)?.get?.(ref)?.value
       if (typeof envVal === 'string' && envVal.trim() !== '') {
         return { ref, value: envVal.trim(), source: 'env' }
       }
