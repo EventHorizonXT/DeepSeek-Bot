@@ -80488,6 +80488,14 @@ function openPage(url) {
 // src/client/clipboard.js
 function fallbackCopyText(text) {
   if (typeof document === "undefined" || !document.body || typeof document.execCommand !== "function") return false;
+  let carried = false;
+  const onCopy = (event) => {
+    if (!event.clipboardData) return;
+    event.clipboardData.setData("text/plain", String(text ?? ""));
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    carried = true;
+  };
   const area = document.createElement("textarea");
   area.value = String(text ?? "");
   area.setAttribute("readonly", "");
@@ -80499,11 +80507,14 @@ function fallbackCopyText(text) {
   area.focus();
   area.select();
   let ok = false;
+  document.addEventListener("copy", onCopy, true);
   try {
-    ok = document.execCommand("copy") === true;
+    const selected = document.activeElement === area;
+    ok = document.execCommand("copy") === true && (carried || selected);
   } catch {
     ok = false;
   }
+  document.removeEventListener("copy", onCopy, true);
   area.remove();
   if (previous && typeof previous.focus === "function") previous.focus();
   return ok;
@@ -80534,15 +80545,23 @@ var autoCopyInFlight = /* @__PURE__ */ new Map();
 var copyWatchers = /* @__PURE__ */ new Set();
 var lastCopied = null;
 var copiedNow = (text) => text && lastCopied === text ? codeCopies.get(text) ?? 0 : 0;
+var noteCopied = (code) => {
+  lastCopied = code;
+  lruSet(codeCopies, code, (codeCopies.get(code) ?? 0) + 1, MAX_CODE_COPIES);
+  for (const watcher of copyWatchers) watcher();
+};
 var copyCode = (code) => {
   if (!code) return Promise.resolve(false);
   return writeClipboardText(code).then((ok) => {
-    if (!ok) return false;
-    lastCopied = code;
-    lruSet(codeCopies, code, (codeCopies.get(code) ?? 0) + 1, MAX_CODE_COPIES);
-    for (const watcher of copyWatchers) watcher();
-    return true;
+    if (ok) noteCopied(code);
+    return ok;
   });
+};
+var copyCodeNow = (code) => {
+  if (!code || typeof window !== "undefined" && typeof window.dsBotApp?.copyText === "function") return false;
+  if (!fallbackCopyText(code)) return false;
+  noteCopied(code);
+  return true;
 };
 var autoCopyCode = (code) => {
   if (!code) return Promise.resolve(false);
@@ -80820,7 +80839,7 @@ function SignInLink({ url, code = null, small = false, onLeave = null }) {
   const open = () => {
     pendingWindow.current?.close();
     pendingWindow.current = null;
-    if (!code || copiedNow(code) > 0) {
+    if (!code || copyCodeNow(code)) {
       onLeave?.();
       return void openPage(url);
     }

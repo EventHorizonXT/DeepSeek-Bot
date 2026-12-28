@@ -328,7 +328,7 @@ test('the code is copied again when its dialog opens after the link was copied',
   assert.deepEqual(written, ['AGAIN-01', 'https://gh.test/login', 'AGAIN-01'])
 })
 
-test('device-flow Open in browser opens synchronously when copied and reserves synchronously otherwise', async (t) => {
+test('device-flow Open in browser copies the code inside the click, and reserves the page where only an async copy works', async (t) => {
   const ui = mount(t)
   const calls = []
   const reserved = []
@@ -362,15 +362,29 @@ test('device-flow Open in browser opens synchronously when copied and reserves s
     state: 'connecting', pending: { kind: 'device', userCode: code, verificationUri: 'https://gh.test/device' }, offFor: [], tools: 0,
   })
 
-  // 1. Code already copied: opens the target URL synchronously without reserving or re-copying.
+  // 1. The code is copied again inside the click, before the page opens, though DS Bot copied it
+  // before: the user may have copied something else since. The dialog keeps the focus to itself,
+  // so the copy event has to carry the text.
   await connectors(ui, deviceApp('SYNC-OPEN'), {})
   await ui.click('Continue')
   assert.deepEqual(written, ['SYNC-OPEN'])
+  const system = { text: 'something else' }
+  const page = document
+  t.after(() => { delete page.execCommand })
+  document.execCommand = () => {
+    assert.deepEqual(calls, [], 'copied before the page takes the focus')
+    const event = new window.Event('copy', { bubbles: true, cancelable: true })
+    event.clipboardData = { setData: (_type, text) => { system.text = text } }
+    document.activeElement.dispatchEvent(event)
+    return true
+  }
   await ui.click('Open in browser')
+  assert.equal(system.text, 'SYNC-OPEN')
   assert.deepEqual(calls, [['https://gh.test/device', '_blank', 'noopener,noreferrer']])
   assert.deepEqual(written, ['SYNC-OPEN'])
+  document.execCommand = () => false
 
-  // 2. Code no longer current (link was copied): reserves synchronously and navigates once copy settles.
+  // 2. The browser refuses the synchronous copy: reserves synchronously and navigates once copy settles.
   calls.length = 0
   reserved.length = 0
   await ui.click('Copy link')

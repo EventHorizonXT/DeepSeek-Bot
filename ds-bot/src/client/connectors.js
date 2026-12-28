@@ -16,7 +16,7 @@ import { ESCAPE_PRIORITY, useEscape } from './overlay-hooks.js'
 import { Dialog } from './ui/dialog.js'
 import { DeepView } from './ui/deep-view.js'
 import { DeepViewActions, DeepViewFields, MaskedInput, useCardAction } from './ui/deep-view-blocks.js'
-import { autoCopyCode, codeCopies, copiedNow, copyCode, watchCopies, writeClipboardText } from './clipboard.js'
+import { autoCopyCode, codeCopies, copiedNow, copyCode, copyCodeNow, watchCopies, writeClipboardText } from './clipboard.js'
 import { clientFacts } from './diagnostics.js'
 
 export { codeCopies, writeClipboardText }
@@ -76,7 +76,9 @@ function SignInLink({ url, code = null, small = false, onLeave = null }) {
   const open = () => {
     pendingWindow.current?.close()
     pendingWindow.current = null
-    if (!code || copiedNow(code) > 0) {
+    // Copied on every open: the user may have copied something else meanwhile, which
+    // the page cannot see.
+    if (!code || copyCodeNow(code)) {
       onLeave?.()
       return void openPage(url)
     }
