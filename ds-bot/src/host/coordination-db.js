@@ -4845,7 +4845,11 @@ export function openCoordinationDb({
         ? new Set(pendingQuestionTargetIds)
         : undefined
       if (pendingQuestions !== undefined) {
-        const openQuestionWaits = prepareCached("SELECT wait_id, target_id FROM waits WHERE kind = 'user_question' AND status = 'open'").all()
+        const openQuestionWaits = prepareCached(`
+          SELECT w.wait_id, w.target_id FROM waits w
+          JOIN works k ON k.work_id = w.work_id
+          WHERE w.kind = 'user_question' AND w.status = 'open' AND k.kind = 'foreground'
+        `).all()
         for (const wait of openQuestionWaits) {
           if (pendingQuestions.has(wait.target_id)) continue
           prepareCached(`
