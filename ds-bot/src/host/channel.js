@@ -36,7 +36,11 @@ import { normalizeWorkerConfig } from './worker-routing.js'
 import { resolvedViewsRoutes } from './resolved-views.js'
 import { LIVE_DOMAINS, REMOTE_EXCLUDED_LIVE_DOMAINS, install as installLiveVersions } from './live-versions.js'
 import { initiativeRoutes } from './initiative.js'
-import { liveVoiceRoutes } from './live-realtime.js'
+import {
+  createLivePcmWorkletRoute,
+  createLiveRealtimeWsRelay,
+  liveVoiceRoutes,
+} from './live-realtime.js'
 import { chatgptRoutes, modelRoutes, prefsRoutes, stateRoutes } from './channel-routes/core.js'
 import { historyRoutes, sessionReadRoutes, usageRoutes } from './channel-routes/history.js'
 import { appearanceRoutes, avatarRoutes, botRoutes, workRoutes } from './channel-routes/bots.js'
@@ -1077,7 +1081,9 @@ export function install(rt) {
   registerChannelRoutes('session-recovery', sessionRecoveryRoutes(rt))
   registerChannelRoutes('settings-intent', settingsIntentRoutes(rt))
   const liveVoiceLifetime = new AbortController()
-  registerChannelRoutes('live-voice', liveVoiceRoutes(rt, { signal: liveVoiceLifetime.signal }))
+  const liveVoiceRelay = createLiveRealtimeWsRelay(rt, { signal: liveVoiceLifetime.signal })
+  liveVoiceRelay.register()
+  registerChannelRoutes('live-voice', liveVoiceRoutes(rt, { signal: liveVoiceLifetime.signal, relay: liveVoiceRelay }))
   registerChannelRoutes('state', stateRoutes(rt, channelCtx))
   registerChannelRoutes('models', modelRoutes(rt, channelCtx))
   registerChannelRoutes('prefs', prefsRoutes(rt, channelCtx))
@@ -2975,6 +2981,7 @@ export function install(rt) {
         fetch: rt.workspaceMediaRequest,
       })
       : null
+    const stopWorkletRoute = ctx.connection.fetch.register(createLivePcmWorkletRoute())
     const stopRoute = ctx.connection.fetch.register({
       path: ROUTE,
       methods: ['POST'],
@@ -3004,6 +3011,7 @@ export function install(rt) {
       staged.clear()
       stagedFiles.clear()
       stopRoute?.()
+      stopWorkletRoute?.()
       stopMediaRoute?.()
       stopUploadRoute?.()
       return rt.terminalDispose?.()
@@ -3018,6 +3026,7 @@ export function install(rt) {
     return () => {
       disposed = true
       liveVoiceLifetime.abort()
+      liveVoiceRelay.dispose()
       for (const finish of Array.from(activeHandoffWaiters)) finish()
       stagedUploads.disposeSync()
       staged.clear()

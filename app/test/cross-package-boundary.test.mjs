@@ -162,6 +162,7 @@ const ALLOWED_CROSS_PACKAGE_TARGETS = [
   'ds-bot/src/client/ui/popover.js',
   'ds-bot/src/client/usage-page.js',
   'ds-bot/src/client/user-message.js',
+  'ds-bot/src/client/voice-settings.js',
   'ds-bot/src/client/voice.js',
   'ds-bot/src/client/widget-cell.js',
   'ds-bot/src/host/computer/catalog.js',

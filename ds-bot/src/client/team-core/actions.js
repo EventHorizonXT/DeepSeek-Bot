@@ -639,7 +639,12 @@ export function teamActions({ call, after, partFor, roster, ui, live, cards, hel
     setDeepseekServices: patch => after(call('deepseek-services-config', patch)),
     // One short piece of speech; the caller queues and plays the WAV it gets back.
     synthesizeSpeech: (body, signal) => call('deepseek-synthesize', body, signal),
-    // Live Realtime front-end availability & ephemeral token minting (keys stay on host).
+    // Unified multi-provider voice settings, TTS synthesis, and OpenAI ASR.
+    voiceStatus: () => call('voice-status', {}),
+    setVoiceConfig: patch => after(call('voice-config', patch)),
+    synthesizeVoice: (body, signal) => call('voice-synthesize', body, signal),
+    transcribeVoice: (body, signal) => call('voice-transcribe', body, signal),
+    // Live Realtime front-end availability & ephemeral token / WS relay ticket minting (keys stay on host).
     liveRealtimeStatus: () => call('live-realtime-status', {}),
     createRealtimeSession: (body, signal) => call('live-realtime-session', body ?? {}, signal),
     phoneSet: settings => after(call('phone-set', settings)),
@@ -1628,7 +1633,7 @@ export function startComputerBridge({
 
 // Canonical settings page ids recognized by `selectPanel` in standalone mode.
 export const SETTINGS_PANEL_IDS = new Set([
-  'overview', 'account', 'general', 'shortcuts', 'appearance',
+  'overview', 'account', 'general', 'voice', 'shortcuts', 'appearance',
   'models', 'local-agents', 'bot-models', 'deepseek-services',
   'bots', 'groups', 'schedules',
   'connectors', 'im', 'phone', 'api',

@@ -108,9 +108,13 @@ export const COMPUTER_ONLY_ENDPOINTS = new Set([
   // Opt-in proactive IM delivery rules are managed on the host computer only.
   'im-proactive-list',
   'im-proactive-set',
-  // Live Realtime voice mints short-lived tokens for local computer audio sessions.
+  // Live Realtime & local computer voice audio services stay on this computer.
   'live-realtime-status',
   'live-realtime-session',
+  'voice-status',
+  'voice-config',
+  'voice-synthesize',
+  'voice-transcribe',
   // On-demand lookup of resolved show_view snapshots for local desktop and plugin cells;
   // paired phones and browsers receive pre-projected views through chat/room-chat/earlier/feed.
   'resolved-views',
@@ -169,7 +173,7 @@ export function computerOnlyError(endpoint) {
   if (endpoint.startsWith('workspace-') || endpoint.startsWith('terminal-')) return { code: 'bot/refused', message: 'Workspace files and terminals are available on the computer', details: {} }
   if (endpoint.startsWith('engine-')) return { code: 'bot/refused', message: 'Engine settings are managed on the computer', details: {} }
   if (endpoint.startsWith('plugins-')) return { code: 'bot/refused', message: 'Plugins are managed on the computer', details: {} }
-  if (endpoint.startsWith('speech-')) return { code: 'bot/refused', message: 'Voice input settings and transcription are available on the computer', details: {} }
+  if (endpoint.startsWith('speech-') || endpoint.startsWith('voice-')) return { code: 'bot/refused', message: 'Voice settings and audio services are available on the computer', details: {} }
   if (endpoint.startsWith('telemetry-')) return { code: 'bot/refused', message: 'Privacy and telemetry settings are managed on the computer', details: {} }
   if (endpoint.startsWith('announcement-')) return { code: 'bot/refused', message: 'Official notices are managed on each device', details: {} }
   if (endpoint === 'folder-pick') return { code: 'bot/refused', message: 'Folders are chosen in a window on the computer', details: {} }
