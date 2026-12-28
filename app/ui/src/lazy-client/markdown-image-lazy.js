@@ -12,6 +12,7 @@ const chunkErrorObjects = new WeakSet()
 const chunkErrorPrimitives = new Set()
 const notedErrors = new WeakSet()
 let loadFailed = false
+let loadInFlight = false
 
 function recordChunkError(err) {
   if (err !== null && (typeof err === 'object' || typeof err === 'function')) {
@@ -29,15 +30,24 @@ function isChunkError(err) {
   return chunkErrorPrimitives.has(err)
 }
 
-const loadMarkdownImage = (attempt = 0) => Promise.resolve()
-  .then(() => baseLoad(attempt))
-  .then(
-    (mod) => { loadFailed = false; return mod },
-    (err) => { loadFailed = true; recordChunkError(err); throw err },
-  )
+const loadMarkdownImage = (attempt = 0) => {
+  loadInFlight = true
+  return Promise.resolve()
+    .then(() => baseLoad(attempt))
+    .then(
+      (mod) => { loadInFlight = false; loadFailed = false; return mod },
+      (err) => { loadInFlight = false; loadFailed = true; recordChunkError(err); throw err },
+    )
+}
 
 const LazyMarkdownImage = createRetryableLazy(loadMarkdownImage, mod => mod.MarkdownImage)
+const resetMarkdownImageOnFailure = () => {
+  if (!loadFailed || loadInFlight || LazyMarkdownImage.isLoaded?.()) return
+  loadFailed = false
+  LazyMarkdownImage.reset()
+}
 const resetMarkdownImage = () => {
+  loadInFlight = false
   loadFailed = false
   LazyMarkdownImage.reset()
 }
@@ -60,14 +70,14 @@ class MarkdownImageChunkBoundary extends Component {
       } else {
         noteClientError('markdown-image', error)
       }
-      resetMarkdownImage()
+      resetMarkdownImageOnFailure()
     }
   }
 
   retry = (event) => {
     event?.preventDefault?.()
     event?.stopPropagation?.()
-    resetMarkdownImage()
+    resetMarkdownImageOnFailure()
     this.setState({ failed: false, rethrow: null })
   }
 
@@ -86,9 +96,9 @@ class MarkdownImageChunkBoundary extends Component {
 export function MarkdownImage(props) {
   const attemptedRef = useRef(false)
   useEffect(() => () => {
-    if (loadFailed) resetMarkdownImage()
+    resetMarkdownImageOnFailure()
   }, [])
-  if (loadFailed && !attemptedRef.current) resetMarkdownImage()
+  if (!attemptedRef.current) resetMarkdownImageOnFailure()
   attemptedRef.current = true
   return h(MarkdownImageChunkBoundary, { alt: props?.alt, inLink: Boolean(props?.inLink) },
     h(Suspense, { fallback: h('span', { className: 'bt-md-img-pending', 'data-bt-img-pending': '' }) },
