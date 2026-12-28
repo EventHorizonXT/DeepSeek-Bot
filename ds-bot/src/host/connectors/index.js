@@ -1871,8 +1871,6 @@ export function install(rt) {
               ? 'This custom connector was removed before the token could be saved'
               : 'No such connector')
           }
-          // A sign-in left waiting would time out over the new token, or replace it when it finishes.
-          await endPending(entry.id)
           await writeSecret(tokenSecretOf(entry.id), rawToken, `${liveEntry.name} connector`)
           // A pasted static token replaces any prior OAuth grant; drop stale
           // refresh credentials so a later 401 cannot overwrite it with an old account.
@@ -1880,6 +1878,8 @@ export function install(rt) {
             await rt.secretEndpoint('secret-delete', { name: refreshSecretOf(entry.id) }).catch(() => {})
           }
           await saveState(entry.id, { account, ...(entry.id === 'github' ? { login: account } : {}), connectedAt: Date.now(), oauth: undefined, tokenExpiresAt: undefined })
+          // A sign-in left waiting would time out over the new token, or replace it when it finishes.
+          if (pendings.has(entry.id)) await endPending(entry.id, loading(entry.id, before))
         })
         await startWithCredential(entry.id, before)
         return connectorsView()
@@ -2156,7 +2156,7 @@ export function install(rt) {
     },
   }
 
-  const mailApi = installMail(rt, { entries: () => entries().find(e => e.id === 'mail'), offFor, secrets: { writeSecret, value: name => rt.secretValue(name) }, reason })
+  const mailApi = installMail(rt, { entries: () => entries().find(e => e.id === 'mail'), offFor, secrets: { writeSecret, value: name => rt.secretValue(name) }, reason, settleRequests })
   const mailHasAccounts = () => mailApi.hasAccounts()
   rt.mailView = mailApi.mailView
   rt.mailSearchUnread = mailApi.searchUnread

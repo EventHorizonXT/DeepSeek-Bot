@@ -282,6 +282,26 @@ test('a pasted token ends a device sign-in that was left waiting', async (t) => 
   assert.equal(row(await rt.connectorsView()).state, 'ready')
 })
 
+test('a token that replaces a refused one is not ready before it has connected', async (t) => {
+  const realFetch = globalThis.fetch
+  t.after(() => { globalThis.fetch = realFetch })
+  globalThis.fetch = async () => answer(200, { login: 'octo' })
+  const { ctx, home, rt, mounts } = setup()
+  t.after(async () => { await ctx.dispose(); rmSync(home, { recursive: true, force: true, maxRetries: 5 }) })
+  await call(ctx, 'connector-connect', { id: 'github', token: fresh() })
+  const { statuses } = rt.connectorsInternals
+  statuses.set('github', { state: 'needs-sign-in', error: 'Sign in again', owner: 'refresh' })
+  const seen = []
+  const stateNow = async () => (await rt.connectorsView()).connectors.find(row => row.id === 'github').state
+  const secretEndpoint = rt.secretEndpoint
+  rt.secretEndpoint = async (...args) => { seen.push(await stateNow()); return secretEndpoint(...args) }
+  await call(ctx, 'connector-connect', { id: 'github', token: fresh() })
+  assert.ok(seen.length > 0)
+  assert.ok(!seen.includes('ready'), `it said ${seen} while the new token was still being saved`)
+  assert.equal(await stateNow(), 'ready')
+  assert.equal(mounts.length, 2)
+})
+
 test('the same key sent again clears an old refusal of a running connector', async (t) => {
   const { ctx, home, rt, mounts } = setup()
   t.after(async () => { await ctx.dispose(); rmSync(home, { recursive: true, force: true, maxRetries: 5 }) })

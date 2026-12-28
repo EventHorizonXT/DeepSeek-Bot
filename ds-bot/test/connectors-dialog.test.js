@@ -170,6 +170,16 @@ test('a mailbox sign-in reopened while it waits comes back to its form when it f
   assert.deepEqual(canceled, [['mail', { read: true }]], 'once read, the failure goes away')
 })
 
+test('a second mailbox whose Google sign-in failed says so until it is read', async (t) => {
+  const ui = mount(t)
+  const canceled = []
+  const mail = { accounts: [{ id: 'm1', address: 'me@example.com', provider: 'qq' }], google: true, error: 'Could not connect' }
+  await ui.draw(h(ui.ConnectorsPage, { only: 'mail', roster: { connectors: { connectors: [], mail } }, actions: { connectorCancel: (...args) => { canceled.push(args); return Promise.resolve() } } }))
+  assert.equal(ui.$('[role="alert"]').textContent, 'Could not connect')
+  await ui.click('Dismiss')
+  assert.deepEqual(canceled, [['mail', { read: true }]])
+})
+
 test('a mailbox sign-in can be canceled while it waits', async (t) => {
   const ui = mount(t)
   const canceled = []

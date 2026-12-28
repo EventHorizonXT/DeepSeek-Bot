@@ -82933,6 +82933,29 @@ function MailPending({ pending }) {
     )
   );
 }
+function MailFailure({ error, actions }) {
+  return (0, import_react68.createElement)(
+    "div",
+    { className: "bt-connector", "data-state": "error" },
+    (0, import_react68.createElement)(
+      "div",
+      { className: "bt-connector-head" },
+      (0, import_react68.createElement)("span", { className: "bt-connector-mark" }, (0, import_react68.createElement)(ConnectorMark, { connector: { id: "mail-gmail", name: "Google" } })),
+      (0, import_react68.createElement)(
+        "span",
+        { className: "bt-connector-text" },
+        (0, import_react68.createElement)("span", { className: "bt-connector-name" }, "Gmail"),
+        (0, import_react68.createElement)("span", { className: "bt-connector-status", role: "alert" }, hostText(error))
+      ),
+      (0, import_react68.createElement)(
+        "span",
+        { className: "bt-connector-actions" },
+        (0, import_react68.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: () => void Promise.resolve(actions.connectorCancel?.("mail", { read: true })).catch(() => {
+        }) }, t("Dismiss"))
+      )
+    )
+  );
+}
 function MailRules({ mail, bots, actions, run: run2, readOnly = false }) {
   const allowed2 = mail?.allowedRecipients ?? [];
   const direct = mail?.noDraftFor ?? [];
@@ -98336,6 +98359,7 @@ function ConnectorsPage({ roster, actions, route = null, routeStateRef = null, o
     { className: "bt-set-card bt-connectors-card" },
     accounts.map((account) => (0, import_react92.createElement)(MailAccount, { key: account.id, account, actions, run: run2, readOnly })),
     (mail.pending ?? []).map((p) => (0, import_react92.createElement)(MailPending, { key: p.address ?? "google", pending: p })),
+    mail.error ? (0, import_react92.createElement)(MailFailure, { error: mail.error, actions }) : null,
     (0, import_react92.createElement)(MailCatalogRow, { mail, actions, readOnly }),
     (0, import_react92.createElement)(MailRules, { mail, bots: roster?.bots, actions, run: run2, readOnly })
   );

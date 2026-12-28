@@ -679,6 +679,18 @@ export function MailPending({ pending }) {
       h('span', { className: 'bt-connector-actions' }, h(SignInLink, { url: pending.url, small: true }))))
 }
 
+// A Google sign-in that failed after the browser came back; the mailboxes already here go on.
+export function MailFailure({ error, actions }) {
+  return h('div', { className: 'bt-connector', 'data-state': 'error' },
+    h('div', { className: 'bt-connector-head' },
+      h('span', { className: 'bt-connector-mark' }, h(ConnectorMark, { connector: { id: 'mail-gmail', name: 'Google' } })),
+      h('span', { className: 'bt-connector-text' },
+        h('span', { className: 'bt-connector-name' }, 'Gmail'),
+        h('span', { className: 'bt-connector-status', role: 'alert' }, hostText(error))),
+      h('span', { className: 'bt-connector-actions' },
+        h('button', { type: 'button', className: 'bt-soft bt-soft-sm', onClick: () => void Promise.resolve(actions.connectorCancel?.('mail', { read: true })).catch(() => {}) }, t('Dismiss')))))
+}
+
 // The sending rules a mail card added; they only show once there is one.
 export function MailRules({ mail, bots, actions, run, readOnly = false }) {
   const allowed = mail?.allowedRecipients ?? []
