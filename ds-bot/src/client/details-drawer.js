@@ -293,7 +293,7 @@ export function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, ex
   useEffect(() => {
     if (!openedId || listed) return
     let live = true
-    Promise.resolve(actions.workerRow(room ? undefined : owner?.id, room?.id, openedId)).then((row) => {
+    Promise.resolve(actions.workerPage(room ? undefined : owner?.id, room?.id, undefined, openedId)).then(([row]) => {
       if (!live) return
       seenWorker.current = undefined
       setOpenedWorker(row)
