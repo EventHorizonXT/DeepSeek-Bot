@@ -138,6 +138,7 @@ function mountPluginsPage({ view = SAMPLE_VIEW, roster = DEFAULT_ROSTER, actions
     pluginsSourceSave: body => { calls.push(['source', body]); return Promise.resolve(view) },
     pluginsSourceRemove: id => { calls.push(['source-remove', id]); return Promise.resolve(view) },
     pluginsRetry: () => { calls.push(['retry']); return Promise.resolve(view) },
+    pluginsConsent: id => { calls.push(['consent', id]); return Promise.resolve(view) },
     notice: msg => { calls.push(['notice', msg]) },
     ...extraActions,
   }
@@ -1605,6 +1606,8 @@ test('PluginsPage isolates unrelated banners in only/detail views and offers one
   const ghostStage = findAll(dTree, n => n.type === 'div' && n.props?.className === 'bt-plg-stage' && textOf(n).includes('Acme Removed Browser'))[0]
   assert.ok(ghostStage, 'missing desired browser plugin renders in BrowserStage without duplicating as a tile')
   assert.equal(findAll(dTree, n => n.type === 'div' && n.props?.className === 'bt-plg-tile' && textOf(n).includes('Acme Removed Browser')).length, 0)
+  // Uninstalled desired browser plugin exposes inline Install recovery directly inside BrowserStage.
+  assert.equal(findAll(ghostStage, n => n.type === 'button' && textOf(n) === 'Install').length, 1, 'uninstalled desired browser plugin keeps inline Install action inside BrowserStage')
   findAll(ghostStage, n => n.type === 'button' && n.props?.className === 'bt-plg-stage-main')[0].props.onClick()
   dTree = recoverDetail.draw()
   assert.ok(findAll(dTree, n => n.props?.className === 'bt-plg-subview').length === 1)
@@ -1614,6 +1617,34 @@ test('PluginsPage isolates unrelated banners in only/detail views and offers one
   await flush()
   dTree = recoverDetail.draw()
   assert.equal(findAll(dTree, n => n.props?.className === 'bt-plg-subview').length, 0, 'stale detail subview resets after plugin disappears')
+
+  // 4b. When the desired browser plugin displayed in BrowserStage requires re-approval,
+  // BrowserStage surfaces "Approval needed" and an inline Approve button calling pluginsConsent.
+  const consentBrowser = {
+    ...ghostPlugin,
+    installed: true,
+    consentRequired: true,
+    status: 'unavailable',
+    error: 'Plugin changed since approval.',
+  }
+  const consentView = {
+    ...brokenBrowserView,
+    slots: { browser: { ...brokenBrowserView.slots.browser, desired: consentBrowser.id, error: consentBrowser.error } },
+    plugins: [...brokenBrowserView.plugins, consentBrowser],
+  }
+  const consentPage = mountPluginsPage({ view: consentView })
+  consentPage.draw()
+  await flush()
+  const cTree = consentPage.draw()
+  const cStage = findAll(cTree, n => n.type === 'div' && n.props?.className === 'bt-plg-stage')[0]
+  assert.ok(cStage)
+  assert.equal(cStage.props['data-tone'], 'warn')
+  assert.match(textOf(cStage), /Approval needed/)
+  const approveStageBtn = findAll(cStage, n => n.type === 'button' && textOf(n) === 'Approve')[0]
+  assert.ok(approveStageBtn, 'BrowserStage renders inline Approve button when desired browser plugin needs consent')
+  approveStageBtn.props.onClick()
+  await flush()
+  assert.deepEqual(consentPage.calls[0], ['consent', consentBrowser.id])
 
   // 5. On a host where Bot Browser has no usable backend (`available: false`),
   // `Use Bot Browser` recovery must not be offered so clicking it cannot clobber the user's saved slot.

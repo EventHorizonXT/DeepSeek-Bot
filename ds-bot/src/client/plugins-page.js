@@ -187,27 +187,54 @@ function PluginIcon({ plugin, size = 36 }) {
   }, h(PluginMark, { plugin }))
 }
 
-function BrowserStage({ plugin, slotStatus, slotError = null, isOff = false, onToggle = null, toggleDisabled = false, onRetry = null, onUseBotBrowser = null, retryDisabled = false, onOpen }) {
+function BrowserStage({ plugin, slotStatus, slotError = null, isOff = false, onToggle = null, managerAvailable = false, busyId = null, readOnly = false, onActivateSlot = null, onInstall = null, onCopy = null, onConsent = null, toggleDisabled = false, onRetry = null, onUseBotBrowser = null, retryDisabled = false, onOpen }) {
   const fresh = useJustSwitched(isOff ? 'off' : (plugin?.id ?? ''))
   if (!plugin) return null
   const name = localizedField(plugin, 'name') || plugin.name || plugin.id
   const desc = localizedField(plugin, 'description') || plugin.description || ''
   const meta = browserMetaFor(plugin)
   const modeTrait = meta.traits[0] ? t(meta.traits[0]) : ''
-  const statusTone = slotStatus === 'error' || slotStatus === 'unavailable' || plugin.error
-    ? 'error'
-    : slotStatus === 'restart-required' || plugin.status === 'restart-required'
-      ? 'warn'
-      : isOff
-        ? 'off'
-        : 'ready'
-  const statusLabel = statusTone === 'error'
-    ? t('Unavailable')
-    : statusTone === 'warn'
-      ? t('Restart required')
-      : statusTone === 'off'
-        ? t('Off')
-        : t('In use')
+  const unsupportedBlocked = isUnsupportedPlatform(plugin) && !plugin.enabled && !plugin.active
+  const showConsent = Boolean(plugin.consentRequired && !plugin.killed && plugin.status !== 'unverifiable' && !unsupportedBlocked && !isReservedCuaPlugin(plugin))
+  const needsInstall = Boolean(!plugin.installed && plugin.kind === 'dsh' && !plugin.killed && plugin.status !== 'unverifiable' && !unsupportedBlocked && !isReservedCuaPlugin(plugin))
+  const statusTone = showConsent
+    ? 'warn'
+    : slotStatus === 'error' || slotStatus === 'unavailable' || plugin.error
+      ? 'error'
+      : slotStatus === 'restart-required' || plugin.status === 'restart-required'
+        ? 'warn'
+        : isOff
+          ? 'off'
+          : 'ready'
+  const statusLabel = showConsent
+    ? t('Approval needed')
+    : statusTone === 'error'
+      ? t('Unavailable')
+      : statusTone === 'warn'
+        ? t('Restart required')
+        : statusTone === 'off'
+          ? t('Off')
+          : t('In use')
+
+  const stageEnd = (showConsent || needsInstall)
+    ? h(PluginAction, {
+      plugin,
+      singleBrowser: false,
+      managerAvailable,
+      busyId,
+      readOnly,
+      onActivateSlot,
+      onInstall,
+      onToggle,
+      onCopy,
+      onConsent,
+    })
+    : (onToggle ? h(Switch, {
+      on: Boolean(plugin.desired ?? !isOff),
+      label: name,
+      disabled: toggleDisabled,
+      onChange: next => onToggle(plugin.id, next),
+    }) : null)
 
   return h('div', {
     className: 'bt-plg-stage',
@@ -230,13 +257,7 @@ function BrowserStage({ plugin, slotStatus, slotError = null, isOff = false, onT
           statusLabel)),
       (modeTrait || desc) ? h('span', { className: 'bt-plg-stage-traits' },
         [modeTrait, desc].filter(Boolean).join(' · ')) : null)),
-    onToggle ? h('div', { className: 'bt-plg-stage-end' },
-      h(Switch, {
-        on: Boolean(plugin.desired ?? !isOff),
-        label: name,
-        disabled: toggleDisabled,
-        onChange: next => onToggle(plugin.id, next),
-      })) : null),
+    stageEnd ? h('div', { className: 'bt-plg-stage-end' }, stageEnd) : null),
   slotError ? h('div', { className: 'bt-plg-stage-alert', role: 'alert' },
     h('span', { className: 'bt-plg-stage-alert-text' }, slotError),
     (onUseBotBrowser || onRetry) ? h('div', { className: 'bt-plg-banner-actions' },
@@ -1349,6 +1370,13 @@ export function PluginsPage({ roster, actions, Section, Row, only = null, initia
             slotError: browserSlotError,
             isOff: stageIsOff,
             onToggle: !stagePlugin.killed && stagePlugin.status !== 'unverifiable' && !stagePlugin.consentRequired && (stagePlugin.id === 'builtin:bot-browser' || !stageIsOff) ? handleToggle : null,
+            managerAvailable: view?.managerAvailable === true,
+            busyId,
+            readOnly,
+            onActivateSlot: handleActivateSlot,
+            onInstall: handleInstall,
+            onCopy: handleCopy,
+            onConsent: handleConsent,
             toggleDisabled: readOnly || busyId !== null,
             onRetry: handleRetry,
             onUseBotBrowser: handleUseBotBrowser,

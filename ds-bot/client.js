@@ -51163,11 +51163,10 @@ button.bt-set-row:hover .bt-collapse-chevron{color:var(--bt-ink-2)}
 .bt-plg-tile[data-error] .bt-plg-sub{color:var(--bt-danger)}
 .bt-plg-tile[data-warn] .bt-plg-sub{color:var(--bt-warn)}
 .bt-plg-btn{flex:none;display:inline-flex;align-items:center;justify-content:center;gap:4px;min-width:64px;height:28px;padding:0 12px;border:0;border-radius:999px;background:var(--bt-hover);box-shadow:inset 0 0 0 .5px var(--bt-line);color:var(--bt-ink);font:inherit;font-size:12px;font-weight:500;white-space:nowrap;cursor:pointer;transition:background-color .12s ease,color .12s ease,box-shadow .12s ease}
-.bt-plg-btn:hover:not(:disabled){background:var(--bt-ink);color:var(--bt-main);box-shadow:none}
+.bt-plg-btn:hover:not(:disabled):not(.bt-plg-btn-approve):not(.bt-plg-btn-done){background:var(--bt-ink);color:var(--bt-main);box-shadow:none}
 .bt-plg-btn:disabled{opacity:.5;cursor:default}
 .bt-plg-btn svg{width:13px;height:13px}
 .bt-plg-btn-done{background:color-mix(in srgb,var(--bt-green) 10%,transparent);color:var(--bt-ink-2);box-shadow:inset 0 0 0 .5px color-mix(in srgb,var(--bt-green) 24%,transparent);cursor:default}
-.bt-plg-btn-done:hover:not(:disabled){background:color-mix(in srgb,var(--bt-green) 10%,transparent);color:var(--bt-ink-2);box-shadow:inset 0 0 0 .5px color-mix(in srgb,var(--bt-green) 24%,transparent)}
 .bt-plg-btn-approve{background:var(--bt-accent-soft);color:var(--bt-accent)}
 .bt-plg-btn-approve:hover:not(:disabled){background:color-mix(in srgb,var(--bt-accent) 22%,transparent)}
 .bt-tag[data-tone=error]{background:color-mix(in srgb,var(--bt-danger) 12%,transparent);color:var(--bt-danger)}
@@ -103389,15 +103388,35 @@ function PluginIcon({ plugin, size = 36 }) {
     "aria-hidden": true
   }, (0, import_react103.createElement)(PluginMark, { plugin }));
 }
-function BrowserStage({ plugin, slotStatus, slotError = null, isOff = false, onToggle = null, toggleDisabled = false, onRetry = null, onUseBotBrowser = null, retryDisabled = false, onOpen }) {
+function BrowserStage({ plugin, slotStatus, slotError = null, isOff = false, onToggle = null, managerAvailable = false, busyId = null, readOnly = false, onActivateSlot = null, onInstall = null, onCopy = null, onConsent = null, toggleDisabled = false, onRetry = null, onUseBotBrowser = null, retryDisabled = false, onOpen }) {
   const fresh = useJustSwitched(isOff ? "off" : plugin?.id ?? "");
   if (!plugin) return null;
   const name = pluginText(plugin, "name") || plugin.name || plugin.id;
   const desc = pluginText(plugin, "description") || plugin.description || "";
   const meta = browserMetaFor(plugin);
   const modeTrait = meta.traits[0] ? t(meta.traits[0]) : "";
-  const statusTone = slotStatus === "error" || slotStatus === "unavailable" || plugin.error ? "error" : slotStatus === "restart-required" || plugin.status === "restart-required" ? "warn" : isOff ? "off" : "ready";
-  const statusLabel = statusTone === "error" ? t("Unavailable") : statusTone === "warn" ? t("Restart required") : statusTone === "off" ? t("Off") : t("In use");
+  const unsupportedBlocked = isUnsupportedPlatform(plugin) && !plugin.enabled && !plugin.active;
+  const showConsent = Boolean(plugin.consentRequired && !plugin.killed && plugin.status !== "unverifiable" && !unsupportedBlocked && !isReservedCuaPlugin(plugin));
+  const needsInstall = Boolean(!plugin.installed && plugin.kind === "dsh" && !plugin.killed && plugin.status !== "unverifiable" && !unsupportedBlocked && !isReservedCuaPlugin(plugin));
+  const statusTone = showConsent ? "warn" : slotStatus === "error" || slotStatus === "unavailable" || plugin.error ? "error" : slotStatus === "restart-required" || plugin.status === "restart-required" ? "warn" : isOff ? "off" : "ready";
+  const statusLabel = showConsent ? t("Approval needed") : statusTone === "error" ? t("Unavailable") : statusTone === "warn" ? t("Restart required") : statusTone === "off" ? t("Off") : t("In use");
+  const stageEnd = showConsent || needsInstall ? (0, import_react103.createElement)(PluginAction, {
+    plugin,
+    singleBrowser: false,
+    managerAvailable,
+    busyId,
+    readOnly,
+    onActivateSlot,
+    onInstall,
+    onToggle,
+    onCopy,
+    onConsent
+  }) : onToggle ? (0, import_react103.createElement)(Switch, {
+    on: Boolean(plugin.desired ?? !isOff),
+    label: name,
+    disabled: toggleDisabled,
+    onChange: (next) => onToggle(plugin.id, next)
+  }) : null;
   return (0, import_react103.createElement)(
     "div",
     {
@@ -103438,16 +103457,7 @@ function BrowserStage({ plugin, slotStatus, slotError = null, isOff = false, onT
           ) : null
         )
       ),
-      onToggle ? (0, import_react103.createElement)(
-        "div",
-        { className: "bt-plg-stage-end" },
-        (0, import_react103.createElement)(Switch, {
-          on: Boolean(plugin.desired ?? !isOff),
-          label: name,
-          disabled: toggleDisabled,
-          onChange: (next) => onToggle(plugin.id, next)
-        })
-      ) : null
+      stageEnd ? (0, import_react103.createElement)("div", { className: "bt-plg-stage-end" }, stageEnd) : null
     ),
     slotError ? (0, import_react103.createElement)(
       "div",
@@ -104669,6 +104679,13 @@ function PluginsPage({ roster, actions, Section: Section2, Row: Row4, only = nul
           slotError: browserSlotError,
           isOff: stageIsOff,
           onToggle: !stagePlugin.killed && stagePlugin.status !== "unverifiable" && !stagePlugin.consentRequired && (stagePlugin.id === "builtin:bot-browser" || !stageIsOff) ? handleToggle : null,
+          managerAvailable: view?.managerAvailable === true,
+          busyId,
+          readOnly,
+          onActivateSlot: handleActivateSlot,
+          onInstall: handleInstall,
+          onCopy: handleCopy,
+          onConsent: handleConsent,
           toggleDisabled: readOnly || busyId !== null,
           onRetry: handleRetry,
           onUseBotBrowser: handleUseBotBrowser,
@@ -116561,6 +116578,7 @@ var SETTINGS_LOOK_CSS = `
 .bt-intent .bt-create-looks .bt-colors{grid-template-columns:repeat(auto-fit,minmax(40px,1fr))}
 .bt-intent .bt-pv-row-name{font-size:13px;line-height:18px}
 /* Apps in two columns; Plugins keep surfaced catalog cards in full view, and stay borderless single rows in Settings Intent (only). */
+.bt-intent .bt-plugins-page:not(.bt-plg-only) .bt-plg-section{gap:8px}
 .bt-intent .bt-app,.bt-intent .bt-plg-only .bt-plg-tile{border:0;background:none;box-shadow:none}
 .bt-intent .bt-app:hover,.bt-intent .bt-plg-only .bt-plg-tile:hover{background:var(--bt-hover)}
 .bt-intent .bt-app-grid,.bt-intent .bt-plg-only .bt-plg-grid{gap:2px 20px;margin-inline:-12px}
