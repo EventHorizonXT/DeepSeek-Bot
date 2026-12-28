@@ -1000,3 +1000,84 @@ test('reply origin: #2033 non-IM job progress notice in an IM turn still fails c
 
   assert.deepEqual(s.fake.sent, [])
 })
+
+// #4808: a delegate Bot (no IM origin) auto-backgrounds a command during its
+// delegated turn. The same-turn settlement notice must not taint the delegated
+// work that carries the caller's IM origin, or the caller's relay is withheld.
+const runDelegateFlow = async (s, { priorWebTurn = false, child = false } = {}) => {
+  await pairedConn(s)
+  await dm(s, 'u1', 'ask Writer to find the file')
+  const reqId = s.prompts.at(-1).requestId
+  s.emitEvent('a', 'turn/start', { turn: 1 })
+  s.emitEvent('a', 'user/message', { source: { kind: 'user', rpcId: reqId }, content: [{ type: 'text', text: 'ask Writer to find the file' }] })
+  const tool = (name, args, sessionId) => s.rt.teamTools.find(d => d.name === name).execute(args, { agent: { id: sessionId } })
+  await tool('delegate_work', { to: 'Writer', goal: 'find the file', deliver_to: 'me' }, 'a')
+  const sentToB = s.agentOf('b').lastFollowup
+  const workId = sentToB.source.coordWorkId
+  s.emitEvent('a', 'assistant/message', { message: { content: [{ type: 'text', text: 'delegated' }] } })
+  s.emitEvent('a', 'turn/end', { turn: 1, reason: { kind: 'completed' } })
+  await s.flush()
+  assert.deepEqual(s.fake.sent.map(entry => [entry.chat.key, entry.text]), [['dm-u1', 'delegated']])
+  s.fake.sent.length = 0
+
+  if (priorWebTurn) {
+    // A Web turn on the delegate Bot launched a job in an earlier turn; its
+    // late notice arrives mid-delegation and must still taint the work.
+    s.emitEvent('b', 'turn/start', { turn: 1 })
+    s.emitEvent('b', 'user/message', { source: { kind: 'web' }, content: [{ type: 'text', text: 'desktop: run a job' }] })
+    s.emitEvent('b', 'job/registered', { jobId: 'bash-web-late', owner: 'b' })
+    endTurn(s, 1, 'b')
+    await s.flush()
+  }
+
+  s.emitEvent('b', 'turn/start', { turn: 2 })
+  s.emitEvent('b', 'user/message', { source: sentToB.source, content: sentToB.content })
+  if (child) {
+    s.emitEvent('b', 'subagent/catalog', { version: 3, childId: 'sub-4808', mode: 'one-shot', childCreatedAt: 1, label: 'Review', name: 'review-1' })
+    s.emitEvent('b', 'user/message', childNotice('sub-4808'))
+  } else {
+    s.emitEvent('b', 'job/registered', { jobId: 'bash-same-turn', owner: 'b' })
+    if (priorWebTurn) {
+      s.emitEvent('b', 'user/message', jobNotice('bash-web-late', 'background job bash-web-late finished [status: completed]. Output:\nweb private output'))
+    }
+    s.emitEvent('b', 'user/message', jobNotice('bash-same-turn', 'background job bash-same-turn finished [status: completed]. Output:\nfile found'))
+  }
+  s.emitEvent('b', 'assistant/message', { message: { content: [{ type: 'text', text: 'Writer done.' }] } })
+  endTurn(s, 2, 'b')
+  await s.flush()
+  const replyToA = s.agentOf('a').lastFollowup
+  assert.equal(replyToA?.source?.role, 'reply')
+  s.emitEvent('a', 'turn/start', { turn: 2 })
+  s.emitEvent('a', 'user/message', { source: replyToA.source, content: replyToA.content })
+  s.emitEvent('a', 'assistant/message', { message: { content: [{ type: 'text', text: 'The file is at src/app.js.' }] } })
+  endTurn(s, 2, 'a')
+  await s.flush()
+  return { workId }
+}
+
+test('reply origin: #4808 a same-turn background job in a delegate Bot does not taint the delegated work and the relay reaches IM', async (t) => {
+  const s = await start()
+  t.after(s.stop)
+  const { workId } = await runDelegateFlow(s)
+  const work = s.rt.coordDb.getWork(workId)
+  assert.notEqual(work?.apiMeta?.imOriginMixed, true, 'same-turn delegate job must not taint the work')
+  assert.deepEqual(s.fake.sent.map(entry => [entry.chat.key, entry.text]), [['dm-u1', 'The file is at src/app.js.']])
+})
+
+test('reply origin: #4808 a prior-turn Web job notice arriving mid-delegation still taints the work and withholds the IM relay', async (t) => {
+  const s = await start()
+  t.after(s.stop)
+  const { workId } = await runDelegateFlow(s, { priorWebTurn: true })
+  const work = s.rt.coordDb.getWork(workId)
+  assert.equal(work?.apiMeta?.imOriginMixed, true, 'cross-turn Web notice must taint the delegated work')
+  assert.deepEqual(s.fake.sent, [], 'withheld relay must not leak to IM')
+})
+
+test('reply origin: #4808 a same-turn subagent settlement in a delegate Bot does not taint the delegated work', async (t) => {
+  const s = await start()
+  t.after(s.stop)
+  const { workId } = await runDelegateFlow(s, { child: true })
+  const work = s.rt.coordDb.getWork(workId)
+  assert.notEqual(work?.apiMeta?.imOriginMixed, true, 'same-turn delegate child must not taint the work')
+  assert.deepEqual(s.fake.sent.map(entry => [entry.chat.key, entry.text]), [['dm-u1', 'The file is at src/app.js.']])
+})
