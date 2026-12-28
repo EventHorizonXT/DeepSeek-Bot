@@ -1220,6 +1220,113 @@ for (const order of ['proactive-first', 'relay-first']) {
   }
 }
 
+// PR #4860 review P1: delegationInputOnly must bind each delegation input to
+// the IM origin of the running task work it delivers. A non-IM delegation
+// request (Web-started work without an IM origin), a user-facing
+// `deliver_to: 'user'` handoff (`audience: 'user'`), or a session with two
+// running task works of different origins must not qualify a turn for the
+// same-turn non-IM notice exemption: the notice taints the IM work and never
+// reaches the paired IM chat.
+const seedRunningTaskWork = (s, workId, origin) => s.rt.coordDb.createWork({
+  workId,
+  botId: 'a',
+  kind: 'task',
+  logicalAddress: `task:${workId}`,
+  status: 'running',
+  sessionId: 'a',
+  ...(origin === undefined ? {} : { imOrigin: origin }),
+})
+const relayInput = (workId, { origin, audience, exchangeId } = {}) => ({
+  source: {
+    kind: SOURCE_KIND,
+    form: 'relay',
+    role: 'request',
+    senderName: 'Writer',
+    senderSessionId: 'b',
+    exchangeId: exchangeId ?? `x-${workId}`,
+    ...(workId === undefined ? {} : { coordWorkId: workId }),
+    ...(origin === undefined ? {} : { imOrigin: origin }),
+    ...(audience === undefined ? {} : { audience }),
+  },
+  content: [{ type: 'text', text: 'a delegated request' }],
+})
+// Each scenario seeds the runs that exist when the turn's inputs arrive, in the
+// given relay order, then asserts the same-turn notice taints the IM work.
+const p1BindingScenarios = [
+  {
+    // W2 is already running when its non-IM relay opens the turn; W1 becomes
+    // the running delegate work only when its own relay arrives.
+    label: 'a Web-started non-IM delegation request arrives first',
+    works: [['w2-web', undefined]],
+    relays: [['w2-web', {}], ['w1-im', { origin: 'u1', seed: true }]],
+  },
+  {
+    label: 'a Web-started non-IM delegation request arrives after the IM delegate work',
+    works: [['w1-im', 'u1']],
+    relays: [['w1-im', { origin: 'u1' }], ['w2-web', { seed: true, who: undefined }]],
+  },
+  {
+    label: 'a deliver_to user handoff arrives first',
+    works: [['fg:a', undefined]],
+    relays: [['fg:a', { audience: 'user' }], ['w1-im', { origin: 'u1', seed: true }]],
+  },
+  {
+    label: 'a deliver_to user handoff arrives after the IM delegate work',
+    works: [['w1-im', 'u1']],
+    relays: [['w1-im', { origin: 'u1' }], ['fg:a', { seed: true, who: undefined, audience: 'user' }]],
+  },
+  {
+    label: 'a running task work without an IM origin shares the session',
+    works: [['w2-web', undefined], ['w1-im', 'u1']],
+    relays: [['w1-im', { origin: 'u1' }]],
+  },
+  {
+    label: 'a running task work of another IM origin shares the session',
+    works: [['w2-other', 'u2'], ['w1-im', 'u1']],
+    relays: [['w1-im', { origin: 'u1' }]],
+  },
+]
+for (const { label, works, relays } of p1BindingScenarios) {
+  for (const [kind, launch, notice] of [
+    ['job', ['job/registered', { jobId: 'bash-p1-bind', owner: 'a' }],
+      jobNotice('bash-p1-bind', 'background job bash-p1-bind finished [status: completed]. Output:\nprivate output')],
+    ['subagent', ['subagent/catalog', { version: 3, childId: 'sub-p1-bind', mode: 'one-shot', childCreatedAt: 1, label: 'Review', name: 'review-1' }],
+      childNotice('sub-p1-bind', 'Background subagent review-1 finished. Output: private output')],
+  ]) {
+    test(`reply origin: ${label}, with a same-turn ${kind} notice, fails closed`, async (t) => {
+      const s = await start()
+      t.after(s.stop)
+      const one = (await pairedConn(s)).one
+      const origins = {
+        u1: { connId: one.id, chatKey: 'dm-u1', senderId: 'u1', binding: 'bot:a' },
+        u2: { connId: one.id, chatKey: 'dm-u2', senderId: 'u2', binding: 'bot:a' },
+      }
+      for (const [workId, who] of works) seedRunningTaskWork(s, workId, who === undefined ? undefined : origins[who])
+      s.emitEvent('a', 'turn/start', { turn: 1 })
+      for (const [workId, opts] of relays) {
+        if (opts.seed === true) {
+          const who = opts.origin ?? opts.who
+          seedRunningTaskWork(s, workId, who === undefined ? undefined : origins[who])
+        }
+        s.emitEvent('a', 'user/message', relayInput(workId, {
+          ...(opts.origin === undefined ? {} : { origin: origins[opts.origin] }),
+          ...(opts.audience === undefined ? {} : { audience: opts.audience }),
+        }))
+      }
+      s.emitEvent('a', ...launch)
+      s.emitEvent('a', 'user/message', notice)
+      assert.equal(s.rt.coordWorkImOrigin('w1-im')?.mixed, true, 'the same-turn notice must taint the IM work')
+      assert.deepEqual(s.fake.sent, [], 'the private notice output must not reach IM')
+      await dm(s, 'u1', 'what is the result?')
+      s.emitEvent('a', 'user/message', { source: { kind: 'user', rpcId: s.prompts.at(-1).requestId }, content: [{ type: 'text', text: 'what is the result?' }] })
+      reply(s, 'private output')
+      endTurn(s, 1)
+      await s.flush()
+      assert.deepEqual(s.fake.sent, [], 'a later IM DM must not claim the mixed turn')
+    })
+  }
+}
+
 // PR #4860 review P1-B: a turn fed only by a Bot-to-Bot delegation relay that
 // is not executing a running delegated task work (no coord work row, or only a
 // finished/foreground one) must not be exempted from the same-turn notice taint.

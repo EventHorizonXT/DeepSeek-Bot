@@ -7094,20 +7094,45 @@ export function install(rt) {
     }
     return false
   }
-  // A clean delegated turn is one executing a running task work that still
-  // carries its caller's non-mixed IM origin. A relay without such a work owns
-  // nothing to exempt from taint.
-  const hasCleanDelegatedWork = (sessionId) => {
+  // A delegation relay input binds to the work it delivers: the source must be
+  // a Bot-to-Bot relay (not a user-facing handoff), and the coord work it names
+  // must be this session's running task work carrying the same clean,
+  // non-mixed IM origin. Any other input has no delegation origin to bind.
+  const delegationRelayImOrigin = (sessionId, source) => {
+    if (source?.kind !== SOURCE_KIND || source.form !== 'relay' || source.audience === 'user') return undefined
+    if (!DELEGATION_INPUT_ROLES.has(source.role)) return undefined
+    const relayWorkId = source.coordWorkId
+    if (typeof relayWorkId !== 'string' || relayWorkId === '' || relayWorkId.startsWith('fg:')) return undefined
+    const db = readableCoordDb()
+    if (!db || typeof db.getWork !== 'function') return undefined
+    try {
+      const relayWork = db.getWork(relayWorkId)
+      if (relayWork === undefined || relayWork.kind !== 'task' || relayWork.status !== 'running') return undefined
+      if (relayWork.sessionId !== sessionId || relayWork.apiRunId !== null || relayWork.originKind === 'request_dedup') return undefined
+      const origin = extractWorkImOrigin(relayWork)
+      if (origin === undefined || origin.mixed === true) return undefined
+      if (!sameImOrigin(source.imOrigin, origin)) return undefined
+      return origin
+    } catch {
+      return undefined
+    }
+  }
+  // A clean delegated turn executes only running task works that all carry the
+  // same caller IM origin its relay inputs were bound to. A mixed, foreign or
+  // non-IM running task work on the session fails the turn.
+  const hasCleanDelegatedWork = (sessionId, expectedOrigin) => {
+    if (expectedOrigin === undefined || expectedOrigin.mixed === true) return false
     const db = readableCoordDb()
     if (!db || typeof db.listWorksBySessionId !== 'function') return false
     try {
       const works = db.listWorksBySessionId(sessionId, { activeOnly: true, limit: COORD_WORK_SCAN_LIMIT })
       if (works.length >= COORD_WORK_SCAN_LIMIT) return false
-      return works.some((work) => {
-        if (work.kind !== 'task' || work.status !== 'running') return false
-        if (work.apiRunId !== null || work.originKind === 'request_dedup') return false
+      const running = works.filter(work => work.kind === 'task' && work.status === 'running'
+        && work.apiRunId === null && work.originKind !== 'request_dedup')
+      if (running.length === 0) return false
+      return running.every((work) => {
         const origin = extractWorkImOrigin(work)
-        return origin !== undefined && origin.mixed !== true
+        return origin !== undefined && origin.mixed !== true && sameImOrigin(origin, expectedOrigin)
       })
     } catch {
       return false
@@ -7138,7 +7163,7 @@ export function install(rt) {
         && !mixed.has(sessionId)
         && !apiOrigins.has(sessionId)
         && !proactiveTurns.has(sessionId)
-        && hasCleanDelegatedWork(sessionId)
+        && hasCleanDelegatedWork(sessionId, work?.delegationImOrigin)
     }
     return sameImOrigin(launch, origins.get(sessionId)) && originOf(sessionId) !== undefined
   }
@@ -8073,7 +8098,10 @@ export function install(rt) {
               if (!origins.has(session.id)) nonImTurn.add(session.id)
               nonImInput.add(session.id)
               const work = turnWork.get(session.id)
-              if (work !== undefined) work.delegationInputOnly = false
+              if (work !== undefined) {
+                work.delegationInputOnly = false
+                delete work.delegationImOrigin
+              }
               if (!proactiveTainted.has(session.id) && !origins.has(session.id) && !mixed.has(session.id) && !apiOrigins.has(session.id)) {
                 const prior = proactiveTurns.get(session.id)
                 if (prior && prior.kind !== proactiveTrigger.kind) {
@@ -8097,14 +8125,24 @@ export function install(rt) {
               proactiveTurns.delete(session.id)
               proactiveTainted.add(session.id)
               // Only a turn fed solely by Bot-to-Bot delegation relays
-              // (`delegate_work` requests/returns, ask/answer, revise) may own a
+              // (`delegate_work` requests/returns, ask/answer, revise) bound to
+              // running task work with one clean caller IM origin may own a
               // same-turn non-IM notice. Any Web/Desktop/API input, greeting
-              // kickoff or user `continue` keeps the turn from qualifying.
+              // kickoff, user `continue`, user-facing handoff, or unbound relay
+              // keeps the turn from qualifying.
               const work = turnWork.get(session.id)
               if (work !== undefined) {
-                work.delegationInputOnly = work.delegationInputOnly !== false
-                  && source?.kind === SOURCE_KIND
-                  && DELEGATION_INPUT_ROLES.has(source.role)
+                const relayOrigin = delegationRelayImOrigin(session.id, source)
+                if (relayOrigin === undefined || work.delegationInputOnly === false) {
+                  work.delegationInputOnly = false
+                  delete work.delegationImOrigin
+                } else if (work.delegationImOrigin !== undefined && !sameImOrigin(work.delegationImOrigin, relayOrigin)) {
+                  work.delegationInputOnly = false
+                  delete work.delegationImOrigin
+                } else {
+                  work.delegationInputOnly = true
+                  work.delegationImOrigin = { ...relayOrigin }
+                }
               }
             }
           }
