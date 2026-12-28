@@ -4079,11 +4079,12 @@ test('PR #4710 post-Router review: visibleTurnTailSet includes visible WorkerTur
   const visible = visibleTurnTailSet(rows, rosterWithVisibleWorker, sid)
   assert.ok(visible instanceof Set && visible.has(1), 'visible WorkerTurnTail receipt on Turn 1 must be included in visibleTurnTailSet')
   assert.equal(visible.has(2), false, 'waiting worker on Turn 2 must not mark turn-tail:2 visible')
-  const cardFor = (delivery, status) => Boolean(visibleTurnTailSet(rows, { ready: true, byId: { [sid]: { id: sid, sessionId: sid,
-    workers: [{ id: 'w', parentSessionId: sid, parentTurn: 1, status, delivery, report: { summary: 'Done' } }] } } }, sid)?.has(1))
+  const cardFor = (delivery, status, errors) => Boolean(visibleTurnTailSet(rows, { ready: true, byId: { [sid]: { id: sid, sessionId: sid,
+    workers: [{ id: 'w', parentSessionId: sid, parentTurn: 1, status, delivery, report: { summary: 'Done', errors } }] } } }, sid)?.has(1))
   assert.equal(cardFor('synthesize', 'partial'), false, "the Bot's own reply already covers a partial result")
   assert.equal(cardFor('silent', 'partial'), true, 'no reply follows silent work, so its exception keeps a card')
   assert.equal(cardFor('aggregate', 'partial'), true, 'an open batch has no reply yet')
+  assert.equal(cardFor('synthesize', 'partial', 1), true, 'a failed tool stays visible beside the reply')
   assert.equal(cardFor('synthesize', 'failed'), true, 'a failure keeps its card as evidence')
   const compacted = compactSessionRows(rows, { roster: rosterWithVisibleWorker, sessionId: sid, visibleTurnTails: visible })
   assert.equal(compacted.filter(r => r.kind === 'turn-error').length, 2, 'visible WorkerTurnTail on Turn 1 must prevent err-1 and err-2 from collapsing across it')

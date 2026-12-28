@@ -385,6 +385,9 @@ test('a follow-up on settled private work reports back; answers, silent work and
     assert.equal(follow({ delivery: 'direct' }, { status: 'needs_input', summary: 'Which?' }), 'direct')
     assert.equal(follow({ delivery: 'silent' }, done), 'silent')
     assert.equal(follow({ delivery: 'direct', roomId: 'room' }, done), 'direct')
+    const { workers: [first] } = db.workers.acceptBatch([{ ...brief, title: 'A' }, { ...brief, title: 'B' }], 'open-batch')
+    const early = db.workers.settle(first, done, assert.fail)
+    assert.equal(db.workers.amend(early, 'Continue', undefined).worker.delivery, 'aggregate', 'an open batch still answers once')
   } finally {
     db.close()
   }
