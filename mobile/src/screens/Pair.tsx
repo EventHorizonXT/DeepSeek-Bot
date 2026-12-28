@@ -1,6 +1,7 @@
 import { PairCamera } from './PairCamera'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import * as Clipboard from 'expo-clipboard'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { parsePhonePairingInput, parseWebPairingInput } from '../team/pair-input.ts'
 import {
@@ -58,6 +59,9 @@ export function Pair({ identity, offer, onPaired, onCancel }: { identity: PhoneI
   const [dshServer, setDshServer] = useState<string>(DEFAULT_DSH_SERVER)
   const [dshSession, setDshSession] = useState<StoredDshSession | null>(null)
   const [dshPending, setDshPending] = useState<PendingDshSignIn | null>(null)
+  const [dshCopied, setDshCopied] = useState(false)
+  const dshCopiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(() => () => { if (dshCopiedTimer.current !== null) clearTimeout(dshCopiedTimer.current) }, [])
   const [authIssuer, setAuthIssuer] = useState<string>(DEFAULT_CLOUD_AUTH_ISSUER)
   const [providers, setProviders] = useState<{ id: CloudAuthProviderId; label: string }[]>(
     () => CLOUD_AUTH_PROVIDERS.map(id => ({ id, label: PROVIDER_LABELS[id] })),
@@ -312,6 +316,19 @@ export function Pair({ identity, offer, onPaired, onCancel }: { identity: PhoneI
                     style={[styles.cloudBtn, { backgroundColor: p.accent }]}
                   >
                     <Text style={[typeScale.small, { color: p.accentInk, fontWeight: '600' }]}>{t('Open browser')}</Text>
+                  </Pressable>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => {
+                      void Clipboard.setStringAsync(dshPending.scanUrl).then(() => {
+                        setDshCopied(true)
+                        if (dshCopiedTimer.current !== null) clearTimeout(dshCopiedTimer.current)
+                        dshCopiedTimer.current = setTimeout(() => { dshCopiedTimer.current = null; setDshCopied(false) }, 2_000)
+                      }).catch(() => {})
+                    }}
+                    style={[styles.cloudBtn, { backgroundColor: p.main }]}
+                  >
+                    <Text style={[typeScale.small, { color: p.ink }]}>{dshCopied ? t('Copied to clipboard') : t('Copy link')}</Text>
                   </Pressable>
                   <Pressable
                     accessibilityRole="button"

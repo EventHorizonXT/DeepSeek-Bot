@@ -106,6 +106,18 @@ function positiveFrameLimit(value: unknown, fallback: number): number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? Math.min(value, fallback) : fallback
 }
 
+/**
+ * Sanitizes server-advertised frame byte limits from `hello.ack` so non-positive,
+ * non-integer, or null/NaN values fall back safely to protocol defaults before being
+ * passed to `HostTunnelController` or `encodeControlFrame`.
+ */
+export function sanitizeDshFrameLimits(limits: { maxControlFrameBytes?: unknown; maxRelayFrameBytes?: unknown }): ControlFrameByteLimits {
+  return {
+    maxControlFrameBytes: positiveFrameLimit(limits.maxControlFrameBytes, MAX_CONTROL_FRAME_BYTES),
+    maxRelayFrameBytes: positiveFrameLimit(limits.maxRelayFrameBytes, MAX_RELAY_FRAME_BYTES),
+  }
+}
+
 function assertDshFrameSize(byteLength: number, type: string, limits: ControlFrameByteLimits): void {
   const cap = type === 'relay'
     ? positiveFrameLimit(limits.maxRelayFrameBytes, MAX_RELAY_FRAME_BYTES)

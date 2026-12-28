@@ -894,12 +894,15 @@ describe('DshHostLink <-> DshRemoteTransport end-to-end', () => {
     )
     assert.equal(clearedOnWaf, false)
 
-    // 4. DeviceRegistry replaces legacy deviceId in place when same identityKey upgrades to DSH UUIDv8.
+    // 4. DeviceRegistry keeps coexisting direct/custom-relay (`d-...`) and DSH Remote (UUIDv8)
+    //    pairings intact for the same phone X25519 keypair so switching transport modes never loses pairing.
     const legacyId = 'd-legacy0123456789'
-    const upgradeRegistry = new DeviceRegistry([{ deviceId: legacyId, identityKey: clientKeys.publicKey, name: 'Phone', pairedAt: 1, kind: 'phone' }])
-    const { code } = upgradeRegistry.openPairing()
-    assert.equal(upgradeRegistry.authorize(clientId, clientKeys.publicKey, { name: 'Phone', pairingCode: code }), true)
-    assert.deepEqual(upgradeRegistry.list().map(d => d.deviceId), [clientId])
+    const coexistRegistry = new DeviceRegistry([{ deviceId: legacyId, identityKey: clientKeys.publicKey, name: 'Phone', pairedAt: 1, kind: 'phone' }])
+    const { code } = coexistRegistry.openPairing()
+    assert.equal(coexistRegistry.authorize(clientId, clientKeys.publicKey, { name: 'Phone', pairingCode: code }), true)
+    assert.deepEqual(coexistRegistry.list().map(d => d.deviceId).sort(), [legacyId, clientId].sort())
+    assert.equal(coexistRegistry.admits(legacyId, clientKeys.publicKey), true)
+    assert.equal(coexistRegistry.admits(clientId, clientKeys.publicKey), true)
 
     // 5. Host connect.rejected(DEVICE_REVOKED) stays DEVICE_REVOKED (not remapped to ACCOUNT_AUTH_INVALID),
     //    evicts clientRouteCache on failConnection(), and local ACCOUNT_AUTH_EXPIRED does not retry with forceRefresh.

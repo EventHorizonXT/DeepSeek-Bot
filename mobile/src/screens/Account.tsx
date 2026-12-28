@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Linking, Platform, Pressable, StyleSheet, Text, View } from 'react-native'
+import * as Clipboard from 'expo-clipboard'
 import { useTeam } from '../team/context.tsx'
 import {
   beginCloudSignIn,
@@ -51,6 +52,9 @@ export function Account({ navigation }: { navigation?: any }) {
   const [pending, setPending] = useState<PendingCloudSignIn | null>(null)
   const [dshSession, setDshSession] = useState<StoredDshSession | null>(null)
   const [dshPending, setDshPending] = useState<PendingDshSignIn | null>(null)
+  const [dshCopied, setDshCopied] = useState(false)
+  const dshCopiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(() => () => { if (dshCopiedTimer.current !== null) clearTimeout(dshCopiedTimer.current) }, [])
   const [issuer, setIssuer] = useState<string>(DEFAULT_CLOUD_AUTH_ISSUER)
   const [providers, setProviders] = useState<{ id: CloudAuthProviderId; label: string }[] | null>(null)
   const [busy, setBusy] = useState(false)
@@ -213,6 +217,19 @@ export function Account({ navigation }: { navigation?: any }) {
                   style={({ pressed }) => [styles.providerBtn, { backgroundColor: pressed ? p.line : p.accent }]}
                 >
                   <Text style={[typeScale.settingsRow, { color: p.accentInk, fontWeight: '600' }]}>{t('Open browser')}</Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => {
+                    void Clipboard.setStringAsync(dshPending.scanUrl).then(() => {
+                      setDshCopied(true)
+                      if (dshCopiedTimer.current !== null) clearTimeout(dshCopiedTimer.current)
+                      dshCopiedTimer.current = setTimeout(() => { dshCopiedTimer.current = null; setDshCopied(false) }, 2_000)
+                    }).catch(() => {})
+                  }}
+                  style={({ pressed }) => [styles.providerBtn, { backgroundColor: pressed ? p.line : p.hover }]}
+                >
+                  <Text style={[typeScale.settingsRow, { color: p.ink }]}>{dshCopied ? t('Copied to clipboard') : t('Copy link')}</Text>
                 </Pressable>
                 <Pressable
                   accessibilityRole="button"

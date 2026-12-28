@@ -497,6 +497,13 @@ export class DshCredentialManager {
   }
 
   async getValidCredentials(options: { forceRefresh?: boolean; signal?: AbortSignal } = {}): Promise<DshCredentials | null> {
+    return await this.getValidCredentialsInternal(options, 0)
+  }
+
+  private async getValidCredentialsInternal(
+    options: { forceRefresh?: boolean; signal?: AbortSignal },
+    attempt: number,
+  ): Promise<DshCredentials | null> {
     const current = await this.options.load()
     if (current === null || current === undefined) return null
     const now = this.now()
@@ -557,9 +564,13 @@ export class DshCredentialManager {
         if (after === null || after === undefined) {
           throw new DshApiError('ACCOUNT_AUTH_REQUIRED', 'Sign in with your DS Bot account to use this Relay Server.', { retryable: false })
         }
-        if ((after.deviceId !== latest.deviceId || after.refreshToken !== latest.refreshToken)
-          && after.accessTokenExpiresAt - this.now() > this.refreshLeadMs) {
-          return after
+        if (after.deviceId !== latest.deviceId || after.refreshToken !== latest.refreshToken) {
+          if (after.accessTokenExpiresAt - this.now() > this.refreshLeadMs) {
+            return after
+          }
+          if (attempt < 1 && after.refreshTokenExpiresAt > this.now()) {
+            return await this.getValidCredentialsInternal({ forceRefresh: false }, attempt + 1)
+          }
         }
         throw new DshApiError('ACCOUNT_AUTH_INVALID', 'Your DS Bot session changed during refresh.', { retryable: false })
       }

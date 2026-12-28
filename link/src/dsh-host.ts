@@ -15,6 +15,7 @@ import {
   decodeDshFrame,
   encodeDshFrame,
   extractDshRelayAssignment,
+  sanitizeDshFrameLimits,
   type DshConnectIncomingPayload,
   type DshFrame,
   type DshHelloAckPayload,
@@ -90,6 +91,8 @@ interface DshHostTunnel extends HostTunnel {
   dataSocket?: WebSocket
   dataReady: boolean
   dataAttachTimer?: ReturnType<typeof setTimeout>
+  lastDataHeard: number
+  dataProbeAt: number
   pendingHandshake?: SecureHandshakePayload
 }
 
@@ -464,10 +467,32 @@ export class DshHostLink {
             attemptReported = true
             this.reportDiagnostic({ kind: 'watchdog', code: 'PING_TIMEOUT', message: this.lastError, accepted: true, url: sanitizedUrl })
             closeAndEnd()
+            return
           }
-          return
+        } else if (now - lastHeard >= HOST_PROBE_SILENCE_MS) {
+          probeServer(now)
         }
-        if (now - lastHeard >= HOST_PROBE_SILENCE_MS) probeServer(now)
+        // Probe active independent Relay Data WebSockets so half-open data-plane drops
+        // (while Control WS stays alive) tear down dead tunnels cleanly.
+        for (const tunnel of [...this.tunnels.readyTunnels.values(), ...this.tunnels.pendingTunnels.values()]) {
+          if (!tunnel.dataReady || tunnel.dataSocket === undefined) continue
+          if (tunnel.dataSocket.readyState !== 1) {
+            this.dropTunnel(tunnel, undefined)
+            continue
+          }
+          if (tunnel.dataProbeAt > 0) {
+            if (now - Math.max(tunnel.lastDataHeard, tunnel.dataProbeAt) >= HOST_PROBE_TIMEOUT_MS) {
+              this.dropTunnel(tunnel, undefined)
+            }
+          } else if (now - tunnel.lastDataHeard >= HOST_PROBE_SILENCE_MS) {
+            tunnel.dataProbeAt = now
+            try {
+              tunnel.dataSocket.send(encodeDshFrame(createDshFrame('ping', { nonce: now }), this.limits))
+            } catch {
+              this.dropTunnel(tunnel, undefined)
+            }
+          }
+        }
       }, HOST_WATCHDOG_INTERVAL_MS)
       ;(watchdog as { unref?: () => void }).unref?.()
 
@@ -635,10 +660,7 @@ export class DshHostLink {
       throw new Error('The Server does not relay.')
     }
     this.supportsRelayAttach = negotiated.includes(DSH_RELAY_ATTACH_CAPABILITY)
-    this.limits = {
-      maxControlFrameBytes: payload.maxControlFrameBytes,
-      maxRelayFrameBytes: payload.maxRelayFrameBytes,
-    }
+    this.limits = sanitizeDshFrameLimits(payload)
   }
 
   private recordAuthOrServerError(
@@ -782,6 +804,8 @@ export class DshHostLink {
       calls: new Map(),
       relayAssignment,
       dataReady: false,
+      lastDataHeard: this.now(),
+      dataProbeAt: 0,
     }
     const handshakeTimeoutMs = this.options.handshakeTimeoutMs ?? HANDSHAKE_TIMEOUT_MS
     if (Number.isFinite(handshakeTimeoutMs) && handshakeTimeoutMs > 0) {
@@ -835,6 +859,8 @@ export class DshHostLink {
     }
     dataSocket.onmessage = event => {
       if (tunnel.dataSocket !== dataSocket || this.tunnels.tunnelFor(tunnel.connectionId) !== tunnel) return
+      tunnel.lastDataHeard = this.now()
+      tunnel.dataProbeAt = 0
       try {
         if (typeof event.data !== 'string') throw new TunnelError('INVALID_MESSAGE', 'Relay data frames must be text.')
         const frame = decodeDshFrame(event.data, this.limits, 'relay-data')

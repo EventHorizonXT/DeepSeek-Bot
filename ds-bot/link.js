@@ -4360,6 +4360,9 @@ var DshCredentialManager = class {
     this.refreshLeadMs = options.refreshLeadMs ?? REFRESH_LEAD_MS;
   }
   async getValidCredentials(options = {}) {
+    return await this.getValidCredentialsInternal(options, 0);
+  }
+  async getValidCredentialsInternal(options, attempt) {
     const current = await this.options.load();
     if (current === null || current === void 0) return null;
     const now = this.now();
@@ -4421,8 +4424,13 @@ var DshCredentialManager = class {
         if (after === null || after === void 0) {
           throw new DshApiError("ACCOUNT_AUTH_REQUIRED", "Sign in with your DS Bot account to use this Relay Server.", { retryable: false });
         }
-        if ((after.deviceId !== latest.deviceId || after.refreshToken !== latest.refreshToken) && after.accessTokenExpiresAt - this.now() > this.refreshLeadMs) {
-          return after;
+        if (after.deviceId !== latest.deviceId || after.refreshToken !== latest.refreshToken) {
+          if (after.accessTokenExpiresAt - this.now() > this.refreshLeadMs) {
+            return after;
+          }
+          if (attempt < 1 && after.refreshTokenExpiresAt > this.now()) {
+            return await this.getValidCredentialsInternal({ forceRefresh: false }, attempt + 1);
+          }
         }
         throw new DshApiError("ACCOUNT_AUTH_INVALID", "Your DS Bot session changed during refresh.", { retryable: false });
       }
@@ -4451,6 +4459,12 @@ function createDshFrame(type, payload, id = randomFrameId()) {
 }
 function positiveFrameLimit(value, fallback) {
   return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? Math.min(value, fallback) : fallback;
+}
+function sanitizeDshFrameLimits(limits) {
+  return {
+    maxControlFrameBytes: positiveFrameLimit(limits.maxControlFrameBytes, MAX_CONTROL_FRAME_BYTES),
+    maxRelayFrameBytes: positiveFrameLimit(limits.maxRelayFrameBytes, MAX_RELAY_FRAME_BYTES)
+  };
 }
 function assertDshFrameSize(byteLength, type, limits) {
   const cap = type === "relay" ? positiveFrameLimit(limits.maxRelayFrameBytes, MAX_RELAY_FRAME_BYTES) : positiveFrameLimit(limits.maxControlFrameBytes, MAX_CONTROL_FRAME_BYTES);
@@ -7764,10 +7778,7 @@ var DshRemoteTransport = class extends BaseTransport {
         const payload = frame.payload;
         if (payload.protocol !== PROTOCOL_VERSION) throw new Error("Server selected an unsupported protocol version");
         const negotiated = acceptNegotiatedCapabilities(this.offeredCapabilities(), payload.capabilities);
-        this.controlFrameLimits = {
-          maxControlFrameBytes: payload.maxControlFrameBytes,
-          maxRelayFrameBytes: payload.maxRelayFrameBytes
-        };
+        this.controlFrameLimits = sanitizeDshFrameLimits(payload);
         if (!negotiated.includes(RELAY_CAPABILITY)) throw new Error("Server did not negotiate the required Relay capability");
         this.supportsRelayAttach = negotiated.includes(DSH_RELAY_ATTACH_CAPABILITY);
         this.sendControl("connect.request", {
@@ -13396,11 +13407,6 @@ var DeviceRegistry = class {
       return false;
     }
     this.pairing = void 0;
-    for (const [existingId, existing] of this.devices) {
-      if (existingId !== deviceId && existing.kind === kind && sameText(existing.identityKey, identityKey)) {
-        this.devices.delete(existingId);
-      }
-    }
     this.devices.set(deviceId, { deviceId, identityKey, name: hello.name ?? "", pairedAt: this.now(), kind });
     this.onChange?.(this.list());
     return true;
@@ -14987,10 +14993,30 @@ var DshHostLink = class {
             attemptReported = true;
             this.reportDiagnostic({ kind: "watchdog", code: "PING_TIMEOUT", message: this.lastError, accepted: true, url: sanitizedUrl });
             closeAndEnd();
+            return;
           }
-          return;
+        } else if (now - lastHeard >= HOST_PROBE_SILENCE_MS) {
+          probeServer(now);
         }
-        if (now - lastHeard >= HOST_PROBE_SILENCE_MS) probeServer(now);
+        for (const tunnel of [...this.tunnels.readyTunnels.values(), ...this.tunnels.pendingTunnels.values()]) {
+          if (!tunnel.dataReady || tunnel.dataSocket === void 0) continue;
+          if (tunnel.dataSocket.readyState !== 1) {
+            this.dropTunnel(tunnel, void 0);
+            continue;
+          }
+          if (tunnel.dataProbeAt > 0) {
+            if (now - Math.max(tunnel.lastDataHeard, tunnel.dataProbeAt) >= HOST_PROBE_TIMEOUT_MS) {
+              this.dropTunnel(tunnel, void 0);
+            }
+          } else if (now - tunnel.lastDataHeard >= HOST_PROBE_SILENCE_MS) {
+            tunnel.dataProbeAt = now;
+            try {
+              tunnel.dataSocket.send(encodeDshFrame(createDshFrame("ping", { nonce: now }), this.limits));
+            } catch {
+              this.dropTunnel(tunnel, void 0);
+            }
+          }
+        }
       }, HOST_WATCHDOG_INTERVAL_MS);
       watchdog.unref?.();
       socket.onopen = () => {
@@ -15158,10 +15184,7 @@ var DshHostLink = class {
       throw new Error("The Server does not relay.");
     }
     this.supportsRelayAttach = negotiated.includes(DSH_RELAY_ATTACH_CAPABILITY);
-    this.limits = {
-      maxControlFrameBytes: payload.maxControlFrameBytes,
-      maxRelayFrameBytes: payload.maxRelayFrameBytes
-    };
+    this.limits = sanitizeDshFrameLimits(payload);
   }
   recordAuthOrServerError(code, rawMessage, diag) {
     const sanitizedCode = sanitizeSocketDiagnosticText(code, 64) || "ERROR";
@@ -15313,7 +15336,9 @@ var DshHostLink = class {
       sendTail: Promise.resolve(),
       calls: /* @__PURE__ */ new Map(),
       relayAssignment,
-      dataReady: false
+      dataReady: false,
+      lastDataHeard: this.now(),
+      dataProbeAt: 0
     };
     const handshakeTimeoutMs = this.options.handshakeTimeoutMs ?? HANDSHAKE_TIMEOUT_MS;
     if (Number.isFinite(handshakeTimeoutMs) && handshakeTimeoutMs > 0) {
@@ -15366,6 +15391,8 @@ var DshHostLink = class {
     };
     dataSocket.onmessage = (event) => {
       if (tunnel.dataSocket !== dataSocket || this.tunnels.tunnelFor(tunnel.connectionId) !== tunnel) return;
+      tunnel.lastDataHeard = this.now();
+      tunnel.dataProbeAt = 0;
       try {
         if (typeof event.data !== "string") throw new TunnelError("INVALID_MESSAGE", "Relay data frames must be text.");
         const frame = decodeDshFrame(event.data, this.limits, "relay-data");
@@ -19301,6 +19328,7 @@ export {
   relayCapacityCode,
   relayErrorCodeFromText,
   relayErrorMessage,
+  sanitizeDshFrameLimits,
   sanitizeRelayUrl,
   sanitizeSocketDiagnosticText,
   sealPushEnvelope,

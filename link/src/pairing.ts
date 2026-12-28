@@ -215,14 +215,9 @@ export class DeviceRegistry {
       return false
     }
     this.pairing = undefined
-    // If this physical device was previously paired under another ID format (e.g. legacy
-    // `d-...` migrating to a DSH UUIDv8 with the same X25519 identity key), replace the old
-    // entry in place rather than keeping a duplicate.
-    for (const [existingId, existing] of this.devices) {
-      if (existingId !== deviceId && existing.kind === kind && sameText(existing.identityKey, identityKey)) {
-        this.devices.delete(existingId)
-      }
-    }
+    // Keep pairings keyed strictly by deviceId so a phone paired over both direct/custom
+    // relay (`d-...`) and official DSH Remote (UUIDv8) can coexist and switch modes without
+    // losing authorization or UnifiedPush registration on the other transport.
     this.devices.set(deviceId, { deviceId, identityKey, name: hello.name ?? '', pairedAt: this.now(), kind })
     this.onChange?.(this.list())
     return true

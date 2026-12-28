@@ -15,6 +15,7 @@ import {
   decodeDshFrame,
   encodeDshFrame,
   extractDshRelayAssignment,
+  sanitizeDshFrameLimits,
   type DshConnectAcceptedPayload,
   type DshConnectRequestPayload,
   type DshHelloAckPayload,
@@ -600,10 +601,7 @@ export class DshRemoteTransport extends BaseTransport implements SecureHandshake
         const payload = frame.payload as Partial<DshHelloAckPayload>
         if (payload.protocol !== PROTOCOL_VERSION) throw new Error('Server selected an unsupported protocol version')
         const negotiated = acceptNegotiatedCapabilities(this.offeredCapabilities(), payload.capabilities)
-        this.controlFrameLimits = {
-          maxControlFrameBytes: payload.maxControlFrameBytes,
-          maxRelayFrameBytes: payload.maxRelayFrameBytes,
-        }
+        this.controlFrameLimits = sanitizeDshFrameLimits(payload)
         if (!negotiated.includes(RELAY_CAPABILITY)) throw new Error('Server did not negotiate the required Relay capability')
         this.supportsRelayAttach = negotiated.includes(DSH_RELAY_ATTACH_CAPABILITY)
         this.sendControl('connect.request', {

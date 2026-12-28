@@ -2956,6 +2956,15 @@ export function install(rt, {
           try {
             const api = new DshApiClient(target, { fetch: fetchFn ?? fetch })
             const res = await api.probeProviders()
+            if (!res.hasDsBot) {
+              return {
+                ok: false,
+                url: api.baseUrl,
+                latencyMs: res.latencyMs,
+                status: 200,
+                error: 'This relay server does not have DS Bot sign-in enabled.',
+              }
+            }
             return { ok: true, url: api.baseUrl, latencyMs: res.latencyMs, authMode: 'required', status: 200 }
           } catch (error) {
             return { ok: false, url: target, error: error instanceof Error ? error.message : String(error) }
