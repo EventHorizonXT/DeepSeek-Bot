@@ -29423,6 +29423,22 @@ var init_diagnostics = __esm({
 });
 
 // src/shared/learning-answer.js
+function proposalPlacement(proposal, turns2) {
+  const settled = proposal?.outcome !== void 0;
+  if (!Number.isFinite(proposal?.at) || typeof turns2?.values !== "function") return { kind: settled ? "none" : "dock" };
+  const lastBy = (time) => {
+    let found;
+    for (const location2 of turns2.values()) {
+      const end = location2?.end?.time;
+      if (location2?.status !== "closed" || !Number.isFinite(end) || end > time) continue;
+      if (found === void 0 || end > found.end.time || end === found.end.time && location2.turn > found.turn) found = location2;
+    }
+    return found;
+  };
+  const turn = (lastBy(proposal.at) ?? lastBy(settled ? proposal.settledAt ?? proposal.at : Infinity))?.turn;
+  if (turn === void 0) return { kind: settled ? "none" : "dock" };
+  return { kind: "turn", turn };
+}
 function failedLearningProposalsForBot(botId) {
   if (!botId || failedAnswers.size === 0) return [];
   const out = [];
@@ -29472,102 +29488,6 @@ var init_learning_answer = __esm({
       return () => {
         failedAnswerListeners.delete(listener);
       };
-    };
-  }
-});
-
-// src/shared/learning-card-model.js
-function proposalPlacement(proposal, turns2) {
-  const settled = proposal?.outcome !== void 0;
-  if (!Number.isFinite(proposal?.at) || typeof turns2?.values !== "function") return { kind: settled ? "none" : "dock" };
-  const lastBy = (time) => {
-    let found;
-    for (const location2 of turns2.values()) {
-      const end = location2?.end?.time;
-      if (location2?.status !== "closed" || !Number.isFinite(end) || end > time) continue;
-      if (found === void 0 || end > found.end.time || end === found.end.time && location2.turn > found.turn) found = location2;
-    }
-    return found;
-  };
-  const turn = (lastBy(proposal.at) ?? lastBy(settled ? proposal.settledAt ?? proposal.at : Infinity))?.turn;
-  if (turn === void 0) return { kind: settled ? "none" : "dock" };
-  return { kind: "turn", turn };
-}
-function fileLines(text) {
-  const body = String(text ?? "").replace(/\n+$/, "");
-  return body === "" ? [] : body.split("\n");
-}
-function editLines(text) {
-  return typeof text === "string" ? text.split(/\r?\n/) : [];
-}
-function agentEditRows(edit) {
-  return [
-    ...(edit.op === "add" ? [] : editLines(edit.old)).map((line) => ({ kind: "removed", line })),
-    ...(edit.op === "remove" ? [] : editLines(edit.text)).map((line) => ({ kind: "added", line }))
-  ];
-}
-function lineDiff(before, after) {
-  const a = fileLines(before);
-  const b2 = fileLines(after);
-  let start = 0;
-  while (start < a.length && start < b2.length && a[start] === b2[start]) start++;
-  let tail = 0;
-  while (tail < a.length - start && tail < b2.length - start && a[a.length - 1 - tail] === b2[b2.length - 1 - tail]) tail++;
-  const midA = a.slice(start, a.length - tail);
-  const midB = b2.slice(start, b2.length - tail);
-  const rows2 = b2.slice(0, start).map((line, index) => ({ kind: "same", line, number: index + 1 }));
-  const added = (j) => ({ kind: "added", line: midB[j], number: start + j + 1 });
-  if (midA.length * midB.length > DIFF_CELLS) {
-    rows2.push(...midA.map((line) => ({ kind: "removed", line })), ...midB.map((_, j) => added(j)));
-  } else {
-    const keep = Array.from({ length: midA.length + 1 }, () => new Array(midB.length + 1).fill(0));
-    for (let i2 = midA.length - 1; i2 >= 0; i2--) {
-      for (let j2 = midB.length - 1; j2 >= 0; j2--) {
-        keep[i2][j2] = midA[i2] === midB[j2] ? keep[i2 + 1][j2 + 1] + 1 : Math.max(keep[i2 + 1][j2], keep[i2][j2 + 1]);
-      }
-    }
-    let i = 0;
-    let j = 0;
-    while (i < midA.length || j < midB.length) {
-      if (i < midA.length && j < midB.length && midA[i] === midB[j]) {
-        rows2.push({ kind: "same", line: midB[j], number: start + j + 1 });
-        i++;
-        j++;
-      } else if (i < midA.length && (j === midB.length || keep[i + 1][j] >= keep[i][j + 1])) {
-        rows2.push({ kind: "removed", line: midA[i] });
-        i++;
-      } else {
-        rows2.push(added(j));
-        j++;
-      }
-    }
-  }
-  const offset = b2.length - tail;
-  rows2.push(...b2.slice(offset).map((line, index) => ({ kind: "same", line, number: offset + index + 1 })));
-  return rows2;
-}
-function answerFailure(record, proposal, failure) {
-  if (!answerKeepsCard(failure)) return withoutEntry(record, proposal.id);
-  return { ...record, [proposal.id]: { proposal, error: failure?.message ?? String(failure) } };
-}
-function proposalCards({ proposals = [], settled = [], failures = {} }) {
-  const visible = [...settled.filter((entry) => !proposals.some((proposal) => proposal.id === entry.id)), ...proposals];
-  for (const entry of Object.values(failures)) {
-    if (!proposals.some((proposal) => proposal.id === entry.proposal.id) && !visible.some((proposal) => proposal.id === entry.proposal.id)) visible.push(entry.proposal);
-  }
-  return visible.sort((a, b2) => (a.at ?? 0) - (b2.at ?? 0));
-}
-var DIFF_CELLS, withoutEntry;
-var init_learning_card_model = __esm({
-  "src/shared/learning-card-model.js"() {
-    init_learning_answer();
-    init_learning_answer();
-    DIFF_CELLS = 25e4;
-    withoutEntry = (state, key) => {
-      if (!(key in state)) return state;
-      const next = { ...state };
-      delete next[key];
-      return next;
     };
   }
 });
@@ -31021,7 +30941,6 @@ var GAP_MS, EVENT_TOOLS, CARD_TOOLS, FOLD_EVENTS, FOLD_RELAYS, MEM_OK, GRP_OK, R
 var init_transcript_compaction = __esm({
   "src/client/transcript-compaction.js"() {
     init_learning_answer();
-    init_learning_card_model();
     init_btw_model();
     init_diagnostics();
     init_text();
@@ -33183,7 +33102,7 @@ function useModalFocusTrap(containerRef, active2 = true, { initialFocusRef, isol
       (controls2[0] ?? container).focus?.({ preventScroll: true });
     };
     const isAllowed = (element) => Boolean(element) && allowedRoots.some((root) => root.contains(element));
-    const sync2 = () => {
+    const sync = () => {
       if (disposed) return;
       if (hasHigherModalThan(container, doc)) {
         releaseAll();
@@ -33203,7 +33122,7 @@ function useModalFocusTrap(containerRef, active2 = true, { initialFocusRef, isol
       syncQueued = true;
       queueMicrotask(() => {
         syncQueued = false;
-        if (!disposed) sync2();
+        if (!disposed) sync();
       });
     };
     const onFocusIn = () => {
@@ -33212,7 +33131,7 @@ function useModalFocusTrap(containerRef, active2 = true, { initialFocusRef, isol
     const onKeyDown = (event) => {
       if (event.key !== "Tab") return;
       if (hasHigherModalThan(container, doc)) return;
-      sync2();
+      sync();
       const controls2 = collectFocusableControls(allowedRoots, doc);
       event.preventDefault();
       event.stopPropagation();
@@ -33224,7 +33143,7 @@ function useModalFocusTrap(containerRef, active2 = true, { initialFocusRef, isol
       const nextIndex = current2 < 0 ? event.shiftKey ? controls2.length - 1 : 0 : (current2 + (event.shiftKey ? -1 : 1) + controls2.length) % controls2.length;
       controls2[nextIndex]?.focus?.({ preventScroll: true });
     };
-    sync2();
+    sync();
     const onMutate = (records) => {
       if (disposed || !hasRelevantModalMutation(records, doc)) return;
       scheduleSync();
@@ -33388,7 +33307,7 @@ var init_overlay_hooks = __esm({
   }
 });
 
-// src/client/ui/scroll-fade.js
+// src/client/ui/scroll-fade-measure.js
 function measureScrollFade(el, axis = "y", threshold = 2) {
   if (!el) return "";
   if (axis === "x") {
@@ -33405,6 +33324,12 @@ function measureScrollFade(el, axis = "y", threshold = 2) {
   const bottom = (el.scrollTop ?? 0) < max - threshold;
   return top && bottom ? "both" : top ? "top" : bottom ? "bottom" : "";
 }
+var init_scroll_fade_measure = __esm({
+  "src/client/ui/scroll-fade-measure.js"() {
+  }
+});
+
+// src/client/ui/scroll-fade.js
 function useScrollFade(ref, { axis = "y", active: active2 = true, threshold = 2, syncKey = null } = {}) {
   (0, import_react10.useLayoutEffect)(() => {
     if (!active2) return void 0;
@@ -33415,7 +33340,7 @@ function useScrollFade(ref, { axis = "y", active: active2 = true, threshold = 2,
     let raf = null;
     let pending = false;
     let lastAttr = null;
-    const sync2 = () => {
+    const sync = () => {
       if (disposed) return;
       const next = measureScrollFade(el, axis, threshold);
       if (next === lastAttr) return;
@@ -33435,13 +33360,13 @@ function useScrollFade(ref, { axis = "y", active: active2 = true, threshold = 2,
         const id = requestAnimationFrame(() => {
           pending = false;
           raf = null;
-          sync2();
+          sync();
         });
         if (pending) raf = id;
       } else {
         queueMicrotask(() => {
           pending = false;
-          sync2();
+          sync();
         });
       }
     };
@@ -33470,7 +33395,7 @@ function useScrollFade(ref, { axis = "y", active: active2 = true, threshold = 2,
       });
       mutationObserver.observe(el, { childList: true, subtree: true, characterData: true });
     }
-    sync2();
+    sync();
     el.addEventListener?.("scroll", schedule, { passive: true });
     return () => {
       disposed = true;
@@ -33487,6 +33412,7 @@ var import_react10;
 var init_scroll_fade = __esm({
   "src/client/ui/scroll-fade.js"() {
     import_react10 = require("react");
+    init_scroll_fade_measure();
   }
 });
 
@@ -37006,12 +36932,10 @@ function migrateStorage(storage = globalThis.localStorage) {
   }
 }
 
-// src/client/side-apps.js
-var SIDE_MIN_CHAT = 420;
+// src/client/side-apps-core.js
 var FILE_TABS_MAX = 8;
-var SOURCE_SHOW_MAX = 512 * 1024;
 var builtin = (id, order2, min, initial, max, extra) => [id, { id, order: order2, width: { min, initial, max }, files: false, source: "builtin", ...extra }];
-var registry = new Map([
+var _sideAppRegistry = new Map([
   builtin("details", 0, 320, 320, 520),
   builtin("browser", 1, 360, 520, null),
   builtin("side", 2, 320, 320, 520),
@@ -37019,101 +36943,23 @@ var registry = new Map([
   builtin("canvas", 4, 400, 520, null, { title: "Canvas", files: true, extensions: [".html", ".htm"] }),
   builtin("reader", 5, 360, 520, 720, { title: "Reader", files: true, extensions: [".md", ".markdown", ".mdx"] })
 ]);
-var normWidth = (w) => {
-  const min = Number.isFinite(w?.min) && w.min >= 240 ? Math.round(w.min) : 360;
-  const max = w?.max === null ? null : Number.isFinite(w?.max) && w.max >= min ? Math.round(w.max) : null;
-  const raw = Number.isFinite(w?.initial) ? Math.round(w.initial) : Math.max(min, 480);
-  return { min, initial: max === null ? Math.max(min, raw) : Math.max(min, Math.min(max, raw)), max };
-};
-var listeners = /* @__PURE__ */ new Set();
-var version = 0;
 var SIDE_APPS = {};
 var PANEL_MINIMUMS = {};
-var sync = () => {
-  for (const k of Object.keys(SIDE_APPS)) if (!registry.has(k)) {
+var _syncSideApps = () => {
+  for (const k of Object.keys(SIDE_APPS)) if (!_sideAppRegistry.has(k)) {
     delete SIDE_APPS[k];
     delete PANEL_MINIMUMS[k];
   }
-  for (const [id, e] of registry) {
+  for (const [id, e] of _sideAppRegistry) {
     SIDE_APPS[id] = e;
     PANEL_MINIMUMS[id] = e.width.min;
   }
 };
-sync();
-var notify = () => {
-  version += 1;
-  sync();
-  for (const fn2 of [...listeners]) fn2();
-};
-var subscribeSideApps = (fn2) => {
-  if (typeof fn2 !== "function") return () => {
-  };
-  listeners.add(fn2);
-  return () => {
-    listeners.delete(fn2);
-  };
-};
-var sideAppsVersion = () => version;
-function registerSideApp(spec) {
-  const id = typeof spec?.id === "string" ? spec.id.trim() : "";
-  if (!id) throw new Error("Side App id must be non-empty");
-  if (registry.get(id)?.source === "builtin") throw new Error(`Cannot overwrite built-in Side App "${id}"`);
-  const entry = {
-    id,
-    order: Number.isFinite(spec.order) ? spec.order : 100,
-    width: normWidth(spec.width),
-    files: spec.files === true,
-    source: spec.source === "builtin" ? "builtin" : "plugin"
-  };
-  if (Array.isArray(spec.extensions)) entry.extensions = spec.extensions.map((e) => String(e).toLowerCase());
-  if (typeof spec.title === "string" && spec.title) entry.title = spec.title;
-  if (spec.icon !== void 0) entry.icon = spec.icon;
-  if (spec.label !== void 0) entry.label = spec.label;
-  if (typeof spec.render === "function") entry.render = spec.render;
-  if (typeof spec.onOpen === "function") entry.onOpen = spec.onOpen;
-  if (typeof spec.pluginId === "string" && spec.pluginId) entry.pluginId = spec.pluginId;
-  if (spec.teamOnly === true) entry.teamOnly = true;
-  registry.set(id, entry);
-  notify();
-  let active2 = true;
-  return () => {
-    if (!active2) return;
-    active2 = false;
-    if (registry.get(id) === entry) {
-      registry.delete(id);
-      notify();
-    }
-  };
-}
-function attachSideAppView(id, bindings) {
-  const cur = registry.get(id);
-  if (!cur || !bindings || typeof bindings !== "object") return void 0;
-  const next = { ...cur };
-  if (bindings.icon !== void 0) next.icon = bindings.icon;
-  if (bindings.label !== void 0) next.label = bindings.label;
-  if (typeof bindings.render === "function") next.render = bindings.render;
-  registry.set(id, next);
-  notify();
-  return next;
-}
-var getSideApp = (id) => typeof id === "string" ? registry.get(id) : void 0;
-var listSideApps = () => [...registry.values()].sort((a, b2) => a.order - b2.order || a.id.localeCompare(b2.id));
-var isSideApp = (id) => typeof id === "string" && registry.has(id);
+_syncSideApps();
+var getSideApp = (id) => typeof id === "string" ? _sideAppRegistry.get(id) : void 0;
+var isSideApp = (id) => typeof id === "string" && _sideAppRegistry.has(id);
 var isFileApp = (id) => getSideApp(id)?.files === true;
-var isSideAppAvailable = (app, { hasSubjectDetails = true } = {}) => Boolean(app && (!app.teamOnly || hasSubjectDetails));
-var menuSideApps = (options) => listSideApps().filter((app) => (app.source === "plugin" || app.menu === true) && !app.files && typeof app.render === "function" && isSideAppAvailable(app, options));
-function fileAppForPath(filePath) {
-  const ext = /[^./\\](\.[^./\\]+)$/.exec(String(filePath ?? "").trim().toLowerCase())?.[1];
-  return ext ? listSideApps().find((app) => app.files && app.extensions?.includes(ext)) : void 0;
-}
 var panelMinWidthOf = (view) => getSideApp(view)?.width.min ?? 320;
-var defaultWidthOf = (view) => getSideApp(view)?.width.initial ?? 320;
-function widthRangeOf(view, room2) {
-  const { min, max } = (getSideApp(view) ?? registry.get("details")).width;
-  const fits = room2 - SIDE_MIN_CHAT;
-  return [min, Math.max(min, max === null ? fits : Math.min(max, fits))];
-}
-var clampWidth = (width, [low, high]) => Math.round(Math.max(low, Math.min(width, high)));
 var fileTabKey = (app, workspaceTag, displayPath) => `${app}\0${workspaceTag}\0${displayPath}`;
 var MODES = ["preview", "source", "diff"];
 var modeOf = (value) => MODES.includes(value) ? value : "preview";
@@ -37131,15 +36977,6 @@ function parseDescriptor(value) {
     ...sessionId ? { sessionId } : {},
     ...MODES.includes(value.tab) ? { tab: value.tab } : {}
   };
-}
-function descriptorFromResult(text) {
-  const first = String(text ?? "").split("\n", 1)[0];
-  if (!first.startsWith("{")) return void 0;
-  try {
-    return parseDescriptor(JSON.parse(first));
-  } catch {
-    return void 0;
-  }
 }
 var tabFromDescriptor = (descriptor, sessionId) => ({
   key: fileTabKey(descriptor.app, descriptor.workspaceTag, descriptor.displayPath),
@@ -37165,26 +37002,6 @@ function openFileTab(tabs, tab) {
 }
 var closeFileTab = (tabs, key) => tabs.filter((item) => item.key !== key);
 var setTabMode = (tabs, key, mode) => tabs.map((item) => item.key === key ? { ...item, mode: modeOf(mode) } : item);
-var persistAll = (all) => Object.fromEntries(Object.entries(all ?? {}).filter(([, tabs]) => tabs.length > 0).map(([subject, tabs]) => [subject, persistTabs(tabs)]));
-function restoreAll(value) {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) return {};
-  const all = {};
-  for (const [subject, tabs] of Object.entries(value)) {
-    const restored = restoreTabs(tabs);
-    if (restored.length > 0) all[subject] = restored;
-  }
-  return all;
-}
-function tabLabels(tabs) {
-  const name = (path2) => path2.split("/").pop();
-  const counts2 = /* @__PURE__ */ new Map();
-  for (const tab of tabs) counts2.set(name(tab.displayPath), (counts2.get(name(tab.displayPath)) ?? 0) + 1);
-  return new Map(tabs.map((tab) => {
-    const parts = tab.displayPath.split("/");
-    const own = parts.pop();
-    return [tab.key, counts2.get(own) > 1 && parts.length > 0 ? `${parts.at(-1)}/${own}` : own];
-  }));
-}
 var persistTabs = (tabs) => tabs.map(({ key, app, workspaceTag, displayPath, sessionId, mode }) => ({ key, app, workspaceTag, displayPath, sessionId, mode }));
 function restoreTabs(value) {
   if (!Array.isArray(value)) return [];
@@ -37198,6 +37015,16 @@ function restoreTabs(value) {
     if (tabs.length >= FILE_TABS_MAX) break;
   }
   return tabs;
+}
+var persistAll = (all) => Object.fromEntries(Object.entries(all ?? {}).filter(([, tabs]) => tabs.length > 0).map(([subject, tabs]) => [subject, persistTabs(tabs)]));
+function restoreAll(value) {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return {};
+  const all = {};
+  for (const [subject, tabs] of Object.entries(value)) {
+    const restored = restoreTabs(tabs);
+    if (restored.length > 0) all[subject] = restored;
+  }
+  return all;
 }
 
 // src/client/frame-layout.js
@@ -37755,7 +37582,7 @@ var emptyCacheEntry = (raw = null) => ({
   unobservedKeys: /* @__PURE__ */ new Set(),
   timer: 0
 });
-var entryFor = (storage, { sync: sync2 = false } = {}) => {
+var entryFor = (storage, { sync = false } = {}) => {
   if (!storage || typeof storage !== "object") return emptyCacheEntry();
   if (storage === globalThis.localStorage) watchStorage();
   let entry = storageCache.get(storage);
@@ -37764,7 +37591,7 @@ var entryFor = (storage, { sync: sync2 = false } = {}) => {
     storageCache.set(storage, entry);
     return entry;
   }
-  if (sync2) {
+  if (sync) {
     const raw = safeGet(storage, STORAGE.drafts);
     if (raw !== entry.raw) {
       mergeIncoming(entry, raw, storage);
@@ -39529,7 +39356,7 @@ function watchPluginSurface(surface, call2, reportError2) {
   let mode;
   let pending = Promise.resolve();
   let stopped = false;
-  const sync2 = () => {
+  const sync = () => {
     const next = surface.getSnapshot().mode;
     if (mode === next) return;
     mode = next;
@@ -39542,8 +39369,8 @@ function watchPluginSurface(surface, call2, reportError2) {
       }
     });
   };
-  sync2();
-  const off = surface.subscribe(sync2);
+  sync();
+  const off = surface.subscribe(sync);
   return () => {
     stopped = true;
     off();
@@ -42998,7 +42825,7 @@ function installMotionRest({ doc = document, win = window, restMs = REST_MS, now
     inView.delete(element);
     observer2?.unobserve(element);
   };
-  const sync2 = () => {
+  const sync = () => {
     queued = false;
     if (stopped) return;
     const found = readCover();
@@ -43022,7 +42849,7 @@ function installMotionRest({ doc = document, win = window, restMs = REST_MS, now
   const later = () => {
     if (queued) return;
     queued = true;
-    void Promise.resolve().then(sync2);
+    void Promise.resolve().then(sync);
   };
   const onAnimationChange = (event) => {
     const target = event?.target;
@@ -43056,20 +42883,20 @@ function installMotionRest({ doc = document, win = window, restMs = REST_MS, now
       return;
     }
     resting2 = true;
-    sync2();
+    sync();
   };
   const touch = () => {
     last = now3();
     if (!timer3) timer3 = win.setTimeout(check, restMs);
     if (resting2 && doc.hidden !== true) {
       resting2 = false;
-      sync2();
+      sync();
     }
   };
   const shown = () => {
     if (doc.hidden === true) {
       resting2 = true;
-      sync2();
+      sync();
     } else touch();
   };
   for (const type of INPUTS) win.addEventListener(type, touch, { capture: true, passive: true });
@@ -43077,7 +42904,7 @@ function installMotionRest({ doc = document, win = window, restMs = REST_MS, now
   doc.addEventListener("visibilitychange", shown);
   for (const type of CHANGES) doc.addEventListener(type, onAnimationChange, true);
   timer3 = win.setTimeout(check, restMs);
-  sync2();
+  sync();
   return () => {
     stopped = true;
     for (const type of INPUTS) win.removeEventListener(type, touch, { capture: true });
@@ -48183,7 +48010,7 @@ function createBrowserController({
     const inst = ensureBrowsers();
     let stopped = false;
     let stopReads = null;
-    const sync2 = () => {
+    const sync = () => {
       if (stopped) return;
       const snapshot = roster.getSnapshot();
       if (!snapshot.ready) return;
@@ -48202,8 +48029,8 @@ function createBrowserController({
         ui.set((state) => state.details && state.view === "browser" && (!on2 || !snapshot.byId[state.details]) ? { ...state, view: "details" } : state);
       }
     };
-    sync2();
-    const offRoster = roster.subscribe(sync2);
+    sync();
+    const offRoster = roster.subscribe(sync);
     const stop = () => {
       if (stopped) return;
       stopped = true;
@@ -49065,7 +48892,7 @@ var shellTokens = ({ light, dark }, surfaces = { light, dark }) => ({
   "--dsw-alias-label-tertiary": { light: rgba(light.text, 0.6), dark: rgba(dark.text, 0.6) }
 });
 var customThemes = {};
-var registry2 = createSource(0);
+var registry = createSource(0);
 var isPoint = (point) => Array.isArray(point) && point.length === 2 && point.every(Number.isFinite);
 function registerShape(id, shape) {
   if (typeof id !== "string" || !/^[a-z][\w-]{0,31}$/.test(id)) throw new Error("Shape ids are lowercase words");
@@ -49087,7 +48914,7 @@ function registerShape(id, shape) {
     markupCache.clear();
     maskCache.clear();
     bumpShapeRevision();
-    registry2.set((value) => value + 1);
+    registry.set((value) => value + 1);
   };
   refresh();
   return () => {
@@ -49103,11 +48930,11 @@ function registerTheme(id, theme) {
   }
   const previous = customThemes[id];
   customThemes[id] = { label: String(theme.label ?? id), light: theme.light, dark: theme.dark, css: typeof theme.css === "string" ? theme.css : "" };
-  registry2.set((value) => value + 1);
+  registry.set((value) => value + 1);
   return () => {
     if (previous) customThemes[id] = previous;
     else delete customThemes[id];
-    registry2.set((value) => value + 1);
+    registry.set((value) => value + 1);
   };
 }
 var allThemes = () => ({ ...THEMES, ...customThemes });
@@ -54065,19 +53892,19 @@ function hasHostCollapsedReader() {
 function dshCollapsed() {
   return hostCollapsedReader ? hostCollapsedReader() : null;
 }
-function registerHostNodeSync(sync2) {
-  hostNodeSync = typeof sync2 === "function" ? sync2 : null;
+function registerHostNodeSync(sync) {
+  hostNodeSync = typeof sync === "function" ? sync : null;
   return () => {
-    if (hostNodeSync === sync2) hostNodeSync = null;
+    if (hostNodeSync === sync) hostNodeSync = null;
   };
 }
 function syncHostAncestors(node) {
   if (hostNodeSync && node) hostNodeSync(node);
 }
-function registerHostSlotSync(sync2) {
-  hostSlotEmptiedSync = typeof sync2 === "function" ? sync2 : null;
+function registerHostSlotSync(sync) {
+  hostSlotEmptiedSync = typeof sync === "function" ? sync : null;
   return () => {
-    if (hostSlotEmptiedSync === sync2) hostSlotEmptiedSync = null;
+    if (hostSlotEmptiedSync === sync) hostSlotEmptiedSync = null;
   };
 }
 function syncHostSlotEmptied(slot, emptied2) {
@@ -56303,6 +56130,107 @@ var lineIcon2 = (paths) => function SideAppIcon() {
 var CanvasIcon = lineIcon2(["M4 6.5V5a1 1 0 0 1 1-1h1.5", "M13.5 4H15a1 1 0 0 1 1 1v1.5", "M16 13.5V15a1 1 0 0 1-1 1h-1.5", "M6.5 16H5a1 1 0 0 1-1-1v-1.5", "M7.5 12.5l2-2.5 1.5 1.5 1.5-2.5"]);
 var ReaderIcon = lineIcon2(["M10 6.2C8.6 5 6.6 4.6 4 4.8v9.4c2.6-.2 4.6.2 6 1.4", "M10 6.2c1.4-1.2 3.4-1.6 6-1.4v9.4c-2.6-.2-4.6.2-6 1.4z", "M10 6.2v9.4"]);
 
+// src/client/side-apps.js
+var SIDE_MIN_CHAT = 420;
+var SOURCE_SHOW_MAX = 512 * 1024;
+var normWidth = (w) => {
+  const min = Number.isFinite(w?.min) && w.min >= 240 ? Math.round(w.min) : 360;
+  const max = w?.max === null ? null : Number.isFinite(w?.max) && w.max >= min ? Math.round(w.max) : null;
+  const raw = Number.isFinite(w?.initial) ? Math.round(w.initial) : Math.max(min, 480);
+  return { min, initial: max === null ? Math.max(min, raw) : Math.max(min, Math.min(max, raw)), max };
+};
+var listeners = /* @__PURE__ */ new Set();
+var version = 0;
+var notify = () => {
+  version += 1;
+  _syncSideApps();
+  for (const fn2 of [...listeners]) fn2();
+};
+var subscribeSideApps = (fn2) => {
+  if (typeof fn2 !== "function") return () => {
+  };
+  listeners.add(fn2);
+  return () => {
+    listeners.delete(fn2);
+  };
+};
+var sideAppsVersion = () => version;
+function registerSideApp(spec) {
+  const id = typeof spec?.id === "string" ? spec.id.trim() : "";
+  if (!id) throw new Error("Side App id must be non-empty");
+  if (_sideAppRegistry.get(id)?.source === "builtin") throw new Error(`Cannot overwrite built-in Side App "${id}"`);
+  const entry = {
+    id,
+    order: Number.isFinite(spec.order) ? spec.order : 100,
+    width: normWidth(spec.width),
+    files: spec.files === true,
+    source: spec.source === "builtin" ? "builtin" : "plugin"
+  };
+  if (Array.isArray(spec.extensions)) entry.extensions = spec.extensions.map((e) => String(e).toLowerCase());
+  if (typeof spec.title === "string" && spec.title) entry.title = spec.title;
+  if (spec.icon !== void 0) entry.icon = spec.icon;
+  if (spec.label !== void 0) entry.label = spec.label;
+  if (typeof spec.render === "function") entry.render = spec.render;
+  if (typeof spec.onOpen === "function") entry.onOpen = spec.onOpen;
+  if (typeof spec.pluginId === "string" && spec.pluginId) entry.pluginId = spec.pluginId;
+  if (spec.teamOnly === true) entry.teamOnly = true;
+  _sideAppRegistry.set(id, entry);
+  notify();
+  let active2 = true;
+  return () => {
+    if (!active2) return;
+    active2 = false;
+    if (_sideAppRegistry.get(id) === entry) {
+      _sideAppRegistry.delete(id);
+      notify();
+    }
+  };
+}
+function attachSideAppView(id, bindings) {
+  const cur = _sideAppRegistry.get(id);
+  if (!cur || !bindings || typeof bindings !== "object") return void 0;
+  const next = { ...cur };
+  if (bindings.icon !== void 0) next.icon = bindings.icon;
+  if (bindings.label !== void 0) next.label = bindings.label;
+  if (typeof bindings.render === "function") next.render = bindings.render;
+  _sideAppRegistry.set(id, next);
+  notify();
+  return next;
+}
+var listSideApps = () => [..._sideAppRegistry.values()].sort((a, b2) => a.order - b2.order || a.id.localeCompare(b2.id));
+var isSideAppAvailable = (app, { hasSubjectDetails = true } = {}) => Boolean(app && (!app.teamOnly || hasSubjectDetails));
+var menuSideApps = (options) => listSideApps().filter((app) => (app.source === "plugin" || app.menu === true) && !app.files && typeof app.render === "function" && isSideAppAvailable(app, options));
+function fileAppForPath(filePath) {
+  const ext = /[^./\\](\.[^./\\]+)$/.exec(String(filePath ?? "").trim().toLowerCase())?.[1];
+  return ext ? listSideApps().find((app) => app.files && app.extensions?.includes(ext)) : void 0;
+}
+var defaultWidthOf = (view) => getSideApp(view)?.width.initial ?? 320;
+function widthRangeOf(view, room2) {
+  const { min, max } = (getSideApp(view) ?? _sideAppRegistry.get("details")).width;
+  const fits = room2 - SIDE_MIN_CHAT;
+  return [min, Math.max(min, max === null ? fits : Math.min(max, fits))];
+}
+var clampWidth = (width, [low, high]) => Math.round(Math.max(low, Math.min(width, high)));
+function descriptorFromResult(text) {
+  const first = String(text ?? "").split("\n", 1)[0];
+  if (!first.startsWith("{")) return void 0;
+  try {
+    return parseDescriptor(JSON.parse(first));
+  } catch {
+    return void 0;
+  }
+}
+function tabLabels(tabs) {
+  const name = (path2) => path2.split("/").pop();
+  const counts2 = /* @__PURE__ */ new Map();
+  for (const tab of tabs) counts2.set(name(tab.displayPath), (counts2.get(name(tab.displayPath)) ?? 0) + 1);
+  return new Map(tabs.map((tab) => {
+    const parts = tab.displayPath.split("/");
+    const own = parts.pop();
+    return [tab.key, counts2.get(own) > 1 && parts.length > 0 ? `${parts.at(-1)}/${own}` : own];
+  }));
+}
+
 // src/client/side-app-card.js
 var import_react26 = require("react");
 init_text();
@@ -57174,32 +57102,11 @@ function AnsweredCell({ node }) {
   })));
 }
 
-// src/shared/view-in-place.js
-var placedViewKey = (turn, viewId) => `@${turn}:${viewId}`;
-var isPlacedKey = (key) => key.startsWith("@");
-var savedCallKey = ({ turn, step, callId }) => Number.isInteger(turn) && Number.isInteger(step) ? `${callId}@${turn}.${step}` : callId;
-var placeOf2 = (value) => Number.isInteger(value) ? value : 0;
-var ownOf = (saved, key) => saved !== void 0 && Object.hasOwn(saved, key) ? saved[key] : void 0;
-var KNOWN_BY = ["step", "callTime", "revision"];
-var markOf = (call2) => ({
-  callId: call2.callId,
-  base: placeOf2(call2.baseRevision),
-  ...Object.fromEntries(KNOWN_BY.filter((key) => Number.isFinite(call2[key])).map((key) => [key, call2[key]]))
-});
-var isCall = (mark2, call2) => {
-  if (mark2.callId !== call2.callId) return false;
-  const known = KNOWN_BY.find((key) => Number.isFinite(mark2[key]) && Number.isFinite(call2[key]));
-  return known === void 0 ? mark2.base === placeOf2(call2.baseRevision) : mark2[known] === call2[known];
-};
-var drewIt = (mark2, call2) => isCall(mark2, call2) && (KNOWN_BY.some((key) => Number.isFinite(call2[key])) || !Number.isInteger(mark2.revision));
-var viewRevisionNote = (viewId, revision) => ` (view_id: ${viewId}, revision: ${revision})`;
+// src/shared/view-result.js
 function viewRevisionOf(text) {
   const found = /, revision: (\d+)\)\s*$/.exec(typeof text === "string" ? text : "");
   return found === null ? void 0 : Number(found[1]);
 }
-var staleViewNote = (viewId, revision, baseRevision) => `View "${viewId}" is at revision ${revision}, not ${baseRevision}.`;
-var unknownViewNote = (viewId, baseRevision) => `Unknown view_id "${viewId}" for base_revision ${baseRevision}.`;
-var isViewRefusal = (text) => typeof text === "string" && (/^View "[^]*" is at revision \d+, not \S+\.$/.test(text) || /^Unknown view_id "[^]*" for base_revision \S+\.$/.test(text));
 var isViewShownResult = (text) => typeof text === "string" && /^The view is on screen(?:\.|;|$)/.test(text.trim());
 function isRefusedViewResult(text, isError = false) {
   if (isError === true) return true;
@@ -57207,66 +57114,6 @@ function isRefusedViewResult(text, isError = false) {
   const trimmed2 = text.trim();
   if (trimmed2 === "") return false;
   return !isViewShownResult(trimmed2);
-}
-function savedViewQuery(call2) {
-  if (call2 === null || call2 === void 0 || call2.refused) return null;
-  const id = typeof call2.viewId === "string" ? call2.viewId.trim() : "";
-  const hasPlaced = id !== "" && Number.isInteger(call2.turn);
-  const hasBase = call2.baseRevision !== void 0;
-  if (!hasPlaced && !hasBase) return null;
-  const keys = [];
-  const prefixes = [];
-  if (hasPlaced) keys.push(placedViewKey(call2.turn, id));
-  if (hasBase && call2.done !== false && typeof call2.callId === "string" && call2.callId !== "") {
-    if (Number.isInteger(call2.turn) && !Number.isInteger(call2.step)) {
-      prefixes.push(`${call2.callId}@${call2.turn}.`);
-    } else {
-      keys.push(savedCallKey(call2));
-    }
-    if (!keys.includes(call2.callId)) keys.push(call2.callId);
-  }
-  return keys.length > 0 || prefixes.length > 0 ? { keys, prefixes } : null;
-}
-var savedCallView = (call2, content) => ({ ...content, viewId: call2.viewId, ...markOf(call2) });
-function savedCall(saved, call2, viewId) {
-  const { turn, step, callId } = call2;
-  if (call2.baseRevision === void 0) return void 0;
-  const isOwn = (entry) => entry.viewId === viewId && entry.base === placeOf2(call2.baseRevision) && isCall(entry, call2);
-  const keys = Number.isInteger(turn) && !Number.isInteger(step) ? Object.keys(saved).filter((item) => item.startsWith(`${callId}@${turn}.`)).reverse() : [savedCallKey(call2)];
-  const own = [...keys, callId].map((key) => ownOf(saved, key)).find((entry) => entry?.viewId !== void 0 && isOwn(entry));
-  if (own !== void 0) return own;
-  const bare3 = ownOf(saved, callId);
-  return bare3?.viewId === void 0 ? bare3 : void 0;
-}
-function savedView(saved, call2) {
-  if (call2.refused) return null;
-  if (saved === void 0 || saved === null || typeof saved !== "object") return void 0;
-  const id = typeof call2.viewId === "string" ? call2.viewId.trim() : "";
-  const placed = id !== "" && Number.isInteger(call2.turn) ? ownOf(saved, placedViewKey(call2.turn, id)) : void 0;
-  if (placed === void 0) return savedCall(saved, call2, id);
-  if (drewIt(placed, call2)) return placed.view === void 0 ? void 0 : placed;
-  return placed.apart?.some((mark2) => isCall(mark2, call2)) ? savedCall(saved, call2, id) : null;
-}
-function placeView(saved, { turn, viewId, title, view, hidden = false, ...call2 }) {
-  const key = placedViewKey(turn, viewId);
-  const placed = ownOf(saved, key);
-  const drawn = isDrawn(placed) && (hidden || placed.hidden !== true);
-  const complete = !drawn && call2.baseRevision === void 0;
-  const kept = drawn ? placed : placed?.apart === void 0 ? {} : { apart: placed.apart };
-  return { ...saved, [key]: { ...kept, ...drawn ? {} : { ...markOf(call2), ...hidden ? { hidden: true } : {} }, ...complete ? {} : { title, view, interactive: false } } };
-}
-var isDrawn = (placed) => placed?.callId !== void 0;
-function keepViewApart(saved, { turn, viewId, ...call2 }) {
-  const key = placedViewKey(turn, viewId);
-  const placed = ownOf(saved, key);
-  return { ...saved, [key]: { ...placed, apart: [...placed?.apart ?? [], markOf(call2)] } };
-}
-function trimSavedCalls(saved, max) {
-  const calls = Object.keys(saved).filter((key) => !isPlacedKey(key));
-  if (calls.length <= max) return saved;
-  const kept = { ...saved };
-  for (const key of calls.slice(0, calls.length - max)) delete kept[key];
-  return kept;
 }
 
 // src/client/handoff-card.js
@@ -60011,6 +59858,89 @@ var DEEP_VIEW_CSS2 = [
   vendorCss,
   COMPAT_CSS
 ].join("\n");
+
+// src/shared/view-in-place.js
+var placedViewKey = (turn, viewId) => `@${turn}:${viewId}`;
+var isPlacedKey = (key) => key.startsWith("@");
+var savedCallKey = ({ turn, step, callId }) => Number.isInteger(turn) && Number.isInteger(step) ? `${callId}@${turn}.${step}` : callId;
+var placeOf2 = (value) => Number.isInteger(value) ? value : 0;
+var ownOf = (saved, key) => saved !== void 0 && Object.hasOwn(saved, key) ? saved[key] : void 0;
+var KNOWN_BY = ["step", "callTime", "revision"];
+var markOf = (call2) => ({
+  callId: call2.callId,
+  base: placeOf2(call2.baseRevision),
+  ...Object.fromEntries(KNOWN_BY.filter((key) => Number.isFinite(call2[key])).map((key) => [key, call2[key]]))
+});
+var isCall = (mark2, call2) => {
+  if (mark2.callId !== call2.callId) return false;
+  const known = KNOWN_BY.find((key) => Number.isFinite(mark2[key]) && Number.isFinite(call2[key]));
+  return known === void 0 ? mark2.base === placeOf2(call2.baseRevision) : mark2[known] === call2[known];
+};
+var drewIt = (mark2, call2) => isCall(mark2, call2) && (KNOWN_BY.some((key) => Number.isFinite(call2[key])) || !Number.isInteger(mark2.revision));
+var viewRevisionNote = (viewId, revision) => ` (view_id: ${viewId}, revision: ${revision})`;
+var staleViewNote = (viewId, revision, baseRevision) => `View "${viewId}" is at revision ${revision}, not ${baseRevision}.`;
+var unknownViewNote = (viewId, baseRevision) => `Unknown view_id "${viewId}" for base_revision ${baseRevision}.`;
+var isViewRefusal = (text) => typeof text === "string" && (/^View "[^]*" is at revision \d+, not \S+\.$/.test(text) || /^Unknown view_id "[^]*" for base_revision \S+\.$/.test(text));
+function savedViewQuery(call2) {
+  if (call2 === null || call2 === void 0 || call2.refused) return null;
+  const id = typeof call2.viewId === "string" ? call2.viewId.trim() : "";
+  const hasPlaced = id !== "" && Number.isInteger(call2.turn);
+  const hasBase = call2.baseRevision !== void 0;
+  if (!hasPlaced && !hasBase) return null;
+  const keys = [];
+  const prefixes = [];
+  if (hasPlaced) keys.push(placedViewKey(call2.turn, id));
+  if (hasBase && call2.done !== false && typeof call2.callId === "string" && call2.callId !== "") {
+    if (Number.isInteger(call2.turn) && !Number.isInteger(call2.step)) {
+      prefixes.push(`${call2.callId}@${call2.turn}.`);
+    } else {
+      keys.push(savedCallKey(call2));
+    }
+    if (!keys.includes(call2.callId)) keys.push(call2.callId);
+  }
+  return keys.length > 0 || prefixes.length > 0 ? { keys, prefixes } : null;
+}
+var savedCallView = (call2, content) => ({ ...content, viewId: call2.viewId, ...markOf(call2) });
+function savedCall(saved, call2, viewId) {
+  const { turn, step, callId } = call2;
+  if (call2.baseRevision === void 0) return void 0;
+  const isOwn = (entry) => entry.viewId === viewId && entry.base === placeOf2(call2.baseRevision) && isCall(entry, call2);
+  const keys = Number.isInteger(turn) && !Number.isInteger(step) ? Object.keys(saved).filter((item) => item.startsWith(`${callId}@${turn}.`)).reverse() : [savedCallKey(call2)];
+  const own = [...keys, callId].map((key) => ownOf(saved, key)).find((entry) => entry?.viewId !== void 0 && isOwn(entry));
+  if (own !== void 0) return own;
+  const bare3 = ownOf(saved, callId);
+  return bare3?.viewId === void 0 ? bare3 : void 0;
+}
+function savedView(saved, call2) {
+  if (call2.refused) return null;
+  if (saved === void 0 || saved === null || typeof saved !== "object") return void 0;
+  const id = typeof call2.viewId === "string" ? call2.viewId.trim() : "";
+  const placed = id !== "" && Number.isInteger(call2.turn) ? ownOf(saved, placedViewKey(call2.turn, id)) : void 0;
+  if (placed === void 0) return savedCall(saved, call2, id);
+  if (drewIt(placed, call2)) return placed.view === void 0 ? void 0 : placed;
+  return placed.apart?.some((mark2) => isCall(mark2, call2)) ? savedCall(saved, call2, id) : null;
+}
+function placeView(saved, { turn, viewId, title, view, hidden = false, ...call2 }) {
+  const key = placedViewKey(turn, viewId);
+  const placed = ownOf(saved, key);
+  const drawn = isDrawn(placed) && (hidden || placed.hidden !== true);
+  const complete = !drawn && call2.baseRevision === void 0;
+  const kept = drawn ? placed : placed?.apart === void 0 ? {} : { apart: placed.apart };
+  return { ...saved, [key]: { ...kept, ...drawn ? {} : { ...markOf(call2), ...hidden ? { hidden: true } : {} }, ...complete ? {} : { title, view, interactive: false } } };
+}
+var isDrawn = (placed) => placed?.callId !== void 0;
+function keepViewApart(saved, { turn, viewId, ...call2 }) {
+  const key = placedViewKey(turn, viewId);
+  const placed = ownOf(saved, key);
+  return { ...saved, [key]: { ...placed, apart: [...placed?.apart ?? [], markOf(call2)] } };
+}
+function trimSavedCalls(saved, max) {
+  const calls = Object.keys(saved).filter((key) => !isPlacedKey(key));
+  if (calls.length <= max) return saved;
+  const kept = { ...saved };
+  for (const key of calls.slice(0, calls.length - max)) delete kept[key];
+  return kept;
+}
 
 // src/client/resolved-views.js
 var import_react33 = require("react");
@@ -80050,9 +79980,9 @@ function useDarkMode() {
   const [dark, setDark] = (0, import_react61.useState)(isDark);
   (0, import_react61.useEffect)(() => {
     if (typeof document === "undefined" || !document.body || typeof MutationObserver !== "function") return void 0;
-    const sync2 = () => setDark(isDark());
-    sync2();
-    const observer2 = new MutationObserver(sync2);
+    const sync = () => setDark(isDark());
+    sync();
+    const observer2 = new MutationObserver(sync);
     observer2.observe(document.body, { attributes: true, attributeFilter: ["data-ds-dark-theme"] });
     return () => observer2.disconnect();
   }, []);
@@ -87539,7 +87469,7 @@ init_icons();
 init_i18n();
 init_motion();
 init_transcript_compaction();
-init_scroll_fade();
+init_scroll_fade_measure();
 init_btw_model();
 init_overlay_hooks();
 init_popup_ownership();
@@ -93413,7 +93343,7 @@ function SettingsTour({ tour, currentPage, dialogRef, hasProviders, onNavigate, 
     };
     const externalModalOpen = () => !settingsOwnsKeyboard(dialog, doc);
     const allowed2 = (element) => interactive.some((root) => root.contains(element));
-    const sync2 = () => {
+    const sync = () => {
       if (disposed) return;
       if (externalModalOpen()) {
         restore();
@@ -93454,7 +93384,7 @@ function SettingsTour({ tour, currentPage, dialogRef, hasProviders, onNavigate, 
       syncQueued = true;
       queueMicrotask(() => {
         syncQueued = false;
-        if (!disposed) sync2();
+        if (!disposed) sync();
       });
     };
     const onFocus = () => {
@@ -93463,7 +93393,7 @@ function SettingsTour({ tour, currentPage, dialogRef, hasProviders, onNavigate, 
     const onTab = (event) => {
       if (event.key !== "Tab") return;
       if (externalModalOpen()) return;
-      sync2();
+      sync();
       const selector = "button,input,select,textarea,a[href],[tabindex],[contenteditable],summary,audio[controls],video[controls]";
       const controls2 = interactive.flatMap((root) => [root, ...root.querySelectorAll(selector)]).filter((element) => element.tabIndex >= 0 && !element.matches(":disabled") && !element.closest("[inert]") && element.getClientRects().length > 0 && doc.defaultView.getComputedStyle(element).visibility === "visible");
       event.preventDefault();
@@ -93472,7 +93402,7 @@ function SettingsTour({ tour, currentPage, dialogRef, hasProviders, onNavigate, 
       const nextIndex = current2 < 0 ? event.shiftKey ? controls2.length - 1 : 0 : (current2 + (event.shiftKey ? -1 : 1) + controls2.length) % controls2.length;
       (controls2[nextIndex] ?? card).focus({ preventScroll: true });
     };
-    sync2();
+    sync();
     const onMutate = (records) => {
       if (disposed || !hasRelevantModalMutation(records, doc)) return;
       scheduleSync();
@@ -93534,7 +93464,7 @@ function SettingsTour({ tour, currentPage, dialogRef, hasProviders, onNavigate, 
     }
     let raf = 0;
     const stepKey3 = `${tourKey}:${index}`;
-    const sync2 = () => {
+    const sync = () => {
       const box = cardRef.current;
       if (box && box.offsetWidth > 0 && box.offsetHeight > 0) {
         setCardSize((prev2) => prev2.width === box.offsetWidth && prev2.height === box.offsetHeight ? prev2 : { width: box.offsetWidth, height: box.offsetHeight });
@@ -93552,16 +93482,16 @@ function SettingsTour({ tour, currentPage, dialogRef, hasProviders, onNavigate, 
     };
     const schedule = () => {
       if (typeof cancelAnimationFrame === "function") cancelAnimationFrame(raf);
-      if (typeof requestAnimationFrame === "function") raf = requestAnimationFrame(sync2);
-      else sync2();
+      if (typeof requestAnimationFrame === "function") raf = requestAnimationFrame(sync);
+      else sync();
     };
     const onMutate = (records) => {
       const layer = layerRef.current;
       if (layer && Array.isArray(records) && records.every((record) => layer.contains?.(record.target))) return;
       schedule();
     };
-    sync2();
-    const settleTimer = setTimeout(sync2, 580);
+    sync();
+    const settleTimer = setTimeout(sync, 580);
     window.addEventListener?.("resize", schedule);
     dialogEl.addEventListener?.("scroll", schedule, true);
     dialogEl.addEventListener?.("animationend", schedule, true);
@@ -115322,10 +115252,10 @@ function SettingsPages({ page, id, roster, actions: hostActions, useUpdate, leav
   (0, import_react119.useEffect)(() => {
     if (typeof window === "undefined" || typeof window.matchMedia !== "function") return void 0;
     const queryList = window.matchMedia("(max-width: 768px)");
-    const sync2 = () => setNarrowNav(queryList.matches);
-    sync2();
-    queryList.addEventListener?.("change", sync2);
-    return () => queryList.removeEventListener?.("change", sync2);
+    const sync = () => setNarrowNav(queryList.matches);
+    sync();
+    queryList.addEventListener?.("change", sync);
+    return () => queryList.removeEventListener?.("change", sync);
   }, []);
   const run2 = (0, import_react119.useCallback)((promise) => Promise.resolve(promise).then(() => {
     setError("");
@@ -117590,9 +117520,9 @@ var viewport = () => ({ width: window.innerWidth, height: window.innerHeight });
 function useWindowSize() {
   const [size, setSize] = (0, import_react121.useState)(viewport);
   (0, import_react121.useEffect)(() => {
-    const sync2 = () => setSize(viewport());
-    window.addEventListener("resize", sync2);
-    return () => window.removeEventListener("resize", sync2);
+    const sync = () => setSize(viewport());
+    window.addEventListener("resize", sync);
+    return () => window.removeEventListener("resize", sync);
   }, []);
   return size;
 }
@@ -121776,6 +121706,81 @@ body:is([data-bt-effects=reduced],[data-bt-effects=off]) .bt-island::before{disp
 @media (prefers-reduced-motion:reduce){.bt-island,.bt-pill-swap>*,.bt-goal-segs i,.bt-goal-chev svg{transition:none!important}.bt-goal-panel,.bt-apv-panel{animation:none}}
 `;
 
+// src/shared/learning-card-model.js
+init_learning_answer();
+init_learning_answer();
+function fileLines(text) {
+  const body = String(text ?? "").replace(/\n+$/, "");
+  return body === "" ? [] : body.split("\n");
+}
+function editLines(text) {
+  return typeof text === "string" ? text.split(/\r?\n/) : [];
+}
+function agentEditRows(edit) {
+  return [
+    ...(edit.op === "add" ? [] : editLines(edit.old)).map((line) => ({ kind: "removed", line })),
+    ...(edit.op === "remove" ? [] : editLines(edit.text)).map((line) => ({ kind: "added", line }))
+  ];
+}
+var DIFF_CELLS = 25e4;
+function lineDiff(before, after) {
+  const a = fileLines(before);
+  const b2 = fileLines(after);
+  let start = 0;
+  while (start < a.length && start < b2.length && a[start] === b2[start]) start++;
+  let tail = 0;
+  while (tail < a.length - start && tail < b2.length - start && a[a.length - 1 - tail] === b2[b2.length - 1 - tail]) tail++;
+  const midA = a.slice(start, a.length - tail);
+  const midB = b2.slice(start, b2.length - tail);
+  const rows2 = b2.slice(0, start).map((line, index) => ({ kind: "same", line, number: index + 1 }));
+  const added = (j) => ({ kind: "added", line: midB[j], number: start + j + 1 });
+  if (midA.length * midB.length > DIFF_CELLS) {
+    rows2.push(...midA.map((line) => ({ kind: "removed", line })), ...midB.map((_, j) => added(j)));
+  } else {
+    const keep = Array.from({ length: midA.length + 1 }, () => new Array(midB.length + 1).fill(0));
+    for (let i2 = midA.length - 1; i2 >= 0; i2--) {
+      for (let j2 = midB.length - 1; j2 >= 0; j2--) {
+        keep[i2][j2] = midA[i2] === midB[j2] ? keep[i2 + 1][j2 + 1] + 1 : Math.max(keep[i2 + 1][j2], keep[i2][j2 + 1]);
+      }
+    }
+    let i = 0;
+    let j = 0;
+    while (i < midA.length || j < midB.length) {
+      if (i < midA.length && j < midB.length && midA[i] === midB[j]) {
+        rows2.push({ kind: "same", line: midB[j], number: start + j + 1 });
+        i++;
+        j++;
+      } else if (i < midA.length && (j === midB.length || keep[i + 1][j] >= keep[i][j + 1])) {
+        rows2.push({ kind: "removed", line: midA[i] });
+        i++;
+      } else {
+        rows2.push(added(j));
+        j++;
+      }
+    }
+  }
+  const offset = b2.length - tail;
+  rows2.push(...b2.slice(offset).map((line, index) => ({ kind: "same", line, number: offset + index + 1 })));
+  return rows2;
+}
+var withoutEntry = (state, key) => {
+  if (!(key in state)) return state;
+  const next = { ...state };
+  delete next[key];
+  return next;
+};
+function answerFailure(record, proposal, failure) {
+  if (!answerKeepsCard(failure)) return withoutEntry(record, proposal.id);
+  return { ...record, [proposal.id]: { proposal, error: failure?.message ?? String(failure) } };
+}
+function proposalCards({ proposals = [], settled = [], failures = {} }) {
+  const visible = [...settled.filter((entry) => !proposals.some((proposal) => proposal.id === entry.id)), ...proposals];
+  for (const entry of Object.values(failures)) {
+    if (!proposals.some((proposal) => proposal.id === entry.proposal.id) && !visible.some((proposal) => proposal.id === entry.proposal.id)) visible.push(entry.proposal);
+  }
+  return visible.sort((a, b2) => (a.at ?? 0) - (b2.at ?? 0));
+}
+
 // src/client/learning-state.js
 var import_react128 = require("react");
 init_learning_answer();
@@ -121815,7 +121820,6 @@ function usePendingLearning(sessionId, useRoster) {
 
 // src/client/learning-card.js
 var import_react129 = require("react");
-init_learning_card_model();
 init_text();
 init_i18n();
 init_icons();
@@ -125382,7 +125386,7 @@ function InlineCleanHistory({ sessionId, headRef, roster, actions, useUi, onMoun
     const schedule = () => {
       if (scheduled) return;
       scheduled = true;
-      const id = typeof requestAnimationFrame === "function" ? requestAnimationFrame(sync2) : setTimeout(sync2, 0);
+      const id = typeof requestAnimationFrame === "function" ? requestAnimationFrame(sync) : setTimeout(sync, 0);
       if (scheduled) frame3 = id;
     };
     const observer2 = typeof MutationObserver === "function" && root ? new MutationObserver((records) => {
@@ -125486,7 +125490,7 @@ function InlineCleanHistory({ sessionId, headRef, roster, actions, useUi, onMoun
       watchedMode = "root";
       observer2.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ATTR_FILTER });
     };
-    const sync2 = () => {
+    const sync = () => {
       scheduled = false;
       frame3 = 0;
       if (!active2) return;
@@ -125509,7 +125513,7 @@ function InlineCleanHistory({ sessionId, headRef, roster, actions, useUi, onMoun
       setPortal((prev) => prev?.host === host && prev?.scroller === scroller ? prev : { host, scroller });
       report(true);
     };
-    sync2();
+    sync();
     return () => {
       active2 = false;
       if (frame3) {
@@ -128980,12 +128984,12 @@ function installBotConversationActive({ uiConversation, sessions: sessions3, uiS
         if (latest?.openState === "open") {
           stopWatchingSession(sessionId);
         }
-        sync2();
+        sync();
       });
       sessionUnsubs.set(sessionId, { binding, off });
     }
   };
-  const sync2 = () => {
+  const sync = () => {
     if (disposed) return;
     const rosterSnap = roster?.getSnapshot?.();
     if (!rosterSnap?.ready) return;
@@ -129026,7 +129030,7 @@ function installBotConversationActive({ uiConversation, sessions: sessions3, uiS
           wantedRetainIds.add(id);
           if (!retainUnsubs.has(id)) {
             try {
-              const off = sessions3.retainInfo(id)?.subscribe?.(sync2);
+              const off = sessions3.retainInfo(id)?.subscribe?.(sync);
               if (typeof off === "function") retainUnsubs.set(id, off);
             } catch {
             }
@@ -129045,10 +129049,10 @@ function installBotConversationActive({ uiConversation, sessions: sessions3, uiS
       if (!activeIds.has(id)) stopWatchingSession(id);
     }
   };
-  const offList = sessions3.list?.subscribe?.(sync2) ?? NOOP;
-  const offRoster = roster?.subscribe?.(sync2) ?? NOOP;
-  const offCurrent = uiSession?.adapter?.current?.subscribe?.(sync2) ?? NOOP;
-  sync2();
+  const offList = sessions3.list?.subscribe?.(sync) ?? NOOP;
+  const offRoster = roster?.subscribe?.(sync) ?? NOOP;
+  const offCurrent = uiSession?.adapter?.current?.subscribe?.(sync) ?? NOOP;
+  sync();
   return () => {
     if (disposed) return;
     disposed = true;
@@ -136941,9 +136945,9 @@ function Overlays({ useRoster, useUi, useSessions, useSessionStatus, useActivity
   const [pageVisible, setPageVisible] = (0, import_react159.useState)(() => typeof document === "undefined" ? true : !document.hidden);
   (0, import_react159.useEffect)(() => {
     if (typeof document === "undefined" || typeof document.addEventListener !== "function") return void 0;
-    const sync2 = () => setPageVisible(!document.hidden);
-    document.addEventListener("visibilitychange", sync2);
-    return () => document.removeEventListener("visibilitychange", sync2);
+    const sync = () => setPageVisible(!document.hidden);
+    document.addEventListener("visibilitychange", sync);
+    return () => document.removeEventListener("visibilitychange", sync);
   }, []);
   const opening = openingModel({ pending: ui.pendingOpen ?? null, current: current2, roster });
   const [autoReleaseNotes, setAutoReleaseNotes] = (0, import_react159.useState)(null);
@@ -137580,7 +137584,7 @@ function createSessionHistory({
     }
     return true;
   };
-  const sync2 = (raw) => {
+  const sync = (raw) => {
     if (!raw || typeof raw !== "object") return false;
     const entry = cloneEntry(raw);
     if (observed !== null && sameNavigationTarget(entry, observed)) return false;
@@ -137631,7 +137635,7 @@ function createSessionHistory({
   };
   return {
     record,
-    sync: sync2,
+    sync,
     step,
     canGo: (direction, isReachable = () => true) => findTargetIndex(direction, isReachable) >= 0,
     clearPending: () => {
@@ -137988,7 +137992,7 @@ function botMentionRule(bots, { resolve: resolve2 = resolvedMentionSpans, maxCac
 function installBotMentionRule(userText, roster) {
   let key;
   let off;
-  const sync2 = () => {
+  const sync = () => {
     const bots = roster.getSnapshot().bots ?? [];
     const next = JSON.stringify(bots.filter((bot) => bot?.name).map((bot) => [bot.id, bot.name, bot.createdAt, bot.mentionNames]));
     if (next === key) return;
@@ -137996,8 +138000,8 @@ function installBotMentionRule(userText, roster) {
     off?.();
     off = userText.register(botMentionRule(bots));
   };
-  sync2();
-  const offRoster = roster.subscribe(sync2);
+  sync();
+  const offRoster = roster.subscribe(sync);
   return () => {
     offRoster();
     off?.();
@@ -138408,15 +138412,15 @@ function PasteGuard({ sessionId, inputActions, useInput, useUi, actions }) {
     if (!blocks2.some((block) => block.attachmentId === null)) return void 0;
     const card = anchor.current?.closest("[data-composer-card]");
     if (card === null || card === void 0) return void 0;
-    const sync2 = (records) => {
+    const sync = (records) => {
       if (Array.isArray(records) && isEditableOnly(records)) return;
       const { blocks: now3, ids: nowIds } = latest.current;
       if (!now3.some((block) => block.attachmentId === null)) return;
       const links = pasteLinks(now3, nowIds, composerLabels(card));
       if (links.length > 0) actions.linkPastes(sessionId, links);
     };
-    sync2();
-    const observer2 = new MutationObserver(sync2);
+    sync();
+    const observer2 = new MutationObserver(sync);
     observer2.observe(card, { childList: true, subtree: true });
     return () => observer2.disconnect();
   }, [idsKey, blocks2]);
@@ -139136,7 +139140,7 @@ function watchBotCompletions({ roster, sessions: sessions3, statuses, unread, ui
   const seen = /* @__PURE__ */ new Map();
   let lastTarget = null;
   let pendingTarget = null;
-  const sync2 = () => {
+  const sync = () => {
     const team = roster.getSnapshot();
     const list = sessions3.getSnapshot();
     const statusMap = statuses?.getSnapshot();
@@ -139188,18 +139192,18 @@ function watchBotCompletions({ roster, sessions: sessions3, statuses, unread, ui
     for (const id of seen.keys()) if (!parts.has(id)) seen.delete(id);
     if (Object.keys(next).length !== Object.keys(previous).length || Object.keys(next).some((id) => previous[id] !== true)) unread.set(next);
   };
-  const offRoster = roster.subscribe(sync2);
-  const offSessions = sessions3.subscribe(sync2);
-  const offStatus = statuses?.subscribe(sync2);
-  const offUi = ui?.subscribe?.(sync2);
+  const offRoster = roster.subscribe(sync);
+  const offSessions = sessions3.subscribe(sync);
+  const offStatus = statuses?.subscribe(sync);
+  const offUi = ui?.subscribe?.(sync);
   const offReconcile = typeof onReconcile === "function" ? onReconcile((sessionId, maxTurn) => {
     if (!seen.has(sessionId) || !Number.isInteger(maxTurn)) return;
     if (seen.get(sessionId) > maxTurn) {
       seen.set(sessionId, maxTurn);
-      sync2();
+      sync();
     }
   }) : null;
-  sync2();
+  sync();
   return () => {
     offRoster();
     offSessions();
@@ -139401,7 +139405,7 @@ function apply(ctx) {
     let lastReg = null;
     let lastSig = null;
     const render = () => {
-      const reg = registry2.getSnapshot();
+      const reg = registry.getSnapshot();
       const bots = roster.getSnapshot().bots;
       if (lastSig !== null && reg === lastReg && bots.length === lastSig.length && bots.every((b2, i) => {
         const prev = lastSig[i];
@@ -139438,7 +139442,7 @@ ${rules.join("\n")}` : rules.join("\n");
     };
     render();
     const offRoster = roster.subscribe(render);
-    const offRegistry = registry2.subscribe(render);
+    const offRegistry = registry.subscribe(render);
     return () => {
       offRoster();
       offRegistry();
@@ -139512,7 +139516,7 @@ ${rules.join("\n")}` : rules.join("\n");
       const effects = effectsOf(prefs);
       const width = widthOf(prefs);
       const flatWidth = flatWidthOf(prefs);
-      const next = `${id}|${JSON.stringify(themes[id])}|${accent ?? ""}|${motion}|${layout}|${effects}|${width}|${flatWidth}|${through}|${registry2.getSnapshot()}`;
+      const next = `${id}|${JSON.stringify(themes[id])}|${accent ?? ""}|${motion}|${layout}|${effects}|${width}|${flatWidth}|${through}|${registry.getSnapshot()}`;
       if (next === key) return;
       key = next;
       if (document.body.dataset.btMotion !== motion) document.body.dataset.btMotion = motion;
@@ -139532,7 +139536,7 @@ ${rules.join("\n")}` : rules.join("\n");
     };
     render();
     const offRoster = roster.subscribe(render);
-    const offRegistry = registry2.subscribe(render);
+    const offRegistry = registry.subscribe(render);
     const offShown = ctx.sessions.list.subscribe(() => {
       const nextShown = shownSessionId();
       if (nextShown === lastShown) return;
@@ -140129,7 +140133,7 @@ ${rules.join("\n")}` : rules.join("\n");
     onStop: (botId, all) => actions.computerStop(botId, all),
     onAllowForeground: (botId) => actions.computerAllowForeground(botId)
   }), "ds-bot: computer bridge");
-  const face2 = () => ({ actions, hooks: { roster, ui, activity, work, memoryNews, registry: registry2, turnClock, live: live2, computer, cards, heldCards, rescuedDrafts: questionDrafts.rescued, browserPages, browserTabs, browserHolds, botCompletions, surface, update, frame: frame3, sidebarPref, settingsShellHeld, pendingInteractions: sessionStatus.pendingInteractions, sessionStatus: sessionStatus.source, mergedSessionStatus: sessionStatus.source } });
+  const face2 = () => ({ actions, hooks: { roster, ui, activity, work, memoryNews, registry, turnClock, live: live2, computer, cards, heldCards, rescuedDrafts: questionDrafts.rescued, browserPages, browserTabs, browserHolds, botCompletions, surface, update, frame: frame3, sidebarPref, settingsShellHeld, pendingInteractions: sessionStatus.pendingInteractions, sessionStatus: sessionStatus.source, mergedSessionStatus: sessionStatus.source } });
   const hostDrawsUserText = typeof ctx.uiConversation.userText?.register === "function";
   ctx.effect(() => installCommandActions(ctx, { roster, actions }), "ds-bot: bot command actions");
   ctx.inject(["shortcuts"], (scope) => {
@@ -140348,7 +140352,7 @@ ${rules.join("\n")}` : rules.join("\n");
   };
   const installFrameSync = () => {
     let lastDetails = ui.getSnapshot().details;
-    const sync2 = () => {
+    const sync = () => {
       const s = ui.getSnapshot();
       const f = frame3.getSnapshot();
       const opened = s.details !== null && lastDetails === null;
@@ -140360,7 +140364,7 @@ ${rules.join("\n")}` : rules.join("\n");
       else if (s.panelYield && layout.panel === "shown") actions.setPanelYield(false);
       if (s.leftDrawer === true && layout.left !== "drawer") actions.setLeftDrawer(false);
     };
-    const offs = [ui.subscribe(sync2), frame3.subscribe(sync2), sidebarPref.subscribe(sync2)];
+    const offs = [ui.subscribe(sync), frame3.subscribe(sync), sidebarPref.subscribe(sync)];
     return () => {
       for (const off of offs) off();
     };
@@ -140460,8 +140464,8 @@ ${rules.join("\n")}` : rules.join("\n");
       };
     },
     ...SHELL_SHEETS.map(([text, tag]) => () => installCompiledStyles(text, tag)),
-    () => installDshAdapter(document, (sync2) => {
-      const updateCover = () => sync2(coversConversation(ui.getSnapshot()));
+    () => installDshAdapter(document, (sync) => {
+      const updateCover = () => sync(coversConversation(ui.getSnapshot()));
       updateCover();
       return ui.subscribe(updateCover);
     }),
@@ -140633,7 +140637,7 @@ ${rules.join("\n")}` : rules.join("\n");
   }, "ds-bot: Agent forks");
   ctx.effect(() => {
     let previous;
-    const sync2 = () => {
+    const sync = () => {
       const list = ctx.sessions.list.getSnapshot();
       const main = mainViewSessionOf(list)?.id;
       const plain2 = isAgentSessionId(main);
@@ -140658,7 +140662,7 @@ ${rules.join("\n")}` : rules.join("\n");
       void call("agent-adopt", { agentId, sessionId: main }).then(() => pull()).catch((error) => {
         pendingAdopt.delete(main);
         console.warn("[ds-bot] agent-adopt", error);
-        sync2();
+        sync();
         actions.reportError(error, "agent-adopt");
       });
       const next = workspaceOf(main);
@@ -140667,9 +140671,9 @@ ${rules.join("\n")}` : rules.join("\n");
         });
       }
     };
-    const offList = ctx.sessions.list.subscribe(sync2);
-    const offRoster = roster.subscribe(sync2);
-    sync2();
+    const offList = ctx.sessions.list.subscribe(sync);
+    const offRoster = roster.subscribe(sync);
+    sync();
     return () => {
       offList();
       offRoster();
