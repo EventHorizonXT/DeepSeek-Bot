@@ -1,4 +1,4 @@
-import { accentIn, bubbleTint, DANGER_DARK, derivePaletteTokens, resolveInkColor, resolveThemes, rgba } from '../../../ds-bot/src/shared/theme-palette.js'
+import { accentIn, accentInk, bubbleTint, DANGER_DARK, derivePaletteTokens, resolveInkColor, resolveThemes, rgba } from '../../../ds-bot/src/shared/theme-palette.js'
 import { springOf, SPRINGS } from '../../../ds-bot/src/shared/motion-springs.js'
 
 // The phone palette derives from the same eight theme colors as the desktop team
@@ -28,7 +28,7 @@ export interface Palette {
   tagBg: string; tagInk: string
   warn: string
   knob: string
-  danger: string; green: string; star: string
+  danger: string; dangerInk: string; green: string; star: string
 }
 
 // The working and done green (light, dark), the desktop's --bt-green.
@@ -40,6 +40,7 @@ export function palette(dark: boolean, prefs?: ThemePrefs): Palette {
   const mode = dark ? theme.dark : theme.light
   const use = accentIn(theme, dark ? 'dark' : 'light', prefs?.accent)
   const tokens = derivePaletteTokens(mode, dark, use)
+  const danger = dark ? DANGER_DARK : '#e02135'
   return {
     ink: tokens.ink, ink2: tokens.ink2, ink3: tokens.ink3,
     bubble: tokens.bubble, sidebar: tokens.sidebar, main: tokens.main, card: tokens.card,
@@ -50,7 +51,7 @@ export function palette(dark: boolean, prefs?: ThemePrefs): Palette {
     tagBg: tokens.tagBg, tagInk: tokens.tagInk,
     warn: tokens.warn,
     knob: '#ffffff',
-    danger: dark ? DANGER_DARK : '#e02135',
+    danger, dangerInk: accentInk(danger),
     green: GREEN[dark ? 1 : 0],
     star: dark ? '#f1b047' : '#f29d1f',
   }
@@ -91,12 +92,21 @@ export const type = {
   rowPreview: { fontSize: 14, lineHeight: 20, fontWeight: '400' as const },
   bubble: { fontSize: 16, lineHeight: 24, fontWeight: '400' as const },
   headerTitle: { fontSize: 17, lineHeight: 24, fontWeight: '600' as const },
+  pageTitle: { fontSize: 20, lineHeight: 26, fontWeight: '500' as const },
   largeTitle: { fontSize: 28, lineHeight: 34, fontWeight: '600' as const },
   settingsRow: { fontSize: 16, lineHeight: 22, fontWeight: '400' as const },
   small: { fontSize: 13, lineHeight: 18, fontWeight: '400' as const },
   caption: { fontSize: 12, lineHeight: 16, fontWeight: '400' as const },
 }
 
-export const radius = { tag: 4, item: 6, input: 8, row: 10, card: 12, option: 12, dialog: 16, bubble: 18, composer: 22, composerLong: 18, pill: 999 }
+// The solid color a see-through tint makes over a surface, for what must hide what is behind it.
+export function over(tint: string, surface: string): string {
+  const [r, g, b, a] = (/^rgba\(([^)]+)\)$/.exec(tint)?.[1] ?? '').split(',').map(Number)
+  const base = /^#([\da-f]{2})([\da-f]{2})([\da-f]{2})$/i.exec(surface)?.slice(1).map(part => parseInt(part, 16))
+  if (base === undefined || a === undefined || ![r, g, b, a].every(Number.isFinite)) return surface
+  return `rgb(${[r, g, b].map((part, i) => Math.round(part! * a + base[i]! * (1 - a))).join(',')})`
+}
+
+export const radius = { tag: 4, item: 6, input: 8, row: 10, card: 12, option: 12, dialog: 16, sheet: 20, bubble: 18, composer: 22, composerLong: 18, pill: 999 }
 
 export const MONO = 'monospace'
