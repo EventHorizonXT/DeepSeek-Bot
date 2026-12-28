@@ -283,7 +283,11 @@ export function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, ex
   // An older one, opened from the list, is not among the latest the roster carries.
   const [openedWorker, setOpenedWorker] = useState(() => (startWorker ? { id: startWorker } : undefined))
   const openedId = openedWorker?.id
-  const shownWorker = (owner ?? room)?.workers?.find(entry => entry.id === openedId) ?? (openedWorker?.title ? openedWorker : undefined)
+  // One on show stays, with its draft, when newer ones push it off that page.
+  const seenWorker = useRef(openedWorker)
+  const shownWorker = [(owner ?? room)?.workers?.find(entry => entry.id === openedId), seenWorker.current, openedWorker]
+    .find(entry => entry?.title && entry.id === openedId)
+  seenWorker.current = shownWorker
   const [editing, setEditing] = useState(Boolean(startRenaming && (roster.byId[sessionId] || roster.roomsById[sessionId])))
   const [draftName, setDraftName] = useState(roster.byId[sessionId]?.name ?? (roster.roomsById[sessionId]?.named ? roster.roomsById[sessionId].name : ''))
   const cancellingRename = useRef(false)

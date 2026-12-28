@@ -1,6 +1,6 @@
 import { createElement as h, Fragment, useState } from 'react'
 import { t } from './i18n.js'
-import { ModelMenu, modelOf } from './model-menu.js'
+import { ModelMenu, workerModelLabel } from './model-menu.js'
 import { Choice } from './ui/controls.js'
 
 export function WorkMode({ mode, model, actions, roster, disabled, change, portalRef, existing = false }) {
@@ -21,7 +21,7 @@ export function WorkMode({ mode, model, actions, roster, disabled, change, porta
   const models = router && !pending ? h(ModelMenu, {
     bot: { id: 'worker-model', name: t('Worker model'), model }, roster, actions, disabled,
     allowEngineSwitch: true, withEfforts: false, portalRef, wide: !existing,
-    unsetLabel: roster.prefs?.workerConfig?.defaultModel ? modelOf({ model: roster.prefs.workerConfig.defaultModel }, roster).name : t('Same model as Bot'), onPick: pick,
+    unsetLabel: roster.prefs?.workerConfig?.defaultModel ? workerModelLabel(roster.prefs.workerConfig.defaultModel, roster) : t('Same model as Bot'), onPick: pick,
     onStageEngineSwitch: staged => { if (staged) pick(staged.target) },
   }) : null
   if (!existing) {

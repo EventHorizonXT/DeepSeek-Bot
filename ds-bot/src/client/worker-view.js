@@ -137,7 +137,10 @@ function Steps({ steps }) {
 function useHistory(worker, progress, actions) {
   const [state, setState] = useState({})
   const reads = useRef({ at: 0, last: 0, shown: 0 }).current
-  useEffect(() => () => { clearTimeout(reads.timer); reads.shown = Infinity }, [])
+  useEffect(() => {
+    reads.shown = 0
+    return () => { clearTimeout(reads.timer); reads.timer = undefined; reads.shown = Infinity }
+  }, [])
   // A fixed pace, not a debounce: a Worker that never pauses still shows its steps.
   useEffect(() => {
     reads.timer ??= setTimeout(() => {

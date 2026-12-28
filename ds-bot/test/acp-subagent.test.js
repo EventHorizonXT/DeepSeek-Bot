@@ -307,6 +307,22 @@ test('turns.js keeps waiting localDoing across thought chunks and clears it on i
   assert.equal(rt.live.get('s1').localDoing, undefined)
 })
 
+test('a Worker waiting on a request keeps saying so while its CLI thinks', () => {
+  const noted = []
+  const rt = {
+    ctx: { on() {} }, state: { bots: [], rooms: [], exchangeTurns: {} }, groupOwners: new Map(),
+    selfOf: () => undefined, botBySession: () => undefined, roomBySession: () => undefined,
+    workerOwners: new Map([['ws', {}]]),
+    noteWorkerActivity: (id, doing, keepWaiting) => noted.push([id, doing?.waiting, keepWaiting]),
+  }
+  installTurns(rt)
+  rt.noteLocalAgentEvent('ws', { type: 'status', text: 'Waiting on subagent', waiting: true })
+  rt.noteLocalAgentEvent('ws', { type: 'activity', text: '▸ Run `npm test`' })
+  rt.noteLocalAgentEvent('ws', { type: 'thought', text: 'Checking' })
+  rt.noteLocalAgentEvent('ws', { type: 'idle' })
+  assert.deepEqual(noted, [['ws', true, undefined], ['ws', undefined, undefined], ['ws', undefined, true], ['ws', undefined, false]])
+})
+
 test('claudeActivity formats Agent and Task tool_use blocks as Subagent activities', () => {
   assert.equal(
     claudeActivity({ name: 'Agent', input: { subagent_type: 'Explore', description: 'Find ACP handlers' } }),

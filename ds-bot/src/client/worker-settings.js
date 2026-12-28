@@ -1,16 +1,10 @@
 import { createElement as h, useMemo, useState } from 'react'
 import { SelectMenu } from './select-menu.js'
-import { modelOf } from './model-menu.js'
+import { workerModelLabel } from './model-menu.js'
 import { AddRow, SettingRow, SettingSection } from './ui/controls.js'
 import { useLocalAgents } from './agent-cards.js'
 import { isLocalRoute } from '../shared/agent-routes.js'
 import { t } from './i18n.js'
-
-// A CLI's own default model is best known by the CLI.
-const modelLabel = (ref, roster) => {
-  const model = modelOf({ model: ref }, roster)
-  return isLocalRoute(ref) && ref.endsWith('/default') ? model?.provider : model?.name
-}
 
 const PROFILE_ID_RE = /^[a-z0-9][a-z0-9_-]{0,31}$/
 
@@ -103,7 +97,7 @@ export function WorkerRoutingSection({ roster, actions, run, readOnly = false })
       })),
     ...profiles.map(profile => editing === profile.id
       ? form(profile)
-      : h(SettingRow, { key: profile.id, label: profile.name, hint: [modelLabel(profile.model, roster), profile.description].filter(Boolean).join(' · ') },
+      : h(SettingRow, { key: profile.id, label: profile.name, hint: [workerModelLabel(profile.model, roster), profile.description].filter(Boolean).join(' · ') },
           readOnly ? null : h('button', {
             type: 'button', className: 'bt-soft bt-soft-sm', disabled: saving, 'aria-label': `${t('Edit')}: ${profile.name}`,
             onClick: () => setEditing(profile.id),

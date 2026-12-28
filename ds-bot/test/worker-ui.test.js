@@ -168,3 +168,9 @@ test('a failure code reads as words and a report keeps its own text', () => {
   assert.equal(workerSummary({ status: 'completed', report: { summary: 'Done' } }), 'Done')
   assert.equal(workerSummary({ status: 'running' }), undefined)
 })
+
+test('the Bot form names a default model that is gone, and a CLI by its own name', () => {
+  const form = defaultModel => render(WorkMode, { mode: 'router', roster: { ...rosterOf(owner), prefs: { workerConfig: { defaultModel } } }, actions, change() {} })
+  assert.match(form('gone/old-model'), /old-model/)
+  assert.doesNotMatch(form('local-claude-code/default'), />(?:CLI default|default)</)
+})

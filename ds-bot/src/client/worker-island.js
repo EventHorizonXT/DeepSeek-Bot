@@ -15,7 +15,7 @@ export function WorkerIslandPod({ bot, roster, actions, useWork, open, onToggle,
   const scroll = useRef(null)
   useScrollFade(scroll, { active: open })
   const work = useWork(value => value)
-  const pending = bot.workers.filter(isWorkerPending)
+  const pending = (bot.workers ?? []).filter(isWorkerPending)
   if (!pending.length) return null
   const list = groupWorkers(pending, work?.approvals).flatMap(group => group.workers)
   const [first] = list

@@ -75299,6 +75299,10 @@ function groupModels(models2) {
 }
 var servedOf = (roster, ref) => (roster.models ?? []).find((model) => model.ref === ref);
 var nameOf = (model) => model.id === "default" && isLocalRoute(model.ref) ? t("CLI default") : model.name;
+function workerModelLabel(ref, roster) {
+  const model = modelOf({ model: ref }, roster);
+  return isLocalRoute(ref) && ref.endsWith("/default") ? model?.provider : model?.name;
+}
 function modelOf(bot, roster) {
   const ref = bot.model ?? bot.appliedModel;
   if (!ref) return void 0;
@@ -80641,7 +80645,7 @@ function WorkMode({ mode, model, actions, roster, disabled, change, portalRef, e
     withEfforts: false,
     portalRef,
     wide: !existing,
-    unsetLabel: roster.prefs?.workerConfig?.defaultModel ? modelOf({ model: roster.prefs.workerConfig.defaultModel }, roster).name : t("Same model as Bot"),
+    unsetLabel: roster.prefs?.workerConfig?.defaultModel ? workerModelLabel(roster.prefs.workerConfig.defaultModel, roster) : t("Same model as Bot"),
     onPick: pick2,
     onStageEngineSwitch: (staged) => {
       if (staged) pick2(staged.target);
@@ -115407,10 +115411,6 @@ function VoiceSettingsPage({ roster, actions, run: run2, Section: Section2, Row:
 // src/client/worker-settings.js
 var import_react115 = require("react");
 init_i18n();
-var modelLabel = (ref, roster) => {
-  const model = modelOf({ model: ref }, roster);
-  return isLocalRoute(ref) && ref.endsWith("/default") ? model?.provider : model?.name;
-};
 var PROFILE_ID_RE2 = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 function executorOptions(roster, localAgents, extraRefs = []) {
   const seen = /* @__PURE__ */ new Set();
@@ -115507,7 +115507,7 @@ function WorkerRoutingSection({ roster, actions, run: run2, readOnly = false }) 
     ),
     ...profiles.map((profile) => editing === profile.id ? form(profile) : (0, import_react115.createElement)(
       SettingRow,
-      { key: profile.id, label: profile.name, hint: [modelLabel(profile.model, roster), profile.description].filter(Boolean).join(" · ") },
+      { key: profile.id, label: profile.name, hint: [workerModelLabel(profile.model, roster), profile.description].filter(Boolean).join(" · ") },
       readOnly ? null : (0, import_react115.createElement)("button", {
         type: "button",
         className: "bt-soft bt-soft-sm",
@@ -131257,9 +131257,13 @@ function Steps({ steps }) {
 function useHistory(worker, progress, actions) {
   const [state, setState] = (0, import_react137.useState)({});
   const reads = (0, import_react137.useRef)({ at: 0, last: 0, shown: 0 }).current;
-  (0, import_react137.useEffect)(() => () => {
-    clearTimeout(reads.timer);
-    reads.shown = Infinity;
+  (0, import_react137.useEffect)(() => {
+    reads.shown = 0;
+    return () => {
+      clearTimeout(reads.timer);
+      reads.timer = void 0;
+      reads.shown = Infinity;
+    };
   }, []);
   (0, import_react137.useEffect)(() => {
     reads.timer ??= setTimeout(() => {
@@ -131450,7 +131454,7 @@ function WorkerIslandPod({ bot, roster, actions, useWork, open, onToggle, onClos
   const scroll = (0, import_react138.useRef)(null);
   useScrollFade(scroll, { active: open });
   const work = useWork((value) => value);
-  const pending = bot.workers.filter(isWorkerPending);
+  const pending = (bot.workers ?? []).filter(isWorkerPending);
   if (!pending.length) return null;
   const list = groupWorkers(pending, work?.approvals).flatMap((group) => group.workers);
   const [first] = list;
@@ -139072,7 +139076,9 @@ function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, extraMenu
   const [view, setView] = (0, import_react157.useState)(startTab === "settings" && (owner || room2) ? "settings" : startWorker ? "worker" : "overview");
   const [openedWorker, setOpenedWorker] = (0, import_react157.useState)(() => startWorker ? { id: startWorker } : void 0);
   const openedId = openedWorker?.id;
-  const shownWorker = (owner ?? room2)?.workers?.find((entry) => entry.id === openedId) ?? (openedWorker?.title ? openedWorker : void 0);
+  const seenWorker = (0, import_react157.useRef)(openedWorker);
+  const shownWorker = [(owner ?? room2)?.workers?.find((entry) => entry.id === openedId), seenWorker.current, openedWorker].find((entry) => entry?.title && entry.id === openedId);
+  seenWorker.current = shownWorker;
   const [editing, setEditing] = (0, import_react157.useState)(Boolean(startRenaming && (roster.byId[sessionId] || roster.roomsById[sessionId])));
   const [draftName, setDraftName] = (0, import_react157.useState)(roster.byId[sessionId]?.name ?? (roster.roomsById[sessionId]?.named ? roster.roomsById[sessionId].name : ""));
   const cancellingRename = (0, import_react157.useRef)(false);

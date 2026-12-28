@@ -3011,7 +3011,7 @@ export function install(rt) {
       else if ((event?.type === 'activity' || event?.type === 'status') && event.team !== true) {
         const text = String(event.text ?? '').replace(/^\s*▸\s*/, '').trim()
         const doing = event.team !== false && localTeamCall(text) ? undefined : localActivityOf(text)
-        if (doing !== undefined) rt.noteWorkerActivity?.(id, doing)
+        if (doing !== undefined) rt.noteWorkerActivity?.(id, event.waiting === true ? { ...doing, waiting: true } : doing)
       }
       return
     }

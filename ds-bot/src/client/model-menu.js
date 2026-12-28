@@ -44,6 +44,12 @@ export function groupModels(models) {
 const servedOf = (roster, ref) => (roster.models ?? []).find(model => model.ref === ref)
 const nameOf = model => (model.id === 'default' && isLocalRoute(model.ref) ? t('CLI default') : model.name)
 
+/** A Worker's model by name. A CLI's own default model is best known by the CLI. */
+export function workerModelLabel(ref, roster) {
+  const model = modelOf({ model: ref }, roster)
+  return isLocalRoute(ref) && ref.endsWith('/default') ? model?.provider : model?.name
+}
+
 // What a Bot runs on, for display: the chosen model, else the one it last ran on.
 export function modelOf(bot, roster) {
   const ref = bot.model ?? bot.appliedModel
