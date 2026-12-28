@@ -82,8 +82,7 @@ export function install(rt) {
   const redact = (w, value) => w.roomId && rt.redactGroupVaultScope
     ? rt.redactGroupVaultScope(w, value) : rt.redactSecrets?.(value) ?? value
   let disposed = false
-  const describe = (w, entry) => Object.fromEntries(Object.entries(rt.doingOf?.(entry, w.roomId ? w.sessionId : undefined) ?? {})
-    .map(([key, value]) => [key, typeof value === 'string' ? redact(w, value) : value]))
+  const describe = (w, entry) => rt.doingOf?.(entry, undefined, value => redact(w, value)) ?? {}
   const live = workerLive({ describe, changed: () => rt.bumpLive?.('work') })
 
   function remember(w) {
@@ -885,6 +884,7 @@ export function install(rt) {
   }
   Object.assign(rt, {
     workerWorkView, noteWorkerActivity,
+    redactWorkerText: (sessionId, text) => redact(workerOf(sessionId), text),
     isRouterPrimarySession: router, workerToolAllowed: allowed, recoverWorkers,
     stopWorker, stopRoomWorkers, sendWorker, retireWorkers, inspectWorker,
     publicWorkersOf,

@@ -323,6 +323,30 @@ test('a Worker waiting on a request keeps saying so while its CLI thinks', () =>
   assert.deepEqual(noted, [['ws', true, undefined], ['ws', undefined, undefined], ['ws', undefined, true], ['ws', undefined, false]])
 })
 
+test('a Worker step hides a secret before it is cut short', () => {
+  const secret = 'sk-secret/with-a-slash'
+  const redact = text => text.replaceAll(secret, '[hidden]')
+  const noted = []
+  const rt = {
+    ctx: { on() {} }, state: { bots: [], rooms: [], exchangeTurns: {} }, groupOwners: new Map(),
+    selfOf: () => undefined, botBySession: () => undefined, roomBySession: () => undefined,
+    workerOwners: new Map([['ws', {}]]), redactWorkerText: (_id, text) => redact(text),
+    noteWorkerActivity: (_id, doing) => noted.push(doing),
+  }
+  installTurns(rt)
+  const doing = (name, args, step) => rt.doingOf({ step, calls: new Map([['c', { name, args: JSON.stringify(args) }]]) }, undefined, redact)
+  // Each text is cut in the middle of the secret.
+  const steps = [
+    doing('bash', { description: `${'a'.repeat(112)}${secret}` }, `${'b'.repeat(152)}${secret}`),
+    doing('search', { query: `${'c'.repeat(72)}${secret}` }),
+    doing('read', { path: `/tmp/${secret}` }),
+  ]
+  rt.noteLocalAgentEvent('ws', { type: 'activity', text: `▸ ${'d'.repeat(112)}${secret}` })
+  assert.equal(noted.length, 1)
+  assert.doesNotMatch(JSON.stringify([steps, noted]), /sk-sec|with-a-slash/)
+  assert.deepEqual(doing('request_secret', { description: 'why' }), { tool: 'request_secret' })
+})
+
 test('claudeActivity formats Agent and Task tool_use blocks as Subagent activities', () => {
   assert.equal(
     claudeActivity({ name: 'Agent', input: { subagent_type: 'Explore', description: 'Find ACP handlers' } }),

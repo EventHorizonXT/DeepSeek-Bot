@@ -127,6 +127,12 @@ test('history lists what a script called and keeps a script that failed', () => 
   assert.deepEqual(lines.map(line => [line.text, line.ok]), [['read', false], ['run_code', false], ['read', true]])
 })
 
+test('a script step keeps its target, whose arguments DSH records as an object', () => {
+  const seen = []
+  workerHistory([{ type: 'tool/ptc-dispatch-start', data: { subCallId: '1', name: 'read', arguments: { path: 'draft.md' } } }], text => text, call => seen.push(JSON.parse(call.args)) && {})
+  assert.deepEqual(seen, [{ path: 'draft.md' }])
+})
+
 test('a file opens from the folder its Worker ran in', () => {
   const opened = []
   const open = (workDir, artifacts) => {
@@ -136,8 +142,9 @@ test('a file opens from the folder its Worker ran in', () => {
   open('/work/a/', 'out/report.md')
   open('/work/a', '/tmp/report.md')
   open('C:\\work', 'D:\\x\\report.md')
+  open('/work/a', '~/report.md')
   open(undefined, 'report.md')
-  assert.deepEqual(opened, ['/work/a/out/report.md', '/tmp/report.md', 'D:\\x\\report.md', 'report.md'])
+  assert.deepEqual(opened, ['/work/a/out/report.md', '/tmp/report.md', 'D:\\x\\report.md', '~/report.md', 'report.md'])
 })
 
 test('live activity follows the current run and ends with its turn', () => {

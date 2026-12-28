@@ -1,4 +1,5 @@
 import { stripReasoning, textOf } from './text.js'
+import { argsText } from './worker-receipt.js'
 
 // What each running Worker is doing right now. Process-local and rebuilt from
 // events, like a Bot's own live entry, which never tracks a Worker's Session.
@@ -12,7 +13,7 @@ export function workerLive({ describe, changed }) {
   }
   const start = (w, id, name, args, since) => {
     if (typeof id !== 'string' || name === 'worker_report' || name === 'worker_ask_router') return
-    entryOf(w).calls.set(id, { name: String(name ?? ''), args: String(args ?? ''), since })
+    entryOf(w).calls.set(id, { name: String(name ?? ''), args: argsText(args), since })
     changed()
   }
   const end = (w, id) => {
@@ -36,7 +37,7 @@ export function workerLive({ describe, changed }) {
       changed()
     },
     forget(w) {
-      live.delete(w.id)
+      if (live.delete(w.id)) changed()
     },
     clear: () => live.clear(),
     of(w) {

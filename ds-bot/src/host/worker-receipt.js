@@ -10,6 +10,9 @@ const succeeded = ({ data }) => {
 }
 const callIdOf = ({ data }) => data?.subCallId ?? data?.message?.toolCallId ?? data?.message?.source?.callId ?? data?.callId
 
+// A script's nested call carries its arguments as an object, a model's own call as JSON.
+export const argsText = args => (typeof args === 'string' ? args : JSON.stringify(args ?? {}))
+
 // Keep the large transcript in DSH. Only an explicit inspection by the user reads it.
 // A step names what it did (`describe`), never its raw arguments, output or reasoning.
 export function workerHistory(events, redact, describe = () => ({})) {
@@ -24,7 +27,7 @@ export function workerHistory(events, redact, describe = () => ({})) {
       lines.push({ role: 'request', text: redact(textOf(e.data.content)), ...at })
     } else if (['tool/call', 'tool/ptc-dispatch-start'].includes(e.type) && !['worker_report', 'worker_ask_router'].includes(e.data?.name)) {
       const name = String(e.data?.name ?? '')
-      const line = { role: 'tool', text: redact(name), ...at, ...describe({ name, args: String(e.data?.arguments ?? '') }) }
+      const line = { role: 'tool', text: redact(name), ...at, ...describe({ name, args: argsText(e.data?.arguments) }) }
       calls.set(callIdOf(e), line)
       if (e.data?.rootCallId) wrappers.add(calls.get(e.data.rootCallId))
       lines.push(line)

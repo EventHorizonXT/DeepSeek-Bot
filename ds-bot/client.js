@@ -131138,7 +131138,7 @@ function StopWorker({ worker, actions }) {
     onClick: stop
   }, t("Stop"));
 }
-var ABSOLUTE = /^(?:[\\/]|[A-Za-z]:[\\/])/;
+var ABSOLUTE = /^(?:~?[\\/]|[A-Za-z]:[\\/])/;
 function WorkerFiles({ artifacts, workDir, bot, sessionId, actions }) {
   const files = reportFiles(artifacts);
   if (!artifacts) return null;
@@ -131352,7 +131352,7 @@ function WorkerDetail({ worker, owner, roster, actions, useWork = NO_HOOK, move,
   const profile = roster.prefs?.workerConfig?.profiles?.find((entry) => entry.id === worker.profile)?.name;
   const time = pending ? tone === "live" && Number.isFinite(worker.startedAt) ? (0, import_react137.createElement)(Elapsed, { at: worker.startedAt }) : null : Number.isFinite(worker.startedAt) && Number.isFinite(worker.finishedAt) ? (0, import_react137.createElement)("span", null, `· ${elapsedLabel(Math.max(1e3, worker.finishedAt - worker.startedAt))}`) : null;
   const settled = tone === "live" && lines?.at(-1)?.role === "tool" && lines.at(-1).ok === void 0 ? lines.slice(0, -1) : lines;
-  const story = worker.report && settled?.at(-1)?.role === "answer" && worker.report.summary.includes(settled.at(-1).text) ? settled.slice(0, -1) : settled;
+  const story = worker.report && settled?.at(-1)?.role === "answer" && worker.report.summary?.includes(settled.at(-1).text) ? settled.slice(0, -1) : settled;
   return (0, import_react137.createElement)(
     import_react137.Fragment,
     null,

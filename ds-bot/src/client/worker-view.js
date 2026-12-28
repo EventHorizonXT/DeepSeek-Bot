@@ -47,7 +47,7 @@ export function StopWorker({ worker, actions }) {
   }, t('Stop'))
 }
 
-const ABSOLUTE = /^(?:[\\/]|[A-Za-z]:[\\/])/
+const ABSOLUTE = /^(?:~?[\\/]|[A-Za-z]:[\\/])/
 
 /** A report names files from the Worker's own folder, which the chat may have left since. */
 export function WorkerFiles({ artifacts, workDir, bot, sessionId, actions }) {
@@ -221,7 +221,7 @@ export function WorkerDetail({ worker, owner, roster, actions, useWork = NO_HOOK
       ? h('span', null, `· ${elapsedLabel(Math.max(1000, worker.finishedAt - worker.startedAt))}`) : null
   // The step under way is the live line; the closing line of a settled run often repeats its report.
   const settled = tone === 'live' && lines?.at(-1)?.role === 'tool' && lines.at(-1).ok === undefined ? lines.slice(0, -1) : lines
-  const story = worker.report && settled?.at(-1)?.role === 'answer' && worker.report.summary.includes(settled.at(-1).text) ? settled.slice(0, -1) : settled
+  const story = worker.report && settled?.at(-1)?.role === 'answer' && worker.report.summary?.includes(settled.at(-1).text) ? settled.slice(0, -1) : settled
   return h(Fragment, null,
     h('div', { className: 'bt-subhead', 'data-move': move, 'data-window-drag': windowDrag },
       h('button', { type: 'button', className: 'bt-icon-btn', 'aria-label': t('Back to details'), onClick: onBack }, h(ChevronLeftIcon)),
