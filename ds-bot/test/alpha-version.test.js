@@ -70,6 +70,58 @@ describe('scripts/alpha-version.mjs', () => {
     assert.throws(() => stampAlphaVersion('0.4.7-alpha.99'), /Android versionCode/u)
   })
 
+  it('supports advancing to a higher target release core (e.g. 0.5.0-alpha.1) and stays on that train', (t) => {
+    const start050 = computeNextAlphaVersion('v0.4.15', ['v0.4.15', 'v0.4.16-alpha.14'], { targetCore: '0.5.0' })
+    assert.deepEqual(start050, {
+      version: '0.5.0-alpha.1',
+      tag: 'v0.5.0-alpha.1',
+      targetStable: '0.5.0',
+      number: 1,
+      rolledOver: false,
+      baseStableTag: 'v0.4.15',
+      latestAlphaTag: 'v0.4.16-alpha.14',
+    })
+
+    // Without targetCore, subsequent scheduled runs continue on 0.5.0-alpha.N instead of regressing to 0.4.16.
+    const next050 = computeNextAlphaVersion('v0.4.15', ['v0.4.15', 'v0.4.16-alpha.14', 'v0.5.0-alpha.1'])
+    assert.equal(next050.version, '0.5.0-alpha.2')
+    assert.equal(next050.targetStable, '0.5.0')
+    assert.equal(next050.rolledOver, false)
+    assert.equal(next050.latestAlphaTag, 'v0.5.0-alpha.1')
+
+    // Even if main cuts a 0.4.16 hotfix, dev stays on the 0.5.0 alpha train monotonically.
+    const afterHotfix = computeNextAlphaVersion('v0.4.16', ['v0.4.16', 'v0.5.0-alpha.1', 'v0.5.0-alpha.2'])
+    assert.equal(afterHotfix.version, '0.5.0-alpha.3')
+    assert.equal(afterHotfix.rolledOver, false)
+
+    // Once v0.5.0 promotes to main, the next Alpha moves cleanly to v0.5.1-alpha.1.
+    const after050Stable = computeNextAlphaVersion('v0.5.0', ['v0.5.0-alpha.1', 'v0.5.0-alpha.3', 'v0.5.0'])
+    assert.equal(after050Stable.version, '0.5.1-alpha.1')
+    assert.equal(after050Stable.rolledOver, false)
+
+    // Explicit targetCore validation (fail-closed on invalid, <= main, < active train, or Android range overflow).
+    assert.throws(() => computeNextAlphaVersion('v0.4.15', [], { targetCore: '0.5.0-alpha.1' }), /Invalid target core/u)
+    assert.throws(() => computeNextAlphaVersion('v0.4.15', [], { targetCore: '0.4.15' }), /must be greater than main stable/u)
+    assert.throws(() => computeNextAlphaVersion('v0.4.15', ['v0.5.0-alpha.1'], { targetCore: '0.4.17' }), /must not be lower than active alpha core/u)
+    assert.throws(() => computeNextAlphaVersion('v0.4.15', [], { targetCore: '0.1000.0' }), /Android versionCode range/u)
+
+    // CLI --target-core accepts v0.5.0 and ignores empty strings.
+    const dir = mkdtempSync(join(tmpdir(), 'dsb-alpha-cli-'))
+    t.after(() => rmSync(dir, { recursive: true, force: true }))
+    const tagsFile = join(dir, 'tags.txt')
+    writeFileSync(tagsFile, 'v0.4.15\nv0.4.16-alpha.14\n', 'utf8')
+    const cli050 = JSON.parse(execFileSync(process.execPath, [
+      join(import.meta.dirname, '..', '..', 'scripts', 'alpha-version.mjs'),
+      'next', '--main-tag', 'v0.4.15', '--tags-file', tagsFile, '--target-core', 'v0.5.0',
+    ], { encoding: 'utf8' }))
+    assert.equal(cli050.version, '0.5.0-alpha.1')
+    const cliEmpty = JSON.parse(execFileSync(process.execPath, [
+      join(import.meta.dirname, '..', '..', 'scripts', 'alpha-version.mjs'),
+      'next', '--main-tag', 'v0.4.15', '--tags-file', tagsFile, '--target-core', '',
+    ], { encoding: 'utf8' }))
+    assert.equal(cliEmpty.version, '0.4.16-alpha.15')
+  })
+
   it('formats and parses alpha-source markers safely', () => {
     const sha = 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678'
     const marker = formatAlphaSourceMarker(sha)

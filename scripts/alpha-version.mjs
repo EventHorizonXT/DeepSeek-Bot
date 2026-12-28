@@ -69,35 +69,72 @@ export function findLatestAlphaTag(tags = []) {
   return best ? best.tag : null
 }
 
+function coreKey({ major, minor, patch }) {
+  return `${major}.${minor}.${patch}`
+}
+
 /**
  * Compute the next semantic alpha version for `dev` ahead of `latestMainTag`.
- * Target core starts at `patch + 1` of the latest stable release on `main`, and the alpha
- * counter increments monotonically across existing tags for that target core. If an unusually
- * long patch cycle ever reaches Android's versionCode prerelease ceiling (98), it rolls
- * forward to the next patch core (`-alpha.1`) so the Alpha train never halts and remains
- * strictly monotonic.
+ * Target core defaults to the highest active alpha core ahead of `main` (or `patch + 1`
+ * when no higher alpha train exists), and can be explicitly advanced with `targetCore`
+ * (e.g. `0.5.0` to start `v0.5.0-alpha.1`). The alpha counter increments monotonically
+ * across existing tags for that target core. If an unusually long cycle ever reaches
+ * Android's versionCode prerelease ceiling (98), it rolls forward to the next patch core
+ * (`-alpha.1`) so the Alpha train never halts and remains strictly monotonic.
  */
-export function computeNextAlphaVersion(latestMainTag, existingTags = []) {
+export function computeNextAlphaVersion(latestMainTag, existingTags = [], { targetCore = '' } = {}) {
   const stable = parseStableVersion(latestMainTag)
   if (stable === null) {
     throw new Error(`Invalid main stable tag "${String(latestMainTag)}"; expected vX.Y.Z`)
   }
-  const maxByPatch = new Map()
-  let targetPatch = stable.patch + 1
+  const defaultCore = { major: stable.major, minor: stable.minor, patch: stable.patch + 1 }
+  const maxByCore = new Map()
+  let highestCore = { ...defaultCore }
+
   for (const raw of existingTags) {
     const parsed = parseAlphaVersion(raw)
-    if (parsed === null || parsed.major !== stable.major || parsed.minor !== stable.minor) continue
-    if (parsed.patch < stable.patch + 1) continue
-    const prev = maxByPatch.get(parsed.patch) ?? 0
-    if (parsed.number > prev) maxByPatch.set(parsed.patch, parsed.number)
-    if (parsed.patch > targetPatch) targetPatch = parsed.patch
+    if (parsed === null || compareStable(parsed, stable) <= 0) continue
+    const key = coreKey(parsed)
+    const prev = maxByCore.get(key) ?? 0
+    if (parsed.number > prev) maxByCore.set(key, parsed.number)
+    if (compareStable(parsed, highestCore) > 0) {
+      highestCore = { major: parsed.major, minor: parsed.minor, patch: parsed.patch }
+    }
   }
-  let maxNumber = maxByPatch.get(targetPatch) ?? 0
+
+  let requestedCore = null
+  const rawTargetCore = String(targetCore ?? '').trim()
+  if (rawTargetCore !== '') {
+    requestedCore = parseStableVersion(rawTargetCore)
+    if (requestedCore === null) {
+      throw new Error(`Invalid target core "${rawTargetCore}"; expected X.Y.Z or vX.Y.Z`)
+    }
+    if (requestedCore.minor > 999 || requestedCore.patch > 999) {
+      throw new Error(`Target core "${coreKey(requestedCore)}" exceeds Android versionCode range (minor/patch <= 999)`)
+    }
+    if (compareStable(requestedCore, stable) <= 0) {
+      throw new Error(`Target core "${coreKey(requestedCore)}" must be greater than main stable "${coreKey(stable)}"`)
+    }
+    if (compareStable(requestedCore, highestCore) < 0) {
+      throw new Error(`Target core "${coreKey(requestedCore)}" must not be lower than active alpha core "${coreKey(highestCore)}"`)
+    }
+  }
+
+  let target = requestedCore ? { ...requestedCore } : { ...highestCore }
+  let rolledOver = target.patch > 0
+    && (maxByCore.get(coreKey({ major: target.major, minor: target.minor, patch: target.patch - 1 })) ?? 0) >= MAX_ANDROID_PRE
+
+  let maxNumber = maxByCore.get(coreKey(target)) ?? 0
   while (maxNumber >= MAX_ANDROID_PRE) {
-    targetPatch += 1
-    maxNumber = maxByPatch.get(targetPatch) ?? 0
+    target = { major: target.major, minor: target.minor, patch: target.patch + 1 }
+    if (target.patch > 999) {
+      throw new Error(`Target core "${coreKey(target)}" exceeds Android versionCode range (patch <= 999)`)
+    }
+    rolledOver = true
+    maxNumber = maxByCore.get(coreKey(target)) ?? 0
   }
-  const targetStable = `${stable.major}.${stable.minor}.${targetPatch}`
+
+  const targetStable = coreKey(target)
   const number = maxNumber + 1
   const version = `${targetStable}-alpha.${number}`
   return {
@@ -105,8 +142,8 @@ export function computeNextAlphaVersion(latestMainTag, existingTags = []) {
     tag: `v${version}`,
     targetStable,
     number,
-    rolledOver: targetPatch > stable.patch + 1,
-    baseStableTag: `v${stable.major}.${stable.minor}.${stable.patch}`,
+    rolledOver,
+    baseStableTag: `v${coreKey(stable)}`,
     latestAlphaTag: findLatestAlphaTag(existingTags),
   }
 }
@@ -722,16 +759,18 @@ function runCli(argv) {
   if (cmd === 'next') {
     let mainTag = ''
     let tagsFile = ''
+    let targetCore = ''
     for (let i = 1; i < argv.length; i += 1) {
       if (argv[i] === '--main-tag') mainTag = argv[++i] ?? ''
       else if (argv[i] === '--tags-file') tagsFile = argv[++i] ?? ''
+      else if (argv[i] === '--target-core') targetCore = argv[++i] ?? ''
       else throw new Error(`Unknown option: ${argv[i]}`)
     }
     const rawTags = tagsFile
       ? readFileSync(tagsFile, 'utf8')
       : (process.stdin.isTTY ? '' : readFileSync(0, 'utf8'))
     const tags = rawTags.split(/\r?\n/u).map(s => s.trim()).filter(Boolean)
-    const plan = computeNextAlphaVersion(mainTag, tags)
+    const plan = computeNextAlphaVersion(mainTag, tags, { targetCore })
     process.stdout.write(`${JSON.stringify(plan, null, 2)}\n`)
     return
   }
@@ -761,7 +800,7 @@ function runCli(argv) {
     process.stdout.write(`Stamped alpha version ${result.version}\n`)
     return
   }
-  throw new Error('Usage: node scripts/alpha-version.mjs <next --main-tag vX.Y.Z [--tags-file file] | stamp X.Y.Z-alpha.N [--root dir] [--notes-entry file]>')
+  throw new Error('Usage: node scripts/alpha-version.mjs <next --main-tag vX.Y.Z [--tags-file file] [--target-core X.Y.Z] | stamp X.Y.Z-alpha.N [--root dir] [--notes-entry file]>')
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === __filename) {
