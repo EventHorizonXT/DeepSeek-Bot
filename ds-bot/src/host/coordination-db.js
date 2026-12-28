@@ -4801,7 +4801,7 @@ export function openCoordinationDb({
     `).get() !== undefined
   }
 
-  function sweepStarvedWaitingWorks({ reason = 'startup_invariant_sweep', includeStrandedIdleChildren = true, busySessionIds, pendingSecretTargetIds, pendingQuestionTargetIds } = {}) {
+  function sweepStarvedWaitingWorks({ reason = 'startup_invariant_sweep', includeStrandedIdleChildren = true, busySessionIds, pendingSecretTargetIds, pendingQuestionCards } = {}) {
     if (!includeStrandedIdleChildren && !hasRuntimeReconcileCandidates()) {
       return { swept: 0, cancelledWaits: 0, archivedCalls: 0, results: [] }
     }
@@ -4841,17 +4841,24 @@ export function openCoordinationDb({
       let cancelledWaits = stmt.cancelActiveWorksStaleRequiredCallWaits.run(ts, ts).changes
         + stmt.cancelActiveWorksOrphanedCallWaits.run(ts, ts).changes
         + stmt.cancelActiveWorksStaleAskWaits.run(ts, ts).changes
-      const pendingQuestions = pendingQuestionTargetIds instanceof Set || Array.isArray(pendingQuestionTargetIds)
-        ? new Set(pendingQuestionTargetIds)
-        : undefined
-      if (pendingQuestions !== undefined) {
+      if (Array.isArray(pendingQuestionCards)) {
+        const liveQuestionWaitIds = new Set()
+        const liveQuestionTargetIds = new Set()
+        for (const card of pendingQuestionCards) {
+          if (card === null || typeof card !== 'object') continue
+          if (typeof card.targetId === 'string' && card.targetId !== '') liveQuestionTargetIds.add(card.targetId)
+          if (typeof card.cardKind !== 'string' || card.cardKind === '') continue
+          for (const liveWait of findUserQuestionWaitsByCard({ cardKind: card.cardKind, cardId: card.cardId, callId: card.callId })) {
+            liveQuestionWaitIds.add(liveWait.waitId)
+          }
+        }
         const openQuestionWaits = prepareCached(`
           SELECT w.wait_id, w.target_id FROM waits w
           JOIN works k ON k.work_id = w.work_id
           WHERE w.kind = 'user_question' AND w.status = 'open' AND k.kind = 'foreground'
         `).all()
         for (const wait of openQuestionWaits) {
-          if (pendingQuestions.has(wait.target_id)) continue
+          if (liveQuestionWaitIds.has(wait.wait_id) || liveQuestionTargetIds.has(wait.target_id)) continue
           prepareCached(`
             UPDATE waits
             SET status = 'cancelled', resolution_json = json_object('reason', 'orphan_user_question'),

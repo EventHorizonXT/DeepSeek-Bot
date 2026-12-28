@@ -10616,7 +10616,10 @@ export function install(rt) {
     if (!existingDb || existingDb.readonly || existingDb.isClosed?.() || typeof existingDb.getForegroundWork !== 'function') return 0
     const work = existingDb.getForegroundWork(botId)
     if (work === undefined || !isWedgedWaitingWork(work, existingDb)) return 0
-    if ((rt.runningJobs?.(work.sessionId)?.length ?? 0) > 0
+    const cardSessions = [work.sessionId, rt.chatOf?.(botId)].filter(sessionId => typeof sessionId === 'string' && sessionId !== '')
+    const hasPendingCard = table => cardSessions.some(sessionId => (typeof rt.own === 'function' ? rt.own(table, sessionId) : table?.[sessionId]) !== undefined)
+    if (hasPendingCard(state.questions) || hasPendingCard(state.views)
+      || (rt.runningJobs?.(work.sessionId)?.length ?? 0) > 0
       || rt.hasSubagents?.(work.sessionId) === true
       || rt.waitsForApproval?.(work.sessionId) === true) return 0
     if (typeof existingDb.unstarveWaitingWork !== 'function') return 0

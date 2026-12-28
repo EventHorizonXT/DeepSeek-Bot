@@ -54,6 +54,40 @@ test('manual new-part still waits for a live delegated call wait on a 1:1 foregr
   assert.equal(db.getWork(fg).status, 'waiting')
 })
 
+test('manual new-part keeps a wedged 1:1 foreground work waiting while a question card is still live (#4836)', async (t) => {
+  const { host, bot, db } = await setup(t)
+  const fg = wedgedForeground(db, bot)
+  host.rt.state.questions[bot.sessionId] = {
+    id: 'card-live-4836',
+    question: 'Still open?',
+    options: [{ label: 'Yes' }],
+    askedAt: Date.now(),
+  }
+
+  const moved = await newPart(host, bot)
+  assert.equal(moved.ok, true, moved.error?.message)
+  assert.notEqual(moved.value.sessionId, bot.sessionId)
+  assert.equal(host.rt.state.questions[moved.value.sessionId]?.id, 'card-live-4836')
+  assert.equal(db.getWork(fg).status, 'waiting', 'a live question card must keep the foreground work waiting')
+})
+
+test('manual new-part keeps a wedged 1:1 foreground work waiting while a view card is still live (#4836)', async (t) => {
+  const { host, bot, db } = await setup(t)
+  const fg = wedgedForeground(db, bot)
+  host.rt.state.views[bot.sessionId] = {
+    id: 'view-live-4836',
+    title: 'Confirm?',
+    view: { type: 'markdown', text: 'Confirm?' },
+    askedAt: Date.now(),
+  }
+
+  const moved = await newPart(host, bot)
+  assert.equal(moved.ok, true, moved.error?.message)
+  assert.notEqual(moved.value.sessionId, bot.sessionId)
+  assert.equal(host.rt.state.views[moved.value.sessionId]?.id, 'view-live-4836')
+  assert.equal(db.getWork(fg).status, 'waiting', 'a live view card must keep the foreground work waiting')
+})
+
 test('restart clears orphan user_question waits, preserves live cards, and releases new-part (#4836)', async (t) => {
   const { host, bot, db } = await setup(t)
   const orphanFg = wedgedForeground(db, bot)
@@ -65,15 +99,16 @@ test('restart clears orphan user_question waits, preserves live cards, and relea
     meta: { cardKind: 'question', sessionId: bot.sessionId, questionId: 'orphan-4836', question: 'Orphan?' },
   })
   const other = (await host.postBot('create-bot', { name: 'Writer', role: 'Writer' })).body.value
-  const liveFg = wedgedForeground(db, other)
+  const otherSession = host.rt.chatOf(other.id)
+  const liveFg = wedgedForeground(db, { ...other, sessionId: otherSession })
   db.addWait({
     workId: liveFg,
     kind: 'user_question',
     targetId: 'question:live-4836',
     required: true,
-    meta: { cardKind: 'question', sessionId: other.sessionId, questionId: 'live-4836', question: 'Live?' },
+    meta: { cardKind: 'question', sessionId: otherSession, questionId: 'live-4836', question: 'Live?' },
   })
-  host.rt.state.questions[other.sessionId] = {
+  host.rt.state.questions[otherSession] = {
     id: 'live-4836',
     question: 'Live?',
     options: [{ label: 'Yes' }],
@@ -99,4 +134,65 @@ test('restart clears orphan user_question waits, preserves live cards, and relea
   const stillBlocked = await newPart(restarted, other)
   assert.equal(stillBlocked.ok, false)
   assert.match(stillBlocked.error.message, /Wait for the/)
+})
+
+test('restart keeps live legacy-format question waits while cancelling a truly orphaned one (#4836)', async (t) => {
+  const { host, bot, db } = await setup(t)
+  const orphanFg = wedgedForeground(db, bot)
+  db.addWait({
+    workId: orphanFg,
+    kind: 'user_question',
+    targetId: 'question:orphan-legacy-4836',
+    required: true,
+    meta: { cardKind: 'question', sessionId: bot.sessionId, questionId: 'orphan-legacy-4836', question: 'Orphan?' },
+  })
+
+  const legacyQuestionBot = (await host.postBot('create-bot', { name: 'Legacy Question', role: 'Legacy Question' })).body.value
+  const legacyQuestionSession = host.rt.chatOf(legacyQuestionBot.id)
+  const legacyQuestionFg = wedgedForeground(db, { ...legacyQuestionBot, sessionId: legacyQuestionSession })
+  db.addWait({
+    workId: legacyQuestionFg,
+    kind: 'user_question',
+    targetId: `question:${legacyQuestionSession}`,
+    required: true,
+    meta: { migratedFrom: 'state.questions', question: { id: 'legacy-card-4836', question: 'Legacy?' } },
+  })
+  host.rt.state.questions[legacyQuestionSession] = {
+    id: 'legacy-card-4836',
+    question: 'Legacy?',
+    options: [{ label: 'Yes' }],
+    askedAt: Date.now(),
+  }
+
+  const legacyViewBot = (await host.postBot('create-bot', { name: 'Legacy View', role: 'Legacy View' })).body.value
+  const legacyViewSession = host.rt.chatOf(legacyViewBot.id)
+  const legacyViewFg = wedgedForeground(db, { ...legacyViewBot, sessionId: legacyViewSession })
+  db.addWait({
+    workId: legacyViewFg,
+    kind: 'user_question',
+    targetId: 'question:call-legacy-4836',
+    required: true,
+    meta: { callId: 'call-legacy-4836' },
+  })
+  host.rt.state.views[legacyViewSession] = {
+    id: 'called-card-4836',
+    callId: 'call-legacy-4836',
+    title: 'Legacy view?',
+    view: { type: 'markdown', text: 'Legacy view?' },
+    askedAt: Date.now(),
+  }
+  await host.rt.save({ required: true })
+  const baseDir = host.snapshotCrashDisk()
+  await host.dispose()
+
+  const restarted = await createRealDshWebHost(t, { baseDir })
+  await restarted.rt.adoptLiveWork()
+  const restored = restarted.rt.coordDb
+  assert.deepEqual(
+    restored.listWaits({ kind: 'user_question', status: 'open' }).map(w => w.targetId).sort(),
+    [`question:${legacyQuestionSession}`, 'question:call-legacy-4836'].sort(),
+  )
+  assert.equal(restored.getWork(orphanFg).status, 'idle')
+  assert.equal(restored.getWork(legacyQuestionFg).status, 'waiting')
+  assert.equal(restored.getWork(legacyViewFg).status, 'waiting')
 })
