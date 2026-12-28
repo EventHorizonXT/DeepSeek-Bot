@@ -228,6 +228,11 @@ export function SettingsShell(props) {
   const releaseNotes = useUi(state => state.releaseNotes)
   const roster = useRoster(value => value)
   const updateNotesUrl = useUpdate(value => value?.notesUrl ?? null)
+  const updateChannel = useUpdate(value => (
+    value?.source === 'app' && typeof value?.ownApp?.channel === 'string'
+      ? (value.ownApp.channel === 'alpha' ? 'alpha' : 'stable')
+      : null
+  ))
   const sections = useSections(rows => rows)
   const items = useGeneralItems(rows => rows)
   const steps = useOnboardingSteps(rows => rows)
@@ -288,7 +293,7 @@ export function SettingsShell(props) {
       reset: `${kept.page}:${kept.id ?? ''}`,
       onDismiss: () => actions.closeSettings?.(), actions,
     }, createPortal(h(SettingsDialog, {
-      page: kept.page, id: kept.id, roster, actions, useUpdate, leaving,
+      key: kept.session, page: kept.page, id: kept.id, roster, actions, useUpdate, leaving,
       dsh: { sections, items, renderSlot, preferences },
     }), document.body)) : null,
     rnKept ? h(OverlayBoundary, {
@@ -301,6 +306,9 @@ export function SettingsShell(props) {
       notesUrl: rnKept.notesUrl ?? updateNotesUrl,
       leaving: rnLeaving,
       readOnly: Boolean(roster.readOnly),
+      prefs: roster.prefs ?? null,
+      updateChannel,
+      platform: 'plugin',
       actions,
       onClose: () => actions.closeReleaseNotes?.(),
     }), document.body)) : null,
