@@ -87,6 +87,10 @@ export function noteScrollTop(node) {
   if (entry) entry.top = scroller.scrollTop ?? 0
 }
 
+// Where a tracked scroller stood before this commit changed the page. Reading it now would
+// lay the page out first, and a card that has already gone would have pulled it down.
+export const scrollTopBefore = scroller => scrollTrackers.get(scroller)?.top ?? scroller.scrollTop ?? 0
+
 // Restores scrollTop after `node.animate` puts a shrinking card back at `fromH` so a
 // temporary clamp during synchronous `offsetHeight` measurement never causes a frame-1 jump.
 // When `shrunkMax` is provided, only restores if `scrollTop` actually hit that shrunk ceiling

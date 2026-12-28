@@ -170,12 +170,13 @@ test('an address added with oauth auto signs in only when its server asks for it
     // Refuses the request but names no sign-in: it wants a header of its own.
     if (url.startsWith('https://header.test')) return new Response('', { status: url.endsWith('/mcp') ? 401 : 404 })
     if (isSignInPage(url)) return signInPage(url, init)
-    const scheme = { 'https://basic.test': 'Basic realm="Bearer wall"', 'https://both.test': 'Basic realm="x", Bearer' }[new URL(url).origin]
+    const scheme = { 'https://basic.test': 'Basic realm="Bearer wall"', 'https://quoted.test': 'Basic realm="a \\" b, Bearer"', 'https://both.test': 'Basic realm="x", Bearer' }[new URL(url).origin]
     return new Response('', { status: 401, headers: scheme ? { 'www-authenticate': scheme } : {} })
   }
   t.after(() => { globalThis.fetch = real })
   assert.equal(await oauth.wantsSignIn('https://signs.test/mcp'), true)
   assert.equal(await oauth.wantsSignIn('https://basic.test/mcp'), false, 'a password is not a browser sign-in')
+  assert.equal(await oauth.wantsSignIn('https://quoted.test/mcp'), false, 'Bearer inside a quoted text is no scheme')
   assert.equal(await oauth.wantsSignIn('https://both.test/mcp'), true)
   assert.equal(await oauth.wantsSignIn('https://open.test/mcp'), false)
   assert.deepEqual(asked, [['POST', null], ['DELETE', 'probe-1']], 'the session the question opened is ended')

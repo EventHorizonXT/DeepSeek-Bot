@@ -3,7 +3,7 @@
 // finds an app by name. Connecting happens in one dialog (useConnect in connectors.js)
 // wherever it is started; an app's own view holds what can be done once it is connected.
 import { createElement as h, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { cliSetupText, ConnectorMark, ConnectorRow, MailAccount, mailboxOf, MailCatalogRow, MailPending, MailRules, AddMenu, useConnect } from './connectors.js'
+import { cliSetupText, ConnectorMark, ConnectorRow, MailAccount, mailboxOf, MailCatalogRow, MailFailure, MailPending, MailRules, AddMenu, useConnect } from './connectors.js'
 import { isLocalAgentBot } from './bot-connectors.js'
 import { BotAvatar } from './mark.js'
 import { Switch } from './ui/controls.js'
@@ -278,6 +278,7 @@ export function ConnectorsPage({ roster, actions, route = null, routeStateRef = 
   const mailCard = () => h('div', { className: 'bt-set-card bt-connectors-card' },
     accounts.map(account => h(MailAccount, { key: account.id, account, actions, run, readOnly })),
     (mail.pending ?? []).map(p => h(MailPending, { key: p.address ?? 'google', pending: p })),
+    mail.error ? h(MailFailure, { error: mail.error, actions }) : null,
     h(MailCatalogRow, { mail, actions, readOnly }),
     h(MailRules, { mail, bots: roster?.bots, actions, run, readOnly }))
   if (only !== null && (view?.kind ?? view) !== 'custom') {
