@@ -136,7 +136,7 @@ class DialogChunkBoundary extends Component {
   render() {
     if (this.state.rethrow !== null) throw this.state.rethrow
     if (!this.state.failed) return this.props.children
-    const node = h('div', { className: 'dsb-card-error dsb-card-error-compact', role: 'alert', 'aria-label': this.props.label || t('Dialog') },
+    const node = h('div', { className: 'dsb-card-error dsb-card-error-compact', role: 'alert', 'aria-label': this.props.label || t('This view could not be shown.') },
       h('span', null, t('This view could not be shown.')),
       h('button', { type: 'button', className: 'bt-soft bt-soft-sm', onClick: this.retry }, t('Retry')),
       typeof this.props.onClose === 'function'
