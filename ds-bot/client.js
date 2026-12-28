@@ -624,7 +624,8 @@ var init_zh = __esm({
       "Sign-in is no longer active.": "登录已不再进行。",
       "Sign-in status is unknown.": "登录状态未知。",
       "Could not cancel sign-in. Try again.": "没能取消登录，请重试。",
-      "Finishing sign-in ends and clears the CLI sessions on this account: Bots, group chats, tasks, Classic and archived sessions.": "完成登录会中断并清除此账号下的 CLI 会话：Bot、群聊、任务、经典会话和归档会话。",
+      "Finishing sign-in ends and clears the CLI sessions on this account.": "完成登录会中断并清除此账号下的 CLI 会话。",
+      "Sign in to {name}": "登录 {name}",
       "Could not check sign-in status.": "没能检查登录状态。",
       "Could not load account details.": "没能加载账号详情。",
       "Add account": "添加账号",
@@ -640,7 +641,6 @@ var init_zh = __esm({
       "Submit code": "提交授权码",
       "The sign-in link was not recognized.": "无法识别这个登录链接。",
       "Could not start sign-in.": "没能开始登录。",
-      "Open the page and enter the code.": "打开页面并输入验证码。",
       "Open the page, sign in, then paste the code here.": "打开页面登录，然后把授权码粘贴到这里。",
       "Classic sessions": "经典会话",
       "Still used by {uses}. They will need another account.": "仍被 {uses} 使用，它们需要改用其他账号。",
@@ -5166,7 +5166,8 @@ var init_ja = __esm({
       "Sign-in is no longer active.": "サインインはすでに終了しています。",
       "Sign-in status is unknown.": "サインインの状態が不明です。",
       "Could not cancel sign-in. Try again.": "サインインをキャンセルできませんでした。もう一度お試しください。",
-      "Finishing sign-in ends and clears the CLI sessions on this account: Bots, group chats, tasks, Classic and archived sessions.": "サインインを完了すると、このアカウントの CLI セッション（Bot、グループチャット、タスク、クラシック、アーカイブ済み）が終了し、消去されます。",
+      "Finishing sign-in ends and clears the CLI sessions on this account.": "サインインを完了すると、このアカウントの CLI セッションが終了し、消去されます。",
+      "Sign in to {name}": "{name} にサインイン",
       "Could not check sign-in status.": "サインインの状態を確認できませんでした。",
       "Could not load account details.": "アカウントの詳細を読み込めませんでした。",
       "Add account": "アカウントを追加",
@@ -5182,7 +5183,6 @@ var init_ja = __esm({
       "Submit code": "コードを送信",
       "The sign-in link was not recognized.": "サインインリンクを認識できませんでした。",
       "Could not start sign-in.": "サインインを開始できませんでした。",
-      "Open the page and enter the code.": "ページを開いてコードを入力してください。",
       "Open the page, sign in, then paste the code here.": "ページを開いてサインインし、コードをここに貼り付けてください。",
       "Classic sessions": "クラシックセッション",
       "Still used by {uses}. They will need another account.": "{uses} が使用中です。別のアカウントが必要になります。",
@@ -9987,7 +9987,8 @@ var init_ko = __esm({
       "Sign-in is no longer active.": "로그인이 더 이상 진행 중이 아닙니다.",
       "Sign-in status is unknown.": "로그인 상태를 알 수 없습니다.",
       "Could not cancel sign-in. Try again.": "로그인을 취소하지 못했습니다. 다시 시도하세요.",
-      "Finishing sign-in ends and clears the CLI sessions on this account: Bots, group chats, tasks, Classic and archived sessions.": "로그인을 완료하면 이 계정의 CLI 세션(Bot, 그룹 채팅, 작업, 클래식, 보관된 세션)이 종료되고 삭제됩니다.",
+      "Finishing sign-in ends and clears the CLI sessions on this account.": "로그인을 완료하면 이 계정의 CLI 세션이 종료되고 삭제됩니다.",
+      "Sign in to {name}": "{name} 로그인",
       "Could not check sign-in status.": "로그인 상태를 확인하지 못했습니다.",
       "Could not load account details.": "계정 세부 정보를 불러오지 못했습니다.",
       "Add account": "계정 추가",
@@ -10003,7 +10004,6 @@ var init_ko = __esm({
       "Submit code": "코드 제출",
       "The sign-in link was not recognized.": "로그인 링크를 인식할 수 없습니다.",
       "Could not start sign-in.": "로그인을 시작하지 못했습니다.",
-      "Open the page and enter the code.": "페이지를 열고 코드를 입력하세요.",
       "Open the page, sign in, then paste the code here.": "페이지를 열어 로그인한 뒤 코드를 여기에 붙여넣으세요.",
       "Classic sessions": "클래식 세션",
       "Still used by {uses}. They will need another account.": "{uses}에서 사용 중입니다. 다른 계정이 필요합니다.",
@@ -14848,7 +14848,8 @@ var init_es = __esm({
       "Sign-in is no longer active.": "El inicio de sesión ya no está activo.",
       "Sign-in status is unknown.": "Se desconoce el estado del inicio de sesión.",
       "Could not cancel sign-in. Try again.": "No se pudo cancelar el inicio de sesión. Inténtalo de nuevo.",
-      "Finishing sign-in ends and clears the CLI sessions on this account: Bots, group chats, tasks, Classic and archived sessions.": "Al completar el inicio de sesión se cierran y borran las sesiones de CLI de esta cuenta: Bots, chats grupales, tareas, sesiones clásicas y archivadas.",
+      "Finishing sign-in ends and clears the CLI sessions on this account.": "Al completar el inicio de sesión se cierran y borran las sesiones de CLI de esta cuenta.",
+      "Sign in to {name}": "Iniciar sesión en {name}",
       "Could not check sign-in status.": "No se pudo comprobar el estado del inicio de sesión.",
       "Could not load account details.": "No se pudieron cargar los detalles de la cuenta.",
       "Add account": "Añadir cuenta",
@@ -14864,7 +14865,6 @@ var init_es = __esm({
       "Submit code": "Enviar código",
       "The sign-in link was not recognized.": "No se reconoció el enlace de inicio de sesión.",
       "Could not start sign-in.": "No se pudo preparar el inicio de sesión.",
-      "Open the page and enter the code.": "Abre la página e introduce el código.",
       "Open the page, sign in, then paste the code here.": "Abre la página, inicia sesión y pega aquí el código.",
       "Classic sessions": "Sesiones clásicas",
       "Still used by {uses}. They will need another account.": "Todavía lo usan {uses}. Necesitarán otra cuenta.",
@@ -19704,7 +19704,8 @@ var init_fr = __esm({
       "Sign-in is no longer active.": "La connexion n’est plus active.",
       "Sign-in status is unknown.": "L’état de la connexion est inconnu.",
       "Could not cancel sign-in. Try again.": "Impossible d’annuler la connexion. Réessayez.",
-      "Finishing sign-in ends and clears the CLI sessions on this account: Bots, group chats, tasks, Classic and archived sessions.": "Terminer la connexion met fin aux sessions CLI de ce compte et les efface : Bots, discussions de groupe, tâches, sessions classiques et archivées.",
+      "Finishing sign-in ends and clears the CLI sessions on this account.": "Terminer la connexion met fin aux sessions CLI de ce compte et les efface.",
+      "Sign in to {name}": "Se connecter à {name}",
       "Could not check sign-in status.": "Impossible de vérifier l’état de la connexion.",
       "Could not load account details.": "Impossible de charger les détails du compte.",
       "Add account": "Ajouter un compte",
@@ -19720,7 +19721,6 @@ var init_fr = __esm({
       "Submit code": "Envoyer le code",
       "The sign-in link was not recognized.": "Le lien de connexion n’a pas été reconnu.",
       "Could not start sign-in.": "Impossible de démarrer la connexion.",
-      "Open the page and enter the code.": "Ouvrez la page et saisissez le code.",
       "Open the page, sign in, then paste the code here.": "Ouvrez la page, connectez-vous, puis collez le code ici.",
       "Classic sessions": "Sessions classiques",
       "Still used by {uses}. They will need another account.": "Encore utilisé par {uses}. Ils auront besoin d’un autre compte.",
@@ -24525,7 +24525,8 @@ var init_de = __esm({
       "Sign-in is no longer active.": "Die Anmeldung ist nicht mehr aktiv.",
       "Sign-in status is unknown.": "Der Anmeldestatus ist unbekannt.",
       "Could not cancel sign-in. Try again.": "Die Anmeldung konnte nicht abgebrochen werden. Versuche es erneut.",
-      "Finishing sign-in ends and clears the CLI sessions on this account: Bots, group chats, tasks, Classic and archived sessions.": "Das Abschließen der Anmeldung beendet und löscht die CLI-Sitzungen dieses Kontos: Bots, Gruppenchats, Aufgaben, klassische und archivierte Sitzungen.",
+      "Finishing sign-in ends and clears the CLI sessions on this account.": "Das Abschließen der Anmeldung beendet und löscht die CLI-Sitzungen dieses Kontos.",
+      "Sign in to {name}": "Bei {name} anmelden",
       "Could not check sign-in status.": "Der Anmeldestatus konnte nicht geprüft werden.",
       "Could not load account details.": "Die Kontodetails konnten nicht geladen werden.",
       "Add account": "Konto hinzufügen",
@@ -24541,7 +24542,6 @@ var init_de = __esm({
       "Submit code": "Code senden",
       "The sign-in link was not recognized.": "Der Anmeldelink wurde nicht erkannt.",
       "Could not start sign-in.": "Die Anmeldung konnte nicht gestartet werden.",
-      "Open the page and enter the code.": "Öffne die Seite und gib den Code ein.",
       "Open the page, sign in, then paste the code here.": "Öffne die Seite, melde dich an und füge den Code hier ein.",
       "Classic sessions": "Klassische Sitzungen",
       "Still used by {uses}. They will need another account.": "Wird noch von {uses} verwendet. Sie brauchen ein anderes Konto.",
@@ -50704,25 +50704,29 @@ button.bt-set-row:hover .bt-collapse-chevron{color:var(--bt-ink-2)}
 @keyframes bt-la-skel{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
 [data-bt-effects=off] :is(.bt-la-q-refresh,.bt-la-refresh)[data-spinning] svg,[data-bt-effects=off] .bt-la-q-skel::after,[data-bt-effects=off] .bt-us-card-btn[data-spinning] svg{animation:none!important}
 @media (prefers-reduced-motion:reduce){:is(.bt-la-q-refresh,.bt-la-refresh)[data-spinning] svg,.bt-la-q-skel::after,.bt-us-card-btn[data-spinning] svg{animation:none}}
-@media(max-width:600px){.bt-set-card :is(.bt-la-form,.bt-la-login){padding-left:16px}.bt-la-glance.bt-la-glance{width:auto}.bt-la-glance>.bt-la-q-name,.bt-la-glance>.bt-la-q-track,.bt-la-glance>.bt-la-q-skel{display:none}.bt-la-quota{padding:0 16px 12px}.bt-la-q-meters{grid-template-columns:1fr}}
+@media(max-width:600px){.bt-set-card .bt-la-form{padding-left:16px}.bt-la-glance.bt-la-glance{width:auto}.bt-la-glance>.bt-la-q-name,.bt-la-glance>.bt-la-q-track,.bt-la-glance>.bt-la-q-skel{display:none}.bt-la-quota{padding:0 16px 12px}.bt-la-q-meters{grid-template-columns:1fr}}
 .bt-set-form{display:flex;flex-direction:column;gap:12px;padding:14px 16px}
 .bt-set-form-row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .bt-set-field{display:flex;flex-direction:column;gap:6px;min-width:0;font-size:12px;line-height:16px;font-weight:500;color:var(--bt-ink-2)}
 .bt-set-field>.bt-input{background:var(--bt-main)}
 .bt-set-field>.bt-sel{width:100%;height:36px;background:var(--bt-main)}
 .bt-la-code-input{font-family:var(--bt-mono)}
-.bt-set-card .bt-la-login{display:flex;flex-direction:column;gap:10px;padding:4px 16px 16px 60px}
+.bt-la-login-body{display:flex;flex-direction:column;gap:12px;padding:16px 16px 4px}
+.bt-la-login-body>p{margin:0}
+.bt-la-login-line{font-size:13px;line-height:20px;color:var(--bt-ink)}
+.bt-la-login-line.bt-danger{color:var(--bt-danger)}
+.bt-la-login-note{font-size:12px;line-height:18px;color:var(--bt-ink-2)}
+.bt-la-login-wait{display:flex;justify-content:space-between;gap:12px;font-size:13px;line-height:20px;color:var(--bt-ink)}
+.bt-la-login-wait>time{color:var(--bt-ink-2);font-variant-numeric:tabular-nums}
+.bt-la-usercode{position:relative;display:flex;align-items:center;justify-content:center;width:100%;height:64px;padding:0 44px;border:0;border-radius:12px;background:var(--bt-hover);color:var(--bt-ink);cursor:pointer}
+.bt-la-usercode:hover{background:var(--bt-active)}
+.bt-la-usercode:focus-visible{outline:2px solid var(--bt-accent);outline-offset:2px}
+.bt-la-usercode>code{font-family:var(--bt-mono);font-size:22px;line-height:28px;font-weight:500;letter-spacing:.12em;overflow-wrap:anywhere}
+.bt-la-usercode-mark{position:absolute;right:16px;display:inline-flex;color:var(--bt-ink-3)}
+.bt-la-usercode-mark[data-copied]{color:var(--bt-accent)}
+.bt-la-usercode-mark svg{width:16px;height:16px}
 .bt-set-card .bt-la-form{padding:4px 16px 16px 60px}
 .bt-set-card>.bt-la-form,.bt-la-group>.bt-la-form:first-child{padding-top:14px}
-.bt-la-login>.bt-error{padding:0}
-.bt-la-login:focus{outline:none}
-.bt-la-login-line{font-size:13px;line-height:18px;color:var(--bt-ink)}
-.bt-la-login-link{display:flex;align-items:center;gap:10px;min-width:0}
-.bt-la-login-link>.bt-la-path{flex:1;min-width:0}
-.bt-la-login-code{display:flex;align-items:baseline;gap:10px}
-.bt-la-usercode{font-family:var(--bt-mono);font-size:18px;line-height:24px;letter-spacing:.12em;color:var(--bt-ink);user-select:all}
-.bt-la-login-paste{display:flex;align-items:center;gap:8px}
-.bt-la-login-paste>.bt-input{flex:1;min-width:0}
 .bt-set-form-foot{justify-content:flex-end}
 @media(max-width:600px){.bt-set-form-row{grid-template-columns:1fr}}
 
@@ -100380,15 +100384,15 @@ var clock4 = (ms) => {
   const total = Math.max(0, Math.ceil(ms / 1e3));
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
 };
-var hintOf = (challenge) => {
-  if (challenge?.acceptsCode === true) return t("Open the page, sign in, then paste the code here.");
-  switch (norm2(challenge?.flow)) {
-    case "device":
-      return t("Open the page and enter the code.");
-    default:
-      return t("Finish signing in in your browser.");
-  }
-};
+function UserCode({ code }) {
+  const copied = (0, import_react98.useSyncExternalStore)(watchCopies, () => codeCopies.get(code) ?? 0, () => 0) > 0;
+  return (0, import_react98.createElement)(
+    "button",
+    { type: "button", className: "bt-la-usercode", "aria-label": `${t("Your code")} ${code}`, title: t("Copy"), onClick: () => void copyCode(code) },
+    (0, import_react98.createElement)("code", null, code),
+    (0, import_react98.createElement)("span", { className: "bt-la-usercode-mark", "data-copied": copied ? "" : void 0 }, (0, import_react98.createElement)(copied ? CheckIcon : CopyIcon))
+  );
+}
 function LoginPanel({ account, replacing = false, onClose, onDone }) {
   const [challenge, setChallenge] = (0, import_react98.useState)(null);
   const [error, setError] = (0, import_react98.useState)("");
@@ -100399,7 +100403,6 @@ function LoginPanel({ account, replacing = false, onClose, onDone }) {
   const [now3, setNow] = (0, import_react98.useState)(() => Date.now());
   const [lost, setLost] = (0, import_react98.useState)(false);
   const live2 = (0, import_react98.useRef)({ active: false, closed: false, attempt: 0, polling: false, misses: 0, cancelling: false, stopping: void 0 });
-  const panel = (0, import_react98.useRef)(null);
   const route = account.route;
   const stage = stageOf(challenge);
   const expiresAt = expiryOf(challenge);
@@ -100412,6 +100415,7 @@ function LoginPanel({ account, replacing = false, onClose, onDone }) {
     live2.current.active = RUNNING2.has(nextStage) || nextStage === "unknown";
     live2.current.misses = 0;
     setLost(false);
+    setNow(Date.now());
     setChallenge(next);
     if (nextStage === "done") onDone();
   };
@@ -100473,7 +100477,6 @@ function LoginPanel({ account, replacing = false, onClose, onDone }) {
     });
   };
   (0, import_react98.useEffect)(() => {
-    panel.current?.focus();
     begin();
     return () => {
       live2.current.closed = true;
@@ -100522,91 +100525,86 @@ function LoginPanel({ account, replacing = false, onClose, onDone }) {
     });
   };
   const url = challenge?.url === void 0 || challenge?.url === null ? null : safeAuthUrl(challenge.url);
-  const hint = hintOf(challenge);
   const ended = shown === "idle" || shown === "unknown";
   const failure = shown === "failed" || lost || ended || error !== "" && challenge === null;
   const retry = failure || shown === "expired" || shown === "cancelled";
   const detail = typeof challenge?.error === "string" ? challenge.error.slice(0, 200) : "";
+  const userCode = challenge?.userCode ? String(challenge.userCode) : "";
+  const acceptsCode = challenge?.acceptsCode === true;
   let body;
   if (retry) {
-    body = (0, import_react98.createElement)("div", { className: "bt-la-login-line", role: "alert" }, shown === "expired" ? t("Sign-in timed out") : shown === "cancelled" ? t("Sign-in was cancelled") : lost ? t("Could not check sign-in status.") : shown === "idle" ? t("Sign-in is no longer active.") : shown === "unknown" ? t("Sign-in status is unknown.") : error || detail || t("Sign-in failed"));
+    body = (0, import_react98.createElement)("p", { className: "bt-la-login-line", role: "alert" }, shown === "expired" ? t("Sign-in timed out") : shown === "cancelled" ? t("Sign-in was cancelled") : lost ? t("Could not check sign-in status.") : shown === "idle" ? t("Sign-in is no longer active.") : shown === "unknown" ? t("Sign-in status is unknown.") : error || detail || t("Sign-in failed"));
   } else if (shown === "done") {
-    body = (0, import_react98.createElement)("div", { className: "bt-la-login-line", role: "status" }, t("Signed in"));
+    body = (0, import_react98.createElement)("p", { className: "bt-la-login-line", role: "status" }, t("Signed in"));
   } else if (challenge === null) {
-    body = (0, import_react98.createElement)("div", { className: "bt-la-login-line", role: "status" }, t("Starting sign-in…"));
+    body = (0, import_react98.createElement)("p", { className: "bt-la-login-line", role: "status" }, t("Starting sign-in…"));
   } else {
     body = [
-      (0, import_react98.createElement)("div", { key: "hint", className: "bt-la-login-line" }, hint),
-      url === null ? (0, import_react98.createElement)("div", { key: "bad", className: "bt-error", role: "alert" }, t("The sign-in link was not recognized.")) : (0, import_react98.createElement)(
-        "div",
-        { key: "link", className: "bt-la-login-link" },
-        (0, import_react98.createElement)("a", { className: "bt-soft bt-soft-sm", href: url, target: "_blank", rel: "noopener noreferrer" }, t("Open sign-in page")),
-        (0, import_react98.createElement)("span", { className: "bt-la-path", title: url }, url)
-      ),
-      challenge.userCode ? (0, import_react98.createElement)(
-        "div",
-        { key: "code", className: "bt-la-login-code" },
-        (0, import_react98.createElement)("span", { className: "bt-note" }, t("Your code")),
-        (0, import_react98.createElement)("code", { className: "bt-la-usercode" }, String(challenge.userCode))
-      ) : null,
-      challenge.acceptsCode === true ? (0, import_react98.createElement)(
-        "div",
-        { key: "paste", className: "bt-la-login-paste" },
-        (0, import_react98.createElement)("input", {
-          className: "bt-input bt-la-code-input",
-          value: code,
-          disabled: submitting,
-          placeholder: t("Authorization code"),
-          "aria-label": t("Authorization code"),
-          spellCheck: false,
-          autoComplete: "off",
-          onChange: (event) => setCode(event.target.value),
-          onKeyDown: (event) => {
-            if (event.key === "Enter") {
-              event.preventDefault();
-              submit();
-            }
-          }
-        }),
-        (0, import_react98.createElement)("button", { type: "button", className: "bt-send bt-soft-sm", disabled: submitting || code.trim() === "", onClick: submit }, t("Submit code"))
-      ) : null,
-      error !== "" ? (0, import_react98.createElement)("div", { key: "error", className: "bt-error", role: "alert" }, error) : null,
+      userCode !== "" ? (0, import_react98.createElement)(UserCode, { key: "code", code: userCode }) : null,
       (0, import_react98.createElement)(
         "div",
-        { key: "wait", className: "bt-note", role: "status" },
-        expiresAt === null ? t("Waiting for sign-in…") : `${t("Waiting for sign-in…")} ${t("Expires in {time}", { time: clock4(expiresAt - now3) })}`
-      )
+        { key: "wait", className: "bt-la-login-wait" },
+        (0, import_react98.createElement)("span", { role: "status" }, acceptsCode ? t("Open the page, sign in, then paste the code here.") : userCode !== "" ? t("Waiting for sign-in…") : t("Finish signing in in your browser.")),
+        expiresAt === null ? null : (0, import_react98.createElement)("time", { title: t("Expires in {time}", { time: clock4(expiresAt - now3) }) }, clock4(expiresAt - now3))
+      ),
+      acceptsCode ? (0, import_react98.createElement)("input", {
+        key: "paste",
+        className: "bt-input bt-la-code-input",
+        value: code,
+        disabled: submitting,
+        placeholder: t("Authorization code"),
+        "aria-label": t("Authorization code"),
+        spellCheck: false,
+        autoComplete: "off",
+        onChange: (event) => setCode(event.target.value),
+        onKeyDown: (event) => {
+          if (event.key === "Enter") {
+            event.preventDefault();
+            submit();
+          }
+        }
+      }) : null,
+      url === null ? (0, import_react98.createElement)("p", { key: "bad", className: "bt-la-login-line bt-danger", role: "alert" }, t("The sign-in link was not recognized.")) : null,
+      error !== "" ? (0, import_react98.createElement)("p", { key: "error", className: "bt-la-login-line bt-danger", role: "alert" }, error) : null
     ];
   }
-  return (0, import_react98.createElement)(
+  const primary = challenge === null || retry || shown === "done" ? null : acceptsCode && (submitting || code.trim() !== "") ? (0, import_react98.createElement)("button", { key: "submit", type: "button", className: "bt-send bt-soft-sm", disabled: submitting, onClick: submit }, t("Submit code")) : url === null ? null : (0, import_react98.createElement)("a", {
+    key: "open",
+    className: "bt-send bt-soft-sm",
+    href: url,
+    title: url,
+    target: "_blank",
+    rel: "noopener noreferrer",
+    onClick: () => {
+      if (userCode !== "") void copyCode(userCode);
+    }
+  }, t("Open sign-in page"));
+  const again = (action) => (0, import_react98.createElement)("button", { key: "again", type: "button", className: "bt-send bt-soft-sm", disabled: cancelling, onClick: action }, t("Try again"));
+  const close = shown === "done" ? onClose : cancel;
+  const title = t("Sign in to {name}", { name: account.profile !== void 0 && account.name && account.name !== account.title ? `${account.name} · ${account.title}` : account.title });
+  return (0, import_react98.createElement)(Dialog, {
+    // It stacks over Settings like a confirmation. A stray press outside must not end the sign-in.
+    variant: "confirm",
+    role: "dialog",
+    portal: true,
+    closeOnBackdrop: false,
+    className: "bt-la-login",
+    label: title,
+    title,
+    busy: cancelling,
+    onClose: close,
+    // Until the host confirms the stop, the only way out is to retry the stop.
+    footer: cancelError !== "" ? again(cancel) : [
+      (0, import_react98.createElement)("button", { key: "close", type: "button", className: "bt-soft bt-soft-sm", disabled: cancelling, onClick: close }, retry || shown === "done" ? t("Close") : t("Cancel")),
+      retry ? again(begin) : primary
+    ]
+  }, (0, import_react98.createElement)(
     "div",
-    {
-      ref: panel,
-      tabIndex: -1,
-      className: "bt-la-login",
-      role: "group",
-      "aria-label": t("Sign in"),
-      "aria-busy": cancelling,
-      onKeyDown: (event) => {
-        if (event.key === "Escape") {
-          event.stopPropagation();
-          cancel();
-        }
-      }
-    },
-    replacing && !retry && shown !== "done" ? (0, import_react98.createElement)("div", { className: "bt-note bt-danger", role: "status" }, t("Finishing sign-in ends and clears the CLI sessions on this account: Bots, group chats, tasks, Classic and archived sessions.")) : null,
+    { className: "bt-la-login-body" },
     body,
-    cancelError !== "" ? (0, import_react98.createElement)("div", { className: "bt-error", role: "alert" }, cancelError) : null,
-    (0, import_react98.createElement)(
-      "div",
-      { className: "bt-set-actions bt-set-form-foot" },
-      // Until the host confirms the stop, the only way out is to retry the stop.
-      cancelError !== "" ? (0, import_react98.createElement)("button", { type: "button", className: "bt-send bt-soft-sm", disabled: cancelling, onClick: cancel }, t("Try again")) : [
-        retry ? (0, import_react98.createElement)("button", { key: "again", type: "button", className: "bt-send bt-soft-sm", disabled: cancelling, onClick: begin }, t("Try again")) : null,
-        (0, import_react98.createElement)("button", { key: "close", type: "button", className: "bt-soft bt-soft-sm", disabled: cancelling, onClick: shown === "done" ? onClose : cancel }, retry || shown === "done" ? t("Close") : t("Cancel"))
-      ]
-    )
-  );
+    replacing && !retry && shown !== "done" ? (0, import_react98.createElement)("p", { className: "bt-la-login-note" }, t("Finishing sign-in ends and clears the CLI sessions on this account.")) : null,
+    cancelError !== "" ? (0, import_react98.createElement)("p", { className: "bt-la-login-line bt-danger", role: "alert" }, cancelError) : null
+  ));
 }
 var usesOf = (refs) => {
   if (refs === null || refs === void 0) return "";
@@ -100669,7 +100667,7 @@ function RowMenu({ label, items, disabled = false }) {
     )
   ];
 }
-function AccountRow({ account, readOnly = false, nested = false, quota = null, onAdd, onEdit, onRemove, onLogout, onChanged, onLoginOpenChange }) {
+function AccountRow({ account, readOnly = false, nested = false, quota = null, onAdd, onEdit, onRemove, onLogout, onChanged, onLoginOpenChange, signInNow = false, onSignInNow }) {
   const [open, setOpen] = (0, import_react98.useState)(false);
   const actionsRef = (0, import_react98.useRef)(null);
   const wasOpen = (0, import_react98.useRef)(false);
@@ -100700,6 +100698,11 @@ function AccountRow({ account, readOnly = false, nested = false, quota = null, o
   const present = account.available !== false;
   const signedIn = account.signedIn === true;
   const guided = present && account.canLogin === true;
+  (0, import_react98.useEffect)(() => {
+    if (!signInNow) return;
+    onSignInNow?.();
+    if (guided && !signedIn && !readOnly) setOpen(true);
+  }, [signInNow]);
   const canCopy = present && !guided && Boolean(account.signIn) && !signedIn;
   const status = !present ? t("Not installed") : signedIn ? t("Signed in") : account.signedIn === false ? t("Not signed in") : account.signedIn === "pending" ? t("Signing in…") : account.signInCheckable === false ? t("Sign-in unknown") : null;
   const cliTag = named && !nested && account.name && account.title !== account.name ? account.name : null;
@@ -100921,7 +100924,9 @@ function LocalAgentsPage({ run: run2, readOnly = false }) {
   const [accounts, setAccounts] = (0, import_react99.useState)(null);
   const [accountsError, setAccountsError] = (0, import_react99.useState)(false);
   const [refreshing, setRefreshing] = (0, import_react99.useState)(false);
+  const [signInRoute, setSignInRoute] = (0, import_react99.useState)(null);
   const accountsSeq = (0, import_react99.useRef)(0);
+  const accountsLoadRef = (0, import_react99.useRef)(null);
   const loadSeq = (0, import_react99.useRef)(0);
   const latestViewRef = (0, import_react99.useRef)(null);
   const latestLoadPromiseRef = (0, import_react99.useRef)(null);
@@ -100949,7 +100954,7 @@ function LocalAgentsPage({ run: run2, readOnly = false }) {
       droppedRoutesRef.current.clear();
       setView(next);
       setFailed(false);
-      void loadAccounts();
+      accountsLoadRef.current = loadAccounts();
       return next;
     }, (err) => {
       if (mine === loadSeq.current) setFailed(true);
@@ -101083,6 +101088,8 @@ function LocalAgentsPage({ run: run2, readOnly = false }) {
       nested,
       readOnly,
       quota: supportsQuota && account.signedIn === true ? (0, import_react99.createElement)(QuotaGlance, { result: quota, loading }) : null,
+      signInNow: signInRoute === account.route,
+      onSignInNow: () => setSignInRoute(null),
       onAdd: account.isGlobal && group.canAdd ? () => edit(`add:${group.agent.route}`) : void 0,
       onEdit: () => edit(key),
       onRemove: () => askRemove(account),
@@ -101134,7 +101141,11 @@ function LocalAgentsPage({ run: run2, readOnly = false }) {
           key: "add",
           baseRoute: group.agent.route,
           close: () => setEditing(null),
-          submit: (payload) => call("local-agent-profile-add", payload).then(() => load("local-agents"))
+          submit: (payload) => call("local-agent-profile-add", payload).then((added) => load("local-agents").then(() => {
+            void Promise.resolve(accountsLoadRef.current).then(() => {
+              if (added?.route) setSignInRoute(added.route);
+            });
+          }))
         }) : null
       )),
       view.custom.map((agent) => editing === agent.id && !readOnly ? (0, import_react99.createElement)(AgentForm, { key: agent.id, initial: agent, close: () => setEditing(null), submit: (payload) => call("local-agent-update", { id: agent.id, ...payload }).then(() => load("local-agents")) }) : (0, import_react99.createElement)(CustomAgentRow, {

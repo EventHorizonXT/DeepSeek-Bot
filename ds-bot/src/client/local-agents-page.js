@@ -145,7 +145,9 @@ export function LocalAgentsPage({ run, readOnly = false }) {
   const [accounts, setAccounts] = useState(null)
   const [accountsError, setAccountsError] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
+  const [signInRoute, setSignInRoute] = useState(null) // an account just added, whose sign-in opens next
   const accountsSeq = useRef(0)
+  const accountsLoadRef = useRef(null)
   const loadSeq = useRef(0)
   const latestViewRef = useRef(null)
   const latestLoadPromiseRef = useRef(null)
@@ -177,7 +179,7 @@ export function LocalAgentsPage({ run, readOnly = false }) {
       droppedRoutesRef.current.clear()
       setView(next)
       setFailed(false)
-      void loadAccounts()
+      accountsLoadRef.current = loadAccounts()
       return next
     }, (err) => {
       if (mine === loadSeq.current) setFailed(true)
@@ -303,6 +305,8 @@ export function LocalAgentsPage({ run, readOnly = false }) {
       nested,
       readOnly,
       quota: supportsQuota && account.signedIn === true ? h(QuotaGlance, { result: quota, loading }) : null,
+      signInNow: signInRoute === account.route,
+      onSignInNow: () => setSignInRoute(null),
       onAdd: account.isGlobal && group.canAdd ? () => edit(`add:${group.agent.route}`) : undefined,
       onEdit: () => edit(key),
       onRemove: () => askRemove(account),
@@ -346,7 +350,10 @@ export function LocalAgentsPage({ run, readOnly = false }) {
             key: 'add',
             baseRoute: group.agent.route,
             close: () => setEditing(null),
-            submit: payload => call('local-agent-profile-add', payload).then(() => load('local-agents')),
+            submit: payload => call('local-agent-profile-add', payload).then(added => load('local-agents').then(() => {
+              // Whether the CLI has a guided sign-in is known once the accounts are in.
+              void Promise.resolve(accountsLoadRef.current).then(() => { if (added?.route) setSignInRoute(added.route) })
+            })),
           })
           : null)),
       view.custom.map(agent => (editing === agent.id && !readOnly

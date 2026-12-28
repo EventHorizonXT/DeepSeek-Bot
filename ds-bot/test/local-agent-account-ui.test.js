@@ -54,6 +54,8 @@ function textOf(node) {
   if (Array.isArray(node)) return node.map(textOf).join('')
   return (node.children ?? []).map(textOf).join('')
 }
+// The dialog's Esc and its × run the same close.
+const closeByEsc = panel => find(panel, node => node.type === 'button' && node.props?.['aria-label'] === 'Close').props.onClick()
 const buttonByText = (tree, label) => find(tree, node => node.type === 'button' && textOf(node).includes(label))
 
 function installFetch(t, handler) {
@@ -640,9 +642,8 @@ test('review: Esc behaves like an explicit cancel — failure keeps the panel, t
   const panel = find(tree, node => node.props?.className?.includes?.('bt-la-login'))
   assert.ok(panel, 'panel open')
   assert.equal(panel.props.tabIndex, -1, 'the panel is focusable so Esc reaches it without clicking inside first')
-  assert.equal(typeof panel.props.onKeyDown, 'function', 'the panel carries the keyboard handler itself')
 
-  panel.props.onKeyDown({ key: 'Escape', stopPropagation: () => {} })
+  closeByEsc(panel)
   await flush(10)
   tree = render()
   assert.equal(calls.filter(call => call.endpoint === 'local-agent-login-cancel').length, 1, 'Esc triggers the host cancel')
@@ -807,7 +808,7 @@ test('r3-5: a failed cancel offers no Close bypass — only retrying the stop un
 
   // Esc shares the same semantics: it retries the stop, never closes around it.
   const cancelsBeforeEsc = calls.filter(call => call.endpoint === 'local-agent-login-cancel').length
-  panel.props.onKeyDown({ key: 'Escape', stopPropagation: () => {} })
+  closeByEsc(panel)
   await flush(10)
   tree = render()
   assert.ok(find(tree, node => node.props?.className?.includes?.('bt-la-login')), 'Esc while the stop is unconfirmed keeps the panel too')
@@ -1177,4 +1178,38 @@ test('entering readOnly clears an open login panel so it does not restart login 
   assert.equal(calls.filter(call => call.endpoint === 'local-agent-login-begin').length, 1, 'login does not restart automatically')
   assert.equal(buttonByText(tree, 'Sign in').props.disabled, false, 'Sign in button is re-enabled once editable')
   assert.deepEqual(openStates, [true, false])
+})
+
+test('an account just added is listed and goes straight to its sign-in', async (t) => {
+  const { harness, LocalAgentsPage } = await loadPage()
+  const before = [globalThis.window, globalThis.document]
+  globalThis.window = menuWindow()
+  globalThis.document = menuDocument()
+  t.after(() => { [globalThis.window, globalThis.document] = before; harness.unmount() })
+  const profiles = []
+  const capabilities = { loginFlows: ['device'], logout: true, namedAccounts: true }
+  const calls = installControllableFetch(t, async (endpoint, payload) => {
+    if (endpoint === 'local-agent-accounts') return { accounts: ['local-codex-cli', ...profiles.map(p => p.route)].map(route => ({ route, baseRoute: 'local-codex-cli', loginState: route === 'local-codex-cli' ? 'signed-in' : 'signed-out', capabilities })) }
+    if (endpoint === 'local-agent-profile-add') {
+      const added = { id: 'work', baseRoute: payload.baseRoute, route: 'local-codex-cli@work', name: payload.name, signIn: 'codex login', signedIn: false, available: true }
+      profiles.push(added)
+      return added
+    }
+    if (endpoint === 'local-agent-login-begin') return { flow: 'device', url: 'https://auth.openai.com/codex/device', userCode: 'FCOD-E42A', expiresAt: Date.now() + 60_000, state: 'waiting' }
+    if (endpoint === 'local-agent-login-cancel') return { state: 'cancelled' }
+    return { available: true, detected: [{ route: 'local-codex-cli', name: 'Codex CLI', version: '1.0.0', path: '/bin/codex', signIn: 'codex login', signedIn: true, supportsProfiles: true }], profiles: [...profiles], custom: [] }
+  })
+  const draw = () => harness.render(harness.React.createElement(LocalAgentsPage, { run: promise => promise.then(() => true, () => false) }), attachMenus)
+  const settle = async () => { for (let i = 0; i < 4; i++) { draw(); await flush(6) } return draw() }
+  await settle()
+  chooseMenu(draw, 'Codex CLI', 'Add account')
+  find(draw(), node => node.type === 'input').props.onChange({ target: { value: 'Work' } })
+  buttonByText(draw(), 'Save').props.onClick()
+  const panel = find(await settle(), node => node.props?.className?.includes?.('bt-la-login'))
+  assert.match(textOf(panel), /Sign in to Codex CLI · Work.*FCOD-E42A/s)
+  assert.deepEqual(calls.filter(call => call.endpoint === 'local-agent-login-begin').map(call => call.payload.route), ['local-codex-cli@work'])
+  buttonByText(panel, 'Cancel').props.onClick()
+  const closed = await settle()
+  assert.equal(find(closed, node => node.props?.className?.includes?.('bt-la-login')), undefined, 'cancelling does not open it again')
+  assert.ok(menuTrigger(closed, 'Work'))
 })

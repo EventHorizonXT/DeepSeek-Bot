@@ -2,11 +2,13 @@
 // accounts, plus the official sign-in the CLI itself runs. The host starts the
 // CLI's own login flow and hands back a cleaned challenge (link, code, expiry);
 // no token or raw callback ever reaches this page.
-import { createElement as h, useEffect, useRef, useState } from 'react'
+import { createElement as h, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { AgentLogo, shortVersion } from './agent-cards.js'
-import { DotsIcon } from './icons.js'
+import { CheckIcon, CopyIcon, DotsIcon } from './icons.js'
 import { call } from './api.js'
+import { codeCopies, copyCode, watchCopies } from './clipboard.js'
 import { t } from './i18n.js'
+import { Dialog } from './ui/dialog.js'
 import { PopoverMenu, useAnchoredMenu } from './ui/popover.js'
 
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]'])
@@ -181,15 +183,15 @@ const clock = (ms) => {
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`
 }
 
-const hintOf = (challenge) => {
-  if (challenge?.acceptsCode === true) return t('Open the page, sign in, then paste the code here.')
-  switch (norm(challenge?.flow)) {
-    case 'device': return t('Open the page and enter the code.')
-    default: return t('Finish signing in in your browser.')
-  }
+// The code to type on the sign-in page. Pressing it copies it.
+function UserCode({ code }) {
+  const copied = useSyncExternalStore(watchCopies, () => codeCopies.get(code) ?? 0, () => 0) > 0
+  return h('button', { type: 'button', className: 'bt-la-usercode', 'aria-label': `${t('Your code')} ${code}`, title: t('Copy'), onClick: () => void copyCode(code) },
+    h('code', null, code),
+    h('span', { className: 'bt-la-usercode-mark', 'data-copied': copied ? '' : undefined }, h(copied ? CheckIcon : CopyIcon)))
 }
 
-// The CLI's own sign-in, shown under the account's row. The host owns the process: closing the
+// The CLI's own sign-in, in a dialog over the page. The host owns the process: closing the
 // panel waits for the host to confirm the stop, so nothing is left running in the background.
 function LoginPanel({ account, replacing = false, onClose, onDone }) {
   const [challenge, setChallenge] = useState(null)
@@ -204,7 +206,6 @@ function LoginPanel({ account, replacing = false, onClose, onDone }) {
   const [lost, setLost] = useState(false)
   // `attempt` numbers each sign-in run; an answer that belongs to an earlier run is dropped.
   const live = useRef({ active: false, closed: false, attempt: 0, polling: false, misses: 0, cancelling: false, stopping: undefined })
-  const panel = useRef(null)
   const route = account.route
   const stage = stageOf(challenge)
   const expiresAt = expiryOf(challenge)
@@ -219,6 +220,7 @@ function LoginPanel({ account, replacing = false, onClose, onDone }) {
     live.current.active = RUNNING.has(nextStage) || nextStage === 'unknown'
     live.current.misses = 0
     setLost(false)
+    setNow(Date.now())
     setChallenge(next)
     if (nextStage === 'done') onDone()
   }
@@ -276,7 +278,6 @@ function LoginPanel({ account, replacing = false, onClose, onDone }) {
   }
 
   useEffect(() => {
-    panel.current?.focus()
     begin()
     return () => { live.current.closed = true; void cancelHost() }
   }, [])
@@ -310,79 +311,78 @@ function LoginPanel({ account, replacing = false, onClose, onDone }) {
   }
 
   const url = challenge?.url === undefined || challenge?.url === null ? null : safeAuthUrl(challenge.url)
-  const hint = hintOf(challenge)
   const ended = shown === 'idle' || shown === 'unknown'
   const failure = shown === 'failed' || lost || ended || (error !== '' && challenge === null)
   const retry = failure || shown === 'expired' || shown === 'cancelled'
   const detail = typeof challenge?.error === 'string' ? challenge.error.slice(0, 200) : ''
 
+  const userCode = challenge?.userCode ? String(challenge.userCode) : ''
+  const acceptsCode = challenge?.acceptsCode === true
+
   let body
   if (retry) {
-    body = h('div', { className: 'bt-la-login-line', role: 'alert' }, shown === 'expired' ? t('Sign-in timed out')
+    body = h('p', { className: 'bt-la-login-line', role: 'alert' }, shown === 'expired' ? t('Sign-in timed out')
       : shown === 'cancelled' ? t('Sign-in was cancelled')
         : lost ? t('Could not check sign-in status.')
           : shown === 'idle' ? t('Sign-in is no longer active.')
             : shown === 'unknown' ? t('Sign-in status is unknown.') : (error || detail || t('Sign-in failed')))
   } else if (shown === 'done') {
-    body = h('div', { className: 'bt-la-login-line', role: 'status' }, t('Signed in'))
+    body = h('p', { className: 'bt-la-login-line', role: 'status' }, t('Signed in'))
   } else if (challenge === null) {
-    body = h('div', { className: 'bt-la-login-line', role: 'status' }, t('Starting sign-in…'))
+    body = h('p', { className: 'bt-la-login-line', role: 'status' }, t('Starting sign-in…'))
   } else {
     body = [
-      h('div', { key: 'hint', className: 'bt-la-login-line' }, hint),
-      url === null
-        ? h('div', { key: 'bad', className: 'bt-error', role: 'alert' }, t('The sign-in link was not recognized.'))
-        : h('div', { key: 'link', className: 'bt-la-login-link' },
-          h('a', { className: 'bt-soft bt-soft-sm', href: url, target: '_blank', rel: 'noopener noreferrer' }, t('Open sign-in page')),
-          h('span', { className: 'bt-la-path', title: url }, url)),
-      challenge.userCode
-        ? h('div', { key: 'code', className: 'bt-la-login-code' },
-          h('span', { className: 'bt-note' }, t('Your code')),
-          h('code', { className: 'bt-la-usercode' }, String(challenge.userCode)))
+      userCode !== '' ? h(UserCode, { key: 'code', code: userCode }) : null,
+      h('div', { key: 'wait', className: 'bt-la-login-wait' },
+        h('span', { role: 'status' }, acceptsCode ? t('Open the page, sign in, then paste the code here.')
+          : userCode !== '' ? t('Waiting for sign-in…') : t('Finish signing in in your browser.')),
+        expiresAt === null ? null : h('time', { title: t('Expires in {time}', { time: clock(expiresAt - now) }) }, clock(expiresAt - now))),
+      acceptsCode
+        ? h('input', {
+          key: 'paste',
+          className: 'bt-input bt-la-code-input',
+          value: code,
+          disabled: submitting,
+          placeholder: t('Authorization code'),
+          'aria-label': t('Authorization code'),
+          spellCheck: false,
+          autoComplete: 'off',
+          onChange: event => setCode(event.target.value),
+          onKeyDown: (event) => { if (event.key === 'Enter') { event.preventDefault(); submit() } },
+        })
         : null,
-      challenge.acceptsCode === true
-        ? h('div', { key: 'paste', className: 'bt-la-login-paste' },
-          h('input', {
-            className: 'bt-input bt-la-code-input',
-            value: code,
-            disabled: submitting,
-            placeholder: t('Authorization code'),
-            'aria-label': t('Authorization code'),
-            spellCheck: false,
-            autoComplete: 'off',
-            onChange: event => setCode(event.target.value),
-            onKeyDown: (event) => { if (event.key === 'Enter') { event.preventDefault(); submit() } },
-          }),
-          h('button', { type: 'button', className: 'bt-send bt-soft-sm', disabled: submitting || code.trim() === '', onClick: submit }, t('Submit code')))
-        : null,
-      error !== '' ? h('div', { key: 'error', className: 'bt-error', role: 'alert' }, error) : null,
-      h('div', { key: 'wait', className: 'bt-note', role: 'status' },
-        expiresAt === null ? t('Waiting for sign-in…') : `${t('Waiting for sign-in…')} ${t('Expires in {time}', { time: clock(expiresAt - now) })}`),
+      url === null ? h('p', { key: 'bad', className: 'bt-la-login-line bt-danger', role: 'alert' }, t('The sign-in link was not recognized.')) : null,
+      error !== '' ? h('p', { key: 'error', className: 'bt-la-login-line bt-danger', role: 'alert' }, error) : null,
     ]
   }
+  // One main button at a time: open the page, then hand over the code it gave.
+  const primary = challenge === null || retry || shown === 'done' ? null
+    : acceptsCode && (submitting || code.trim() !== '')
+      ? h('button', { key: 'submit', type: 'button', className: 'bt-send bt-soft-sm', disabled: submitting, onClick: submit }, t('Submit code'))
+      : url === null ? null
+        : h('a', {
+          key: 'open', className: 'bt-send bt-soft-sm', href: url, title: url, target: '_blank', rel: 'noopener noreferrer',
+          onClick: () => { if (userCode !== '') void copyCode(userCode) },
+        }, t('Open sign-in page'))
+  const again = action => h('button', { key: 'again', type: 'button', className: 'bt-send bt-soft-sm', disabled: cancelling, onClick: action }, t('Try again'))
+  const close = shown === 'done' ? onClose : cancel
+  const title = t('Sign in to {name}', { name: account.profile !== undefined && account.name && account.name !== account.title ? `${account.name} · ${account.title}` : account.title })
 
-  return h('div', {
-    ref: panel,
-    tabIndex: -1,
-    className: 'bt-la-login',
-    role: 'group',
-    'aria-label': t('Sign in'),
-    'aria-busy': cancelling,
-    onKeyDown: (event) => { if (event.key === 'Escape') { event.stopPropagation(); cancel() } },
-  },
-  replacing && !retry && shown !== 'done'
-    ? h('div', { className: 'bt-note bt-danger', role: 'status' }, t('Finishing sign-in ends and clears the CLI sessions on this account: Bots, group chats, tasks, Classic and archived sessions.'))
-    : null,
-  body,
-  cancelError !== '' ? h('div', { className: 'bt-error', role: 'alert' }, cancelError) : null,
-  h('div', { className: 'bt-set-actions bt-set-form-foot' },
+  return h(Dialog, {
+    // It stacks over Settings like a confirmation. A stray press outside must not end the sign-in.
+    variant: 'confirm', role: 'dialog', portal: true, closeOnBackdrop: false,
+    className: 'bt-la-login', label: title, title, busy: cancelling, onClose: close,
     // Until the host confirms the stop, the only way out is to retry the stop.
-    cancelError !== ''
-      ? h('button', { type: 'button', className: 'bt-send bt-soft-sm', disabled: cancelling, onClick: cancel }, t('Try again'))
-      : [
-        retry ? h('button', { key: 'again', type: 'button', className: 'bt-send bt-soft-sm', disabled: cancelling, onClick: begin }, t('Try again')) : null,
-        h('button', { key: 'close', type: 'button', className: 'bt-soft bt-soft-sm', disabled: cancelling, onClick: shown === 'done' ? onClose : cancel }, retry || shown === 'done' ? t('Close') : t('Cancel')),
-      ]))
+    footer: cancelError !== '' ? again(cancel) : [
+      h('button', { key: 'close', type: 'button', className: 'bt-soft bt-soft-sm', disabled: cancelling, onClick: close }, retry || shown === 'done' ? t('Close') : t('Cancel')),
+      retry ? again(begin) : primary,
+    ],
+  }, h('div', { className: 'bt-la-login-body' },
+    body,
+    replacing && !retry && shown !== 'done'
+      ? h('p', { className: 'bt-la-login-note' }, t('Finishing sign-in ends and clears the CLI sessions on this account.'))
+      : null,
+    cancelError !== '' ? h('p', { className: 'bt-la-login-line bt-danger', role: 'alert' }, cancelError) : null))
 }
 
 export const usesOf = (refs) => {
@@ -438,7 +438,7 @@ export function RowMenu({ label, items, disabled = false }) {
 // One account's row: who it is, how much quota is left, and a Sign in button only while it
 // is needed. A `nested` row belongs to the CLI above it and leaves the logo out.
 // A CLI with no guided sign-in keeps the copy-command button.
-export function AccountRow({ account, readOnly = false, nested = false, quota = null, onAdd, onEdit, onRemove, onLogout, onChanged, onLoginOpenChange }) {
+export function AccountRow({ account, readOnly = false, nested = false, quota = null, onAdd, onEdit, onRemove, onLogout, onChanged, onLoginOpenChange, signInNow = false, onSignInNow }) {
   const [open, setOpen] = useState(false)
   // Focus goes back to the row when the panel closes: to its menu, as Sign in goes away once
   // the account is signed in. A row without a menu gets one only then, so focus follows later.
@@ -469,6 +469,12 @@ export function AccountRow({ account, readOnly = false, nested = false, quota = 
   const present = account.available !== false
   const signedIn = account.signedIn === true
   const guided = present && account.canLogin === true
+  // An account just added goes straight to its sign-in.
+  useEffect(() => {
+    if (!signInNow) return
+    onSignInNow?.()
+    if (guided && !signedIn && !readOnly) setOpen(true)
+  }, [signInNow])
   const canCopy = present && !guided && Boolean(account.signIn) && !signedIn
   // A CLI with no sign-in check cannot answer, so say unknown instead of leaving the
   // row looking signed out (#2648). A check that answered null still means signed out.
