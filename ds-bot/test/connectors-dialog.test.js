@@ -339,6 +339,11 @@ test('the code is copied again when its dialog opens after the link was copied',
   refuse = false
   await act(async () => { window.dispatchEvent(new window.Event('focus')) })
   assert.deepEqual(written, ['AGAIN-01'])
+
+  // The link the user asked for stays on the clipboard.
+  await ui.click('Copy link')
+  await act(async () => { window.dispatchEvent(new window.Event('focus')) })
+  assert.deepEqual(written, ['AGAIN-01', 'https://gh.test/login'])
 })
 
 test('device-flow Open in browser copies the code inside the click, and reserves the page where only an async copy works', async (t) => {

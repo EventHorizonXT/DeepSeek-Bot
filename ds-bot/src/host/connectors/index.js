@@ -1871,6 +1871,8 @@ export function install(rt) {
               ? 'This custom connector was removed before the token could be saved'
               : 'No such connector')
           }
+          // A sign-in left waiting would time out over the new token, or replace it when it finishes.
+          await endPending(entry.id)
           await writeSecret(tokenSecretOf(entry.id), rawToken, `${liveEntry.name} connector`)
           // A pasted static token replaces any prior OAuth grant; drop stale
           // refresh credentials so a later 401 cannot overwrite it with an old account.

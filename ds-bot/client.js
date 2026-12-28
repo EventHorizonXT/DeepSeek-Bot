@@ -82245,15 +82245,22 @@ function useCodeCopies(userCode) {
   const copies = (0, import_react68.useSyncExternalStore)(watchCopies, () => copiedNow(userCode));
   (0, import_react68.useEffect)(() => {
     if (!userCode) return void 0;
-    void autoCopyCode(userCode);
-    if (typeof window === "undefined" || typeof window.addEventListener !== "function") return void 0;
+    let done = false;
+    const unwatch2 = watchCopies(() => {
+      done = true;
+    });
+    void autoCopyCode(userCode).then((ok) => {
+      if (ok) done = true;
+    });
+    if (typeof window === "undefined" || typeof window.addEventListener !== "function") return unwatch2;
     const retry = (event) => {
       if (event.target?.closest?.("button")) return;
-      if (copiedNow(userCode) === 0) void autoCopyCode(userCode);
+      if (!done) void autoCopyCode(userCode);
     };
     window.addEventListener("focus", retry);
     window.addEventListener("pointerup", retry, true);
     return () => {
+      unwatch2();
       window.removeEventListener("focus", retry);
       window.removeEventListener("pointerup", retry, true);
     };

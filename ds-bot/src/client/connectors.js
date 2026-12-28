@@ -138,16 +138,20 @@ function useCodeCopies(userCode) {
   const copies = useSyncExternalStore(watchCopies, () => copiedNow(userCode))
   useEffect(() => {
     if (!userCode) return undefined
-    void autoCopyCode(userCode)
-    if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return undefined
+    // Once anything was copied from here, this code or the link, the clipboard is the user's.
+    let done = false
+    const unwatch = watchCopies(() => { done = true })
+    void autoCopyCode(userCode).then((ok) => { if (ok) done = true })
+    if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return unwatch
     const retry = (event) => {
       // A button does its own thing: Cancel must leave the clipboard alone.
       if (event.target?.closest?.('button')) return
-      if (copiedNow(userCode) === 0) void autoCopyCode(userCode)
+      if (!done) void autoCopyCode(userCode)
     }
     window.addEventListener('focus', retry)
     window.addEventListener('pointerup', retry, true)
     return () => {
+      unwatch()
       window.removeEventListener('focus', retry)
       window.removeEventListener('pointerup', retry, true)
     }
