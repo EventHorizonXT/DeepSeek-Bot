@@ -80,8 +80,8 @@ function makeRoutes(provider, { source, describeSource, resolveSource, configure
   const routes = liveVoiceRoutes(rt, {
     fetchImpl: async (url, init) => {
       fetchCalls.push({ url, init })
-      if (url.includes('/v1/realtime/sessions')) {
-        return { ok: true, status: 200, json: async () => ({ client_secret: { value: 'eph-openai' } }) }
+      if (url.includes('/v1/realtime/client_secrets') || url.includes('/v1/realtime/sessions')) {
+        return { ok: true, status: 200, json: async () => ({ value: 'eph-openai', client_secret: { value: 'eph-openai' } }) }
       }
       return { ok: true, status: 200, json: async () => ({ name: 'auth_tokens/eph-gemini' }) }
     },
@@ -358,7 +358,93 @@ test('GOOGLE_GEMINI_BASE_URL in any launchEnvironment layer blocks env/project-e
   }
 })
 
-test('cross-provider isolation respects effective endpoint precedence and keeps official stored file credentials usable when only fallback env refs overlap', async () => {
+test('liveVoiceRoutes blocks GOOGLE_GEMINI_BASE_URL, nativeAuth.env gateways, and never lets a default official profile unmask a blocked ref', async () => {
+  // GOOGLE_GEMINI_BASE_URL is a documented Gemini gateway env var.
+  const googleBase = makeRoutes('gemini', {
+    source: 'env',
+    settingsBase: null,
+    layers: { process: { GOOGLE_GEMINI_BASE_URL: GATEWAY_BASE } },
+  })
+  assert.equal((await googleBase.routes['live-realtime-status'].handler({})).providers.gemini.configured, false)
+  assert.equal(googleBase.fetchCalls.length, 0)
+
+  // Two provider entries sharing OPENAI_API_KEY: an official default entry must NOT unmask
+  // a sibling gateway entry pointing at a custom proxy.
+  const fetchCalls = []
+  const rt = {
+    ctx: {
+      llm: {
+        listConfigurableProviders: () => [
+          { provider: 'openai', settingsNs: 'llm', settingsPath: ['openai'], nativeAuth: { env: 'OPENAI_API_KEY' } },
+          { provider: 'openai-proxy', settingsNs: 'llm', settingsPath: ['openaiProxy'], defaultApiKeyEnv: 'OPENAI_API_KEY', defaultBaseURL: GATEWAY_BASE },
+        ],
+      },
+      get: (name) => {
+        if (name === 'credentials') {
+          return {
+            describe: async ref => (ref === 'OPENAI_API_KEY' ? { configured: true, source: 'file' } : { configured: false }),
+            resolve: async ref => (ref === 'OPENAI_API_KEY' ? { value: 'sk-shared', source: 'file' } : undefined),
+          }
+        }
+        if (name === 'settings') return { describe: () => [{ ns: 'llm', value: { openai: { baseURL: 'https://api.openai.com/v1' } } }] }
+        if (name === 'launchEnvironment') return createLaunchEnvironmentSnapshot([])
+        return undefined
+      },
+    },
+    botOf: () => ({ id: 'b1', name: 'Coder' }),
+    selfOf: id => id,
+    load: async () => {},
+  }
+  const routes = liveVoiceRoutes(rt, { fetchImpl: async (u) => { fetchCalls.push(u); return { ok: true, json: async () => ({}) } } })
+  const status = await routes['live-realtime-status'].handler({})
+  assert.equal(status.providers.openai.configured, false)
+  await assert.rejects(() => routes['live-realtime-session'].handler({ body: { provider: 'openai' } }), err => err?.code === 'bot/unavailable')
+  assert.equal(fetchCalls.length, 0)
+})
+
+test('liveVoiceRoutes falls back to process.env when launchEnvironment slot is absent and blocks env-sourced credentials behind gateway', async () => {
+  const prevBase = process.env.OPENAI_BASE_URL
+  process.env.OPENAI_BASE_URL = GATEWAY_BASE
+  try {
+    const fetchCalls = []
+    const makeHost = (source) => ({
+      ctx: {
+        llm: { listConfigurableProviders: () => [{ provider: 'openai', settingsNs: 'llm', settingsPath: ['openai'] }] },
+        get: (name) => {
+          if (name === 'credentials') {
+            return {
+              describe: async ref => (ref === 'OPENAI_API_KEY' ? { configured: true, source } : { configured: false }),
+              resolve: async ref => (ref === 'OPENAI_API_KEY' ? { value: 'sk-test', source } : undefined),
+            }
+          }
+          if (name === 'settings') return { describe: () => [{ ns: 'llm', value: { openai: { baseURL: 'https://api.openai.com/v1' } } }] }
+          // Intentionally omit launchEnvironment slot to verify process.env fallback.
+          return undefined
+        },
+      },
+      botOf: () => ({ id: 'b1', name: 'Coder' }),
+      selfOf: id => id,
+      load: async () => {},
+    })
+    const envRoutes = liveVoiceRoutes(makeHost('env'), { fetchImpl: async (u) => { fetchCalls.push(u); return { ok: true, json: async () => ({}) } } })
+    assert.equal((await envRoutes['live-realtime-status'].handler({})).providers.openai.configured, false)
+    await assert.rejects(() => envRoutes['live-realtime-session'].handler({ body: { provider: 'openai' } }), err => err?.code === 'bot/unavailable')
+    assert.equal(fetchCalls.length, 0)
+
+    // Persistent file credential remains allowed when profile explicitly points at official origin.
+    const fileRoutes = liveVoiceRoutes(makeHost('file'), {
+      fetchImpl: async (u) => { fetchCalls.push(u); return { ok: true, status: 200, json: async () => ({ value: 'eph-ok' }) } },
+    })
+    assert.equal((await fileRoutes['live-realtime-status'].handler({})).providers.openai.configured, true)
+    await fileRoutes['live-realtime-session'].handler({ body: { provider: 'openai' } })
+    assert.equal(fetchCalls.length, 1)
+  } finally {
+    if (prevBase === undefined) delete process.env.OPENAI_BASE_URL
+    else process.env.OPENAI_BASE_URL = prevBase
+  }
+})
+
+test('cross-provider isolation respects effective endpoint precedence and fails closed when sibling gateway shares default refs', async () => {
   const makeMultiProviderRoutes = ({ providers, settingsValue = {}, source = 'file', layers = {} }) => {
     const launchEnvironment = createLaunchEnvironmentSnapshot([
       { source: 'process', values: layers.process ?? {} },
@@ -388,7 +474,7 @@ test('cross-provider isolation respects effective endpoint precedence and keeps 
     const routes = liveVoiceRoutes(rt, {
       fetchImpl: async (url, init) => {
         fetchCalls.push({ url, init })
-        return { ok: true, status: 200, json: async () => ({ client_secret: { value: 'eph-openai' } }) }
+        return { ok: true, status: 200, json: async () => ({ value: 'eph-openai', client_secret: { value: 'eph-openai' } }) }
       },
     })
     return { routes, fetchCalls }
@@ -406,25 +492,15 @@ test('cross-provider isolation respects effective endpoint precedence and keeps 
     },
   ]
 
-  // 1. Official openai profile + stored 'file' credential stays USABLE even when a third-party
-  //    adapter declares fallback nativeAuth.env/defaultApiKeyEnv with a non-official defaultBaseURL.
-  const fileAllowed = makeMultiProviderRoutes({
-    providers: baseProviders,
-    settingsValue: { openai: { baseURL: 'https://api.openai.com/v1' } },
-    source: 'file',
-  })
-  assert.equal((await fileAllowed.routes['live-realtime-status'].handler({})).providers.openai.configured, true)
-  await fileAllowed.routes['live-realtime-session'].handler({ body: { provider: 'openai' } })
-  assert.equal(fileAllowed.fetchCalls.length, 1)
-
-  //    Meanwhile env-sourced OPENAI_API_KEY IS still blocked under the same configuration.
-  for (const envSource of ['env', 'project-env', 'user-env']) {
-    const envBlocked = makeMultiProviderRoutes({
+  // 1. When a sibling provider's effective baseURL is a custom gateway and it shares
+  //    OPENAI_API_KEY, fail closed across ALL sources (including persistent 'file').
+  for (const source of ['file', 'env', 'project-env', 'user-env']) {
+    const blocked = makeMultiProviderRoutes({
       providers: baseProviders,
       settingsValue: { openai: { baseURL: 'https://api.openai.com/v1' } },
-      source: envSource,
+      source,
     })
-    assert.equal((await envBlocked.routes['live-realtime-status'].handler({})).providers.openai.configured, false, `${envSource} must stay blocked`)
+    assert.equal((await blocked.routes['live-realtime-status'].handler({})).providers.openai.configured, false, `${source} must stay blocked`)
   }
 
   // 2. When profile.baseURL overrides defaultBaseURL to the official origin (or profile.apiKeyEnv
@@ -466,27 +542,12 @@ test('cross-provider isolation respects effective endpoint precedence and keeps 
   )
   assert.equal(explicitBlocked.fetchCalls.length, 0)
 
-  // 4. Bare default 'openai' catalog entry with NO configured Settings profile (`profile === undefined`)
-  //    must NOT claim official ownership: a non-official provider sharing defaultApiKeyEnv/nativeAuth.env
-  //    MUST fail closed across ALL credential sources (including persistent 'file').
-  const bareDefaultBlocked = makeMultiProviderRoutes({
-    providers: baseProviders,
-    settingsValue: {},
-    source: 'file',
-  })
-  assert.equal((await bareDefaultBlocked.routes['live-realtime-status'].handler({})).providers.openai.configured, false)
-  await assert.rejects(
-    bareDefaultBlocked.routes['live-realtime-session'].handler({ body: { provider: 'openai' } }),
-    error => error?.code === 'bot/unavailable',
-  )
-  assert.equal(bareDefaultBlocked.fetchCalls.length, 0)
-
-  //    Empty `{}` or explicitly disabled `{ enabled: false, baseURL: official }` placeholder
-  //    profiles must ALSO fail closed (not be mistaken for an official profile claim).
-  for (const placeholderProfile of [{}, { enabled: false }, { enabled: false, baseURL: 'https://api.openai.com/v1' }]) {
+  // 4. Bare default, empty `{}`, or disabled `{ enabled: false, baseURL: official }` placeholder
+  //    profiles also fail closed across all sources.
+  for (const placeholderProfile of [undefined, {}, { enabled: false }, { enabled: false, baseURL: 'https://api.openai.com/v1' }]) {
     const placeholderBlocked = makeMultiProviderRoutes({
       providers: baseProviders,
-      settingsValue: { openai: placeholderProfile },
+      settingsValue: placeholderProfile === undefined ? {} : { openai: placeholderProfile },
       source: 'file',
     })
     assert.equal(
@@ -500,17 +561,6 @@ test('cross-provider isolation respects effective endpoint precedence and keeps 
     )
     assert.equal(placeholderBlocked.fetchCalls.length, 0)
   }
-
-  //    Whereas an explicitly configured official 'openai' profile naming `apiKeyEnv` (or official
-  //    `baseURL`, tested above) still keeps persistent 'file' credentials usable while blocking env.
-  const configuredExplicitRef = makeMultiProviderRoutes({
-    providers: baseProviders,
-    settingsValue: { openai: { apiKeyEnv: 'OPENAI_API_KEY' } },
-    source: 'file',
-  })
-  assert.equal((await configuredExplicitRef.routes['live-realtime-status'].handler({})).providers.openai.configured, true)
-  await configuredExplicitRef.routes['live-realtime-session'].handler({ body: { provider: 'openai' } })
-  assert.equal(configuredExplicitRef.fetchCalls.length, 1)
 })
 
 test('liveVoiceRoutes accepts canonical models/ Gemini Live custom model overrides and normalizes bare names', async () => {

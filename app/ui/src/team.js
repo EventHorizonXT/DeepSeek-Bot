@@ -1243,6 +1243,7 @@ export function createTeam({ onPluginsChange } = {}) {
       groupActivity: null,
       settings: null,
       releaseNotes: null,
+      announcements: null,
       shortcuts: false,
     }))
   }
