@@ -139108,7 +139108,7 @@ function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, extraMenu
   seenWorker.current = shownWorker;
   const listed = (owner ?? room2)?.workers?.some((entry) => entry.id === openedId) === true;
   (0, import_react158.useEffect)(() => {
-    if (!openedId || listed) return;
+    if (view !== "worker" || !openedId || listed) return;
     let live2 = true;
     Promise.resolve(actions.workerPage(room2 ? void 0 : owner?.id, room2?.id, void 0, openedId)).then(([row]) => {
       if (!live2) return;
@@ -139118,7 +139118,7 @@ function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, extraMenu
     return () => {
       live2 = false;
     };
-  }, [openedId, listed]);
+  }, [view, openedId, listed]);
   const [editing, setEditing] = (0, import_react158.useState)(Boolean(startRenaming && (roster.byId[sessionId] || roster.roomsById[sessionId])));
   const [draftName, setDraftName] = (0, import_react158.useState)(roster.byId[sessionId]?.name ?? (roster.roomsById[sessionId]?.named ? roster.roomsById[sessionId].name : ""));
   const cancellingRename = (0, import_react158.useRef)(false);

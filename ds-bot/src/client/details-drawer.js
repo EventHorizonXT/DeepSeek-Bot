@@ -291,7 +291,7 @@ export function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, ex
   seenWorker.current = shownWorker
   const listed = (owner ?? room)?.workers?.some(entry => entry.id === openedId) === true
   useEffect(() => {
-    if (!openedId || listed) return
+    if (view !== 'worker' || !openedId || listed) return
     let live = true
     Promise.resolve(actions.workerPage(room ? undefined : owner?.id, room?.id, undefined, openedId)).then(([row]) => {
       if (!live) return
@@ -299,7 +299,7 @@ export function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, ex
       setOpenedWorker(row)
     }).catch(error => live && actions.reportError?.(error, 'worker'))
     return () => { live = false }
-  }, [openedId, listed])
+  }, [view, openedId, listed])
   const [editing, setEditing] = useState(Boolean(startRenaming && (roster.byId[sessionId] || roster.roomsById[sessionId])))
   const [draftName, setDraftName] = useState(roster.byId[sessionId]?.name ?? (roster.roomsById[sessionId]?.named ? roster.roomsById[sessionId].name : ''))
   const cancellingRename = useRef(false)
