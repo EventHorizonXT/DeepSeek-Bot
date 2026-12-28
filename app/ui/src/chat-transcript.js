@@ -11,10 +11,11 @@ import { noteScrollTop, reducedMotion } from '../../../ds-bot/src/client/motion.
 import { pageBefore, writingBlocks } from '../../../ds-bot/src/client/session-log.js'
 import { mentionableBots } from '../../../ds-bot/src/client/user-message.js'
 import { AgentEmptyHero } from './classic-sidebar.js'
-import { EMPTY_AUTO_FILL_PAGE_SIZE, SessionTranscript, UserAttachments, useSessionFollow } from './session-chat.js'
+import { EMPTY_AUTO_FILL_PAGE_SIZE, SessionTranscript, UserAttachments, baseTurnTailKey, rowSessionOf, useSessionFollow } from './session-chat.js'
 import { hasUserInputTurn, isBareHandoffTurn, resolvePendingInboxUsers } from './session-transcript.js'
 import { resolveSubagentCatalog } from './subagent-job-tool-views.js'
 import { SubagentLineageBar } from './subagent-viewer.js'
+import { useTailEase } from './use-tail-ease.js'
 import { UserMessageText } from './user-text.js'
 
 // The chat follows its end while the user is this close to it.
@@ -77,24 +78,7 @@ const anchorSessionOf = anchor => (
   anchor?.kind === 'msg' ? anchor.session : (anchor?.rowSession ?? anchor?.msgSession)
 )
 
-const baseTurnTailKey = key => (
-  typeof key === 'string' && key.startsWith('turn-tail:')
-    ? key.replace(/:(?:btw|learning|worker)$/, '')
-    : key
-)
-
-function rowSessionOf(el) {
-  if (!el) return undefined
-  const own = el.getAttribute?.('data-bt-row-session')
-  if (own) return own
-  const earlierBoundary = el.closest?.('.bt-earlier') ?? null
-  const rowAncestor = el.closest?.('[data-bt-row-session]')
-  if (rowAncestor && (!earlierBoundary || earlierBoundary.contains?.(rowAncestor))) {
-    const fromRowAncestor = rowAncestor.getAttribute?.('data-bt-row-session')
-    if (fromRowAncestor) return fromRowAncestor
-  }
-  return el.querySelector?.('[data-bt-row-session]')?.getAttribute?.('data-bt-row-session') || undefined
-}
+const rowSessionWithDescendant = el => rowSessionOf(el, true)
 
 function normalizeScrollAnchor(value) {
   if (!value || typeof value !== 'object') return null
@@ -161,7 +145,7 @@ export function captureScrollAnchor(node) {
       : picked.el.querySelector?.('[data-bt-message-id]')
     const msgKey = msgEl?.getAttribute?.('data-bt-message-id') || undefined
     const msgSession = msgEl?.getAttribute?.('data-bt-message-session') || undefined
-    const rowSession = rowSessionOf(picked.el) || msgSession
+    const rowSession = rowSessionWithDescendant(picked.el) || msgSession
     const out = { kind: 'vrow', key, offset: picked.rect.top - top }
     if (rowSession) out.rowSession = rowSession
     if (msgKey) out.msgKey = msgKey
@@ -185,7 +169,7 @@ export function findAnchorElement(root, anchor) {
   if (!root || !anchor || typeof root.querySelectorAll !== 'function') return null
   const matchesRowSession = (el) => {
     if (anchor.rowSession) {
-      const curRowSession = rowSessionOf(el)
+      const curRowSession = rowSessionWithDescendant(el)
       if (curRowSession) return curRowSession === anchor.rowSession
       const msgEl = el.hasAttribute('data-bt-message-id') ? el : el.querySelector?.('[data-bt-message-id]')
       const curMsgSession = msgEl?.getAttribute?.('data-bt-message-session')
@@ -1723,6 +1707,7 @@ export const Transcript = memo(function Transcript({
       observer.disconnect()
     }
   }, [messageJump, scrollerRef, pinTail])
+  useTailEase(scrollerRef, activeSessionId, writeScrollTop, [messageJump, pinTail])
 
   const onScroll = () => {
     const node = scrollerRef.current
@@ -2524,6 +2509,7 @@ export const Transcript = memo(function Transcript({
       ref: scrollerRef,
       className: 'dsb-scroll',
       'data-bt-scroll': '',
+      'data-tail-ease': '',
       'data-bt-following-tail': following ? 'true' : 'false',
       'data-empty-hero': !viewingSubagent && showAgentHero ? '' : undefined,
       tabIndex: -1,

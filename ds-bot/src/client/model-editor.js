@@ -778,7 +778,10 @@ function DragList({
   const move = (event) => {
     const state = drag.current
     if (!state) return
-    state.dy = event.clientY - state.startY
+    const dy = event.clientY - state.startY
+    const up = dy < state.dy
+    const down = dy > state.dy
+    state.dy = dy
     // Events can come a fraction of a millisecond apart, too close to tell a speed from.
     const elapsed = event.timeStamp - state.at
     if (elapsed >= 8) {
@@ -789,12 +792,14 @@ function DragList({
     const nodes = container ? [...container.querySelectorAll('[data-row]')] : []
     const from = nodes.indexOf(state.node)
     const center = state.startTop + state.dy + state.node.offsetHeight / 2
+    // It only trades places the way it is dragged: a row caught while it steps aside may
+    // still lie over the one it made room for.
     let to = from
     nodes.forEach((node, index) => {
       if (node === state.node) return
       const middle = node.offsetTop + node.offsetHeight / 2
-      if (index < from && center < middle) to = Math.min(to, index)
-      if (index > from && center > middle) to = Math.max(to, index)
+      if (up && index < from && center < middle) to = Math.min(to, index)
+      if (down && index > from && center > middle) to = Math.max(to, index)
     })
     if (to !== from && from >= 0) onMove(rows[from].index, rows[to].index)
     else positionDragged()
