@@ -12,15 +12,24 @@ import { request as httpsRequest } from 'node:https'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
 import {
+  DEFAULT_DSH_SERVER,
   DeviceRegistry,
   DirectHostLink,
+  DshApiClient,
+  DshApiError,
+  DshCredentialManager,
+  DshHostLink,
   HostLink,
   LINK_PATH,
   deviceIdFor,
+  dshDeviceIdFor,
   generateKeyPair,
+  isDshDeviceId,
   isPublicIpAddress,
   isUrgentNoticeKind,
   isValidPushEndpoint,
+  normalizeDshPlatform,
+  normalizeDshServerUrl,
   pairingUri,
   randomToken,
   sealPushEnvelope,
@@ -56,6 +65,13 @@ import {
 } from '../shared/cloud-auth-issuer.js'
 import { computerOnlyError, unclassifiedRemoteError } from '../shared/remote-endpoints.js'
 
+const PKG_VERSION = (() => {
+  try {
+    return JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).version ?? '0.5.0'
+  } catch {
+    return '0.5.0'
+  }
+})()
 const RAW_BYTES = Symbol.for('dsbot.host.rawBytes')
 
 const FILE = 'phone.json'
@@ -70,7 +86,10 @@ const PUSH_TEXT_MAX_BYTES = 600
 const PUSH_NAME_MAX_BYTES = 120
 const PUSH_HOST_MAX_BYTES = 80
 const RELAY_DIAG_COOLDOWN_MS = 5 * 60_000
-export const DEFAULT_SERVER = `wss://relay.dsbot.app${LINK_PATH}`
+const DSH_TOKENS_SECRET = 'DSH_REMOTE_HOST_TOKENS'
+const DEFAULT_DSH_POLL_INTERVAL_MS = 2_000
+export const LEGACY_OFFICIAL_RELAY = `wss://relay.dsbot.app${LINK_PATH}`
+export const DEFAULT_SERVER = DEFAULT_DSH_SERVER
 export { BROWSER_AGENT_ENDPOINTS, BROWSER_ALLOWED, canSendCloudTokenToRelay, isRelayTrustedForIssuer, relayAuthInfoUrl }
 
 async function fetchIssuerTrustedRelays(authIssuer, { fetchFn = fetch, cache, now = () => Date.now() } = {}) {
@@ -274,7 +293,7 @@ const REMOTE_LOCAL_FIELDS = [
   'resolvedViews',
   'resolvedViewsRev',
 ]
-const REMOTE_PHONE_LOCAL_FIELDS = ['pairing', 'customServer', 'ssh', 'probe', 'tailscale', 'listening', 'diagnostic']
+const REMOTE_PHONE_LOCAL_FIELDS = ['pairing', 'customServer', 'ssh', 'probe', 'tailscale', 'listening', 'diagnostic', 'dshAuth']
 const BROWSER_SESSION_CARD_MAPS = ['questions', 'views', 'closedCards', 'closedCardSeqs']
 export const STATE_VIEW_ENDPOINTS = new Set([
   'state',
@@ -650,6 +669,9 @@ export function phoneRoutes(rt) {
     'phone-remove': forward('phone-remove'),
     'phone-probe': forward('phone-probe'),
     'phone-test': forward('phone-test'),
+    'phone-auth-start': forward('phone-auth-start'),
+    'phone-auth-cancel': forward('phone-auth-cancel'),
+    'phone-auth-signout': forward('phone-auth-signout'),
   }
 }
 
@@ -664,6 +686,7 @@ export function install(rt, {
   relayRetryMs,
   relayDiagCooldownMs = RELAY_DIAG_COOLDOWN_MS,
   relayDiagStableOnlineMs = 30_000,
+  dshPollIntervalMs = DEFAULT_DSH_POLL_INTERVAL_MS,
 } = {}) {
   const path = join(rt.home, FILE)
   let data
@@ -685,6 +708,45 @@ export function install(rt, {
   let readyCount = 0
   let probeSnapshot = null
   let probeInFlight = null
+  let dshAuthEpoch = 0
+  let dshPending = null
+  let dshAuthAbort = null
+  let dshAuthError = null
+  let dshSignedInCache = false
+  let dshSecretLoaded = false
+  let dshHydrated = false
+  let dshSecretTail = Promise.resolve()
+  let fallbackDshTokens = null
+  const withDshSecretLock = (fn) => {
+    const run = dshSecretTail.then(fn, fn)
+    dshSecretTail = run.then(() => {}, () => {})
+    return run
+  }
+  const officialServerUrl = () => {
+    const raw = rt.config?.dshRemoteServer ?? process.env.DS_BOT_DSH_REMOTE_URL ?? DEFAULT_SERVER
+    try { return normalizeDshServerUrl(raw) } catch { return DEFAULT_SERVER }
+  }
+  const isOfficialDshServer = (rawUrl) => {
+    if (typeof rawUrl !== 'string' || rawUrl.trim() === '') return false
+    try {
+      const normalized = normalizeDshServerUrl(rawUrl)
+      return normalized === officialServerUrl() || normalized === DEFAULT_SERVER
+    } catch {
+      return false
+    }
+  }
+  const closeDshPending = ({ abort = true } = {}) => {
+    if (dshPending) {
+      const current = dshPending
+      dshPending = null
+      if (current.timer) clearTimeout(current.timer)
+    }
+    if (abort && dshAuthAbort) {
+      const controller = dshAuthAbort
+      dshAuthAbort = null
+      try { controller.abort() } catch {}
+    }
+  }
   const pushQueues = new Map()
   const pushDraining = new Set()
   let pushAbort = new AbortController()
@@ -713,7 +775,7 @@ export function install(rt, {
   const deliverPush = async (device, notice, urgency, signal) => {
     const registration = device.push
     const sentWith = registration === undefined ? undefined : pushVersionFor(device)
-    const hostIdentity = identity()
+    const hostIdentity = isDshDeviceId(device.deviceId) ? dshIdentity() : identity()
     const boot = rt.noticeCursor?.()?.boot
     const compactNotice = {
       ...notice,
@@ -1200,7 +1262,7 @@ export function install(rt, {
   }
   const effectiveMode = () => {
     if (PHONE_MODES.has(data.mode)) return data.mode
-    return data.server && data.server !== DEFAULT_SERVER ? 'custom-relay' : 'official'
+    return data.server && data.server !== DEFAULT_SERVER && data.server !== LEGACY_OFFICIAL_RELAY ? 'custom-relay' : 'official'
   }
   const tailscaleConfig = () => {
     const ts = data.tailscale && typeof data.tailscale === 'object' ? data.tailscale : {}
@@ -1226,7 +1288,7 @@ export function install(rt, {
   }
   const serverUrl = () => {
     const mode = effectiveMode()
-    if (mode === 'official') return DEFAULT_SERVER
+    if (mode === 'official') return officialServerUrl()
     if (mode === 'custom-relay') return data.server || ''
     if (mode === 'tailscale') {
       const ts = tailscaleConfig()
@@ -1276,7 +1338,7 @@ export function install(rt, {
   }
   const configKey = () => {
     const mode = effectiveMode()
-    if (mode === 'official') return `official:${DEFAULT_SERVER}`
+    if (mode === 'official') return `official:${officialServerUrl()}:${dshIdentity().deviceId}`
     if (mode === 'custom-relay') return `custom-relay:${data.server || ''}`
     if (mode === 'tailscale') {
       const ts = tailscaleConfig()
@@ -1300,6 +1362,278 @@ export function install(rt, {
     registry = new DeviceRegistry([], (devices) => { data.devices = devices; write() })
     write()
     return data.identity
+  }
+
+  const dshIdentity = () => {
+    const rotated = data.dsh?.identity
+    if (rotated && typeof rotated === 'object') {
+      try {
+        if (typeof rotated.publicKey === 'string' && typeof rotated.privateKey === 'string' && dshDeviceIdFor(rotated.publicKey) === rotated.deviceId) {
+          return rotated
+        }
+      } catch { /* fall back to primary keypair */ }
+    }
+    const base = identity()
+    return { deviceId: dshDeviceIdFor(base.publicKey), publicKey: base.publicKey, privateKey: base.privateKey }
+  }
+
+  const rotateDshIdentity = () => {
+    const fresh = generateKeyPair()
+    const next = { deviceId: dshDeviceIdFor(fresh.publicKey), ...fresh }
+    data.dsh = { ...(data.dsh && typeof data.dsh === 'object' ? data.dsh : {}), identity: next }
+    write()
+    return next
+  }
+
+  const parseStoredDshTokens = (raw) => {
+    if (typeof raw !== 'string' || raw.trim() === '') return null
+    try {
+      const parsed = JSON.parse(raw)
+      if (!parsed || typeof parsed !== 'object') return null
+      if (typeof parsed.serverUrl !== 'string'
+        || typeof parsed.deviceId !== 'string'
+        || typeof parsed.identityKey !== 'string'
+        || typeof parsed.accessToken !== 'string'
+        || typeof parsed.refreshToken !== 'string'
+        || !Number.isSafeInteger(parsed.accessTokenExpiresAt)
+        || !Number.isSafeInteger(parsed.refreshTokenExpiresAt)) {
+        return null
+      }
+      return parsed
+    } catch {
+      return null
+    }
+  }
+
+  const readDshTokens = async () => {
+    let raw = null
+    if (typeof rt.secretValue === 'function') {
+      await rt.loadSecrets?.()
+      raw = rt.secretValue(DSH_TOKENS_SECRET)
+    } else {
+      raw = fallbackDshTokens
+    }
+    const parsed = parseStoredDshTokens(raw)
+    if (!parsed) return null
+    const expectedServer = officialServerUrl()
+    const hostId = dshIdentity()
+    if (parsed.serverUrl !== expectedServer || parsed.deviceId !== hostId.deviceId || parsed.identityKey !== hostId.publicKey) {
+      return null
+    }
+    return parsed
+  }
+
+  const writeDshTokens = async (creds) => withDshSecretLock(async () => {
+    const serialized = JSON.stringify(creds)
+    if (typeof rt.secretEndpoint === 'function') {
+      await rt.loadSecrets?.()
+      const exists = rt.secretValue?.(DSH_TOKENS_SECRET) !== undefined
+      await rt.secretEndpoint('secret-set', {
+        name: DSH_TOKENS_SECRET,
+        value: serialized,
+        purpose: 'DS Bot official relay session',
+        ...(exists ? {} : { scope: [] }),
+      })
+    } else {
+      fallbackDshTokens = serialized
+    }
+    dshSecretLoaded = true
+    dshSignedInCache = true
+  })
+
+  const deleteDshTokens = async (expected = null) => withDshSecretLock(async () => {
+    const matchesExpected = (raw) => {
+      if (!expected) return true
+      const parsed = parseStoredDshTokens(raw)
+      if (!parsed) return true
+      if (expected.deviceId && parsed.deviceId !== expected.deviceId) return false
+      if (expected.refreshToken && parsed.refreshToken !== expected.refreshToken) return false
+      return true
+    }
+    if (typeof rt.secretEndpoint === 'function') {
+      await rt.loadSecrets?.()
+      const currentRaw = rt.secretValue?.(DSH_TOKENS_SECRET)
+      if (currentRaw === undefined) {
+        dshSecretLoaded = true
+        dshSignedInCache = false
+        return
+      }
+      if (!matchesExpected(currentRaw)) return
+      await rt.secretEndpoint('secret-delete', { name: DSH_TOKENS_SECRET }).catch(() => {})
+    } else {
+      if (fallbackDshTokens !== null && !matchesExpected(fallbackDshTokens)) return
+      fallbackDshTokens = null
+    }
+    dshSecretLoaded = true
+    dshSignedInCache = false
+  })
+
+  const hydrateDshAuth = () => {
+    if (dshHydrated) return
+    dshHydrated = true
+    void readDshTokens().then((creds) => {
+      const next = creds !== null
+      const changed = !dshSecretLoaded || next !== dshSignedInCache
+      dshSecretLoaded = true
+      dshSignedInCache = next
+      if (changed) rt.notifyLive?.('phone')
+    }).catch(() => {
+      dshSecretLoaded = true
+      dshSignedInCache = false
+      rt.notifyLive?.('phone')
+    })
+  }
+
+  const completeDshAuthWithToken = async (targetServer, accountToken, epoch, signal) => {
+    const api = new DshApiClient(targetServer, { fetch: fetchFn ?? fetch })
+    const { account } = await api.accountMe(accountToken, signal)
+    if (epoch !== dshAuthEpoch) return
+    let hostId = dshIdentity()
+    const descriptorFor = (id) => ({
+      deviceId: id.deviceId,
+      name: hostname(),
+      role: 'host',
+      platform: normalizeDshPlatform(process.platform),
+      identityKey: id.publicKey,
+      clientVersion: PKG_VERSION,
+    })
+    let tokens
+    try {
+      tokens = await api.registerDevice(descriptorFor(hostId), accountToken, signal)
+    } catch (error) {
+      if (error instanceof DshApiError && error.code === 'DEVICE_REVOKED') {
+        if (epoch !== dshAuthEpoch) return
+        hostId = rotateDshIdentity()
+        tokens = await api.registerDevice(descriptorFor(hostId), accountToken, signal)
+      } else {
+        throw error
+      }
+    }
+    if (epoch !== dshAuthEpoch) return
+    await writeDshTokens({
+      serverUrl: targetServer,
+      deviceId: hostId.deviceId,
+      identityKey: hostId.publicKey,
+      account,
+      ...tokens,
+    })
+    if (epoch !== dshAuthEpoch) {
+      await deleteDshTokens().catch(() => {})
+      return
+    }
+    read()
+    data.dsh = {
+      ...(data.dsh && typeof data.dsh === 'object' ? data.dsh : {}),
+      serverUrl: targetServer,
+      deviceId: hostId.deviceId,
+      account,
+      authorizedAt: Date.now(),
+    }
+    if (effectiveMode() === 'official') data.on = true
+    dshAuthError = null
+    dshSignedInCache = true
+    write()
+    reconcile()
+    link?.reconnectNow?.()
+    rt.notifyLive?.('phone')
+  }
+
+  const startDshAuth = async () => {
+    read()
+    const targetServer = officialServerUrl()
+    const epoch = ++dshAuthEpoch
+    closeDshPending()
+    dshAuthError = null
+    const abortController = new AbortController()
+    dshAuthAbort = abortController
+    const api = new DshApiClient(targetServer, { fetch: fetchFn ?? fetch })
+    const session = await api.startOAuthQrLogin('dsbot', abortController.signal)
+    if (epoch !== dshAuthEpoch) return
+    const startedAt = Date.now()
+    const expiresAt = startedAt + session.expiresIn * 1000
+    const pending = {
+      qrId: session.qrId,
+      scanUrl: session.scanUrl,
+      serverUrl: targetServer,
+      startedAt,
+      expiresAt,
+      epoch,
+      abortController,
+      timer: null,
+    }
+    dshPending = pending
+    rt.bumpLive?.('phone')
+
+    const schedulePoll = () => {
+      if (dshPending !== pending || epoch !== dshAuthEpoch) return
+      if (Date.now() >= expiresAt) {
+        closeDshPending()
+        dshAuthError = 'Sign-in expired. Please try again.'
+        rt.notifyLive?.('phone')
+        return
+      }
+      pending.timer = setTimeout(async () => {
+        pending.timer = null
+        if (dshPending !== pending || epoch !== dshAuthEpoch) return
+        try {
+          const result = await api.pollOAuthQrLogin(pending.qrId, abortController.signal)
+          if (dshPending !== pending || epoch !== dshAuthEpoch) return
+          if (result.status === 'pending') {
+            schedulePoll()
+            return
+          }
+          if (result.status === 'expired') {
+            closeDshPending()
+            dshAuthError = 'Sign-in expired. Please try again.'
+            rt.notifyLive?.('phone')
+            return
+          }
+          closeDshPending({ abort: false })
+          try {
+            await completeDshAuthWithToken(targetServer, result.token, epoch, abortController.signal)
+          } finally {
+            if (dshAuthAbort === abortController) dshAuthAbort = null
+          }
+        } catch (error) {
+          if (epoch !== dshAuthEpoch || abortController.signal.aborted) return
+          if (dshPending === pending && error instanceof DshApiError && error.retryable && Date.now() < expiresAt) {
+            schedulePoll()
+            return
+          }
+          closeDshPending()
+          dshAuthError = error instanceof Error ? error.message : String(error)
+          rt.notifyLive?.('phone')
+        }
+      }, dshPollIntervalMs)
+      pending.timer.unref?.()
+    }
+    schedulePoll()
+  }
+
+  const signOutDshAuth = async () => {
+    read()
+    dshAuthEpoch += 1
+    closeDshPending()
+    dshAuthError = null
+    const targetServer = officialServerUrl()
+    const existing = await readDshTokens().catch(() => null)
+    if (existing?.accessToken) {
+      const api = new DshApiClient(targetServer, { fetch: fetchFn ?? fetch })
+      await api.revokeSelf(existing.accessToken).catch(() => {})
+    }
+    await deleteDshTokens()
+    if (data.dsh && typeof data.dsh === 'object') {
+      delete data.dsh.serverUrl
+      delete data.dsh.deviceId
+      delete data.dsh.account
+      delete data.dsh.authorizedAt
+      if (Object.keys(data.dsh).length === 0) delete data.dsh
+    }
+    write()
+    if (effectiveMode() === 'official' && link !== null) {
+      link.reconnectNow()
+    }
+    rt.notifyLive?.('phone')
   }
 
   // A phone may call every endpoint but these: pairing stays on the computer.
@@ -1563,6 +1897,7 @@ export function install(rt, {
     'ACCOUNT_AUTH_REQUIRED',
     'ACCOUNT_AUTH_INVALID',
     'ACCOUNT_AUTH_EXPIRED',
+    'DEVICE_REVOKED',
   ])
   const relayDiagRecent = new Map()
   let relayDiagStableTimer = null
@@ -1590,7 +1925,7 @@ export function install(rt, {
     })
   }
   const redactCustomRelayHost = (text, rawUrl) => {
-    if (typeof text !== 'string' || text === '' || isOfficialRelayUrl(rawUrl)) return text
+    if (typeof text !== 'string' || text === '' || isOfficialRelayUrl(rawUrl) || isOfficialDshServer(rawUrl)) return text
     try {
       const parsed = new URL(rawUrl)
       const rawHostBare = parsed.hostname.replace(/^\[|\]$/g, '').toLowerCase()
@@ -1798,7 +2133,7 @@ export function install(rt, {
   }
   const relayTargetLabel = (rawUrl, fallbackUrl) => {
     const candidate = rawUrl || fallbackUrl || ''
-    if (isOfficialRelayUrl(candidate)) return fallbackUrl || DEFAULT_SERVER
+    if (isOfficialRelayUrl(candidate) || isOfficialDshServer(candidate)) return fallbackUrl || officialServerUrl()
     try {
       const parsed = new URL(candidate)
       const hostBare = parsed.hostname.replace(/^\[|\]$/g, '').toLowerCase()
@@ -1956,6 +2291,56 @@ export function install(rt, {
       rt.notifyLive?.('phone')
     },
   })
+
+  const startOfficialDshLink = (targetServer, myGen) => {
+    const api = new DshApiClient(targetServer, { fetch: fetchFn ?? fetch })
+    const credManager = new DshCredentialManager({
+      api,
+      load: () => readDshTokens(),
+      save: (next) => writeDshTokens(next),
+      clear: (revoked) => deleteDshTokens(revoked),
+    })
+    const hostId = dshIdentity()
+    link = new DshHostLink({
+      ...commonHandlers(myGen),
+      identity: hostId,
+      serverUrl: targetServer,
+      clientVersion: PKG_VERSION,
+      ...(fetchFn ? { fetch: fetchFn } : {}),
+      ...(createSocketFn ? { createSocket: createSocketFn } : {}),
+      ...(relayRetryMs ? { retryMs: relayRetryMs } : {}),
+      getCredentials: async (opts) => {
+        const creds = await credManager.getValidCredentials(opts)
+        dshSecretLoaded = true
+        if (!creds) {
+          dshSignedInCache = false
+          return null
+        }
+        dshSignedInCache = true
+        return { deviceId: creds.deviceId, accessToken: creds.accessToken }
+      },
+      onError: (diagnostic) => {
+        if (myGen !== runGen) return
+        clearRelayDiagStableTimer()
+        relayHadErrorSinceOnline = true
+        recordRelayDiagnostic(diagnostic, targetServer)
+        rt.notifyLive?.('phone')
+      },
+      onAuthError: (code, message) => {
+        if (myGen !== runGen) return
+        if (code === 'DEVICE_REVOKED' || code === 'ACCOUNT_AUTH_INVALID') {
+          dshSignedInCache = false
+          dshAuthError = message
+          if (code === 'DEVICE_REVOKED') {
+            void deleteDshTokens({ deviceId: hostId.deviceId }).catch(() => {})
+          }
+        }
+        rt.notifyLive?.('phone')
+      },
+    })
+    link.start()
+    reconcileFeed()
+  }
 
   const startRelayLink = (targetServer, myGen) => {
     if (!targetServer) {
@@ -2243,6 +2628,7 @@ export function install(rt, {
 
   const reconcile = () => {
     read()
+    hydrateDshAuth()
     const mode = effectiveMode()
     const needsWebSocket = mode === 'official' || mode === 'custom-relay'
     const nextBlocked = !data.on ? undefined
@@ -2262,7 +2648,9 @@ export function install(rt, {
     if (!want || activeKey === nextKey) return
     activeKey = nextKey
     const myGen = ++runGen
-    if (mode === 'official' || mode === 'custom-relay') {
+    if (mode === 'official') {
+      startOfficialDshLink(officialServerUrl(), myGen)
+    } else if (mode === 'custom-relay') {
       startRelayLink(serverUrl(), myGen)
     } else if (mode === 'tailscale') {
       startTailscaleLink(myGen)
@@ -2306,7 +2694,18 @@ export function install(rt, {
     const ssh = sshConfig()
     const connected = new Set(link?.connectedDevices() ?? [])
     const authError = link?.authError
-    const authRequired = authError === 'ACCOUNT_AUTH_REQUIRED' || authError === 'ACCOUNT_AUTH_INVALID'
+    const authRequired = authError === 'ACCOUNT_AUTH_REQUIRED' || authError === 'ACCOUNT_AUTH_INVALID' || authError === 'DEVICE_REVOKED'
+    const officialUrl = officialServerUrl()
+    const dshMetaMatches = data.dsh && typeof data.dsh === 'object' && data.dsh.serverUrl === officialUrl
+    const dshAuth = {
+      server: officialUrl,
+      signedIn: Boolean(dshMetaMatches && data.dsh.account && (dshSecretLoaded ? dshSignedInCache : true)),
+      account: dshMetaMatches && typeof data.dsh.account === 'string' ? data.dsh.account : null,
+      pending: dshPending && dshPending.serverUrl === officialUrl
+        ? { scanUrl: dshPending.scanUrl, expiresAt: dshPending.expiresAt, startedAt: dshPending.startedAt }
+        : null,
+      ...(dshAuthError ? { error: dshAuthError } : {}),
+    }
     const reason = blocked ?? transportError ?? link?.error
     const linkErrorVisible = blocked === undefined && transportError === undefined
     const rawDiag = linkErrorVisible ? link?.diagnostic : undefined
@@ -2327,7 +2726,8 @@ export function install(rt, {
       customServer: data.server || '',
       on: data.on === true,
       status: combinedStatus(),
-      webSupported: mode === 'official' || mode === 'custom-relay',
+      webSupported: mode === 'custom-relay',
+      dshAuth,
       ...(link?.listeningHost !== undefined && link?.listeningPort !== undefined
         ? { listening: { host: link.listeningHost, port: link.listeningPort } }
         : {}),
@@ -2396,7 +2796,7 @@ export function install(rt, {
           data.server = normalized
           // Preserve legacy callers that pass only `{ server }` without `mode`.
           if (body.mode === undefined) {
-            data.mode = normalized === '' || normalized === DEFAULT_SERVER ? 'official' : 'custom-relay'
+            data.mode = normalized === '' || normalized === DEFAULT_SERVER || normalized === LEGACY_OFFICIAL_RELAY ? 'official' : 'custom-relay'
           }
         }
         if (body.tailscale !== undefined && body.tailscale !== null && typeof body.tailscale === 'object') {
@@ -2467,8 +2867,32 @@ export function install(rt, {
         break
       }
       case 'phone-test': {
-        const target = body.server !== undefined ? String(body.server) : (data.server || DEFAULT_SERVER)
+        const target = body.server !== undefined ? String(body.server) : (data.server || officialServerUrl())
+        if (/^https?:\/\//i.test(target.trim())) {
+          try {
+            const api = new DshApiClient(target.trim(), { fetch: fetchFn ?? fetch })
+            const res = await api.probeProviders()
+            return { ok: true, url: api.baseUrl, latencyMs: res.latencyMs, authMode: 'required', status: 200 }
+          } catch (error) {
+            return { ok: false, url: target.trim(), error: error instanceof Error ? error.message : String(error) }
+          }
+        }
         return await testRelayServer(target, { fetchFn: fetchFn ?? fetch })
+      }
+      case 'phone-auth-start': {
+        await startDshAuth()
+        break
+      }
+      case 'phone-auth-cancel': {
+        dshAuthEpoch += 1
+        closeDshPending()
+        dshAuthError = null
+        rt.bumpLive?.('phone')
+        break
+      }
+      case 'phone-auth-signout': {
+        await signOutDshAuth()
+        break
       }
       case 'phone-pair': {
         reconcile()
@@ -2484,9 +2908,16 @@ export function install(rt, {
           throw invalid('No remote address is ready yet')
         }
         const { code, browserCode, expiresAt } = registry.openPairing()
-        const offer = { server: targetServer, hostDeviceId: data.identity.deviceId, hostKey: data.identity.publicKey, name: hostname() }
         const mode = effectiveMode()
-        const webSupported = mode === 'official' || mode === 'custom-relay'
+        const hostId = mode === 'official' ? dshIdentity() : identity()
+        const offer = {
+          ...(mode === 'official' ? { protocol: 'dsh-remote' } : {}),
+          server: targetServer,
+          hostDeviceId: hostId.deviceId,
+          hostKey: hostId.publicKey,
+          name: hostname(),
+        }
+        const webSupported = mode === 'custom-relay'
         pairing = {
           uri: pairingUri({ ...offer, code }),
           ...(webSupported ? { browserUri: pairingUri({ ...offer, code: browserCode, device: 'browser' }) } : {}),
@@ -2574,7 +3005,11 @@ export function install(rt, {
     serve = handle
     rt.ctx.effect(() => {
       void rt.load().then(reconcile, () => {})
-      return () => stop()
+      return () => {
+        dshAuthEpoch += 1
+        closeDshPending()
+        return stop()
+      }
     }, 'ds-bot: phone link')
   }
 }

@@ -73,7 +73,14 @@ export async function addComputer(offer: PairingOffer): Promise<SavedComputer> {
   const list = await listComputers()
   // Pairing again with a known computer (new Server address, new key) replaces its entry in place.
   const known = list.computers.find(item => item.hostDeviceId === offer.hostDeviceId)
-  const computer: StoredComputer = { server: offer.server, hostDeviceId: offer.hostDeviceId, hostKey: offer.hostKey, name: offer.name, addedAt: known?.addedAt ?? Date.now() }
+  const computer: StoredComputer = {
+    ...(offer.protocol !== undefined ? { protocol: offer.protocol } : {}),
+    server: offer.server,
+    hostDeviceId: offer.hostDeviceId,
+    hostKey: offer.hostKey,
+    name: offer.name,
+    addedAt: known?.addedAt ?? Date.now(),
+  }
   list.computers = known === undefined ? [...list.computers, computer] : list.computers.map(item => item === known ? computer : item)
   list.activeId = computer.hostDeviceId
   await SecureStore.setItemAsync(COMPUTERS, JSON.stringify(list), LOCAL)

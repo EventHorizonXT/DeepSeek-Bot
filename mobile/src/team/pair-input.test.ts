@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { deviceIdFor, generateKeyPair, pairingUri } from '../../../link/src/index.ts'
+import { deviceIdFor, dshDeviceIdFor, generateKeyPair, pairingUri } from '../../../link/src/index.ts'
 import { parsePairingInput, parsePhonePairingInput, parseWebPairingInput } from './pair-input.ts'
 import { takePairingFragment } from './pair-fragment.ts'
 import { getLang, setLang, t } from '../ui/i18n.ts'
@@ -71,4 +71,19 @@ test('invalid pairing input has friendly English and Chinese copy', context => {
     setLang(lang)
     assert.throws(() => parsePairingInput('invalid pasted text'), error => error instanceof Error && t(error.message) === expected)
   }
+})
+
+test('pair input accepts dsh-remote official pairing URIs for native phones and rejects them on web', () => {
+  const dshKeys = generateKeyPair()
+  const dshOffer = {
+    protocol: 'dsh-remote' as const,
+    server: 'https://dsh.r2049.cn',
+    hostKey: dshKeys.publicKey,
+    hostDeviceId: dshDeviceIdFor(dshKeys.publicKey),
+    code: 'dsh-once-code',
+    name: 'Studio Mac',
+  }
+  const dshUri = pairingUri(dshOffer)
+  assert.deepEqual(parsePhonePairingInput(dshUri), dshOffer)
+  assert.throws(() => parseWebPairingInput(dshUri))
 })

@@ -1,0 +1,742 @@
+import assert from 'node:assert/strict'
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
+import { describe, it } from 'node:test'
+import { WebSocketServer, type WebSocket as WsSocket } from 'ws'
+import {
+  DSH_WS_PATH,
+  DeviceRegistry,
+  DshApiClient,
+  DshApiError,
+  DshCredentialManager,
+  DshHostLink,
+  DshRemoteTransport,
+  RpcClient,
+  SecureTransport,
+  clearDshClientRouteCache,
+  createDshFrame,
+  decodeDshFrame,
+  dshDeviceIdFor,
+  encodeDshFrame,
+  generateKeyPair,
+  isDshDeviceId,
+  normalizeDshServerUrl,
+  pairingUri,
+  parseDshGatewayRoute,
+  parsePairingUri,
+  withBinary,
+  type DshCredentials,
+} from '../src/index.ts'
+
+function readBody(req: IncomingMessage): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = []
+    req.on('data', chunk => chunks.push(chunk as Buffer))
+    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')))
+    req.on('error', reject)
+  })
+}
+
+function sendJson(res: ServerResponse, status: number, body: unknown): void {
+  res.writeHead(status, { 'content-type': 'application/json' })
+  res.end(JSON.stringify(body))
+}
+
+interface MockDshOptions {
+  useDataSocket?: boolean
+  delayHostDataReadyMs?: number
+  requireRefreshedToken?: string
+}
+
+async function startMockDshServer(options: MockDshOptions = {}) {
+  const useDataSocket = options.useDataSocket !== false
+  const controlWss = new WebSocketServer({ noServer: true })
+  const dataWss = new WebSocketServer({ noServer: true })
+
+  let qrStatus: 'pending' | 'complete' | 'expired' = 'pending'
+  let qrToken = 'acct-token-1234567890abcdef'
+  let validHostToken = options.requireRefreshedToken ? 'host-expired-token-123456' : 'host-access-token-1234567890'
+  let validClientToken = options.requireRefreshedToken ? 'client-expired-token-1234' : 'client-access-token-12345678'
+  const hostRefreshToken = 'host-refresh-token-123456789'
+  const clientRefreshToken = 'client-refresh-token-1234567'
+  let refreshedHostCount = 0
+  let refreshedClientCount = 0
+  let routeHostCalls = 0
+  let routeClientCalls = 0
+  let dataRelayFrames = 0
+  let controlRelayFrames = 0
+
+  const devices = new Map<string, { deviceId: string; identityKey: string; role: string; accessToken: string }>()
+  const onlineHosts = new Map<string, WsSocket>()
+  const onlineClients = new Map<string, WsSocket>()
+  const tunnels = new Map<string, { hostId: string; clientId: string; hostWs: WsSocket; clientWs: WsSocket; ticket: string; hostDataWs?: WsSocket; clientDataWs?: WsSocket }>()
+  let serverUrl = ''
+
+  const server = createServer(async (req, res) => {
+    const url = new URL(req.url ?? '/', serverUrl || 'http://127.0.0.1')
+    if (req.method === 'GET' && url.pathname === '/api/v1/auth/oauth/providers') {
+      sendJson(res, 200, {
+        items: [{ id: 'dsbot', displayName: 'DSBot', startUrl: '/api/v1/auth/oauth/dsbot/start', qrStartUrl: '/api/v1/auth/oauth/qr/start?provider=dsbot' }],
+      })
+      return
+    }
+    if (req.method === 'POST' && url.pathname === '/api/v1/auth/oauth/qr/start') {
+      sendJson(res, 200, {
+        qrId: 'qr_1234567890abcdefghij',
+        scanUrl: `${serverUrl}/api/v1/auth/q/qr_1234567890abcdefghij`,
+        expiresIn: 600,
+        provider: url.searchParams.get('provider') ?? 'dsbot',
+      })
+      return
+    }
+    if (req.method === 'GET' && url.pathname === '/api/v1/auth/oauth/qr/qr_1234567890abcdefghij') {
+      if (qrStatus === 'complete') sendJson(res, 200, { status: 'complete', token: qrToken })
+      else sendJson(res, 200, { status: qrStatus })
+      return
+    }
+    if (req.method === 'GET' && url.pathname === '/api/v1/auth/me') {
+      if (req.headers.authorization !== `Bearer ${qrToken}`) {
+        sendJson(res, 401, { error: { code: 'AUTH_INVALID', message: 'Unauthorized' } })
+        return
+      }
+      sendJson(res, 200, { account: 'alice@dsbot.app', isAdmin: false })
+      return
+    }
+    if (req.method === 'POST' && url.pathname === '/api/v1/devices/register') {
+      if (req.headers.authorization !== `Bearer ${qrToken}`) {
+        sendJson(res, 401, { error: { code: 'AUTH_INVALID', message: 'Unauthorized' } })
+        return
+      }
+      const parsed = JSON.parse(await readBody(req)) as { device: { deviceId: string; identityKey: string; role: string } }
+      const accessToken = parsed.device.role === 'host' ? validHostToken : validClientToken
+      const refreshToken = parsed.device.role === 'host' ? hostRefreshToken : clientRefreshToken
+      devices.set(parsed.device.deviceId, { ...parsed.device, accessToken })
+      sendJson(res, 200, {
+        accessToken,
+        accessTokenExpiresAt: Date.now() + 3_600_000,
+        refreshToken,
+        refreshTokenExpiresAt: Date.now() + 86_400_000,
+      })
+      return
+    }
+    if (req.method === 'POST' && url.pathname === '/api/v1/auth/refresh') {
+      const parsed = JSON.parse(await readBody(req)) as { deviceId: string; refreshToken: string }
+      if (parsed.refreshToken === hostRefreshToken) {
+        refreshedHostCount += 1
+        validHostToken = options.requireRefreshedToken ?? `host-refreshed-token-${refreshedHostCount}-abcd`
+        const dev = devices.get(parsed.deviceId)
+        if (dev) dev.accessToken = validHostToken
+        sendJson(res, 200, {
+          accessToken: validHostToken,
+          accessTokenExpiresAt: Date.now() + 3_600_000,
+          refreshToken: `${hostRefreshToken}-r${refreshedHostCount}`,
+          refreshTokenExpiresAt: Date.now() + 86_400_000,
+        })
+        return
+      }
+      if (parsed.refreshToken === clientRefreshToken) {
+        refreshedClientCount += 1
+        validClientToken = options.requireRefreshedToken ?? `client-refreshed-token-${refreshedClientCount}-ab`
+        const dev = devices.get(parsed.deviceId)
+        if (dev) dev.accessToken = validClientToken
+        sendJson(res, 200, {
+          accessToken: validClientToken,
+          accessTokenExpiresAt: Date.now() + 3_600_000,
+          refreshToken: `${clientRefreshToken}-r${refreshedClientCount}`,
+          refreshTokenExpiresAt: Date.now() + 86_400_000,
+        })
+        return
+      }
+      sendJson(res, 401, { error: { code: 'AUTH_INVALID', message: 'Invalid refresh token' } })
+      return
+    }
+    if (req.method === 'GET' && url.pathname === '/api/v1/routing/host') {
+      routeHostCalls += 1
+      assert.equal(req.headers['x-dsh-shared-gateway'], '1')
+      sendJson(res, 200, {
+        lane: 'standard',
+        gatewayId: 'gw-test',
+        apiBaseUrl: serverUrl,
+        deviceWsUrl: `${serverUrl.replace(/^http/, 'ws')}${DSH_WS_PATH}`,
+      })
+      return
+    }
+    if (req.method === 'GET' && url.pathname.startsWith('/api/v1/routing/hosts/')) {
+      routeClientCalls += 1
+      sendJson(res, 200, {
+        lane: 'standard',
+        gatewayId: 'gw-test',
+        apiBaseUrl: serverUrl,
+        deviceWsUrl: `${serverUrl.replace(/^http/, 'ws')}${DSH_WS_PATH}`,
+      })
+      return
+    }
+    if (req.method === 'DELETE' && url.pathname === '/api/v1/devices/self') {
+      sendJson(res, 200, { ok: true })
+      return
+    }
+    sendJson(res, 404, { error: { code: 'NOT_FOUND', message: 'Not found' } })
+  })
+
+  server.on('upgrade', (req, socket, head) => {
+    const url = new URL(req.url ?? '/', serverUrl || 'http://127.0.0.1')
+    if (url.pathname === DSH_WS_PATH) {
+      controlWss.handleUpgrade(req, socket, head, ws => controlWss.emit('connection', ws))
+    } else if (url.pathname === '/relay/data') {
+      dataWss.handleUpgrade(req, socket, head, ws => dataWss.emit('connection', ws))
+    } else {
+      socket.destroy()
+    }
+  })
+
+  controlWss.on('connection', ws => {
+    let role: 'host' | 'client' | undefined
+    let deviceId: string | undefined
+    ws.on('message', raw => {
+      const frame = decodeDshFrame(String(raw))
+      if (frame.type === 'hello') {
+        const p = frame.payload as { role: 'host' | 'client'; deviceId: string; accessToken: string; capabilities: string[] }
+        const expected = p.role === 'host'
+          ? (options.requireRefreshedToken ?? validHostToken)
+          : (options.requireRefreshedToken ?? validClientToken)
+        if (p.accessToken !== expected) {
+          ws.send(encodeDshFrame(createDshFrame('error', { code: 'AUTH_EXPIRED', message: 'Access token expired' })))
+          ws.close(4001, 'auth expired')
+          return
+        }
+        role = p.role
+        deviceId = p.deviceId
+        if (role === 'host') onlineHosts.set(deviceId, ws)
+        else onlineClients.set(deviceId, ws)
+        const caps = ['transport.relay', ...(useDataSocket && p.capabilities.includes('transport.relay.attach') ? ['transport.relay.attach'] : [])]
+        ws.send(encodeDshFrame(createDshFrame('hello.ack', {
+          protocol: 1,
+          serverVersion: 'mock-dsh-1.0',
+          connectionSessionId: 'sess-1',
+          heartbeatIntervalMs: 25_000,
+          maxControlFrameBytes: 64 * 1024,
+          maxRelayFrameBytes: 1024 * 1024,
+          capabilities: caps,
+        })))
+        return
+      }
+      if (frame.type === 'ping') {
+        ws.send(encodeDshFrame(createDshFrame('pong', frame.payload)))
+        return
+      }
+      if (frame.type === 'connect.request' && role === 'client' && deviceId !== undefined) {
+        const p = frame.payload as { hostDeviceId: string; preferredTransports: string[] }
+        assert.deepEqual(p.preferredTransports, ['relay'])
+        const hostWs = onlineHosts.get(p.hostDeviceId)
+        if (hostWs === undefined) {
+          ws.send(encodeDshFrame(createDshFrame('connect.rejected', { connectionId: 'none', code: 'HOST_OFFLINE', message: 'Host offline' })))
+          return
+        }
+        const clientDev = devices.get(deviceId)
+        assert.ok(clientDev, 'client device must be registered')
+        const connectionId = crypto.randomUUID()
+        const ticket = 'relay-ticket-secret-123456'
+        tunnels.set(connectionId, { hostId: p.hostDeviceId, clientId: deviceId, hostWs, clientWs: ws, ticket })
+        const assignment = useDataSocket
+          ? { relayEndpoint: `${serverUrl.replace(/^http/, 'ws')}/relay/data`, relayTicket: ticket, relayNodeId: 'relay-1', relayEpoch: 7 }
+          : {}
+        hostWs.send(encodeDshFrame(createDshFrame('connect.incoming', {
+          connectionId,
+          clientDeviceId: deviceId,
+          clientIdentityKey: clientDev.identityKey,
+          authorization: 'account',
+          preferredTransports: ['relay'],
+          ...assignment,
+        })))
+        return
+      }
+      if (frame.type === 'connect.accepted' && role === 'host') {
+        const p = frame.payload as { connectionId: string }
+        const t = tunnels.get(p.connectionId)
+        if (!t) return
+        const assignment = useDataSocket
+          ? { relayEndpoint: `${serverUrl.replace(/^http/, 'ws')}/relay/data`, relayTicket: t.ticket, relayNodeId: 'relay-1', relayEpoch: 7 }
+          : {}
+        t.clientWs.send(encodeDshFrame(createDshFrame('connect.accepted', { connectionId: p.connectionId, ...assignment })))
+        return
+      }
+      if (frame.type === 'connect.rejected') {
+        const p = frame.payload as { connectionId: string; code?: string; message?: string }
+        const t = tunnels.get(p.connectionId)
+        if (!t) return
+        const peer = role === 'host' ? t.clientWs : t.hostWs
+        peer.send(encodeDshFrame(createDshFrame('connect.rejected', p)))
+        tunnels.delete(p.connectionId)
+        return
+      }
+      if (frame.type === 'transport.selected' || frame.type === 'secure.handshake' || frame.type === 'relay') {
+        const p = frame.payload as { connectionId: string }
+        const t = tunnels.get(p.connectionId)
+        if (!t) return
+        if (frame.type === 'relay') controlRelayFrames += 1
+        const peer = role === 'host' ? t.clientWs : t.hostWs
+        peer.send(encodeDshFrame(frame))
+      }
+    })
+    ws.on('close', () => {
+      if (role === 'host' && deviceId && onlineHosts.get(deviceId) === ws) onlineHosts.delete(deviceId)
+      if (role === 'client' && deviceId && onlineClients.get(deviceId) === ws) onlineClients.delete(deviceId)
+    })
+  })
+
+  dataWss.on('connection', ws => {
+    let attachedConnId: string | undefined
+    let attachedDeviceId: string | undefined
+    ws.on('message', raw => {
+      const frame = decodeDshFrame(String(raw), {}, 'relay-data')
+      if (frame.type === 'relay.attach') {
+        const p = frame.payload as { connectionId: string; deviceId: string; peerDeviceId: string; ticket: string }
+        const t = tunnels.get(p.connectionId)
+        if (!t || p.ticket !== t.ticket) {
+          ws.send(encodeDshFrame(createDshFrame('error', { code: 'AUTH_INVALID', message: 'Invalid ticket' })))
+          ws.close(4001)
+          return
+        }
+        attachedConnId = p.connectionId
+        attachedDeviceId = p.deviceId
+        const isHost = p.deviceId === t.hostId
+        if (isHost) t.hostDataWs = ws
+        else t.clientDataWs = ws
+        const sendReady = () => {
+          if (ws.readyState === 1) {
+            ws.send(encodeDshFrame(createDshFrame('relay.ready', { connectionId: p.connectionId, epoch: 7 })))
+          }
+        }
+        if (isHost && (options.delayHostDataReadyMs ?? 0) > 0) {
+          setTimeout(sendReady, options.delayHostDataReadyMs)
+        } else {
+          sendReady()
+        }
+        return
+      }
+      if (frame.type === 'ping') {
+        ws.send(encodeDshFrame(createDshFrame('pong', frame.payload)))
+        return
+      }
+      if (frame.type === 'relay' && attachedConnId !== undefined) {
+        const t = tunnels.get(attachedConnId)
+        if (!t) return
+        dataRelayFrames += 1
+        const peerWs = attachedDeviceId === t.hostId ? t.clientDataWs : t.hostDataWs
+        if (peerWs?.readyState === 1) peerWs.send(encodeDshFrame(frame))
+      }
+    })
+  })
+
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', () => resolve()))
+  const addr = server.address()
+  assert.ok(addr && typeof addr === 'object')
+  serverUrl = `http://127.0.0.1:${addr.port}`
+
+  return {
+    serverUrl,
+    devices,
+    tunnels,
+    setQrStatus: (next: 'pending' | 'complete' | 'expired') => { qrStatus = next },
+    stats: () => ({ routeHostCalls, routeClientCalls, dataRelayFrames, controlRelayFrames, refreshedHostCount, refreshedClientCount }),
+    detachAllDataSockets: () => {
+      for (const t of tunnels.values()) {
+        for (const ds of [t.hostDataWs, t.clientDataWs]) {
+          if (ds?.readyState === 1) {
+            ds.send(encodeDshFrame(createDshFrame('relay.detach', { connectionId: 'x', reason: 'migrated' })))
+          }
+        }
+      }
+    },
+    triggerRerouteHost: (hostId: string) => {
+      onlineHosts.get(hostId)?.close(1013, 'rediscover gateway')
+    },
+    revokeHost: (hostId: string) => {
+      onlineHosts.get(hostId)?.close(4004, 'device revoked')
+    },
+    close: async () => {
+      for (const ws of [...controlWss.clients, ...dataWss.clients]) ws.terminate()
+      await new Promise<void>(resolve => server.close(() => resolve()))
+    },
+  }
+}
+
+describe('DSH Remote keys, pairing URI, and API client', () => {
+  it('derives deterministic RFC 9562 UUIDv8 device IDs from X25519 keys', () => {
+    const a = generateKeyPair()
+    const b = generateKeyPair()
+    const idA1 = dshDeviceIdFor(a.publicKey)
+    const idA2 = dshDeviceIdFor(a.publicKey)
+    const idB = dshDeviceIdFor(b.publicKey)
+    assert.equal(idA1, idA2)
+    assert.notEqual(idA1, idB)
+    assert.equal(isDshDeviceId(idA1), true)
+    assert.match(idA1, /^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
+    assert.equal(isDshDeviceId('d-legacy-id'), false)
+  })
+
+  it('round-trips dsh-remote pairing URIs and rejects invalid servers or mismatched keys', () => {
+    const hostKeys = generateKeyPair()
+    const hostId = dshDeviceIdFor(hostKeys.publicKey)
+    const uri = pairingUri({
+      protocol: 'dsh-remote',
+      server: 'https://dsh.r2049.cn',
+      hostDeviceId: hostId,
+      hostKey: hostKeys.publicKey,
+      code: 'one-time-code-123',
+      name: 'Studio Mac',
+    })
+    assert.match(uri, /proto=dsh/)
+    const parsed = parsePairingUri(uri)
+    assert.deepEqual(parsed, {
+      protocol: 'dsh-remote',
+      server: 'https://dsh.r2049.cn',
+      hostDeviceId: hostId,
+      hostKey: hostKeys.publicKey,
+      code: 'one-time-code-123',
+      name: 'Studio Mac',
+    })
+
+    // Non-loopback HTTP is rejected.
+    assert.throws(() => parsePairingUri(uri.replace('https%3A%2F%2Fdsh.r2049.cn', 'http%3A%2F%2Fdsh.r2049.cn')))
+    // Mismatched host key is rejected.
+    const other = generateKeyPair()
+    assert.throws(() => parsePairingUri(pairingUri({
+      protocol: 'dsh-remote',
+      server: 'https://dsh.r2049.cn',
+      hostDeviceId: hostId,
+      hostKey: other.publicKey,
+      code: 'abc',
+      name: 'Fake',
+    })))
+    // Gateway route validation rejects mismatched deviceWsUrl.
+    assert.equal(parseDshGatewayRoute('https://dsh.r2049.cn', {
+      lane: 'standard',
+      gatewayId: 'gw-1',
+      apiBaseUrl: 'https://gw1.r2049.cn',
+      deviceWsUrl: 'wss://evil.example/ws/v1/connect',
+    }), undefined)
+    assert.equal(normalizeDshServerUrl('https://dsh.r2049.cn/'), 'https://dsh.r2049.cn')
+  })
+
+  it('completes OAuth QR login, device registration, and single-flight token refresh', async (t) => {
+    const mock = await startMockDshServer()
+    t.after(() => mock.close())
+    const api = new DshApiClient(mock.serverUrl)
+    const session = await api.startOAuthQrLogin('dsbot')
+    assert.equal(session.provider, 'dsbot')
+    assert.equal((await api.pollOAuthQrLogin(session.qrId)).status, 'pending')
+
+    mock.setQrStatus('complete')
+    const done = await api.pollOAuthQrLogin(session.qrId)
+    assert.equal(done.status, 'complete')
+    if (done.status !== 'complete') throw new Error('unreachable')
+    const me = await api.accountMe(done.token)
+    assert.equal(me.account, 'alice@dsbot.app')
+
+    const keys = generateKeyPair()
+    const deviceId = dshDeviceIdFor(keys.publicKey)
+    const tokens = await api.registerDevice({
+      deviceId,
+      name: 'Test Host',
+      role: 'host',
+      platform: 'darwin',
+      identityKey: keys.publicKey,
+      clientVersion: '0.5.0',
+    }, done.token)
+    assert.ok(tokens.accessToken.length >= 16)
+
+    // Single-flight refresh persists rotated token once even under concurrent callers.
+    let saved: DshCredentials | null = {
+      serverUrl: mock.serverUrl,
+      deviceId,
+      identityKey: keys.publicKey,
+      account: me.account,
+      ...tokens,
+      accessTokenExpiresAt: Date.now() - 1_000,
+    }
+    const mgr = new DshCredentialManager({
+      api,
+      load: () => saved,
+      save: next => { saved = next },
+    })
+    const [r1, r2] = await Promise.all([mgr.getValidCredentials(), mgr.getValidCredentials()])
+    assert.equal(r1?.accessToken, r2?.accessToken)
+    assert.equal(mock.stats().refreshedHostCount, 1)
+    assert.match(saved!.refreshToken, /-r1$/)
+  })
+})
+
+describe('DshHostLink <-> DshRemoteTransport end-to-end', () => {
+  it('tunnels Noise IK + RPC + binary sidecar + events over dedicated Relay Data WS (including delayed host attach)', async (t) => {
+    clearDshClientRouteCache()
+    const mock = await startMockDshServer({ useDataSocket: true, delayHostDataReadyMs: 80 })
+    t.after(() => mock.close())
+
+    const hostKeys = generateKeyPair()
+    const hostId = dshDeviceIdFor(hostKeys.publicKey)
+    const clientKeys = generateKeyPair()
+    const clientId = dshDeviceIdFor(clientKeys.publicKey)
+
+    mock.setQrStatus('complete')
+    const api = new DshApiClient(mock.serverUrl)
+    const qr = await api.startOAuthQrLogin('dsbot')
+    const polled = await api.pollOAuthQrLogin(qr.qrId)
+    assert.equal(polled.status, 'complete')
+    if (polled.status !== 'complete') throw new Error('unreachable')
+    const hostTokens = await api.registerDevice({ deviceId: hostId, name: 'Mac', role: 'host', platform: 'darwin', identityKey: hostKeys.publicKey, clientVersion: '0.5.0' }, polled.token)
+    const clientTokens = await api.registerDevice({ deviceId: clientId, name: 'Phone', role: 'client', platform: 'ios', identityKey: clientKeys.publicKey, clientVersion: '0.5.0' }, polled.token)
+
+    const registry = new DeviceRegistry()
+    const host = new DshHostLink({
+      serverUrl: mock.serverUrl,
+      identity: { deviceId: hostId, ...hostKeys },
+      name: 'Mac',
+      getCredentials: () => ({ deviceId: hostId, accessToken: hostTokens.accessToken }),
+      admits: (id, key) => registry.admits(id, key),
+      authorize: (id, key, hello) => registry.authorize(id, key, hello),
+      handle: async (method, params, req) => {
+        if (method === 'bot') {
+          const p = params as { endpoint: string; payload?: { text?: string } }
+          if (p.endpoint === 'echo') return { ok: true, value: { got: p.payload?.text, deviceId: req.deviceId } }
+          if (p.endpoint === 'bin') return withBinary({ ok: true, value: { len: req.binary?.byteLength ?? 0 } }, new Uint8Array([9, 8, 7, 6]))
+        }
+        throw new Error(`Unknown ${method}`)
+      },
+    })
+    t.after(() => host.stop())
+    host.start()
+    await host.waitOnline(5_000)
+
+    // Unpaired client is rejected when pairing is closed.
+    const rejectTransport = new DshRemoteTransport(mock.serverUrl, {
+      deviceId: clientId,
+      identityKey: clientKeys.publicKey,
+      targetDeviceId: hostId,
+      getAccessToken: () => clientTokens.accessToken,
+    })
+    await assert.rejects(() => rejectTransport.connect(), (err: any) => err?.code === 'NOT_PAIRED')
+    await rejectTransport.close()
+
+    // Pair with one-time pairing code, then run RPC, binary sidecar, and live events.
+    const { code } = registry.openPairing()
+    const transport = new DshRemoteTransport(mock.serverUrl, {
+      deviceId: clientId,
+      identityKey: clientKeys.publicKey,
+      targetDeviceId: hostId,
+      getAccessToken: () => clientTokens.accessToken,
+    })
+    const secure = new SecureTransport(
+      transport,
+      { deviceId: clientId, ...clientKeys },
+      { deviceId: hostId, identityKey: hostKeys.publicKey },
+      { hello: { name: 'iPhone', pairingCode: code } },
+    )
+    const rpc = new RpcClient(secure)
+    t.after(() => rpc.close())
+    await rpc.connect()
+
+    const events: Array<{ event: string; data: unknown }> = []
+    rpc.onEvent((payload) => { events.push({ event: payload.event, data: payload.data }) })
+
+    const res = await rpc.rpc<{ ok: true; value: { got: string; deviceId: string } }>('bot', { endpoint: 'echo', payload: { text: 'hello-dsh' } })
+    assert.equal(res.value.got, 'hello-dsh')
+    assert.equal(res.value.deviceId, clientId)
+    assert.equal(rpc.supportsBinary(), true)
+
+    const binRes = await rpc.rpcBinary<{ ok: true; value: { len: number } }>('bot', { endpoint: 'bin' }, new Uint8Array([1, 2, 3]))
+    assert.equal(binRes.result.value.len, 3)
+    assert.deepEqual([...(binRes.binary ?? [])], [9, 8, 7, 6])
+
+    host.emit('live', { rev: 42 })
+    await new Promise(resolve => setTimeout(resolve, 40))
+    assert.deepEqual(events, [{ event: 'live', data: { rev: 42 } }])
+
+    // Confirm ciphertext rode the dedicated Relay Data WS, not the Control WS!
+    assert.ok(mock.stats().dataRelayFrames >= 5, `expected data WS frames, got ${mock.stats().dataRelayFrames}`)
+    assert.equal(mock.stats().controlRelayFrames, 0)
+    assert.deepEqual(host.connectedDevices(), [clientId])
+
+    // Data detach drops tunnel cleanly.
+    let closed = false
+    rpc.onClose(() => { closed = true })
+    mock.detachAllDataSockets()
+    await new Promise(resolve => setTimeout(resolve, 50))
+    assert.equal(closed, true)
+  })
+
+  it('falls back seamlessly to Control WS when server omits relayEndpoint', async (t) => {
+    clearDshClientRouteCache()
+    const mock = await startMockDshServer({ useDataSocket: false })
+    t.after(() => mock.close())
+
+    const hostKeys = generateKeyPair()
+    const hostId = dshDeviceIdFor(hostKeys.publicKey)
+    const clientKeys = generateKeyPair()
+    const clientId = dshDeviceIdFor(clientKeys.publicKey)
+
+    mock.setQrStatus('complete')
+    const api = new DshApiClient(mock.serverUrl)
+    const qr = await api.startOAuthQrLogin('dsbot')
+    const polled = await api.pollOAuthQrLogin(qr.qrId)
+    if (polled.status !== 'complete') throw new Error('unreachable')
+    const hostTokens = await api.registerDevice({ deviceId: hostId, name: 'Mac', role: 'host', platform: 'darwin', identityKey: hostKeys.publicKey, clientVersion: '0.5.0' }, polled.token)
+    const clientTokens = await api.registerDevice({ deviceId: clientId, name: 'Phone', role: 'client', platform: 'android', identityKey: clientKeys.publicKey, clientVersion: '0.5.0' }, polled.token)
+
+    const registry = new DeviceRegistry([{ deviceId: clientId, identityKey: clientKeys.publicKey, name: 'Phone', pairedAt: Date.now(), kind: 'phone' }])
+    const host = new DshHostLink({
+      serverUrl: mock.serverUrl,
+      identity: { deviceId: hostId, ...hostKeys },
+      getCredentials: () => ({ deviceId: hostId, accessToken: hostTokens.accessToken }),
+      admits: (id, key) => registry.admits(id, key),
+      authorize: (id, key, hello) => registry.authorize(id, key, hello),
+      handle: async () => ({ ok: true, value: 'via-control' }),
+    })
+    t.after(() => host.stop())
+    host.start()
+    await host.waitOnline(5_000)
+
+    const transport = new DshRemoteTransport(mock.serverUrl, {
+      deviceId: clientId,
+      identityKey: clientKeys.publicKey,
+      targetDeviceId: hostId,
+      getAccessToken: () => clientTokens.accessToken,
+    })
+    const secure = new SecureTransport(transport, { deviceId: clientId, ...clientKeys }, { deviceId: hostId, identityKey: hostKeys.publicKey })
+    const rpc = new RpcClient(secure)
+    t.after(() => rpc.close())
+    await rpc.connect()
+
+    const reply = await rpc.rpc<{ ok: true; value: string }>('bot', { endpoint: 'ping' })
+    assert.equal(reply.value, 'via-control')
+    assert.ok(mock.stats().controlRelayFrames >= 2)
+    assert.equal(mock.stats().dataRelayFrames, 0)
+  })
+
+  it('auto-refreshes expired tokens once on both host and client, handles reroute 1013 and revoke 4004', async (t) => {
+    clearDshClientRouteCache()
+    const freshToken = 'fresh-valid-token-1234567890'
+    const mock = await startMockDshServer({ useDataSocket: false, requireRefreshedToken: freshToken })
+    t.after(() => mock.close())
+
+    const hostKeys = generateKeyPair()
+    const hostId = dshDeviceIdFor(hostKeys.publicKey)
+    const clientKeys = generateKeyPair()
+    const clientId = dshDeviceIdFor(clientKeys.publicKey)
+    mock.devices.set(hostId, { deviceId: hostId, identityKey: hostKeys.publicKey, role: 'host', accessToken: freshToken })
+    mock.devices.set(clientId, { deviceId: clientId, identityKey: clientKeys.publicKey, role: 'client', accessToken: freshToken })
+
+    let hostRefreshCalls = 0
+    let clientRefreshCalls = 0
+    const registry = new DeviceRegistry([{ deviceId: clientId, identityKey: clientKeys.publicKey, name: 'Phone', pairedAt: Date.now(), kind: 'phone' }])
+    const hostAuthErrors: string[] = []
+    const host = new DshHostLink({
+      serverUrl: mock.serverUrl,
+      identity: { deviceId: hostId, ...hostKeys },
+      retryMs: [50, 500],
+      getCredentials: ({ forceRefresh } = {}) => {
+        if (forceRefresh) {
+          hostRefreshCalls += 1
+          return { deviceId: hostId, accessToken: freshToken }
+        }
+        return { deviceId: hostId, accessToken: 'stale-expired-token-123456' }
+      },
+      onAuthError: code => hostAuthErrors.push(code),
+      admits: (id, key) => registry.admits(id, key),
+      authorize: (id, key, hello) => registry.authorize(id, key, hello),
+      handle: async () => ({ ok: true, value: 'refreshed-ok' }),
+    })
+    t.after(() => host.stop())
+    host.start()
+    await host.waitOnline(5_000)
+    assert.equal(hostRefreshCalls, 1)
+
+    const transport = new DshRemoteTransport(mock.serverUrl, {
+      deviceId: clientId,
+      identityKey: clientKeys.publicKey,
+      targetDeviceId: hostId,
+      getAccessToken: ({ forceRefresh } = {}) => {
+        if (forceRefresh) {
+          clientRefreshCalls += 1
+          return freshToken
+        }
+        return 'stale-client-token-123456'
+      },
+    })
+    const secure = new SecureTransport(transport, { deviceId: clientId, ...clientKeys }, { deviceId: hostId, identityKey: hostKeys.publicKey })
+    const rpc = new RpcClient(secure)
+    t.after(() => rpc.close())
+    await rpc.connect()
+    assert.equal(clientRefreshCalls, 1)
+    assert.equal((await rpc.rpc<{ ok: true; value: string }>('bot', {})).value, 'refreshed-ok')
+
+    // Reroute (1013) invalidates host gateway cache and reconnects.
+    const routesBefore = mock.stats().routeHostCalls
+    mock.triggerRerouteHost(hostId)
+    await new Promise(resolve => setTimeout(resolve, 200))
+    await host.waitOnline(5_000)
+    assert.ok(mock.stats().routeHostCalls > routesBefore)
+
+    // Revoke (4004) surfaces DEVICE_REVOKED auth error.
+    mock.revokeHost(hostId)
+    await new Promise(resolve => setTimeout(resolve, 150))
+    assert.equal(host.authError, 'DEVICE_REVOKED')
+    assert.ok(hostAuthErrors.includes('DEVICE_REVOKED'))
+  })
+
+  it('DshApiClient fails fast on an already-aborted AbortSignal and DshCredentialManager does not let one caller abort shared refresh', async () => {
+    let fetchCalls = 0
+    const api = new DshApiClient('https://dsh.r2049.cn', {
+      fetch: (async () => {
+        fetchCalls += 1
+        throw new Error('should not be called when already aborted')
+      }) as unknown as typeof fetch,
+    })
+    const aborted = new AbortController()
+    aborted.abort()
+    await assert.rejects(
+      () => api.probeProviders(aborted.signal),
+      (err: unknown) => err instanceof DshApiError && err.code === 'LINK_ABORTED',
+    )
+    assert.equal(fetchCalls, 0)
+
+    let releaseRefresh!: () => void
+    const refreshGate = new Promise<void>(resolve => { releaseRefresh = resolve })
+    let refreshFetches = 0
+    const slowApi = new DshApiClient('https://dsh.r2049.cn', {
+      fetch: (async () => {
+        refreshFetches += 1
+        await refreshGate
+        return new Response(JSON.stringify({
+          accessToken: 'shared-fresh-access-123456',
+          accessTokenExpiresAt: Date.now() + 3_600_000,
+          refreshToken: 'shared-fresh-refresh-123456',
+          refreshTokenExpiresAt: Date.now() + 86_400_000,
+        }), { status: 200, headers: { 'content-type': 'application/json' } })
+      }) as unknown as typeof fetch,
+    })
+    let stored = {
+      serverUrl: 'https://dsh.r2049.cn',
+      deviceId: dshDeviceIdFor(generateKeyPair().publicKey),
+      identityKey: 'k',
+      account: 'alice@dsbot.app',
+      accessToken: 'stale-access-token-123456',
+      accessTokenExpiresAt: Date.now() - 1_000,
+      refreshToken: 'stale-refresh-token-123456',
+      refreshTokenExpiresAt: Date.now() + 86_400_000,
+    }
+    const manager = new DshCredentialManager({
+      api: slowApi,
+      load: () => stored,
+      save: (next) => { stored = next },
+    })
+    const callerA = new AbortController()
+    const pA = manager.getValidCredentials({ signal: callerA.signal })
+    const pB = manager.getValidCredentials()
+    callerA.abort()
+    await assert.rejects(() => pA, (err: unknown) => err instanceof DshApiError && err.code === 'LINK_ABORTED')
+    releaseRefresh()
+    const resultB = await pB
+    assert.equal(resultB?.accessToken, 'shared-fresh-access-123456')
+    assert.equal(refreshFetches, 1)
+  })
+})
