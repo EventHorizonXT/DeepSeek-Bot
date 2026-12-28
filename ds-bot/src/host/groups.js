@@ -5755,7 +5755,8 @@ export function install(rt) {
         : undefined
       const childProactiveOrigin = childImOrigin === undefined
         && roomProactiveReport
-        && (parentCreated || parentWork?.meta?.proactiveOrigin === true)
+        && parentImOrigin?.mixed !== true
+        && (parentCreated || (parentWork?.meta?.proactiveOrigin === true && rt.coordWorkImOrigin?.(parentWork.workId)?.mixed !== true))
       const rootWorkId = parentWork.rootWorkId ?? chainWork.workId
       const children = []
       for (const { peer } of admitted) {
@@ -7218,6 +7219,7 @@ export function install(rt) {
     activeInRoom,
     runningRound: roomId => runningRound(roomId),
     isFinalizing: roomId => finalizing.has(roomId),
+    hasPendingRoomPost: roomId => (pendingRoomPosts.get(roomId) ?? 0) > 0,
     isDisposed: () => disposed,
     laterPostsOf: roomId => laterPosts.get(roomId) ?? [],
     bookOf,
@@ -11744,6 +11746,16 @@ export function install(rt) {
       ? rt.ledger.hasAnchor(bookOf(room.id))
       : rt.ledger.records(bookOf(room.id)).some(record => record.event === 'anchor')
     if (hasAnchor && isVisibleRoute(postExtra.route) && postExtra.reportBack !== true && postExtra.late !== true && !noticeOnly && postExtra.done !== true && postExtra.stopped !== true && postExtra.failed === undefined) {
+      const snapshot = openingBotPost ? snapshotOriginState(room.id) : undefined
+      const hadCleanReportBefore = openingBotPost
+        && ((typeof rt.cleanRoomReportOrigin === 'function' && rt.cleanRoomReportOrigin(room.id) !== undefined)
+          || rt.hasCleanProactiveRoomReport?.(room.id) === true)
+      const taintedIm = openingBotPost
+        ? rt.taintRoomImOrigin?.(room.id, postOrigin, { excludeReportId: postExtra.reportId, proactiveOrigin: postExtra.proactiveOrigin === true }) === true
+        : false
+      const originUpdate = openingBotPost
+        ? applyIncomingOrigin(room, postOrigin, { excludeReportId: postExtra.reportId, proactiveOrigin: postExtra.proactiveOrigin === true, forceTaint: taintedIm })
+        : { tainted: false, version: undefined }
       const releasePendingPost = enterPendingRoomPost(room.id)
       let record
       try {
@@ -11755,6 +11767,7 @@ export function install(rt) {
           botId: sender.id,
           text: line,
           route: roomVisible(),
+          ...(openingBotPost ? { openingPost: true } : {}),
           ...(files.length > 0 ? { files } : {}),
           ...(presented.length > 0 ? { presented } : {}),
           ...(postExtra.claims === undefined ? {} : { claims: postExtra.claims }),
@@ -11764,20 +11777,21 @@ export function install(rt) {
           // `written` is part of the ledger contract; only a partial test facade can lack it.
           await rt.ledger.written?.(bookOf(room.id))
         } catch (error) {
+          if (snapshot !== undefined) {
+            const restored = restoreOriginState(room.id, snapshot, originUpdate.version)
+            if (restored && hadCleanReportBefore) rt.clearRoomWebRound?.(room.id)
+          }
           rt.warn('ds-bot: a line said in %s was not saved: %s', room.name, error?.message ?? error)
           sayUnsaved(room, error)
           return undefined
         }
-        if (openingBotPost) {
-          const taintedIm = rt.taintRoomImOrigin?.(room.id, postOrigin, { excludeReportId: postExtra.reportId, proactiveOrigin: postExtra.proactiveOrigin === true }) === true
-          applyIncomingOrigin(room, postOrigin, { excludeReportId: postExtra.reportId, proactiveOrigin: postExtra.proactiveOrigin === true, forceTaint: taintedIm })
-        }
         drawLine(room, record)
       } finally {
         releasePendingPost()
-      }
-      if (openingBotPost) {
-        clearRoomOriginIfIdle(rt.roomOf(room.id))
+        if (openingBotPost) {
+          clearRoomOriginIfIdle(rt.roomOf(room.id))
+        }
+        void settleRoomReports(room.id).catch(err => rt.warn('ds-bot: settling reports after visible post failed: %s', err))
       }
       try {
         await rt.save()

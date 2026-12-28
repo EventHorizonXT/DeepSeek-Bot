@@ -10746,3 +10746,73 @@ test('turns.js stopped uncommitted claimed room error skips lateRoomFailure and 
   assert.equal(clearedPresented.includes('gb'), true, 'stopped branch must clear group presented files')
   await settle(() => rt.coordDb.getWork(call.workId)?.status === 'stopped', 2000, 'stopped room_call must remain stopped')
 })
+
+test('R36: pure-visible postToRoom marks openingPost, taints before ledger.written, and holds settleRoomReports until pendingRoomPosts clears', async (t) => {
+  await start(t)
+  const room = rt.roomOf('r1')
+  const book = `group-${room.id}`
+  // Establish a ledger anchor so postToRoom enters the pure-visible zero-wake fast path.
+  rt.ledger.append(book, { event: 'anchor', id: 'r36-anchor', from: 1, time: Date.now() })
+  await rt.ledger.written?.(book)
+
+  const dmOrigin = { connId: 'c1', chatKey: 'dm-u1', senderId: 'u1', binding: 'bot:a' }
+  rt.ensureForegroundWorkForBot('a')
+  rt.openRoomReportCall(room, {
+    id: 'rep-r36-visible',
+    botId: 'a',
+    name: 'Chief',
+    status: 'tracking',
+    fromSeq: room.seq + 1,
+    imOrigin: dmOrigin,
+  })
+
+  let releaseFlush
+  t.after(() => releaseFlush?.())
+  const flushStarted = new Promise((resolve) => {
+    const origWritten = rt.ledger.written.bind(rt.ledger)
+    let intercepted = false
+    rt.ledger.written = async (targetBook) => {
+      if (!intercepted && targetBook === book) {
+        intercepted = true
+        resolve()
+        await new Promise(done => { releaseFlush = done })
+      }
+      return origWritten(targetBook)
+    }
+    t.after(() => { rt.ledger.written = origWritten })
+  })
+
+  const postPromise = rt.postToRoom(room, rt.botOf('b'), 'UNRELATED_WEB_SECRET_R36', { route: { kind: 'visible' } })
+  await flushStarted
+
+  // During the `await rt.ledger.written` window:
+  // 1) Active IM report MUST already be tainted synchronously before the await!
+  assert.equal(
+    rt.coordDb.getWork('room-report:rep-r36-visible')?.apiMeta?.imOriginMixed,
+    true,
+    'R36: pure-visible opening post must taint active IM report BEFORE awaiting ledger.written',
+  )
+  // 2) The written ledger line MUST carry `openingPost: true` so deliverRoomReport excludes it!
+  const writtenRec = rt.ledger.records(book).find(r => r.text === 'UNRELATED_WEB_SECRET_R36')
+  assert.equal(writtenRec?.openingPost, true, 'R36: pure-visible opening post must set openingPost: true')
+  // 3) Concurrent settleRoomReports MUST respect pendingRoomPosts and defer settlement until flush finishes!
+  await rt.settleRoomReports(room.id)
+  assert.equal(
+    rt.coordDb.getWork('room-report:rep-r36-visible')?.status,
+    'waiting',
+    'R36: settleRoomReports must wait while pendingRoomPosts > 0',
+  )
+
+  // Release flush -> post finishes -> finally releases pendingRoomPosts and settles the tainted report!
+  releaseFlush()
+  await postPromise
+  await settle(() => rt.coordDb.getWork('room-report:rep-r36-visible')?.status === 'done', 2000, 'R36: report must settle once pure-visible post finishes')
+  const fgMsgs = rt.coordDb.listInbox('fg:a', { limit: 20 }).filter(m => m.payload?.replyTo === 'rep-r36-visible')
+  assert.equal(fgMsgs.length, 1, 'R36: report result must be delivered once after flush completes')
+  assert.equal(fgMsgs[0].payload?.imOrigin?.mixed, true, 'R36: settled report must carry imOrigin.mixed = true')
+  assert.equal(
+    String(fgMsgs[0].payload?.renderedText ?? '').includes('UNRELATED_WEB_SECRET_R36'),
+    false,
+    'R36: unrelated pure-visible opening post must never appear in report body',
+  )
+})

@@ -26,6 +26,7 @@ export function createRoomReports(rt, deps) {
     activeInRoom,
     runningRound,
     isFinalizing,
+    hasPendingRoomPost,
     isDisposed = () => false,
     laterPostsOf,
     bookOf,
@@ -478,6 +479,7 @@ export function createRoomReports(rt, deps) {
   const hasRoomPendingWork = (room, { includeAllInbox = false, ignoreRoomInbox = false, excludeSessionId, excludeInFlightLate = true } = {}) =>
     runningRound(room.id) !== undefined
     || isFinalizing(room.id)
+    || hasPendingRoomPost?.(room.id) === true
     || hasInFlightLate(room.id, excludeInFlightLate ? excludeSessionId : undefined)
     || laterPostsOf(room.id).some(isBotPendingPost)
     || (!ignoreRoomInbox && (includeAllInbox
