@@ -514,7 +514,7 @@ test('BotSettingsForm hides Code mode card when roster.codeModeAvailable is fals
   const hasCodeModeCard = (rosterPatch = {}, botPatch = {}) => {
     const roster = { mainBotIds: [], mainBotId: null, rooms: [], models: [], memory: false, ...rosterPatch }
     const tree = walk(BotSettingsForm({ bot: { ...bot, ...botPatch }, roster, actions: { updateBot: () => {} }, run: fn => fn }))
-    return tree.some(node => node.props?.title === 'Code mode')
+    return tree.some(node => node.props?.label === 'Code mode')
   }
   assert.equal(hasCodeModeCard(), true, 'omitted codeModeAvailable defaults to visible for backward compatibility')
   assert.equal(hasCodeModeCard({ codeModeAvailable: true }), true, 'codeModeAvailable: true shows Code mode card')
@@ -555,9 +555,11 @@ test('host state view exposes codeModeAvailable based on whether rt.codeModeFor 
   assert.equal(withoutCodeMode.ok, true, JSON.stringify(withoutCodeMode))
   assert.equal(withoutCodeMode.value.codeModeAvailable, false)
 
-  // Once Code Mode installs rt.codeModeFor, state view reports codeModeAvailable: true.
-  rt.codeModeFor = () => 'layered'
+  // Once Code Mode installs rt.codeModeFor, state view reports codeModeAvailable: true and codeModeDefault.
+  rt.codeModeFor = () => 'on'
+  rt.codeModeDefault = false
   const withCodeMode = await fetchState()
   assert.equal(withCodeMode.ok, true, JSON.stringify(withCodeMode))
   assert.equal(withCodeMode.value.codeModeAvailable, true)
+  assert.equal(withCodeMode.value.codeModeDefault, false)
 })

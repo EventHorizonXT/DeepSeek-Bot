@@ -17,7 +17,7 @@ import { currentSession, isActiveTask } from './threads.js'
 const FALLBACKS_KEY = Symbol.for('ds-bot:code-mode-fallbacks')
 const fallbackMap = () => (globalThis[FALLBACKS_KEY] ??= new WeakMap())
 
-const ACTIVE_MODES = new Set(['layered', 'hybrid', 'script', 'code-only'])
+const LEGACY_ACTIVE_MODES = new Set(['on', 'layered', 'hybrid', 'script', 'code-only'])
 // Only irreversible deletion / part-rollover / task-retirement reasons may delete script-logs;
 // reversible/transient reasons ('idle-unload', 'archived', 'agent-archived', 'replace', 'shutdown', etc.)
 // keep logs intact so unarchiving or remounting never loses spilled output pointers.
@@ -128,6 +128,7 @@ export function installBotCodeMode(rt, { ctx: scopeCtx = rt.ctx, plugin, config 
 
   // A peer request changes which tools this turn may use, not the executor
   // installed on the underlying DM or group member Session.
+  const defaultOn = defaultEnabled !== false && config?.mode !== 'off'
   const routerSession = id => rt.isRouterPrimarySession?.(id, { includePeerTurns: true })
   const effectiveModeFor = id => {
     if (!rt.isBotSession(id)) return 'off'
@@ -135,10 +136,9 @@ export function installBotCodeMode(rt, { ctx: scopeCtx = rt.ctx, plugin, config 
     const self = rt.selfOf?.(id)
     const bot = self === undefined ? undefined : rt.botOf?.(self)
     if (bot !== undefined && rt.isLocalAgentRef?.(bot.model ?? bot.appliedModel) === true) return 'off'
-    if (bot?.codeMode === 'off') return 'off'
-    if (ACTIVE_MODES.has(bot?.codeMode)) return bot.codeMode
-    if (!defaultEnabled) return 'off'
-    return ACTIVE_MODES.has(config.mode) ? config.mode : 'layered'
+    if (bot?.codeMode === 'off' || bot?.codeMode === false) return 'off'
+    if (bot?.codeMode === true || LEGACY_ACTIVE_MODES.has(bot?.codeMode)) return 'on'
+    return defaultOn ? 'on' : 'off'
   }
 
   const getUnloadedPacks = sessionId => {
@@ -536,7 +536,7 @@ export function installBotCodeMode(rt, { ctx: scopeCtx = rt.ctx, plugin, config 
       restoring.set(agent, ready)
       return ready
     }
-    if (held?.agent === agent && held.mode === mode) {
+    if (held?.agent === agent) {
       // Policy changes (Main Bot promotion/demotion, hidden tools, connector revocations)
       // must invalidate the static SDK cache without tearing down active script runs.
       const nextPolicyFp = policyFingerprintFor(id)
@@ -548,7 +548,7 @@ export function installBotCodeMode(rt, { ctx: scopeCtx = rt.ctx, plugin, config 
     }
     if (held !== undefined) {
       // Synchronously detach prior executor before re-mounting on the same agent key;
-      // the session's ScriptRunManager stays intact so active/background runs survive hot-switches.
+      // the session's ScriptRunManager stays intact so active/background runs survive agent replacements.
       scopes.delete(id)
       const priorSettled = trackPendingSettlement(id, held.executor?.settled)
       try {
@@ -568,7 +568,7 @@ export function installBotCodeMode(rt, { ctx: scopeCtx = rt.ctx, plugin, config 
     const scope = createScope(scopeCtx, key)
     const hadManager = managers.has(id)
     const manager = getSessionManager(id)
-    const effectiveConfig = { ...config, mode }
+    const effectiveConfig = { ...config }
     const canYieldOnSteer = (sessionId) => {
       if (sessionId === undefined || rt.readOnly?.() !== undefined) return false
       if (rt.groupOwners?.has(sessionId) || rt.taskOwners?.has(sessionId)) return false
@@ -597,7 +597,7 @@ export function installBotCodeMode(rt, { ctx: scopeCtx = rt.ctx, plugin, config 
         onBackgroundComplete,
         onNotify,
       })
-      scopes.set(id, { agent, key, scope, mode, executor, policyFingerprint })
+      scopes.set(id, { agent, key, scope, executor, policyFingerprint })
     } catch (error) {
       if (!hadManager) disposeSessionManager(id)
       void Promise.resolve().then(() => scope.dispose()).catch(disposeError => {
@@ -610,10 +610,10 @@ export function installBotCodeMode(rt, { ctx: scopeCtx = rt.ctx, plugin, config 
   const projectCodeModeHistory = (messages, events) => projectMessagesFromScriptRuns(messages, events)
   rt.scopeCodeMode = scopeCodeMode
   rt.codeModeFor = effectiveModeFor
+  rt.codeModeDefault = defaultOn
   rt.codeModeDeltaFor = (sessionId, newToolSchemas) => {
-    const mode = effectiveModeFor(sessionId)
-    if (mode === 'off' || !Array.isArray(newToolSchemas) || newToolSchemas.length === 0) return ''
-    return renderDeltaBindings(visibleToolsOf(sessionId, newToolSchemas), mode)
+    if (effectiveModeFor(sessionId) === 'off' || !Array.isArray(newToolSchemas) || newToolSchemas.length === 0) return ''
+    return renderDeltaBindings(visibleToolsOf(sessionId, newToolSchemas))
   }
   rt.projectCodeModeHistory = projectCodeModeHistory
 
@@ -793,6 +793,7 @@ export function installBotCodeMode(rt, { ctx: scopeCtx = rt.ctx, plugin, config 
     fallbackKeys.clear()
     if (rt.scopeCodeMode === scopeCodeMode) rt.scopeCodeMode = undefined
     if (rt.codeModeFor === effectiveModeFor) rt.codeModeFor = undefined
+    if (rt.codeModeDefault === defaultOn) rt.codeModeDefault = undefined
     if (rt.codeModeDeltaFor !== undefined) rt.codeModeDeltaFor = undefined
     if (rt.projectCodeModeHistory === projectCodeModeHistory) rt.projectCodeModeHistory = undefined
     const entries = [...scopes.entries()]

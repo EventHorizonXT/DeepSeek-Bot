@@ -995,8 +995,9 @@ export function install(rt) {
     dutyFrom(patch.duty, bot.duty)
     const codeModePick = patch.codeMode === undefined ? undefined
       : patch.codeMode === null || patch.codeMode === '' ? null
-      : ['off', 'layered', 'hybrid', 'script', 'code-only'].includes(patch.codeMode) ? patch.codeMode
-      : (() => { throw new Error('Choose codeMode "off", "layered", "hybrid", "script", or "code-only"') })()
+      : patch.codeMode === false || patch.codeMode === 'off' ? 'off'
+      : patch.codeMode === true || patch.codeMode === 'on' ? 'on'
+      : (() => { throw new Error('Choose codeMode true/false or "on"/"off"') })()
     checkAccess()
     // Checked first, so a pick that is gone or broken leaves everything else unchanged.
     const presetPick = cleanPreset(patch.agentPreset)

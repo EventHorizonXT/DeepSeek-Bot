@@ -102,11 +102,9 @@ export function createLayeredCodeModeVariant(options = {}) {
 
     const topLevelSchemas = ensureControlMetaTools(controlTools)
     const topLevelNames = topLevelSchemas.map(toolNameOf).sort(cmpCodeUnit)
-    // Use the EXACT production layered SDK renderer (all hot-data tools + real guidance + long-tail index).
+    // Use the EXACT production single-mode SDK renderer (all hot-data tools + real guidance + long-tail index).
     const staticSdkText = renderScriptSdk(normalized, {
-      mode: 'layered',
       includeGuidance: true,
-      foldMcpInHybrid: true,
     })
 
     return {
@@ -181,7 +179,7 @@ export function createLayeredCodeModeVariant(options = {}) {
         const erased = stripTypeScriptSyntax(parsed.code)
         const jsCode = erased.code
         if (Array.isArray(tools) && tools.length > 0) {
-          const bindings = buildBindings(tools, 'layered')
+          const bindings = buildBindings(tools)
           const schemaByName = new Map(tools.map(t => [toolNameOf(t), t]))
           const check = preflightScript({
             code: parsed.code,
@@ -224,7 +222,7 @@ export function createLayeredCodeModeVariant(options = {}) {
     runLazyDiscoveryCheck(tools, query) {
       const sid = 'bench-disc-layered'
       const before = this.buildPromptAndSchemas(tools, { sessionId: sid })
-      const catalog = buildToolCatalog(tools, { mode: 'layered' })
+      const catalog = buildToolCatalog(tools)
       const found = searchToolCatalog(catalog, query)
       const doc = describeToolCatalog(catalog, found.matches.map(m => m.name))
       const after = this.buildPromptAndSchemas(tools, { sessionId: sid })
@@ -269,7 +267,7 @@ export function createLayeredCodeModeVariant(options = {}) {
         longTailDiff.added.length > 0 || longTailDiff.removed.length > 0 || longTailDiff.updated.length > 0
 
       const deltaTargets = [...longTailDiff.added, ...longTailDiff.updated]
-      const deltaText = deltaTargets.length > 0 ? renderDeltaBindings(deltaTargets, 'layered') : ''
+      const deltaText = deltaTargets.length > 0 ? renderDeltaBindings(deltaTargets) : ''
 
       return {
         prefixStable: !prefixInvalidated,

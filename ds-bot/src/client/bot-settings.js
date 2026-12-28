@@ -7,7 +7,6 @@ import { lookOf, BotMark } from './mark.js'
 import { ModelMenu, modelOf } from './model-menu.js'
 import { AgentPresetMenu, useAgentPresets } from './agent-preset-menu.js'
 import { presetHint, presetState, presetUpdate } from './agent-preset.js'
-import { CodeModeMenu, codeModeHint } from './code-mode-menu.js'
 import { EngineSwitchConfirm } from './agent-cards.js'
 import { botEngineOf } from '../shared/agent-routes.js'
 import { engineSwitchPatch } from './bot-draft.js'
@@ -248,6 +247,13 @@ export function BotSettingsForm({ bot, roster, actions, run, drawer = false }) {
     setSavingCodeMode(true)
     void Promise.resolve(save({ codeMode: next })).finally(() => setSavingCodeMode(false))
   }
+  const defaultCodeMode = roster?.codeModeDefault !== false
+  const codeModeOn = bot.codeMode === 'off' || bot.codeMode === false
+    ? false
+    : bot.codeMode === 'on' || bot.codeMode === true
+      || ['layered', 'hybrid', 'script', 'code-only'].includes(bot.codeMode)
+      ? true
+      : defaultCodeMode
   const duplicate = () => (readOnly ? undefined : run(actions.duplicateBot(bot.id).then(copy => actions.openSession(copy.id))))
   const remove = () => { if (readOnly) return; if (confirming) void run(actions.deleteBot(bot.id)); else setConfirming(true) }
   const modelNote = modelHint(bot, roster)
@@ -282,16 +288,14 @@ export function BotSettingsForm({ bot, roster, actions, run, drawer = false }) {
           value: bot.agentPreset, presets, dsBotDefault, error: presetError, onRefresh: refreshPresets,
           disabled: readOnly || savingPreset, onPick: savePreset,
         }))) : null,
-    !botEngineOf(bot) && roster?.codeModeAvailable !== false ? h(Card, { title: t('Code mode') },
-      h('div', { className: 'bt-set-row bt-bs-row' },
-        h('span', { className: 'bt-set-copy' },
-          h('span', { className: 'bt-bs-label' }, t('Code mode')),
-          h('span', { className: 'bt-set-hint' }, codeModeHint(bot.codeMode))),
-        h(CodeModeMenu, {
-          value: bot.codeMode,
-          disabled: readOnly || savingCodeMode,
-          onPick: saveCodeMode,
-        }))) : null,
+    !botEngineOf(bot) && roster?.codeModeAvailable !== false ? h(Card, null,
+      h(SwitchRow, {
+        label: t('Code mode'),
+        hint: t('Run tools in scripts; turn off for direct calls.'),
+        on: codeModeOn,
+        disabled: readOnly || savingCodeMode,
+        onChange: saveCodeMode,
+      })) : null,
     h(BotConnectors, { bot, roster, actions, run, Card, disabled: readOnly }),
     h(Card, { title: t('Working folder') },
       h(WorkingFolders, {

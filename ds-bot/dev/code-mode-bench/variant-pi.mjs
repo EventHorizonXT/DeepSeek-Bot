@@ -7,7 +7,7 @@ import {
 } from '../../src/host/code-mode/discovery.js'
 import { runCodeSchema, waitForScriptSchema } from '../../src/host/code-mode/meta-tools.js'
 import { ScriptCallError, parseScriptCall } from '../../src/host/code-mode/parser.js'
-import { isDirectTool, toolFingerprint } from '../../src/host/code-mode/sdk-gen.js'
+import { isDirectTool, toolFingerprint } from './v2-sdk-gen.mjs'
 
 const OPTIONS_DIRECTIVE_DETECT_RE = /^[ \t]*\/\/\s*@options\b/
 const OPTIONS_DIRECTIVE_PARSE_RE = /^[ \t]*\/\/\s*@options:\s*(.+)$/
