@@ -856,6 +856,13 @@ export function install(rt) {
         || askCallerProv?.kind === 'room-proactive-report'
         || (askCallerWork?.meta?.proactiveOrigin === true && rt.coordWorkImOrigin?.(askCallerWork.workId)?.mixed !== true)
       )
+      const askProactiveTriggerKind = askProactiveOrigin
+        ? (typeof askCallerProv?.triggerKind === 'string' && askCallerProv.triggerKind !== ''
+            ? askCallerProv.triggerKind
+            : (typeof askCallerWork?.meta?.proactiveTriggerKind === 'string' && askCallerWork.meta.proactiveTriggerKind !== ''
+                ? askCallerWork.meta.proactiveTriggerKind
+                : undefined))
+        : undefined
       let created
       try {
         created = rt.openCall({
@@ -893,7 +900,12 @@ export function install(rt) {
               pairExchange: { id: exchangeId, from: sender.id, to: target.id, work: exchangeId },
             },
           },
-          meta: { ...(fromPart ? { fromPart } : {}), ...(askProactiveOrigin ? { proactiveOrigin: true } : {}), when, ...rt.givenBy?.(fromSessionId) },
+          meta: {
+            ...(fromPart ? { fromPart } : {}),
+            ...(askProactiveOrigin ? { proactiveOrigin: true, ...(askProactiveTriggerKind ? { proactiveTriggerKind: askProactiveTriggerKind } : {}) } : {}),
+            when,
+            ...rt.givenBy?.(fromSessionId),
+          },
         })
       } catch (error) {
         if (error?.code === 'coordination/wait_cycle') {

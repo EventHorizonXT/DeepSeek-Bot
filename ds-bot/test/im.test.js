@@ -12285,3 +12285,146 @@ test('R33: batchRefGroups compares reportKey across room-proactive-report rounds
   s.rt.groupOwners.set('ga', { botId: 'a', roomId: 'r1' })
   clearMockRoomQueue()
 })
+
+test('R34: Web dispatch return handed off during room-report fails closed, proactiveTriggerKind isolates event vs schedule handoffs, and coordDb task row with cleared imOrigin blocks legacy task.imOrigin fallback (#1836, #1894)', async (t) => {
+  const seed = TEAM()
+  seed.rooms.r1.sessions = { a: 'ga', b: 'gb' }
+  const s = await start({ seed })
+  t.after(s.stop)
+  const { one } = await pairedConn(s)
+  one.chats['dm-u1'] = { kind: 'dm', title: 'Alice', target: { botId: 'a' }, at: 1 }
+  one.chats.g1 = { kind: 'group', title: 'Ops IM', target: { roomId: 'r1' }, at: 1 }
+  await s.rt.save()
+  const room = s.rt.roomOf('r1')
+  const roomSid = s.rt.sessionOfRoom(room)
+  const dmOrigin = { connId: one.id, chatKey: 'dm-u1', senderId: 'u1', binding: 'bot:a' }
+
+  // 1) Neon P1: During a clean IM `room-report`, a member rolls over parts (`ga` -> `ga-r34-new`)
+  //    and ingests a Web reply (`saved === undefined`) with `handoff: true, handoffFrom: 'ga'`.
+  //    `matchesCleanProvenance` MUST NOT admit `kind: 'room-report'` when `saved === undefined` — it must taint!
+  s.rt.openRoomReportCall(room, {
+    id: 'rep-r34-im',
+    botId: 'a',
+    name: 'Chief',
+    status: 'tracking',
+    fromSeq: room.seq + 1,
+    imOrigin: dmOrigin,
+  })
+  // Seed handoffSourceProvenance on `ga` with `{ kind: 'room-report', roomId: 'r1', origin: dmOrigin }`
+  s.emitEvent('ga', 'turn/start', { turn: 340 })
+  s.emitEvent('ga', 'user/message', {
+    source: { kind: 'bot', role: 'room' },
+    content: [{ type: 'text', text: 'Clean room-report member turn on part 1' }],
+  })
+  s.emitEvent('ga', 'turn/end', { turn: 340, reason: { kind: 'completed' } })
+  assert.equal(s.rt.cleanRoomReportOrigin('r1', 'a')?.chatKey, 'dm-u1', 'R34: clean room-report origin must remain intact after part 1')
+
+  // Switch member `a` from `ga` to `ga-r34-new`, then deliver a Web reply (no imOrigin) with handoffFrom: 'ga'
+  s.rt.pastOwners.set('ga', { botId: 'a', roomId: 'r1' })
+  s.rt.groupOwners.delete('ga')
+  room.sessions.a = 'ga-r34-new'
+  s.rt.groupOwners.set('ga-r34-new', { botId: 'a', roomId: 'r1' })
+  const wWebReply = s.rt.coordDb.createWork({
+    workId: 'w-r34-web-reply',
+    botId: 'b',
+    kind: 'task',
+    logicalAddress: 'work:b:w-r34-web-reply',
+    status: 'done',
+    priority: 'interactive',
+  }).work
+  s.emitEvent('ga-r34-new', 'turn/start', { turn: 341 })
+  s.emitEvent('ga-r34-new', 'user/message', {
+    source: { kind: 'bot', role: 'reply', replyTo: wWebReply.workId, handoff: true, handoffFrom: 'ga' },
+    content: [{ type: 'text', text: 'Web-only reply handed off across part switch during IM room-report' }],
+  })
+  assert.equal(
+    s.rt.coordDb.getWork('room-report:rep-r34-im')?.apiMeta?.imOriginMixed,
+    true,
+    'R34: Web dispatch return handed off during room-report must fail closed and taint room-report',
+  )
+  assert.equal(s.rt.cleanRoomReportOrigin('r1', 'a'), undefined, 'R34: cleanRoomReportOrigin must be cleared after Web handoff return')
+  s.emitEvent('ga-r34-new', 'turn/end', { turn: 341, reason: { kind: 'completed' } })
+  s.rt.dropRoomReport('rep-r34-im')
+  s.rt.pastOwners.delete('ga')
+  room.sessions.a = 'ga'
+  s.rt.groupOwners.delete('ga-r34-new')
+  s.rt.groupOwners.set('ga', { botId: 'a', roomId: 'r1' })
+  s.rt.clearImOrigin(roomSid)
+
+  // 2) Neon P2: `proactiveTriggerKind` isolates `event` delegation work from `schedule` proactive handoff round!
+  const wEventChild = s.rt.coordDb.createWork({
+    workId: 'w-r34-event-child',
+    botId: 'b',
+    kind: 'task',
+    logicalAddress: 'work:b:w-r34-event-child',
+    status: 'done',
+    priority: 'interactive',
+    meta: { proactiveOrigin: true, proactiveTriggerKind: 'event' },
+  }).work
+  s.emitEvent(roomSid, 'turn/start', { turn: 342 })
+  s.emitEvent(roomSid, 'user/message', {
+    source: { kind: 'schedule', id: 'sch-r34' },
+    content: [{ type: 'text', text: '[SCHEDULE REMINDER]\nSchedule round' }],
+  })
+  s.emitEvent(roomSid, 'turn/end', { turn: 342, reason: { kind: 'completed' } })
+  // Seed handoffSourceProvenance on `ga` during the `schedule` round
+  s.emitEvent('ga', 'turn/start', { turn: 342 })
+  s.emitEvent('ga', 'user/message', {
+    source: { kind: 'bot', role: 'room' },
+    content: [{ type: 'text', text: 'Schedule member turn on part 1' }],
+  })
+  s.emitEvent('ga', 'turn/end', { turn: 342, reason: { kind: 'completed' } })
+  s.rt.pastOwners.set('ga', { botId: 'a', roomId: 'r1' })
+  s.rt.groupOwners.delete('ga')
+  room.sessions.a = 'ga-r34-new'
+  s.rt.groupOwners.set('ga-r34-new', { botId: 'a', roomId: 'r1' })
+  // Deliver `wEventChild` (proactiveTriggerKind: 'event') via handoff during the `schedule` round -> MUST fail closed!
+  s.emitEvent('ga-r34-new', 'turn/start', { turn: 343 })
+  s.emitEvent('ga-r34-new', 'user/message', {
+    source: { kind: 'bot', role: 'reply', replyTo: wEventChild.workId, handoff: true, handoffFrom: 'ga' },
+    content: [{ type: 'text', text: 'Event-triggered child reply handed off during schedule round' }],
+  })
+  assert.equal(
+    s.rt.noteMemberDelegation('ga-r34-new', []),
+    undefined,
+    'R34: event-triggered proactive child reply handed off during schedule round must taint room proactive state',
+  )
+  s.emitEvent('ga-r34-new', 'turn/end', { turn: 343, reason: { kind: 'completed' } })
+  s.rt.pastOwners.delete('ga')
+  room.sessions.a = 'ga'
+  s.rt.groupOwners.delete('ga-r34-new')
+  s.rt.groupOwners.set('ga', { botId: 'a', roomId: 'r1' })
+  s.rt.clearImOrigin(roomSid)
+
+  // 3) Helium P2 #1: When `coordDb` has `task:<id>` with cleared `imOrigin: null` (even without `imOriginMixed`),
+  //    `taskReportImOrigin` & `approvalOrigin` must NOT fall back to legacy `state.bots.a.tasks[...].imOrigin`!
+  const legacyTaskId = 't-r34-cleared-coord'
+  s.rt.state.bots.a.tasks = [
+    ...(s.rt.state.bots.a.tasks ?? []),
+    { id: legacyTaskId, sessionId: 'a-t-r34', title: 'Cleared task', status: 'running', imOrigin: dmOrigin },
+  ]
+  s.rt.coordDb.createWork({
+    workId: `task:${legacyTaskId}`,
+    botId: 'a',
+    kind: 'task',
+    logicalAddress: `task:${legacyTaskId}`,
+    status: 'running',
+    priority: 'background',
+    sessionId: 'a-t-r34',
+    imOrigin: dmOrigin,
+  })
+  s.rt.coordDb.updateApiMeta(`task:${legacyTaskId}`, cur => ({ ...cur, imOrigin: null }))
+  s.rt.clearImOrigin('a')
+  s.emitEvent('a', 'turn/start', { turn: 344 })
+  s.emitEvent('a', 'user/message', {
+    source: { kind: 'bot', role: 'task-report', taskId: legacyTaskId, imOrigin: dmOrigin },
+    content: [{ type: 'text', text: 'Task report for coordDb-cleared task' }],
+  })
+  assert.equal(
+    s.rt.captureImOrigin('a'),
+    undefined,
+    'R34: taskReportImOrigin must not fall back to legacy task.imOrigin or sourceOrigin when coordDb task work has cleared imOrigin',
+  )
+  s.emitEvent('a', 'turn/end', { turn: 344, reason: { kind: 'completed' } })
+  s.rt.coordDb.settleWork({ workId: `task:${legacyTaskId}`, outcome: 'done', force: true, summary: 'done', notifyParents: false })
+})

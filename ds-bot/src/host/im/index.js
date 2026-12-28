@@ -1521,21 +1521,28 @@ export function install(rt) {
     }
     return direct
   }
-  const coordImOriginOfTask = (taskId) => {
+  const coordTaskOriginLookup = (taskId) => {
     const db = readableCoordDb()
-    if (!db || !taskId) return undefined
+    if (!db || !taskId) return { hasWork: false, origin: undefined }
     try {
+      let hasWork = false
       for (const wid of [`task:${taskId}`, taskId]) {
         const work = db.getWork(wid)
         if (!work) continue
+        hasWork = true
         const found = extractWorkImOrigin(work)
-        if (found !== undefined) return found
+        if (found !== undefined) return { hasWork: true, origin: found }
       }
+      return { hasWork, origin: undefined }
     } catch { /* best-effort */ }
-    return undefined
+    return { hasWork: false, origin: undefined }
   }
-  const taskReportImOrigin = (taskId, sourceOrigin) => coordImOriginOfTask(taskId)
-    ?? rt.taskById?.(taskId)?.task?.imOrigin ?? normalizeCoordImOrigin(sourceOrigin)
+  const taskReportImOrigin = (taskId, sourceOrigin) => {
+    const { hasWork, origin } = coordTaskOriginLookup(taskId)
+    if (origin !== undefined) return origin
+    if (hasWork) return undefined
+    return rt.taskById?.(taskId)?.task?.imOrigin ?? normalizeCoordImOrigin(sourceOrigin)
+  }
   const coordImOriginOfCall = (replyTo, coordCallId) => {
     const db = readableCoordDb()
     if (!db) return undefined
@@ -2672,10 +2679,10 @@ export function install(rt) {
     const raw = entry.id === undefined ? undefined : rt.approvalById?.(entry.id)
     const ownerSid = entry.ownerSessionId ?? raw?.ownerSessionId ?? entry.sessionId
     if (entry.taskId !== undefined) {
-      const coordOrigin = coordImOriginOfTask(entry.taskId)
+      const { hasWork, origin: coordOrigin } = coordTaskOriginLookup(entry.taskId)
       if (coordOrigin?.mixed === true) return undefined
       const task = rt.taskById?.(entry.taskId)?.task
-      const savedTaskOrigin = coordOrigin ?? task?.imOrigin
+      const savedTaskOrigin = coordOrigin ?? (hasWork ? undefined : task?.imOrigin)
       if (savedTaskOrigin !== undefined) return originFromSaved(savedTaskOrigin)
       if (entry.roomId !== undefined && task?.dispatchApprovalOrigin !== undefined) {
         const room = rt.roomOf(entry.roomId)
@@ -4904,6 +4911,9 @@ export function install(rt) {
               return liveOrigin?.conn.id === conn.id && liveOrigin.chatKey === chatKey
             }
             return !mixed.has(sid)
+              && !apiOrigins.has(sid)
+              && !nonImTurn.has(sid)
+              && !proactiveTurns.has(sid)
           }
           return false
         }
@@ -7018,7 +7028,7 @@ export function install(rt) {
       }
       const proactive = proactiveTurns.get(roomSid)
       if (proactive !== undefined && !proactiveTainted.has(roomSid)) {
-        return { kind: 'room-proactive', roomId: room.id, seq: proactive.seq }
+        return { kind: 'room-proactive', roomId: room.id, seq: proactive.seq, triggerKind: proactive.kind }
       }
       const proactiveReportKey = !proactiveTurns.has(roomSid) ? cleanProactiveRoomReportKey(room.id) : undefined
       if (proactiveReportKey !== undefined) {
@@ -7190,14 +7200,19 @@ export function install(rt) {
                 }
               }
             }
+            const expectedTriggerKind = memberProvenance?.kind === 'room-proactive'
+              ? proactiveTurns.get(roomSid)?.kind
+              : undefined
             delegationWorkClean = foundWork !== undefined
               && foundWork.meta?.proactiveOrigin === true
               && extractWorkImOrigin(foundWork) === undefined
+              && (expectedTriggerKind === undefined
+                || foundWork.meta?.proactiveTriggerKind === undefined
+                || foundWork.meta.proactiveTriggerKind === expectedTriggerKind)
           }
           const matchesCleanProvenance = saved === undefined
             && memberProvenance !== undefined
             && (memberProvenance.kind === 'room-proactive'
-              || memberProvenance.kind === 'room-report'
               || memberProvenance.kind === 'room-proactive-report')
             && delegationWorkClean
             && memberProvenanceMatchesRoom(sessionId, memberProvenance, { restore: false })
@@ -7563,7 +7578,7 @@ export function install(rt) {
           const batchRefGroups = Array.isArray(source.batchReturnRefGroups) && source.batchReturnRefGroups.length > 1
             ? source.batchReturnRefGroups
             : undefined
-          const isCleanProactiveRef = (keys) => {
+          const isCleanProactiveRef = (keys, expectedTriggerKind) => {
             const db = readableCoordDb()
             if (!db) return false
             let sawClean = false
@@ -7576,6 +7591,11 @@ export function install(rt) {
               if (!work) continue
               if (extractWorkImOrigin(work) !== undefined) return false
               if (work.meta?.proactiveOrigin !== true) return false
+              if (
+                expectedTriggerKind !== undefined
+                && work.meta?.proactiveTriggerKind !== undefined
+                && work.meta.proactiveTriggerKind !== expectedTriggerKind
+              ) return false
               sawClean = true
             }
             return sawClean
@@ -7591,9 +7611,10 @@ export function install(rt) {
                   unified = { mixed: true }
                   continue
                 }
+                const expectedTriggerKind = prov.kind === 'room-proactive' ? prov.triggerKind : undefined
                 if (
                   (prov.kind === 'room-proactive' || prov.kind === 'room-proactive-report')
-                  && !isCleanProactiveRef(groupKeys)
+                  && !isCleanProactiveRef(groupKeys, expectedTriggerKind)
                 ) {
                   unified = { mixed: true }
                   continue
@@ -7604,6 +7625,7 @@ export function install(rt) {
                   unified.kind !== prov.kind
                   || unified.roomId !== prov.roomId
                   || unified.seq !== prov.seq
+                  || unified.triggerKind !== prov.triggerKind
                   || unified.reportKey !== prov.reportKey
                   || (unified.origin !== undefined || prov.origin !== undefined
                     ? !sameImOrigin(unified.origin, prov.origin)
