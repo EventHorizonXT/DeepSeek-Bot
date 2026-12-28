@@ -91,3 +91,13 @@ test('a row caught while two moves carry it is held by what is left of both', ()
   assert.equal(stopGlide(node, 'drag').offset + stopGlide(node).offset, 70)
   assert.deepEqual([aside.playState, back.playState], ['idle', 'idle'])
 })
+
+test('stopGlide also ends a glide that has not started yet', () => {
+  const runs = []
+  const node = { animate() { const run = { playState: 'pending', currentTime: null, cancel() { this.playState = 'idle' } }; runs.push(run); return run } }
+  glideHome(node, 80, SPRING_LIST, y => ({ y }))
+  const { offset, velocity } = stopGlide(node)
+  assert.equal(offset, 80)
+  assert.ok(velocity === 0)
+  assert.equal(runs[0].playState, 'idle')
+})

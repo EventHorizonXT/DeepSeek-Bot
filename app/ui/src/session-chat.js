@@ -60,7 +60,7 @@ function useUiLanguage() {
   return useSyncExternalStore(subscribe, snapshot, snapshot)
 }
 import { buildImageUrl, computeImageCacheBudgetBytes, createImageCache, decodeBase64ToBytes, previewImageCache } from './image-cache.js'
-import { GenericToolCard, ToolCallCard } from './tool-card.js'
+import { ClassicToolRow } from './tool-card.js'
 
 export { TurnProcessBar, computeImageCacheBudgetBytes, createImageCache, decodeBase64ToBytes }
 
@@ -1512,15 +1512,11 @@ function coalesceBotComputerRows(rows) {
 // A tool row, memoized like the message rows: the fallback closures exist only when the
 // row itself renders, so a committed tool card renders once per roster or language change
 // and never per stream chunk. `lang` rides along because the cards carry translated copy.
-const SessionToolRow = memo(function SessionToolRow({
-  row, classic = false, cwd, sessionId, bot, roster, actions, registry, rowKey,
-  loadImage, feed, readOnly, subagentCatalog, onOpenSubagent,
-  useRoster, useUi, useWork, useHeldCards, useBrowserHolds, useBrowserTabs, useBrowserPages, useComputer,
-}) {
-  const toolHooks = useMemo(
-    () => ({ useWork, useHeldCards, useBrowserHolds, useBrowserTabs, useBrowserPages, useComputer }),
-    [useWork, useHeldCards, useBrowserHolds, useBrowserTabs, useBrowserPages, useComputer],
-  )
+const SessionToolRow = memo(function SessionToolRow(props) {
+  const {
+    row, classic = false, sessionId, actions, rowKey,
+    useRoster, useUi, useWork, useHeldCards, useBrowserHolds, useBrowserTabs, useBrowserPages, useComputer,
+  } = props
   // Bot DM mode delegates the full call tree (including PTC sub-calls) to DS Bot's
   // `ToolCell`, matching plugin mode: only Bot-level cards/events draw while non-Bot
   // and MCP tools stay quiet in the transcript and report running phrases via live notes.
@@ -1552,53 +1548,7 @@ const SessionToolRow = memo(function SessionToolRow({
     }))
   }
 
-  const renderToolFallback = (ownerProps) => {
-    if (isComputerToolName(ownerProps.toolName)) {
-      return h(ComputerToolView, ownerProps)
-    }
-    if (typeof isBotTool === 'function' && isBotTool(ownerProps.toolName)) {
-      if (ownerProps.toolName === 'show_view' && ownerProps.phase === 'preparing') {
-        return h(GenericToolCard, ownerProps)
-      }
-      return h(ToolCell, {
-        node: {
-          key: ownerProps.callId || row.key,
-          data: { root: { ...ownerProps.block, subCalls: [] } },
-          location: { turn: { turn: row.turn } },
-        },
-        sessionId,
-        useRoster,
-        useUi,
-        useWork,
-        useHeldCards,
-        useBrowserHolds,
-        useBrowserTabs,
-        useBrowserPages,
-        useComputer,
-        actions,
-      })
-    }
-    return h(GenericToolCard, ownerProps)
-  }
-
-  return h(ToolCallCard, {
-    entry: row,
-    turn: row.turn,
-    cwd,
-    openFile: actions?.openFile,
-    loadImage,
-    sessionId,
-    botId: bot?.id,
-    roster,
-    actions,
-    feed,
-    readOnly,
-    hooks: toolHooks,
-    subagentCatalog,
-    onOpenSubagent,
-    registry,
-    fallback: renderToolFallback,
-  })
+  return h(ClassicToolRow, { ...props, ToolCell, isBotTool, ComputerToolView, isComputerToolName })
 })
 
 /**
@@ -1622,11 +1572,26 @@ function turnFactsSignature(facts) {
   return parts.join('|')
 }
 
-const baseTurnTailKey = key => (
+export const baseTurnTailKey = key => (
   typeof key === 'string' && key.startsWith('turn-tail:')
     ? key.replace(/:(?:btw|learning|worker)$/, '')
     : key
 )
+
+export function rowSessionOf(el, includeDescendant = false) {
+  if (!el) return undefined
+  const own = el.getAttribute?.('data-bt-row-session')
+  if (own) return own
+  const earlierBoundary = el.closest?.('.bt-earlier') ?? null
+  const rowAncestor = el.closest?.('[data-bt-row-session]')
+  if (rowAncestor && (!earlierBoundary || earlierBoundary.contains?.(rowAncestor))) {
+    const fromRowAncestor = rowAncestor.getAttribute?.('data-bt-row-session')
+    if (fromRowAncestor) return fromRowAncestor
+  }
+  return includeDescendant
+    ? (el.querySelector?.('[data-bt-row-session]')?.getAttribute?.('data-bt-row-session') || undefined)
+    : undefined
+}
 
 const TurnTailRow = memo(function TurnTailRow({ row, sessionId, useRoster, actions, rowKey, turnFacts }) {
   if (typeof actions?.turnFacts !== 'function' || typeof actions?.watchTurns !== 'function') return null
@@ -2121,14 +2086,7 @@ function pickInnerAnchor(row, scrollerTop, scrollerBottom) {
 function anchorIdentityOf(el) {
   if (!el) return {}
   const rowKey = el.getAttribute?.('data-bt-vrow') || el.getAttribute?.('data-bt-row-key') || undefined
-  const ownRowSession = el.getAttribute?.('data-bt-row-session')
-  const earlierBoundary = !ownRowSession ? (el.closest?.('.bt-earlier') ?? null) : null
-  const rowAncestor = !ownRowSession ? el.closest?.('[data-bt-row-session]') : null
-  const rowSession = ownRowSession
-    || (rowAncestor && (!earlierBoundary || earlierBoundary.contains?.(rowAncestor))
-      ? rowAncestor.getAttribute?.('data-bt-row-session')
-      : undefined)
-    || undefined
+  const rowSession = rowSessionOf(el)
   const msgEl = el.hasAttribute?.('data-bt-message-id') ? el : el.querySelector?.('[data-bt-message-id]')
   const msgKey = msgEl?.getAttribute?.('data-bt-message-id') || undefined
   const msgSession = msgEl?.getAttribute?.('data-bt-message-session') || undefined
