@@ -133,6 +133,8 @@ test('layered mode splits 3 tiers, locks prefix across late MCP registration, an
   assert.deepEqual(topNamesBefore, ['delegate_work', 'run_code', 'tool_search', 'wait_for_script'])
 
   const sdkBefore = sdkOf(promptBefore)
+  assert.match(sdkBefore, /Call control-plane tools \(`delegate_work`, `tool_search`\) directly\./, 'guidance must surface real visible control-plane tools')
+  assert.deepEqual(executor.catalogLock.get('section')?.topLevelNames, ['delegate_work', 'run_code', 'tool_search', 'wait_for_script'])
   assert.match(sdkBefore, /\bread\(/, 'hot data tool in static SDK')
   assert.match(sdkBefore, /\bjob_output\(/, 'background polling tool sunk into static SDK')
   assert.doesNotMatch(sdkBefore, /list_issues\(input/, 'long-tail MCP schema NOT dumped into static SDK')
@@ -174,20 +176,11 @@ test('layered mode splits 3 tiers, locks prefix across late MCP registration, an
     async execute() { return 'ok' },
   })
 
-  // Mid-session control-plane tool addition (e.g. use_pack enabling browser_handoff) MUST appear immediately!
-  register({
-    name: 'browser_handoff',
-    description: 'Hand off the browser to the user.',
-    parameters: { reason: { type: 'string', required: true } },
-    output: { schema: { type: 'string' }, render: (_a, v) => [{ type: 'text', text: String(v) }] },
-    async execute() { return 'handed off' },
-  })
-  const promptWithControl = await assemble()
-  const topNamesWithControl = promptWithControl.tools.map(s => s.name).sort()
-  assert.ok(topNamesWithControl.includes('browser_handoff'), 'mid-session control-plane addition is immediately reachable')
-
-  // Top-level tool_search discovers late-arriving Sentry MCP without mutating prefix!
-  const sdkBeforeSearch = sdkOf(promptWithControl)
+  // Top-level tool_search discovers late-arriving Sentry MCP without mutating the locked prefix!
+  const promptWithLateMcp = await assemble()
+  const sdkBeforeSearch = sdkOf(promptWithLateMcp)
+  assert.equal(sdkBeforeSearch, sdkBefore, 'late Sentry MCP stays out of the locked SDK prefix')
+  assert.match(addedOf(promptWithLateMcp), /mcp\.sentry/, 'late Sentry MCP is announced in the trailing delta section')
   const searchRes = await runCall('tool_search', { query: 'sentry', unlock: true })
   assert.equal(searchRes.isError, false)
   const searchText = searchRes.content.map(b => b.text).join('\n')
@@ -200,6 +193,20 @@ test('layered mode splits 3 tiers, locks prefix across late MCP registration, an
   const promptRebuilt = await assemble()
   assert.match(sdkOf(promptRebuilt), /mcp\.sentry/)
   assert.equal(addedOf(promptRebuilt), '', 'the rebuilt prompt lists it itself')
+
+  // Mid-session control-plane tool addition (e.g. use_pack enabling browser_handoff) MUST appear immediately
+  // and refresh the locked Tier-1/Tier-2 section snapshot!
+  register({
+    name: 'browser_handoff',
+    description: 'Hand off the browser to the user.',
+    parameters: { reason: { type: 'string', required: true } },
+    output: { schema: { type: 'string' }, render: (_a, v) => [{ type: 'text', text: String(v) }] },
+    async execute() { return 'handed off' },
+  })
+  const promptWithControl = await assemble()
+  const topNamesWithControl = promptWithControl.tools.map(s => s.name).sort()
+  assert.ok(topNamesWithControl.includes('browser_handoff'), 'mid-session control-plane addition is immediately reachable')
+  assert.ok(executor.catalogLock.get('section')?.topLevelNames?.includes('browser_handoff'), 'Tier-1 control-plane addition refreshes catalogLock topLevelNames')
 })
 
 test('run_code executes fenced TypeScript, flat MCP calls, job_output polling, ALL_TOOLS, and transactional store/load with rollback', async (t) => {

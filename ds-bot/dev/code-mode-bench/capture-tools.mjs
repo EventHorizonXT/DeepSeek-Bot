@@ -70,7 +70,7 @@ const tools = new Map()
 const bots = {}
 await Promise.all([['chief', mainId], ['coder', coderId]].map(async ([key, id]) => {
   const sizes = {}
-  for (const mode of ['layered', 'hybrid', 'script', 'off']) {
+  for (const mode of ['on', 'off']) {
     const { toolSchemas, systemBytes } = await requestIn(key, id, mode)
     if (toolSchemas.some(tool => tool.name === 'run_code') !== (mode !== 'off')) throw new Error(`${key} did not switch to ${mode}; see web.log`)
     sizes[mode] = { tools: toolSchemas.length, schemaBytes: Buffer.byteLength(JSON.stringify(toolSchemas)), systemBytes }

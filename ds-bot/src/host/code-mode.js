@@ -456,6 +456,8 @@ export class CodeModeRegistry extends NativeToolRegistry {
   getAll(scope) {
     // DSH admits model calls only for definitions captured from this list:
     // control-plane tools stay top-level direct, plus Code Mode meta-tools.
+    // (`browser_exec` stays suppressed on both direct and nested surfaces under Code Mode;
+    // `run_code` + `tools.browser_*` replaces it, while turning Code Mode off exposes it directly.)
     const direct = this.visibleTools(this.registrations(scope)).filter(tool =>
       tool.name !== 'run_code' && tool.name !== 'wait_for_script' && tool.name !== 'tool_search' && isDirectTool(tool))
     return [
@@ -479,25 +481,31 @@ export class CodeModeRegistry extends NativeToolRegistry {
     if (toolStep === undefined
       ? this.ctx.tools.get('run_code', scope) !== this.runCodeTool
       : !toolStep.declares(this.runCodeTool)) return ''
-    const visible = [...this.bindings(toolStep?.agent ?? scope, toolStep).values()]
-    if (this.config.lockPrefix && visible.length > 0) {
-      const policyFp = this.#computeSectionPolicyFingerprint(visible)
+    const effectiveScope = toolStep?.agent ?? scope
+    const programVisible = [...this.bindings(effectiveScope, toolStep).values()]
+    const directVisible = this.visibleTools(this.registrations(effectiveScope)).filter(tool =>
+      tool.name !== 'run_code' && tool.name !== 'wait_for_script' && tool.name !== 'tool_search' && isDirectTool(tool))
+    const allVisible = [...directVisible, ...programVisible]
+    if (this.config.lockPrefix && allVisible.length > 0) {
+      const policyFp = this.#computeSectionPolicyFingerprint(allVisible)
       if (this._lockedPolicyFingerprint !== null && this._lockedPolicyFingerprint !== policyFp) {
         this.catalogLock.invalidateOnBoundary('section', 'policy')
       }
       const locked = this.catalogLock.lockOrGet('section', () => {
-        const staticSdkText = renderScriptSdk(visible, { includeGuidance: true })
-        const topLevelNames = visible
-          .filter(tool => isDirectTool(tool))
-          .map(tool => tool?.name)
-          .filter(Boolean)
-        this._lockedToolNames = new Set(visible.map(tool => tool?.name))
+        const staticSdkText = renderScriptSdk(allVisible, { includeGuidance: true })
+        const topLevelNames = [
+          ...directVisible.map(tool => tool?.name).filter(Boolean),
+          'run_code',
+          'wait_for_script',
+          'tool_search',
+        ]
+        this._lockedToolNames = new Set(programVisible.map(tool => tool?.name))
         return { topLevelNames, staticSdkText }
       })
       this._lockedPolicyFingerprint = policyFp
       return locked.staticSdkText
     }
-    return renderScriptSdk(visible, { includeGuidance: true })
+    return renderScriptSdk(allVisible, { includeGuidance: true })
   }
 
   install() {
@@ -1327,7 +1335,8 @@ export class CodeModeRegistry extends NativeToolRegistry {
     const visible = this.visibleTools(Array.isArray(tools) ? tools : [])
     const programSchemas = [runCodeSchema(), waitForScriptSchema(), toolSearchSchema()]
     const programNames = ['run_code', 'wait_for_script', 'tool_search']
-    const direct = visible.filter(tool => isDirectTool(tool))
+    const direct = visible.filter(tool =>
+      tool.name !== 'run_code' && tool.name !== 'wait_for_script' && tool.name !== 'tool_search' && isDirectTool(tool))
     const directSchemas = direct.map(tool => ({
       name: tool.name,
       description: tool.description,

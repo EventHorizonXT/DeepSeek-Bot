@@ -65,6 +65,9 @@ export function safeIdent(raw) {
 
 export function isProgramTool(tool) {
   const name = toolNameOf(tool)
+  // Meta-tools are top-level entrypoints. `browser_exec` is intentionally suppressed under
+  // Code Mode (both direct and nested) because `run_code` + `tools.browser_*` already provides
+  // the scripted browser sandbox; `browser_exec` stays available directly when Code Mode is off.
   if (!name || name === 'run_code' || name === 'wait_for_script' || name === 'tool_search' || name === 'browser_exec') return false
   return !CONTROL_PLANE_TOOLS.has(name)
 }

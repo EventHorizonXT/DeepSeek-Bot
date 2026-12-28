@@ -600,6 +600,16 @@ test('Code Mode exposes control-plane tools plus run_code, wait_for_script, and 
   for (const config of [{ maxResultChars: 0 }, { maxResultChars: 255 }, { maxResultChars: 1.5 }]) {
     assert.throws(() => Config(config))
   }
+  // describe() must not duplicate meta-tools when caller passes a tool list that already includes them.
+  const reg = codeModeRegistries.get(currentCodeMode(env.ctx, env.agent))
+  const described = reg.describe([
+    { name: 'ask_user', description: 'ask', parameters: {} },
+    { name: 'read', description: 'read', parameters: {} },
+    { name: 'run_code', description: 'run', parameters: {} },
+    { name: 'wait_for_script', description: 'wait', parameters: {} },
+    { name: 'tool_search', description: 'search', parameters: {} },
+  ])
+  assert.deepEqual(described.schemas.map(s => s.name), ['ask_user', 'run_code', 'wait_for_script', 'tool_search'])
 })
 
 test('Code Mode preserves hidden registered names for toolOrder without exposing their schemas', async t => {
