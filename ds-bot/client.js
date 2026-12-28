@@ -123171,19 +123171,27 @@ function createCascadeLiveSession({
     speechQueue = null;
     prev?.stop();
     if (silenceCurrent && (activeReplyTurn || streamInFlight || Boolean(streamedCoverText))) {
-      replySilenced = true;
-      const covered = plainSpeakableText(lastStreamRaw) || streamedCoverText;
       const targetAttemptId = activeAttemptId ?? lastEndedAttempt?.id ?? null;
       const targetAttemptMeta = activeAttemptId !== null ? activeAttemptMeta : lastEndedAttempt?.meta ?? null;
-      if (targetAttemptId !== null) {
-        silencedAttemptId = targetAttemptId;
-        retireAttempt(targetAttemptId, covered, targetAttemptMeta);
+      const settledKnownSeq = streamedCoverSeq ?? activeMessageSeq;
+      if (!activeReplyTurn && !streamInFlight && targetAttemptId === null) {
+        if (settledKnownSeq !== null) recordSilencedMessageSeq(settledKnownSeq);
+        else if (streamedCoverText) silencedCoverText = streamedCoverText;
+        streamedCoverText = "";
+        streamedCoverSeq = null;
+      } else {
+        replySilenced = true;
+        const covered = plainSpeakableText(lastStreamRaw) || streamedCoverText;
+        if (targetAttemptId !== null) {
+          silencedAttemptId = targetAttemptId;
+          retireAttempt(targetAttemptId, covered, targetAttemptMeta);
+        }
+        lastEndedAttempt = null;
+        expectingSteerUserMessage = false;
+        if (covered) silencedCoverText = covered;
+        streamedCoverText = "";
+        streamedCoverSeq = null;
       }
-      lastEndedAttempt = null;
-      expectingSteerUserMessage = false;
-      if (covered) silencedCoverText = covered;
-      streamedCoverText = "";
-      streamedCoverSeq = null;
     }
     if (silenceCurrent && activeMessageSeq !== null) {
       recordSilencedMessageSeq(activeMessageSeq);
@@ -123294,7 +123302,7 @@ function createCascadeLiveSession({
     return created;
   };
   const flushAnnouncement = () => {
-    if (!active2 || muted || suspendedByReadAloud || recordingUtterance || streamInFlight || activeReplyTurn || speechQueue?.isActive?.() === true || phase !== "listening" && phase !== "thinking" || pendingAnnounce.length === 0) return;
+    if (!active2 || muted || suspendedByReadAloud || recordingUtterance || streamInFlight || activeReplyTurn || speechQueue?.isBusy?.() === true || phase !== "listening" && phase !== "thinking" || pendingAnnounce.length === 0) return;
     const next = pendingAnnounce.shift();
     if (!next) return;
     const q2 = ensureQueue();
@@ -123431,6 +123439,7 @@ function createCascadeLiveSession({
       if (!recordingUtterance && (phase === "speaking" || phase === "thinking")) {
         emitPhase(muted ? "muted" : getRunning?.() === true ? "thinking" : "listening");
       }
+      flushAnnouncement();
     });
   };
   const handleStreamEvent = (event, data) => {
@@ -123561,7 +123570,7 @@ function createCascadeLiveSession({
             const q2 = ensureQueue();
             if (q2) for (const sentence of tail) q2.enqueue(sentence);
           }
-          if (wasEarlySettled && speechQueue?.isActive()) {
+          if (speechQueue?.isActive()) {
             settleQueue(speechQueue);
           }
         } else {

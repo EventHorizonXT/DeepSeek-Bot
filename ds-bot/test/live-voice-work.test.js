@@ -7957,6 +7957,124 @@ test('Cascade fails closed on unattributed post-user turnless replies (zero-text
     await tick()
     assert.equal(annSpoken.length, spokenAfterEarly, 'delayed Block 1 from early-settled attempt must deduplicate via lastEndedAttempt/endedAttemptCovers instead of replaying')
     annSession.stop()
+
+    // 13. R7 Neon P1-1 & P1-2:
+    //     (a) An aborted/uncommitted streamed reply whose `phase:'end'` is NOT followed by a settled
+    //         `assistant/message` must settle `speechQueue` so `pump()` exits and `notifyWorkEvent()`
+    //         announcements are never permanently wedged; a partial stream that later DOES deliver a
+    //         settled message with an unspoken tail must still speak that unspoken tail cleanly.
+    //     (b) Interrupting playback after Block 0 of a streamed multi-block message settles must
+    //         suppress Block 1 via `silencedMessageSeqs` (or cover-only on seq-less feeds) WITHOUT
+    //         latching unattributed `replySilenced = true` that would swallow the next non-streamed reply.
+    const r7Listeners = new Set()
+    const r7Spoken = []
+    const r7Phases = []
+    let r7Running = true
+    const r7Session = createCascadeLiveSession({
+      sessionId: 'b-r7-cascade-fixes',
+      actions: {
+        send: async () => {},
+        synthesizeSpeech: async ({ text }) => { r7Spoken.push(text); return clip() },
+        watchStream: (_sid, fn) => { r7Listeners.add(fn); return () => r7Listeners.delete(fn) },
+      },
+      getPrefs: () => ({ deepseekServices: { tts: 'deepseek', voice: 'stella' } }),
+      getRunning: () => r7Running,
+      onState: p => r7Phases.push(p),
+    })
+    const emitR7 = (ev, data) => { for (const fn of r7Listeners) fn(ev, data) }
+    await r7Session.start()
+
+    // (a1) Aborted/uncommitted stream: phase:'end' with NO subsequent assistant/message, syncRunning(false)
+    //      arrives while TTS is still speaking -> once clip ends, queue settles and queued notice speaks.
+    r7Session.syncRunning(true)
+    emitR7('stream', { sessionId: 'b-r7-cascade-fixes', phase: 'start', attemptId: 'att-r7-abort', turn: 1, step: 0 })
+    emitR7('stream', { sessionId: 'b-r7-cascade-fixes', attemptId: 'att-r7-abort', turn: 1, step: 0, text: 'Partial streamed answer before abort.' })
+    emitR7('stream', { sessionId: 'b-r7-cascade-fixes', phase: 'end', attemptId: 'att-r7-abort', turn: 1, step: 0 })
+    await tick()
+    assert.deepEqual(r7Spoken, ['Partial streamed answer before abort.'])
+    r7Running = false
+    r7Session.syncRunning(false)
+    r7Session.notifyWorkEvent('Approval needed for tool.')
+    await tick()
+    assert.deepEqual(r7Spoken, ['Partial streamed answer before abort.'], 'announcement waits while partial reply is speaking')
+    FakeAudio.all.at(-1)?.end()
+    await tick()
+    await tick()
+    assert.deepEqual(r7Spoken, ['Partial streamed answer before abort.', 'Approval needed for tool.'], 'uncommitted streamed reply must settle queue so notifyWorkEvent flushes cleanly')
+    FakeAudio.all.at(-1)?.end()
+    await tick()
+    assert.equal(r7Phases.at(-1), 'listening')
+
+    // (a2) Partial stream ends early, finishes speaking, THEN settled message arrives with unspoken tail:
+    //      re-opening the settled queue via enqueue() must still speak the unspoken suffix.
+    r7Spoken.length = 0
+    r7Running = true
+    r7Session.syncRunning(true)
+    emitR7('stream', { sessionId: 'b-r7-cascade-fixes', phase: 'start', attemptId: 'att-r7-partial', turn: 2, step: 0 })
+    emitR7('stream', { sessionId: 'b-r7-cascade-fixes', attemptId: 'att-r7-partial', turn: 2, step: 0, text: 'First sentence streamed.' })
+    emitR7('stream', { sessionId: 'b-r7-cascade-fixes', phase: 'end', attemptId: 'att-r7-partial', turn: 2, step: 0 })
+    await tick()
+    assert.deepEqual(r7Spoken, ['First sentence streamed.'])
+    FakeAudio.all.at(-1)?.end()
+    await tick()
+    await tick()
+    emitR7('message', { sessionId: 'b-r7-cascade-fixes', item: { kind: 'bot', seq: 505, attemptId: 'att-r7-partial', turn: 2, step: 0, text: 'First sentence streamed. Second unspoken sentence.' } })
+    await tick()
+    assert.deepEqual(r7Spoken, ['First sentence streamed.', 'Second unspoken sentence.'], 'unspoken tail arriving after settled phase:end must still be spoken')
+    r7Running = false
+    r7Session.syncRunning(false)
+    FakeAudio.all.at(-1)?.end()
+    await tick()
+
+    // (b1) Streamed multi-block reply (seq 510, Block 0 + Block 1): phase:'end' -> Block 0 settles ->
+    //      interrupt() during Block 0 playback -> Block 1 (seq 510) suppressed, next unrelated non-streamed
+    //      proactive reply (seq 511, no attemptId) MUST be spoken.
+    r7Spoken.length = 0
+    r7Running = true
+    r7Session.syncRunning(true)
+    emitR7('stream', { sessionId: 'b-r7-cascade-fixes', phase: 'start', attemptId: 'att-r7-multi', turn: 3, step: 0 })
+    emitR7('stream', { sessionId: 'b-r7-cascade-fixes', attemptId: 'att-r7-multi', turn: 3, step: 0, text: 'Block zero text here. Block one text follows right after.' })
+    emitR7('stream', { sessionId: 'b-r7-cascade-fixes', phase: 'end', attemptId: 'att-r7-multi', turn: 3, step: 0 })
+    emitR7('message', { sessionId: 'b-r7-cascade-fixes', item: { kind: 'bot', seq: 510, block: 0, attemptId: 'att-r7-multi', turn: 3, step: 0, text: 'Block zero text here.' } })
+    await tick()
+    r7Running = false
+    r7Session.syncRunning(false)
+    r7Session.interrupt()
+    await tick()
+    const spokenAtInterrupt = r7Spoken.length
+    emitR7('message', { sessionId: 'b-r7-cascade-fixes', item: { kind: 'bot', seq: 510, block: 1, attemptId: 'att-r7-multi', turn: 3, step: 0, text: 'Block one text follows right after.' } })
+    await tick()
+    assert.equal(r7Spoken.length, spokenAtInterrupt, 'Block 1 of interrupted seq 510 must remain suppressed')
+    emitR7('message', { sessionId: 'b-r7-cascade-fixes', item: { kind: 'bot', seq: 511, text: 'Scheduled reminder arrived cleanly.' } })
+    await tick()
+    assert.equal(r7Spoken.at(-1), 'Scheduled reminder arrived cleanly.', 'interrupt after Block 0 settlement must not swallow the next unrelated non-streamed bot reply')
+    FakeAudio.all.at(-1)?.end()
+    await tick()
+
+    // (b2) Seq-less feed variant: interrupt after Block 0 settlement still suppresses matching Block 1 via
+    //      silencedCoverText while allowing an unrelated non-streamed reply to play.
+    r7Spoken.length = 0
+    r7Running = true
+    r7Session.syncRunning(true)
+    emitR7('stream', { sessionId: 'b-r7-cascade-fixes', phase: 'start', attemptId: 'att-r7-seqless', turn: 4, step: 0 })
+    emitR7('stream', { sessionId: 'b-r7-cascade-fixes', attemptId: 'att-r7-seqless', turn: 4, step: 0, text: 'Seqless block zero done. Seqless block one trailing content.' })
+    emitR7('stream', { sessionId: 'b-r7-cascade-fixes', phase: 'end', attemptId: 'att-r7-seqless', turn: 4, step: 0 })
+    emitR7('message', { sessionId: 'b-r7-cascade-fixes', item: { kind: 'bot', attemptId: 'att-r7-seqless', turn: 4, step: 0, text: 'Seqless block zero done.' } })
+    await tick()
+    r7Running = false
+    r7Session.syncRunning(false)
+    r7Session.interrupt()
+    await tick()
+    const spokenAtSeqlessInterrupt = r7Spoken.length
+    emitR7('message', { sessionId: 'b-r7-cascade-fixes', item: { kind: 'bot', text: 'Seqless block one trailing content.' } })
+    await tick()
+    assert.equal(r7Spoken.length, spokenAtSeqlessInterrupt, 'matching Block 1 on seq-less feed must still be suppressed via cover')
+    emitR7('message', { sessionId: 'b-r7-cascade-fixes', item: { kind: 'bot', text: 'Unrelated seqless proactive update.' } })
+    await tick()
+    assert.equal(r7Spoken.at(-1), 'Unrelated seqless proactive update.', 'unrelated seq-less non-streamed reply must not be swallowed')
+    FakeAudio.all.at(-1)?.end()
+    await tick()
+    r7Session.stop()
   } finally {
     globalThis.window = prevWin
     if (prevNavDesc) Object.defineProperty(globalThis, 'navigator', prevNavDesc)

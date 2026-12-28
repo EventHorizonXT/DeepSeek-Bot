@@ -232,19 +232,32 @@ export function createCascadeLiveSession({
     speechQueue = null
     prev?.stop()
     if (silenceCurrent && (activeReplyTurn || streamInFlight || Boolean(streamedCoverText))) {
-      replySilenced = true
-      const covered = plainSpeakableText(lastStreamRaw) || streamedCoverText
       const targetAttemptId = activeAttemptId ?? lastEndedAttempt?.id ?? null
       const targetAttemptMeta = activeAttemptId !== null ? activeAttemptMeta : (lastEndedAttempt?.meta ?? null)
-      if (targetAttemptId !== null) {
-        silencedAttemptId = targetAttemptId
-        retireAttempt(targetAttemptId, covered, targetAttemptMeta)
+      const settledKnownSeq = streamedCoverSeq ?? activeMessageSeq
+      if (!activeReplyTurn && !streamInFlight && targetAttemptId === null) {
+        // Already-settled reply (e.g. Block 0 of a streamed multi-block message already
+        // cleared `lastEndedAttempt` and left Block 1 in `streamedCoverText`): never latch
+        // an unattributed `replySilenced = true` with `silencedAttemptId = null` that would
+        // swallow the next unrelated non-streamed reply. Suppress remaining blocks via
+        // `silencedMessageSeqs` when `seq` is known, or cover-only matching on seq-less feeds.
+        if (settledKnownSeq !== null) recordSilencedMessageSeq(settledKnownSeq)
+        else if (streamedCoverText) silencedCoverText = streamedCoverText
+        streamedCoverText = ''
+        streamedCoverSeq = null
+      } else {
+        replySilenced = true
+        const covered = plainSpeakableText(lastStreamRaw) || streamedCoverText
+        if (targetAttemptId !== null) {
+          silencedAttemptId = targetAttemptId
+          retireAttempt(targetAttemptId, covered, targetAttemptMeta)
+        }
+        lastEndedAttempt = null
+        expectingSteerUserMessage = false
+        if (covered) silencedCoverText = covered
+        streamedCoverText = ''
+        streamedCoverSeq = null
       }
-      lastEndedAttempt = null
-      expectingSteerUserMessage = false
-      if (covered) silencedCoverText = covered
-      streamedCoverText = ''
-      streamedCoverSeq = null
     }
     if (silenceCurrent && activeMessageSeq !== null) {
       recordSilencedMessageSeq(activeMessageSeq)
@@ -366,7 +379,7 @@ export function createCascadeLiveSession({
       || recordingUtterance
       || streamInFlight
       || activeReplyTurn
-      || speechQueue?.isActive?.() === true
+      || speechQueue?.isBusy?.() === true
       || (phase !== 'listening' && phase !== 'thinking')
       || pendingAnnounce.length === 0
     ) return
@@ -534,6 +547,7 @@ export function createCascadeLiveSession({
       if (!recordingUtterance && (phase === 'speaking' || phase === 'thinking')) {
         emitPhase(muted ? 'muted' : (getRunning?.() === true ? 'thinking' : 'listening'))
       }
+      flushAnnouncement()
     })
   }
 
@@ -696,7 +710,7 @@ export function createCascadeLiveSession({
             const q = ensureQueue()
             if (q) for (const sentence of tail) q.enqueue(sentence)
           }
-          if (wasEarlySettled && speechQueue?.isActive()) {
+          if (speechQueue?.isActive()) {
             settleQueue(speechQueue)
           }
         } else {
