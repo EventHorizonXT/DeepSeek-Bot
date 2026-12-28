@@ -533,6 +533,7 @@ export const ZH = {
   // Models page
   'This DSH cannot set up model providers.': '这个 DSH 不能设置模型服务商。',
   'This DSH cannot set up model providers': '这个 DSH 不能设置模型服务商',
+  'Model providers · {count}': '模型服务商 · {count}',
   'Add a provider': '添加服务商',
   'Needs an API key': '需要 API key',
   'Key set': '已配置',

@@ -581,6 +581,7 @@ var init_zh = __esm({
       // Models page
       "This DSH cannot set up model providers.": "这个 DSH 不能设置模型服务商。",
       "This DSH cannot set up model providers": "这个 DSH 不能设置模型服务商",
+      "Model providers · {count}": "模型服务商 · {count}",
       "Add a provider": "添加服务商",
       "Needs an API key": "需要 API key",
       "Key set": "已配置",
@@ -5125,6 +5126,7 @@ var init_ja = __esm({
       "Another provider": "別のプロバイダー",
       "This DSH cannot set up model providers.": "この DSH ではモデルプロバイダーを設定できません。",
       "This DSH cannot set up model providers": "この DSH ではモデルプロバイダーを設定できません",
+      "Model providers · {count}": "モデルプロバイダー · {count}",
       "Add a provider": "プロバイダーを追加",
       "Needs an API key": "API キーが必要",
       "Key set": "キー設定済み",
@@ -9944,6 +9946,7 @@ var init_ko = __esm({
       // Models page
       "This DSH cannot set up model providers.": "이 DSH에서는 모델 제공자를 설정할 수 없습니다.",
       "This DSH cannot set up model providers": "이 DSH에서는 모델 제공자를 설정할 수 없습니다",
+      "Model providers · {count}": "모델 제공자 · {count}",
       "Add a provider": "제공자 추가",
       "Needs an API key": "API 키 필요",
       "Key set": "키 설정됨",
@@ -14805,6 +14808,7 @@ var init_es = __esm({
       // Models page
       "This DSH cannot set up model providers.": "Este DSH no puede configurar proveedores de modelos.",
       "This DSH cannot set up model providers": "Este DSH no puede configurar proveedores de modelos",
+      "Model providers · {count}": "Proveedores de modelos · {count}",
       "Add a provider": "Añadir proveedor",
       "Needs an API key": "Requiere clave API",
       "Key set": "Clave configurada",
@@ -19663,6 +19667,7 @@ var init_fr = __esm({
       "Another provider": "Autre fournisseur",
       "This DSH cannot set up model providers.": "Ce DSH ne peut pas configurer les fournisseurs de modèles.",
       "This DSH cannot set up model providers": "Ce DSH ne peut pas configurer les fournisseurs de modèles",
+      "Model providers · {count}": "Fournisseurs de modèles · {count}",
       "Add a provider": "Ajouter un fournisseur",
       "Needs an API key": "Clé API requise",
       "Key set": "Clé configurée",
@@ -24482,6 +24487,7 @@ var init_de = __esm({
       // Models page
       "This DSH cannot set up model providers.": "Dieses DSH kann keine Modellanbieter einrichten.",
       "This DSH cannot set up model providers": "Dieses DSH kann keine Modellanbieter einrichten",
+      "Model providers · {count}": "Modellanbieter · {count}",
       "Add a provider": "Anbieter hinzufügen",
       "Needs an API key": "API-Schlüssel erforderlich",
       "Key set": "Schlüssel hinterlegt",
@@ -100943,6 +100949,13 @@ function LocalAgentsPage({ run: run2, readOnly = false }) {
       setAccountsError(failure?.code !== "bot/not-found" && failure?.code !== "HTTP_404");
     });
   };
+  const accountsSettled = async () => {
+    let seen;
+    while (seen !== accountsLoadRef.current) {
+      seen = accountsLoadRef.current;
+      await seen;
+    }
+  };
   const load = (endpoint) => {
     const mine = ++loadSeq.current;
     setFailed(false);
@@ -101130,7 +101143,9 @@ function LocalAgentsPage({ run: run2, readOnly = false }) {
         "div",
         { className: "bt-set-row" },
         (0, import_react99.createElement)("span", { className: "bt-set-hint bt-danger", role: "alert" }, t("Could not load account details.")),
-        (0, import_react99.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: () => void loadAccounts() }, t("Try again"))
+        (0, import_react99.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: () => {
+          accountsLoadRef.current = loadAccounts();
+        } }, t("Try again"))
       ) : null,
       groups.length === 0 && view.custom.length === 0 ? (0, import_react99.createElement)("div", { className: "bt-set-row" }, (0, import_react99.createElement)("span", { className: "bt-set-hint" }, t("No agent CLIs found"))) : null,
       groups.map((group) => (0, import_react99.createElement)(
@@ -101141,10 +101156,8 @@ function LocalAgentsPage({ run: run2, readOnly = false }) {
           key: "add",
           baseRoute: group.agent.route,
           close: () => setEditing(null),
-          submit: (payload) => call("local-agent-profile-add", payload).then((added) => load("local-agents").then(() => {
-            void Promise.resolve(accountsLoadRef.current).then(() => {
-              if (added?.route) setSignInRoute(added.route);
-            });
+          submit: (payload) => call("local-agent-profile-add", payload).then((added) => load("local-agents").then((next) => {
+            if (next !== null && added?.route) void accountsSettled().then(() => setSignInRoute(added.route));
           }))
         }) : null
       )),

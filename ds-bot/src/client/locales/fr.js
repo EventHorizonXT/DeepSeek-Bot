@@ -669,6 +669,7 @@ export const FR = {
   "Another provider": "Autre fournisseur",
   "This DSH cannot set up model providers.": "Ce DSH ne peut pas configurer les fournisseurs de modèles.",
   "This DSH cannot set up model providers": "Ce DSH ne peut pas configurer les fournisseurs de modèles",
+  "Model providers · {count}": "Fournisseurs de modèles · {count}",
   "Add a provider": "Ajouter un fournisseur",
   "Needs an API key": "Clé API requise",
   "Key set": "Clé configurée",

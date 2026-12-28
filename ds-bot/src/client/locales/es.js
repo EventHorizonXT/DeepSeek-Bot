@@ -673,6 +673,7 @@ export const ES = {
   // Models page
   'This DSH cannot set up model providers.': 'Este DSH no puede configurar proveedores de modelos.',
   'This DSH cannot set up model providers': 'Este DSH no puede configurar proveedores de modelos',
+  'Model providers · {count}': 'Proveedores de modelos · {count}',
   'Add a provider': 'Añadir proveedor',
   'Needs an API key': 'Requiere clave API',
   'Key set': 'Clave configurada',

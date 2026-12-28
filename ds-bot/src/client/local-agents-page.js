@@ -168,6 +168,14 @@ export function LocalAgentsPage({ run, readOnly = false }) {
       setAccountsError(failure?.code !== 'bot/not-found' && failure?.code !== 'HTTP_404')
     })
   }
+  // Whether a CLI has a guided sign-in is known once the newest account details are in.
+  const accountsSettled = async () => {
+    let seen
+    while (seen !== accountsLoadRef.current) {
+      seen = accountsLoadRef.current
+      await seen
+    }
+  }
   const load = (endpoint) => {
     const mine = ++loadSeq.current
     setFailed(false)
@@ -339,7 +347,7 @@ export function LocalAgentsPage({ run, readOnly = false }) {
     h('div', { className: 'bt-set-card' },
       accountsError ? h('div', { className: 'bt-set-row' },
         h('span', { className: 'bt-set-hint bt-danger', role: 'alert' }, t('Could not load account details.')),
-        h('button', { type: 'button', className: 'bt-soft bt-soft-sm', onClick: () => void loadAccounts() }, t('Try again'))) : null,
+        h('button', { type: 'button', className: 'bt-soft bt-soft-sm', onClick: () => { accountsLoadRef.current = loadAccounts() } }, t('Try again'))) : null,
       groups.length === 0 && view.custom.length === 0
         ? h('div', { className: 'bt-set-row' }, h('span', { className: 'bt-set-hint' }, t('No agent CLIs found')))
         : null,
@@ -350,9 +358,9 @@ export function LocalAgentsPage({ run, readOnly = false }) {
             key: 'add',
             baseRoute: group.agent.route,
             close: () => setEditing(null),
-            submit: payload => call('local-agent-profile-add', payload).then(added => load('local-agents').then(() => {
-              // Whether the CLI has a guided sign-in is known once the accounts are in.
-              void Promise.resolve(accountsLoadRef.current).then(() => { if (added?.route) setSignInRoute(added.route) })
+            submit: payload => call('local-agent-profile-add', payload).then(added => load('local-agents').then((next) => {
+              // A list that failed to load has no row to open, now or on a later refresh.
+              if (next !== null && added?.route) void accountsSettled().then(() => setSignInRoute(added.route))
             })),
           })
           : null)),

@@ -673,6 +673,7 @@ export const KO = {
   // Models page
   'This DSH cannot set up model providers.': '이 DSH에서는 모델 제공자를 설정할 수 없습니다.',
   'This DSH cannot set up model providers': '이 DSH에서는 모델 제공자를 설정할 수 없습니다',
+  'Model providers · {count}': '모델 제공자 · {count}',
   'Add a provider': '제공자 추가',
   'Needs an API key': 'API 키 필요',
   'Key set': '키 설정됨',

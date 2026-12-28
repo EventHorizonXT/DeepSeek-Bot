@@ -1213,3 +1213,36 @@ test('an account just added is listed and goes straight to its sign-in', async (
   assert.equal(find(closed, node => node.props?.className?.includes?.('bt-la-login')), undefined, 'cancelling does not open it again')
   assert.ok(menuTrigger(closed, 'Work'))
 })
+
+test('adding an account whose list then fails to load opens no sign-in, not even after a later refresh', async (t) => {
+  const { harness, LocalAgentsPage } = await loadPage()
+  const before = [globalThis.window, globalThis.document]
+  globalThis.window = menuWindow()
+  globalThis.document = menuDocument()
+  t.after(() => { [globalThis.window, globalThis.document] = before; harness.unmount() })
+  const profiles = []
+  let broken = false
+  const capabilities = { loginFlows: ['device'], logout: true, namedAccounts: true }
+  const calls = installControllableFetch(t, async (endpoint, payload) => {
+    if (endpoint === 'local-agent-accounts') return { accounts: ['local-codex-cli', ...profiles.map(p => p.route)].map(route => ({ route, baseRoute: 'local-codex-cli', loginState: 'signed-out', capabilities })) }
+    if (endpoint === 'local-agent-profile-add') {
+      const added = { id: 'work', baseRoute: payload.baseRoute, route: 'local-codex-cli@work', name: payload.name, signIn: 'codex login', signedIn: false, available: true }
+      profiles.push(added)
+      broken = true
+      return added
+    }
+    if (broken) return { error: { message: 'down' } }
+    return { available: true, detected: [{ route: 'local-codex-cli', name: 'Codex CLI', version: '1.0.0', path: '/bin/codex', signIn: 'codex login', signedIn: false, supportsProfiles: true }], profiles: [...profiles], custom: [] }
+  })
+  const draw = () => harness.render(harness.React.createElement(LocalAgentsPage, { run: promise => promise.then(() => true, () => false) }), attachMenus)
+  const settle = async () => { for (let i = 0; i < 4; i++) { draw(); await flush(6) } return draw() }
+  await settle()
+  chooseMenu(draw, 'Codex CLI', 'Add account')
+  find(draw(), node => node.type === 'input').props.onChange({ target: { value: 'Work' } })
+  buttonByText(draw(), 'Save').props.onClick()
+  await settle()
+  broken = false
+  find(draw(), node => node.props?.['aria-label'] === 'Refresh').props.onClick()
+  assert.ok(menuTrigger(await settle(), 'Work'), 'the refresh lists the new account')
+  assert.equal(calls.filter(call => call.endpoint === 'local-agent-login-begin').length, 0)
+})

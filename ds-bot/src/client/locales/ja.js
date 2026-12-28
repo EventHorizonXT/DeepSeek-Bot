@@ -669,6 +669,7 @@ export const JA = {
   "Another provider": "別のプロバイダー",
   "This DSH cannot set up model providers.": "この DSH ではモデルプロバイダーを設定できません。",
   "This DSH cannot set up model providers": "この DSH ではモデルプロバイダーを設定できません",
+  "Model providers · {count}": "モデルプロバイダー · {count}",
   "Add a provider": "プロバイダーを追加",
   "Needs an API key": "API キーが必要",
   "Key set": "キー設定済み",
