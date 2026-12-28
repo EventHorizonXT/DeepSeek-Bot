@@ -4,9 +4,9 @@ import { callBot, openLink, type TeamState } from '../connection.ts'
 import { listComputers, loadComputer, loadIdentity, readPrefs } from '../store.ts'
 import { resolvedLang, setLang, t } from '../ui/i18n.ts'
 import {
-  findComputerForPushEnvelope,
+  findComputersForPushEnvelope,
   isDialableComputerServer,
-  openPushForComputer,
+  openPushFromCandidates,
 } from './background-helpers.ts'
 import { resolveDshClientIdentity } from './dsh-auth.ts'
 import {
@@ -40,12 +40,15 @@ async function handlePushWakeup(rawPayload?: string): Promise<void> {
   if (!rawPayload) return
   const envelope = parsePushEnvelope(rawPayload)
   if (envelope === null) return
-  const [identity, { computers }] = await Promise.all([loadIdentity(), listComputers()])
-  const computer = findComputerForPushEnvelope(computers, envelope.h)
-  if (computer === undefined || !computer.hostKey) return
-  // Verifies both E2E confidentiality and host static-key sender authentication,
-  // including DSH Remote UUIDv8 computers and rotated phone identities.
-  const { opened, hostId } = await openPushForComputer(computer, identity, envelope, resolveDshClientIdentity)
+  const [identity, { computers, activeId }] = await Promise.all([loadIdentity(), listComputers()])
+  const candidates = findComputersForPushEnvelope(computers, envelope.h, activeId ?? undefined)
+  if (candidates.length === 0) return
+  // Verifies both E2E confidentiality and host static-key sender authentication across
+  // all matching entries, preferring the active computer and supporting DSH Remote
+  // UUIDv8 computers with rotated phone identities alongside direct/custom-relay entries.
+  const matched = await openPushFromCandidates(candidates, identity, envelope, resolveDshClientIdentity)
+  if (matched === null) return
+  const { computer, opened, hostId } = matched
   await deliverSystemNotice(opened.payload.notice, {
     hostId,
     hostName: opened.payload.hostName || computer.name,

@@ -75,6 +75,7 @@ const PKG_VERSION = (() => {
 const RAW_BYTES = Symbol.for('dsbot.host.rawBytes')
 
 const FILE = 'phone.json'
+const DSH_AUTH_FILE = 'dsh-remote-auth.json'
 const PHONE_MODES = new Set(['official', 'custom-relay', 'tailscale', 'ssh'])
 const AUTH_INFO_CACHE_MS = 30_000
 const AUTH_INFO_TIMEOUT_MS = 5_000
@@ -86,7 +87,6 @@ const PUSH_TEXT_MAX_BYTES = 600
 const PUSH_NAME_MAX_BYTES = 120
 const PUSH_HOST_MAX_BYTES = 80
 const RELAY_DIAG_COOLDOWN_MS = 5 * 60_000
-const DSH_TOKENS_SECRET = 'DSH_REMOTE_HOST_TOKENS'
 const DEFAULT_DSH_POLL_INTERVAL_MS = 2_000
 export const LEGACY_OFFICIAL_RELAY = `wss://relay.dsbot.app${LINK_PATH}`
 export const DEFAULT_SERVER = DEFAULT_DSH_SERVER
@@ -689,6 +689,7 @@ export function install(rt, {
   dshPollIntervalMs = DEFAULT_DSH_POLL_INTERVAL_MS,
 } = {}) {
   const path = join(rt.home, FILE)
+  const dshAuthPath = join(rt.home, DSH_AUTH_FILE)
   let data
   let registry
   let link = null
@@ -717,7 +718,6 @@ export function install(rt, {
   let dshSecretLoaded = false
   let dshHydrated = false
   let dshSecretTail = Promise.resolve()
-  let fallbackDshTokens = null
   const withDshSecretLock = (fn) => {
     const run = dshSecretTail.then(fn, fn)
     dshSecretTail = run.then(() => {}, () => {})
@@ -1381,14 +1381,6 @@ export function install(rt, {
     return { deviceId: dshDeviceIdFor(base.publicKey), publicKey: base.publicKey, privateKey: base.privateKey }
   }
 
-  const rotateDshIdentity = () => {
-    const fresh = generateKeyPair()
-    const next = { deviceId: dshDeviceIdFor(fresh.publicKey), ...fresh }
-    data.dsh = { ...(data.dsh && typeof data.dsh === 'object' ? data.dsh : {}), identity: next }
-    write()
-    return next
-  }
-
   const parseStoredDshTokens = (raw) => {
     if (typeof raw !== 'string' || raw.trim() === '') return null
     try {
@@ -1409,15 +1401,39 @@ export function install(rt, {
     }
   }
 
-  const readDshTokens = async () => {
-    let raw = null
-    if (typeof rt.secretValue === 'function') {
-      await rt.loadSecrets?.()
-      raw = rt.secretValue(DSH_TOKENS_SECRET)
-    } else {
-      raw = fallbackDshTokens
+  // Host-only 0600 credential file beside phone.json, intentionally isolated from the
+  // Bot Secrets Vault (secrets.json) so remote TEAM_ENDPOINTS (secret-*), Bot tools
+  // (list_secrets / request_secret), and encrypted vault locks can never inspect,
+  // escalate, tamper with, or block official host relay credentials.
+  const readRawDshTokens = () => {
+    try {
+      return readFileSync(dshAuthPath, 'utf8')
+    } catch {
+      return null
     }
-    const parsed = parseStoredDshTokens(raw)
+  }
+
+  const writeRawDshTokens = (serialized) => {
+    mkdirSync(rt.home, { recursive: true })
+    const temp = `${dshAuthPath}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`
+    try {
+      writeFileFlushedSync(temp, `${serialized}\n`, { mode: 0o600 })
+      chmodSync(temp, 0o600)
+      replaceFileSync(temp, dshAuthPath)
+    } catch (error) {
+      try { rmSync(temp, { force: true }) } catch {}
+      throw error
+    }
+    try { syncDirSync(rt.home) } catch {}
+  }
+
+  const deleteRawDshTokens = () => {
+    try { rmSync(dshAuthPath, { force: true }) } catch {}
+    try { syncDirSync(rt.home) } catch {}
+  }
+
+  const readDshTokensSync = () => {
+    const parsed = parseStoredDshTokens(readRawDshTokens())
     if (!parsed) return null
     const expectedServer = officialServerUrl()
     const hostId = dshIdentity()
@@ -1426,6 +1442,8 @@ export function install(rt, {
     }
     return parsed
   }
+
+  const readDshTokens = async () => readDshTokensSync()
 
   const writeDshTokens = async (creds, { expected = null, expectedEpoch = null } = {}) => withDshSecretLock(async () => {
     if (expectedEpoch !== null && expectedEpoch !== dshAuthEpoch) return false
@@ -1437,22 +1455,9 @@ export function install(rt, {
       if (expected.refreshToken && parsed.refreshToken !== expected.refreshToken) return false
       return true
     }
-    const serialized = JSON.stringify(creds)
-    if (typeof rt.secretEndpoint === 'function') {
-      await rt.loadSecrets?.()
-      const currentRaw = rt.secretValue?.(DSH_TOKENS_SECRET)
-      if (expected !== null && (currentRaw === undefined || !matchesExpected(currentRaw))) return false
-      const exists = currentRaw !== undefined
-      await rt.secretEndpoint('secret-set', {
-        name: DSH_TOKENS_SECRET,
-        value: serialized,
-        purpose: 'DS Bot official relay session',
-        ...(exists ? {} : { scope: [] }),
-      })
-    } else {
-      if (expected !== null && (fallbackDshTokens === null || !matchesExpected(fallbackDshTokens))) return false
-      fallbackDshTokens = serialized
-    }
+    const currentRaw = readRawDshTokens()
+    if (expected !== null && (currentRaw === null || !matchesExpected(currentRaw))) return false
+    writeRawDshTokens(JSON.stringify(creds))
     dshSecretLoaded = true
     dshSignedInCache = true
     if (expectedEpoch !== null) dshSessionEpoch += 1
@@ -1470,44 +1475,37 @@ export function install(rt, {
       if (expected.refreshToken && parsed.refreshToken !== expected.refreshToken) return false
       return true
     }
-    if (typeof rt.secretEndpoint === 'function') {
-      await rt.loadSecrets?.()
-      const currentRaw = rt.secretValue?.(DSH_TOKENS_SECRET)
-      if (currentRaw === undefined) {
-        dshSecretLoaded = true
-        dshSignedInCache = false
-        return true
-      }
-      if (!matchesExpected(currentRaw)) return false
-      await rt.secretEndpoint('secret-delete', { name: DSH_TOKENS_SECRET }).catch(() => {})
-    } else {
-      if (fallbackDshTokens !== null && !matchesExpected(fallbackDshTokens)) return false
-      fallbackDshTokens = null
+    const currentRaw = readRawDshTokens()
+    if (currentRaw === null) {
+      dshSecretLoaded = true
+      dshSignedInCache = false
+      return true
     }
+    if (!matchesExpected(currentRaw)) return false
+    deleteRawDshTokens()
     dshSecretLoaded = true
     dshSignedInCache = false
     return true
   })
 
+  const takeAndDeleteDshTokens = async (expectedEpoch) => withDshSecretLock(async () => {
+    if (expectedEpoch !== dshAuthEpoch) return { cleared: false, existing: null }
+    const existing = parseStoredDshTokens(readRawDshTokens())
+    deleteRawDshTokens()
+    dshSecretLoaded = true
+    dshSignedInCache = false
+    return { cleared: true, existing }
+  })
+
   const hydrateDshAuth = () => {
     if (dshHydrated) return
-    // Avoid reading secrets or emitting live notifications during cold start when
-    // official relay access is off and no DSH account has been recorded.
+    // Avoid disk reads or identity creation during cold start when official relay access
+    // is off and no DSH account has been recorded.
     if (!data.on && !data.dsh?.account) return
     dshHydrated = true
-    const prevVisible = dshSecretLoaded ? dshSignedInCache : Boolean(data.dsh?.account)
-    void readDshTokens().then((creds) => {
-      const next = creds !== null
-      const changed = next !== prevVisible
-      dshSecretLoaded = true
-      dshSignedInCache = next
-      if (changed) rt.notifyLive?.('phone')
-    }).catch(() => {
-      const changed = prevVisible !== false
-      dshSecretLoaded = true
-      dshSignedInCache = false
-      if (changed) rt.notifyLive?.('phone')
-    })
+    const next = readDshTokensSync() !== null
+    dshSecretLoaded = true
+    dshSignedInCache = next
   }
 
   const completeDshAuthWithToken = async (targetServer, accountToken, epoch, signal) => {
@@ -1515,6 +1513,7 @@ export function install(rt, {
     const { account } = await api.accountMe(accountToken, signal)
     if (epoch !== dshAuthEpoch) return
     let hostId = dshIdentity()
+    let rotatedIdentity = null
     const descriptorFor = (id) => ({
       deviceId: id.deviceId,
       name: hostname(),
@@ -1529,7 +1528,11 @@ export function install(rt, {
     } catch (error) {
       if (error instanceof DshApiError && error.code === 'DEVICE_REVOKED') {
         if (epoch !== dshAuthEpoch) return
-        hostId = rotateDshIdentity()
+        // Generate rotated identity in memory first; only commit to phone.json after
+        // registerDevice succeeds so failed/cancelled rotations never desync host state.
+        const fresh = generateKeyPair()
+        hostId = { deviceId: dshDeviceIdFor(fresh.publicKey), ...fresh }
+        rotatedIdentity = hostId
         tokens = await api.registerDevice(descriptorFor(hostId), accountToken, signal)
       } else {
         throw error
@@ -1548,17 +1551,34 @@ export function install(rt, {
       await deleteDshTokens({ deviceId: hostId.deviceId, refreshToken: tokens.refreshToken }).catch(() => {})
       return
     }
-    read()
-    data.dsh = {
-      ...(data.dsh && typeof data.dsh === 'object' ? data.dsh : {}),
-      serverUrl: targetServer,
-      deviceId: hostId.deviceId,
-      account,
-      authorizedAt: Date.now(),
+    try {
+      read()
+      data.dsh = {
+        ...(data.dsh && typeof data.dsh === 'object' ? data.dsh : {}),
+        ...(rotatedIdentity ? { identity: rotatedIdentity } : {}),
+        serverUrl: targetServer,
+        deviceId: hostId.deviceId,
+        account,
+        authorizedAt: Date.now(),
+      }
+      if (rotatedIdentity) {
+        // Old DSH-paired phones pinned the revoked host keypair and can no longer reconnect
+        // or decrypt UnifiedPush envelopes sealed by the rotated keypair; preserve non-DSH
+        // (custom-relay / Tailscale / SSH) pairings untouched.
+        const prevDevices = Array.isArray(data.devices) ? data.devices : []
+        const remaining = prevDevices.filter(entry => !isDshDeviceId(entry.deviceId))
+        if (remaining.length !== prevDevices.length) {
+          data.devices = remaining
+          registry = new DeviceRegistry(remaining, (devices) => { data.devices = devices; write() })
+        }
+      }
+      dshAuthError = null
+      dshSignedInCache = true
+      write()
+    } catch (error) {
+      await deleteDshTokens({ deviceId: hostId.deviceId, refreshToken: tokens.refreshToken }).catch(() => {})
+      throw error
     }
-    dshAuthError = null
-    dshSignedInCache = true
-    write()
     reconcile()
     link?.reconnectNow?.()
     rt.notifyLive?.('phone')
@@ -1643,15 +1663,11 @@ export function install(rt, {
     closeDshPending()
     dshAuthError = null
     const targetServer = officialServerUrl()
-    const existing = await readDshTokens().catch(() => null)
-    if (epoch !== dshAuthEpoch) return
-    if (existing?.accessToken) {
-      const api = new DshApiClient(targetServer, { fetch: fetchFn ?? fetch })
-      await api.revokeSelf(existing.accessToken).catch(() => {})
-    }
-    if (epoch !== dshAuthEpoch) return
-    const deleted = await deleteDshTokens(null, { expectedEpoch: epoch })
-    if (!deleted || epoch !== dshAuthEpoch) return
+    // Local-first sign-out: atomically clear on-disk tokens, metadata, and live link
+    // BEFORE attempting best-effort remote revocation so slow networks, app exit, or
+    // subsequent sign-in/cancel actions can never leave stale local credentials behind.
+    const { cleared, existing } = await takeAndDeleteDshTokens(epoch)
+    if (!cleared || epoch !== dshAuthEpoch) return
     read()
     if (data.dsh && typeof data.dsh === 'object') {
       delete data.dsh.serverUrl
@@ -1665,6 +1681,10 @@ export function install(rt, {
       link.reconnectNow()
     }
     rt.notifyLive?.('phone')
+    if (existing?.accessToken) {
+      const api = new DshApiClient(targetServer, { fetch: fetchFn ?? fetch })
+      await api.revokeSelf(existing.accessToken).catch(() => {})
+    }
   }
 
   // A phone may call every endpoint but these: pairing stays on the computer.
@@ -2349,7 +2369,21 @@ export function install(rt, {
           dshSignedInCache = false
           return null
         }
-        credSessionEpoch = epochBefore
+        const epochAfter = dshSessionEpoch
+        if (epochAfter === epochBefore) {
+          credSessionEpoch = epochBefore
+        } else {
+          // A concurrent sign-in/sign-out occurred during async refresh; bind credSessionEpoch
+          // to the active session only if the returned credentials match what is currently stored.
+          const latestEpoch = dshSessionEpoch
+          const current = readDshTokensSync()
+          if (current !== null && current.deviceId === creds.deviceId && current.accessToken === creds.accessToken && dshSessionEpoch === latestEpoch) {
+            credSessionEpoch = latestEpoch
+          } else {
+            dshSignedInCache = current !== null
+            return null
+          }
+        }
         dshSignedInCache = true
         return { deviceId: creds.deviceId, accessToken: creds.accessToken }
       },

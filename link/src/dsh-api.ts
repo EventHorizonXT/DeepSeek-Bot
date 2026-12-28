@@ -69,13 +69,15 @@ export interface DshRemoteDevice {
 
 export class DshApiError extends Error {
   readonly code: string
+  readonly serverCode?: string
   readonly status?: number
   readonly retryable: boolean
 
-  constructor(code: string, message: string, options: { status?: number; retryable?: boolean } = {}) {
+  constructor(code: string, message: string, options: { status?: number; retryable?: boolean; serverCode?: string } = {}) {
     super(message)
     this.name = 'DshApiError'
     this.code = code
+    this.serverCode = options.serverCode
     this.status = options.status
     this.retryable = options.retryable ?? false
   }
@@ -429,7 +431,8 @@ export class DshApiClient {
       }
       if (!response.ok) {
         const errObj = isRecord(parsed) && isRecord(parsed.error) ? parsed.error : undefined
-        const serverCode = errObj?.code ?? (isRecord(parsed) ? parsed.code : undefined)
+        const rawServerCode = errObj?.code ?? (isRecord(parsed) ? parsed.code : undefined)
+        const serverCode = typeof rawServerCode === 'string' && rawServerCode.trim() !== '' ? rawServerCode.trim() : undefined
         const code = mapHttpStatusToCode(response.status, serverCode)
         const detail = typeof errObj?.message === 'string' && errObj.message !== ''
           ? errObj.message
@@ -437,7 +440,7 @@ export class DshApiClient {
             ? parsed.detail
             : `Server returned HTTP ${response.status}.`)
         const retryable = errObj?.retryable === true || response.status === 429 || response.status >= 500
-        throw new DshApiError(code, detail, { status: response.status, retryable })
+        throw new DshApiError(code, detail, { status: response.status, retryable, serverCode })
       }
       return parsed as T
     } catch (error) {
@@ -524,10 +527,16 @@ export class DshCredentialManager {
       try {
         refreshed = await this.options.api.refreshTokens(latest.deviceId, latest.refreshToken)
       } catch (error) {
-        if (error instanceof DshApiError && (isDshTerminalAuthCode(error.code) || isDshAuthExpiredCode(error.code))) {
+        // Only clear local credentials on an explicit server-level auth failure (or HTTP 401),
+        // never on a bare HTTP 403 / WAF / CDN AUTH_FORBIDDEN response lacking an explicit error code.
+        const shouldClear = error instanceof DshApiError
+          && (error.serverCode !== undefined || error.status === 401)
+          && error.code !== 'AUTH_FORBIDDEN'
+          && (isDshTerminalAuthCode(error.code) || isDshAuthExpiredCode(error.code))
+        if (shouldClear) {
           await this.options.clear?.(latest)
           const mappedCode = error.code === 'DEVICE_REVOKED' ? 'DEVICE_REVOKED' : 'ACCOUNT_AUTH_EXPIRED'
-          throw new DshApiError(mappedCode, error.message, { status: error.status, retryable: false })
+          throw new DshApiError(mappedCode, error.message, { status: error.status, retryable: false, serverCode: error.serverCode })
         }
         throw error
       }

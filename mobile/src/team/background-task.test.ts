@@ -97,7 +97,10 @@ before(async () => {
               : ({ ...globalThis.__bgMocks.prefs })
             export const loadIdentity = async () => globalThis.__bgIdentity
             export const loadComputer = async () => globalThis.__bgComputer
-            export const listComputers = async () => ({ activeId: globalThis.__bgComputer.hostDeviceId, computers: [globalThis.__bgComputer] })
+            export const listComputers = async () => ({
+              activeId: globalThis.__bgActiveId ?? globalThis.__bgComputer.hostDeviceId,
+              computers: globalThis.__bgComputers ?? [globalThis.__bgComputer],
+            })
           `,
         }
       }
@@ -810,7 +813,29 @@ test('background push wakeup and periodic sync support official DSH Remote HTTPS
     )
     await bgMod.runBackgroundTask({ kind: 'sync' })
     assert.equal(synced, true)
+
+    // 3. When the same host keypair is saved under BOTH an earlier direct/custom-relay entry
+    //    and a DSH Remote entry with a rotated phone identity, UnifiedPush falls through the
+    //    earlier non-DSH entry and decrypts + routes cleanly to the DSH Remote hostDeviceId.
+    mocks.delivered = []
+    ;(globalThis as any).__bgActiveId = prevComputer.hostDeviceId
+    ;(globalThis as any).__bgComputers = [
+      {
+        protocol: 'custom-relay',
+        server: 'wss://custom.example.test/v1/link',
+        hostDeviceId: prevComputer.hostDeviceId,
+        hostKey: hostKeys.publicKey,
+        name: 'Custom Mac',
+      },
+      (globalThis as any).__bgComputer,
+    ]
+    await bgMod.runBackgroundTask({ kind: 'push', rawPayload: JSON.stringify(envelope) })
+    assert.equal(mocks.delivered.length, 1)
+    assert.equal(mocks.delivered[0].options.hostId, dshHostId)
+    assert.equal(mocks.delivered[0].notice.text, 'DSH wakeup ok')
   } finally {
+    delete (globalThis as any).__bgComputers
+    delete (globalThis as any).__bgActiveId
     delete mocks.resolveDshIdentityImpl
     ;(globalThis as any).__bgComputer = prevComputer
   }

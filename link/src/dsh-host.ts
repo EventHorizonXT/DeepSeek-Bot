@@ -132,7 +132,8 @@ export class DshHostLink {
   private lastDiagnostic?: HostLinkDiagnostic
   private lastAuthError?: string
   private forceRefreshNext = false
-  private authRefreshRetryUsed = false
+  private currentAttemptToken?: string
+  private lastRefreshedAccessToken?: string
   private immediateReconnect = false
   private readonly statusWaiters = new Set<() => void>()
 
@@ -172,7 +173,8 @@ export class DshHostLink {
     this.lastErrorCode = undefined
     this.lastAuthError = undefined
     this.forceRefreshNext = false
-    this.authRefreshRetryUsed = false
+    this.currentAttemptToken = undefined
+    this.lastRefreshedAccessToken = undefined
     this.cachedRoute = undefined
     if (!this.running) return
     this.immediateReconnect = true
@@ -285,6 +287,7 @@ export class DshHostLink {
   private async connectOnce(): Promise<{ reachedServer: boolean; reroute: boolean }> {
     const forceRefresh = this.forceRefreshNext
     this.forceRefreshNext = false
+    this.currentAttemptToken = undefined
     const preAbort = new AbortController()
     const abortPre = (): void => preAbort.abort()
     this.endAttempt = abortPre
@@ -315,6 +318,14 @@ export class DshHostLink {
       if (this.endAttempt === abortPre) this.endAttempt = undefined
       this.recordAuthOrServerError('ACCOUNT_AUTH_INVALID', 'Your DS Bot session is no longer valid. Sign in again.')
       return { reachedServer: false, reroute: false }
+    }
+    this.currentAttemptToken = creds.accessToken
+    if (forceRefresh) {
+      this.lastRefreshedAccessToken = creds.accessToken
+    } else if (this.lastRefreshedAccessToken !== undefined && this.lastRefreshedAccessToken !== creds.accessToken) {
+      // A newer access token was obtained (e.g. automatic expiry refresh or re-login),
+      // so any prior single-token refresh failure no longer applies to this token.
+      this.lastRefreshedAccessToken = undefined
     }
 
     let wsUrl: string
@@ -497,7 +508,7 @@ export class DshHostLink {
           this.lastDiagnostic = undefined
           this.lastAuthError = undefined
           this.forceRefreshNext = false
-          this.authRefreshRetryUsed = false
+          this.lastRefreshedAccessToken = undefined
           this.setStatus('online')
           return
         }
@@ -631,12 +642,20 @@ export class DshHostLink {
     const sanitizedRaw = typeof rawMessage === 'string' ? sanitizeSocketDiagnosticText(rawMessage) : ''
     let mappedAuth: string | undefined
     if (isDshAuthExpiredCode(sanitizedCode)) {
-      if (!this.authRefreshRetryUsed) {
-        this.authRefreshRetryUsed = true
+      const localSessionExpired = sanitizedCode === 'ACCOUNT_AUTH_EXPIRED' && this.currentAttemptToken === undefined
+      const rejectedRefreshedToken = this.currentAttemptToken !== undefined
+        && this.lastRefreshedAccessToken !== undefined
+        && this.currentAttemptToken === this.lastRefreshedAccessToken
+      if (localSessionExpired) {
+        this.forceRefreshNext = false
+        this.lastRefreshedAccessToken = undefined
+        mappedAuth = 'ACCOUNT_AUTH_EXPIRED'
+      } else if (!rejectedRefreshedToken) {
         this.forceRefreshNext = true
         mappedAuth = 'ACCOUNT_AUTH_EXPIRED'
       } else {
         this.forceRefreshNext = false
+        this.lastRefreshedAccessToken = undefined
         mappedAuth = 'ACCOUNT_AUTH_INVALID'
       }
     } else if (sanitizedCode === 'DEVICE_REVOKED') {

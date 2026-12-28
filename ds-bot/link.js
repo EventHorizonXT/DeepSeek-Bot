@@ -4021,12 +4021,14 @@ var REFRESH_LEAD_MS = 6e4;
 var DEVICE_PLATFORM_RE = /^[a-z0-9][a-z0-9._-]{0,31}$/;
 var DshApiError = class extends Error {
   code;
+  serverCode;
   status;
   retryable;
   constructor(code, message, options = {}) {
     super(message);
     this.name = "DshApiError";
     this.code = code;
+    this.serverCode = options.serverCode;
     this.status = options.status;
     this.retryable = options.retryable ?? false;
   }
@@ -4323,11 +4325,12 @@ var DshApiClient = class {
       }
       if (!response.ok) {
         const errObj = isRecord(parsed) && isRecord(parsed.error) ? parsed.error : void 0;
-        const serverCode = errObj?.code ?? (isRecord(parsed) ? parsed.code : void 0);
+        const rawServerCode = errObj?.code ?? (isRecord(parsed) ? parsed.code : void 0);
+        const serverCode = typeof rawServerCode === "string" && rawServerCode.trim() !== "" ? rawServerCode.trim() : void 0;
         const code = mapHttpStatusToCode(response.status, serverCode);
         const detail = typeof errObj?.message === "string" && errObj.message !== "" ? errObj.message : isRecord(parsed) && typeof parsed.detail === "string" && parsed.detail !== "" ? parsed.detail : `Server returned HTTP ${response.status}.`;
         const retryable = errObj?.retryable === true || response.status === 429 || response.status >= 500;
-        throw new DshApiError(code, detail, { status: response.status, retryable });
+        throw new DshApiError(code, detail, { status: response.status, retryable, serverCode });
       }
       return parsed;
     } catch (error) {
@@ -4397,10 +4400,11 @@ var DshCredentialManager = class {
       try {
         refreshed = await this.options.api.refreshTokens(latest.deviceId, latest.refreshToken);
       } catch (error) {
-        if (error instanceof DshApiError && (isDshTerminalAuthCode(error.code) || isDshAuthExpiredCode(error.code))) {
+        const shouldClear = error instanceof DshApiError && (error.serverCode !== void 0 || error.status === 401) && error.code !== "AUTH_FORBIDDEN" && (isDshTerminalAuthCode(error.code) || isDshAuthExpiredCode(error.code));
+        if (shouldClear) {
           await this.options.clear?.(latest);
           const mappedCode = error.code === "DEVICE_REVOKED" ? "DEVICE_REVOKED" : "ACCOUNT_AUTH_EXPIRED";
-          throw new DshApiError(mappedCode, error.message, { status: error.status, retryable: false });
+          throw new DshApiError(mappedCode, error.message, { status: error.status, retryable: false, serverCode: error.serverCode });
         }
         throw error;
       }
@@ -7254,7 +7258,8 @@ async function waitForRelayCapacity(socket, wireBytes = 0) {
 
 // src/dsh-client-transport.ts
 var MAX_ROUTE_CACHE = 64;
-var MAX_PENDING_INCOMING_RELAY = 64;
+var MAX_PENDING_INCOMING_RELAY = 512;
+var MAX_PENDING_INCOMING_RELAY_BYTES = 4 * 1024 * 1024;
 var clientRouteCache = /* @__PURE__ */ new Map();
 function remapAuthExpired(error) {
   if (error instanceof Error) {
@@ -7326,6 +7331,7 @@ var DshRemoteTransport = class extends BaseTransport {
   handshakeStarted = false;
   handshakeComplete = false;
   pendingIncomingRelay = [];
+  pendingIncomingRelayBytes = 0;
   closeReason;
   readyResolve;
   readyReject;
@@ -7435,6 +7441,7 @@ var DshRemoteTransport = class extends BaseTransport {
     this.handshakeStarted = false;
     this.handshakeComplete = false;
     this.pendingIncomingRelay = [];
+    this.pendingIncomingRelayBytes = 0;
     this.supportsRelayAttach = false;
     this.relayAssignment = void 0;
     this.dataReady = false;
@@ -7474,6 +7481,7 @@ var DshRemoteTransport = class extends BaseTransport {
           this.relayAssignment = void 0;
           this.endCurrent = void 0;
           this.pendingIncomingRelay = [];
+          this.pendingIncomingRelayBytes = 0;
           this.handshakeStarted = false;
           this.handshakeComplete = false;
         }
@@ -7528,14 +7536,15 @@ var DshRemoteTransport = class extends BaseTransport {
           clearDshClientRouteCache(this.serverUrl, this.options.targetDeviceId);
         }
         let closeErr;
+        const wasReady = this.readyReject === void 0;
         if (closeCode === 4004) {
           closeErr = Object.assign(new Error("Your DS Bot session is no longer valid. Sign in again."), { code: "ACCOUNT_AUTH_INVALID", dshCode: "DEVICE_REVOKED" });
           this.notifyServerAuthError("ACCOUNT_AUTH_INVALID", closeErr.message, "DEVICE_REVOKED");
         } else if (closeCode === 4001) {
-          const authCode = this.readyReject !== void 0 ? "AUTH_EXPIRED" : "ACCOUNT_AUTH_EXPIRED";
+          const authCode = wasReady ? "ACCOUNT_AUTH_EXPIRED" : "AUTH_EXPIRED";
           closeErr = Object.assign(new Error("Your DS Bot session expired. Sign in again."), { code: authCode });
         }
-        if (this.readyReject !== void 0) {
+        if (!wasReady) {
           clearDshClientRouteCache(this.serverUrl, this.options.targetDeviceId);
           this.failConnection(closeErr ?? Object.assign(new Error("Relay control channel closed before it was ready"), { code: "SERVER_UNREACHABLE" }));
         } else if (closeErr !== void 0 && this.closeReason === void 0) {
@@ -7547,10 +7556,11 @@ var DshRemoteTransport = class extends BaseTransport {
           this.relayAssignment = void 0;
           this.endCurrent = void 0;
           this.pendingIncomingRelay = [];
+          this.pendingIncomingRelayBytes = 0;
           this.handshakeStarted = false;
           this.handshakeComplete = false;
         }
-        this.emitClose();
+        if (wasReady) this.emitClose();
       };
       const watchdogIntervalMs = this.options.watchdogIntervalMs ?? 5e3;
       const probeTimeoutMs = this.options.probeTimeoutMs ?? 1e4;
@@ -7821,6 +7831,7 @@ var DshRemoteTransport = class extends BaseTransport {
           if (this.pendingIncomingRelay.length > 0 && this.socket === socket) {
             const queued = this.pendingIncomingRelay;
             this.pendingIncomingRelay = [];
+            this.pendingIncomingRelayBytes = 0;
             for (const queuedPayload of queued) {
               if (this.socket !== socket) break;
               this.deliverIncomingRelay(queuedPayload);
@@ -7840,10 +7851,14 @@ var DshRemoteTransport = class extends BaseTransport {
   }
   acceptIncomingRelay(payload) {
     if (!this.handshakeComplete && (this.handshakeStarted || this.handshakeHandlers.size > 0)) {
-      if (this.pendingIncomingRelay.length >= MAX_PENDING_INCOMING_RELAY) {
-        throw new Error("Too many relay frames received before handshake completion");
+      const approxBytes = typeof payload.ciphertext === "string" ? payload.ciphertext.length : 0;
+      if (this.pendingIncomingRelay.length >= MAX_PENDING_INCOMING_RELAY || this.pendingIncomingRelayBytes + approxBytes > MAX_PENDING_INCOMING_RELAY_BYTES) {
+        throw new Error(
+          `Pre-handshake relay buffer exceeded (${this.pendingIncomingRelay.length + 1} frames, ${this.pendingIncomingRelayBytes + approxBytes} bytes)`
+        );
       }
       this.pendingIncomingRelay.push(payload);
+      this.pendingIncomingRelayBytes += approxBytes;
       return;
     }
     this.deliverIncomingRelay(payload);
@@ -14654,7 +14669,8 @@ var DshHostLink = class {
   lastDiagnostic;
   lastAuthError;
   forceRefreshNext = false;
-  authRefreshRetryUsed = false;
+  currentAttemptToken;
+  lastRefreshedAccessToken;
   immediateReconnect = false;
   statusWaiters = /* @__PURE__ */ new Set();
   constructor(options) {
@@ -14699,7 +14715,8 @@ var DshHostLink = class {
     this.lastErrorCode = void 0;
     this.lastAuthError = void 0;
     this.forceRefreshNext = false;
-    this.authRefreshRetryUsed = false;
+    this.currentAttemptToken = void 0;
+    this.lastRefreshedAccessToken = void 0;
     this.cachedRoute = void 0;
     if (!this.running) return;
     this.immediateReconnect = true;
@@ -14803,6 +14820,7 @@ var DshHostLink = class {
   async connectOnce() {
     const forceRefresh = this.forceRefreshNext;
     this.forceRefreshNext = false;
+    this.currentAttemptToken = void 0;
     const preAbort = new AbortController();
     const abortPre = () => preAbort.abort();
     this.endAttempt = abortPre;
@@ -14832,6 +14850,12 @@ var DshHostLink = class {
       if (this.endAttempt === abortPre) this.endAttempt = void 0;
       this.recordAuthOrServerError("ACCOUNT_AUTH_INVALID", "Your DS Bot session is no longer valid. Sign in again.");
       return { reachedServer: false, reroute: false };
+    }
+    this.currentAttemptToken = creds.accessToken;
+    if (forceRefresh) {
+      this.lastRefreshedAccessToken = creds.accessToken;
+    } else if (this.lastRefreshedAccessToken !== void 0 && this.lastRefreshedAccessToken !== creds.accessToken) {
+      this.lastRefreshedAccessToken = void 0;
     }
     let wsUrl;
     try {
@@ -15003,7 +15027,7 @@ var DshHostLink = class {
           this.lastDiagnostic = void 0;
           this.lastAuthError = void 0;
           this.forceRefreshNext = false;
-          this.authRefreshRetryUsed = false;
+          this.lastRefreshedAccessToken = void 0;
           this.setStatus("online");
           return;
         }
@@ -15134,12 +15158,18 @@ var DshHostLink = class {
     const sanitizedRaw = typeof rawMessage === "string" ? sanitizeSocketDiagnosticText(rawMessage) : "";
     let mappedAuth;
     if (isDshAuthExpiredCode(sanitizedCode)) {
-      if (!this.authRefreshRetryUsed) {
-        this.authRefreshRetryUsed = true;
+      const localSessionExpired = sanitizedCode === "ACCOUNT_AUTH_EXPIRED" && this.currentAttemptToken === void 0;
+      const rejectedRefreshedToken = this.currentAttemptToken !== void 0 && this.lastRefreshedAccessToken !== void 0 && this.currentAttemptToken === this.lastRefreshedAccessToken;
+      if (localSessionExpired) {
+        this.forceRefreshNext = false;
+        this.lastRefreshedAccessToken = void 0;
+        mappedAuth = "ACCOUNT_AUTH_EXPIRED";
+      } else if (!rejectedRefreshedToken) {
         this.forceRefreshNext = true;
         mappedAuth = "ACCOUNT_AUTH_EXPIRED";
       } else {
         this.forceRefreshNext = false;
+        this.lastRefreshedAccessToken = void 0;
         mappedAuth = "ACCOUNT_AUTH_INVALID";
       }
     } else if (sanitizedCode === "DEVICE_REVOKED") {

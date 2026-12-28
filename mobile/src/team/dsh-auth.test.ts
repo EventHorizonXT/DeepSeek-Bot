@@ -288,9 +288,12 @@ test('mobile clearDshSession, pending serverUrl filter, and signOut epoch guard 
     }) as unknown as typeof fetch,
   })
 
-  // Start slow signOut, then immediately start & complete a new login on serverA before revokeSelf resolves.
+  // Start slow signOut: local session MUST already be cleared before revokeSelf resolves!
   const signOutPromise = auth.signOutDshAuth(serverA)
   await new Promise(resolve => setTimeout(resolve, 15))
+  assert.equal(await auth.loadDshSession(serverA), null, 'signOutDshAuth must clear local session before slow revokeSelf finishes')
+
+  // Immediately start & complete a new login on serverA before revokeSelf resolves.
   const pending = await auth.beginDshSignIn({
     serverUrl: serverA,
     identity: { deviceId, ...keys },
@@ -319,4 +322,58 @@ test('mobile clearDshSession, pending serverUrl filter, and signOut epoch guard 
   assert.equal((await auth.loadDshSession(serverA))?.account, 'carol@dsbot.app')
   assert.equal(await auth.clearDshSession(serverA, deviceId, currentSessionEpoch), true)
   assert.equal(await auth.loadDshSession(serverA), null)
+})
+
+test('failed rotated registerDevice after DEVICE_REVOKED does not persist IDENTITIES_KEY desync', async () => {
+  const store = memoryStore()
+  const server = 'https://dsh.r2049.cn'
+  const keys = generateKeyPair()
+  const deviceId = dshDeviceIdFor(keys.publicKey)
+  let registerAttempts = 0
+
+  const auth = createDshAuthClient({
+    store,
+    pollIntervalMs: 15,
+    fetchFn: (async (url: string | URL) => {
+      const s = String(url)
+      if (s.includes('/api/v1/auth/oauth/qr/start')) {
+        return new Response(JSON.stringify({
+          qrId: 'qr_rotate_fail_1234567890',
+          scanUrl: `${server}/api/v1/auth/q/qr_rotate_fail_1234567890`,
+          expiresIn: 300,
+          provider: 'dsbot',
+        }), { status: 200, headers: { 'content-type': 'application/json' } })
+      }
+      if (s.includes('/api/v1/auth/oauth/qr/qr_rotate_fail_1234567890')) {
+        return new Response(JSON.stringify({ status: 'complete', token: ['rot', 'fail', 'acct', '0001'].join('-') }), { status: 200, headers: { 'content-type': 'application/json' } })
+      }
+      if (s.endsWith('/api/v1/auth/me')) {
+        return new Response(JSON.stringify({ account: 'dave@dsbot.app' }), { status: 200, headers: { 'content-type': 'application/json' } })
+      }
+      if (s.endsWith('/api/v1/devices/register')) {
+        registerAttempts += 1
+        if (registerAttempts === 1) {
+          return new Response(JSON.stringify({ error: { code: 'DEVICE_REVOKED', message: 'Revoked' } }), { status: 403, headers: { 'content-type': 'application/json' } })
+        }
+        return new Response(JSON.stringify({ error: { code: 'SERVER_UNREACHABLE', message: 'Temporary 503' } }), { status: 503, headers: { 'content-type': 'application/json' } })
+      }
+      return new Response('{}', { status: 404 })
+    }) as unknown as typeof fetch,
+  })
+
+  await auth.beginDshSignIn({
+    serverUrl: server,
+    identity: { deviceId, ...keys },
+    deviceName: 'Pixel',
+    platform: 'android',
+  })
+  const deadline = Date.now() + 2_000
+  while (auth.getLastDshAuthError() === null && Date.now() < deadline) {
+    await new Promise(resolve => setTimeout(resolve, 20))
+  }
+  assert.equal(registerAttempts, 2)
+  assert.ok(auth.getLastDshAuthError() !== null)
+  assert.equal(await store.getItemAsync('dsbot.dsh.identities'), null, 'failed rotated registerDevice must not persist IDENTITIES_KEY')
+  const resolved = await auth.resolveDshClientIdentity(server, { deviceId, ...keys })
+  assert.equal(resolved.deviceId, deviceId)
 })

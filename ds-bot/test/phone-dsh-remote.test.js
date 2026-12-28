@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -277,13 +277,19 @@ test('official mode authenticates via DSBot OAuth QR, pairs via DshHostLink + Ds
   const pendingView = await rt.phoneEndpoint('phone-auth-start', {})
   assert.equal(pendingView.dshAuth.pending.scanUrl, `${mock.serverUrl}/api/v1/auth/q/qr_desktop_e2e_1234567890`)
 
-  // Complete browser sign-in: host saves tokens in secret store (not phone.json) and respects Phone access OFF.
+  // Complete browser sign-in: host saves tokens in dedicated host-only 0600 dsh-remote-auth.json
+  // (NOT in phone.json and NOT in Bot Secrets Vault secrets.json) and respects Phone access OFF.
   mock.setQrComplete()
   const signedInOffView = await until(async () => rt.phoneView(), v => v.dshAuth.signedIn === true)
   assert.equal(signedInOffView.on, false, 'completing OAuth must not silently enable Phone access when turned off')
   assert.equal(signedInOffView.dshAuth.account, 'feizu@dsbot.app')
   assert.equal(signedInOffView.dshAuth.pending, null)
-  assert.ok(secrets.has('DSH_REMOTE_HOST_TOKENS'))
+  assert.equal(secrets.size, 0, 'DSH host tokens must stay completely out of Bot Secrets Vault')
+  const dshAuthFile = join(home, 'dsh-remote-auth.json')
+  assert.equal(existsSync(dshAuthFile), true)
+  if (process.platform !== 'win32') {
+    assert.equal(statSync(dshAuthFile).mode & 0o777, 0o600)
+  }
   const phoneJsonText = readFileSync(join(home, 'phone.json'), 'utf8')
   assert.doesNotMatch(phoneJsonText, /tok-host-/)
   assert.doesNotMatch(phoneJsonText, /ref-host-/)
@@ -341,11 +347,12 @@ test('official mode authenticates via DSBot OAuth QR, pairs via DshHostLink + Ds
   const stripped = remoteState({ phone: rt.phoneView() })
   assert.equal(stripped.phone.dshAuth, undefined)
 
-  // Sign out revokes on DSH Remote and clears local tokens.
+  // Sign out clears local host-only credential file immediately and revokes on DSH Remote.
   const signedOut = await rt.phoneEndpoint('phone-auth-signout', {})
   assert.equal(signedOut.dshAuth.signedIn, false)
   assert.equal(signedOut.dshAuth.account, null)
-  assert.equal(secrets.has('DSH_REMOTE_HOST_TOKENS'), false)
+  assert.equal(existsSync(dshAuthFile), false)
+  assert.equal(secrets.size, 0)
   assert.equal(mock.revokeSelfCount(), 1)
 })
 

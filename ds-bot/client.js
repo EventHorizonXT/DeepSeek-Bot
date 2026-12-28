@@ -102370,10 +102370,6 @@ function PhonePage({ roster, actions, Section: Section2, Row: Row4 }) {
   };
   const startPair = () => {
     if (readOnly || busy) return;
-    if (mode === "official" && dshAuth !== null && !dshSignedIn) {
-      startOfficialAuth();
-      return;
-    }
     if (phone.on && phone.status === "online") {
       void run2(actions.phonePair());
       return;

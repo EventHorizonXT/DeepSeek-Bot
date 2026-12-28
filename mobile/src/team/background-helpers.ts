@@ -26,18 +26,36 @@ function safeLegacyHostId(hostKey: string): string | null {
 }
 
 /**
- * Matches a sealed UnifiedPush envelope (`envelope.h = deviceIdFor(hostPublicKey)`)
- * against saved computers, covering both legacy `d-...` pairings and DSH Remote
- * pairings whose `hostDeviceId` is a UUIDv8 derived from the same X25519 `hostKey`.
+ * Returns every saved computer matching a sealed UnifiedPush envelope
+ * (`envelope.h = deviceIdFor(hostPublicKey)`), covering both legacy `d-...` pairings
+ * and DSH Remote UUIDv8 pairings derived from the same X25519 `hostKey`.
+ * When `preferredHostId` is provided, that entry is tried first.
  */
-export function findComputerForPushEnvelope<T extends Pick<SavedComputer, 'hostDeviceId' | 'hostKey'>>(
+export function findComputersForPushEnvelope<T extends Pick<SavedComputer, 'hostDeviceId' | 'hostKey'>>(
   computers: readonly T[],
   envelopeHostId: string,
-): T | undefined {
-  return computers.find(item =>
+  preferredHostId?: string,
+): T[] {
+  const matches = computers.filter(item =>
     item.hostDeviceId === envelopeHostId
     || (Boolean(item.hostKey) && safeLegacyHostId(item.hostKey) === envelopeHostId),
   )
+  if (!preferredHostId || matches.length <= 1) return matches
+  const preferred: T[] = []
+  const others: T[] = []
+  for (const item of matches) {
+    if (item.hostDeviceId === preferredHostId) preferred.push(item)
+    else others.push(item)
+  }
+  return [...preferred, ...others]
+}
+
+export function findComputerForPushEnvelope<T extends Pick<SavedComputer, 'hostDeviceId' | 'hostKey'>>(
+  computers: readonly T[],
+  envelopeHostId: string,
+  preferredHostId?: string,
+): T | undefined {
+  return findComputersForPushEnvelope(computers, envelopeHostId, preferredHostId)[0]
 }
 
 /**
@@ -56,4 +74,29 @@ export async function openPushForComputer(
     : baseIdentity
   const opened = openPushEnvelope(recipient.privateKey, recipient.publicKey, computer.hostKey, envelope)
   return { opened, hostId: computer.hostDeviceId }
+}
+
+/**
+ * Tries decrypting a UnifiedPush envelope across every matching computer entry
+ * (e.g. when the same host key is paired under both Tailscale/custom-relay and
+ * DSH Remote with a rotated phone identity) and returns the first authenticated match.
+ */
+export async function openPushFromCandidates<T extends Pick<SavedComputer, 'protocol' | 'server' | 'hostDeviceId' | 'hostKey' | 'name'>>(
+  candidates: readonly T[],
+  baseIdentity: DeviceIdentity,
+  envelope: PushEnvelope,
+  resolveDshIdentity: (serverUrl: string, base: DeviceIdentity) => Promise<DeviceIdentity>,
+): Promise<{ computer: T; opened: ReturnType<typeof openPushEnvelope>; hostId: string } | null> {
+  let lastError: unknown
+  for (const candidate of candidates) {
+    if (!candidate.hostKey) continue
+    try {
+      const result = await openPushForComputer(candidate, baseIdentity, envelope, resolveDshIdentity)
+      return { computer: candidate, ...result }
+    } catch (error) {
+      lastError = error
+    }
+  }
+  if (lastError !== undefined) throw lastError
+  return null
 }

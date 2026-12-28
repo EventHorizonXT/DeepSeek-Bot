@@ -59,7 +59,8 @@ interface CachedRoute {
 }
 
 const MAX_ROUTE_CACHE = 64
-const MAX_PENDING_INCOMING_RELAY = 64
+const MAX_PENDING_INCOMING_RELAY = 512
+const MAX_PENDING_INCOMING_RELAY_BYTES = 4 * 1024 * 1024
 const clientRouteCache = new Map<string, CachedRoute>()
 
 function remapAuthExpired(error: unknown): unknown {
@@ -137,6 +138,7 @@ export class DshRemoteTransport extends BaseTransport implements SecureHandshake
   private handshakeStarted = false
   private handshakeComplete = false
   private pendingIncomingRelay: Partial<RelayPayload>[] = []
+  private pendingIncomingRelayBytes = 0
   closeReason?: Error
   private readyResolve?: () => void
   private readyReject?: (error: Error) => void
@@ -253,6 +255,7 @@ export class DshRemoteTransport extends BaseTransport implements SecureHandshake
     this.handshakeStarted = false
     this.handshakeComplete = false
     this.pendingIncomingRelay = []
+    this.pendingIncomingRelayBytes = 0
     this.supportsRelayAttach = false
     this.relayAssignment = undefined
     this.dataReady = false
@@ -292,6 +295,7 @@ export class DshRemoteTransport extends BaseTransport implements SecureHandshake
           this.relayAssignment = undefined
           this.endCurrent = undefined
           this.pendingIncomingRelay = []
+          this.pendingIncomingRelayBytes = 0
           this.handshakeStarted = false
           this.handshakeComplete = false
         }
@@ -354,14 +358,15 @@ export class DshRemoteTransport extends BaseTransport implements SecureHandshake
           clearDshClientRouteCache(this.serverUrl, this.options.targetDeviceId)
         }
         let closeErr: Error | undefined
+        const wasReady = this.readyReject === undefined
         if (closeCode === 4004) {
           closeErr = Object.assign(new Error('Your DS Bot session is no longer valid. Sign in again.'), { code: 'ACCOUNT_AUTH_INVALID', dshCode: 'DEVICE_REVOKED' })
           this.notifyServerAuthError('ACCOUNT_AUTH_INVALID', closeErr.message, 'DEVICE_REVOKED')
         } else if (closeCode === 4001) {
-          const authCode = this.readyReject !== undefined ? 'AUTH_EXPIRED' : 'ACCOUNT_AUTH_EXPIRED'
+          const authCode = wasReady ? 'ACCOUNT_AUTH_EXPIRED' : 'AUTH_EXPIRED'
           closeErr = Object.assign(new Error('Your DS Bot session expired. Sign in again.'), { code: authCode })
         }
-        if (this.readyReject !== undefined) {
+        if (!wasReady) {
           clearDshClientRouteCache(this.serverUrl, this.options.targetDeviceId)
           this.failConnection(closeErr ?? Object.assign(new Error('Relay control channel closed before it was ready'), { code: 'SERVER_UNREACHABLE' }))
         } else if (closeErr !== undefined && this.closeReason === undefined) {
@@ -373,10 +378,14 @@ export class DshRemoteTransport extends BaseTransport implements SecureHandshake
           this.relayAssignment = undefined
           this.endCurrent = undefined
           this.pendingIncomingRelay = []
+          this.pendingIncomingRelayBytes = 0
           this.handshakeStarted = false
           this.handshakeComplete = false
         }
-        this.emitClose()
+        // Only emit close for an already-established transport; pre-ready failures
+        // (including transparent 4001 token-refresh retries inside connect()) reject
+        // connectAttempt without firing spurious premature close events.
+        if (wasReady) this.emitClose()
       }
 
       const watchdogIntervalMs = this.options.watchdogIntervalMs ?? 5_000
@@ -676,6 +685,7 @@ export class DshRemoteTransport extends BaseTransport implements SecureHandshake
           if (this.pendingIncomingRelay.length > 0 && this.socket === socket) {
             const queued = this.pendingIncomingRelay
             this.pendingIncomingRelay = []
+            this.pendingIncomingRelayBytes = 0
             for (const queuedPayload of queued) {
               if (this.socket !== socket) break
               this.deliverIncomingRelay(queuedPayload)
@@ -699,10 +709,16 @@ export class DshRemoteTransport extends BaseTransport implements SecureHandshake
     // sockets; buffer early data-plane ciphertext until Noise IK step 2 has been delivered
     // so receive nonces stay strictly synchronized.
     if (!this.handshakeComplete && (this.handshakeStarted || this.handshakeHandlers.size > 0)) {
-      if (this.pendingIncomingRelay.length >= MAX_PENDING_INCOMING_RELAY) {
-        throw new Error('Too many relay frames received before handshake completion')
+      const approxBytes = typeof payload.ciphertext === 'string' ? payload.ciphertext.length : 0
+      if (this.pendingIncomingRelay.length >= MAX_PENDING_INCOMING_RELAY
+        || this.pendingIncomingRelayBytes + approxBytes > MAX_PENDING_INCOMING_RELAY_BYTES) {
+        throw new Error(
+          `Pre-handshake relay buffer exceeded (${this.pendingIncomingRelay.length + 1} frames, `
+          + `${this.pendingIncomingRelayBytes + approxBytes} bytes)`,
+        )
       }
       this.pendingIncomingRelay.push(payload)
+      this.pendingIncomingRelayBytes += approxBytes
       return
     }
     this.deliverIncomingRelay(payload)

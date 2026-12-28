@@ -306,6 +306,13 @@ export async function openLink(
     }
     const dshIdentity = await resolveDshClientIdentity(serverUrl, identity)
     throwIfAborted()
+    if (session.deviceId !== dshIdentity.deviceId || session.identityKey !== dshIdentity.publicKey) {
+      await clearDshSession(serverUrl, session.deviceId).catch(() => {})
+      throw Object.assign(new Error('Sign in with your DS Bot account to use this Relay Server.'), {
+        code: 'ACCOUNT_AUTH_REQUIRED',
+        dshServer: serverUrl,
+      })
+    }
     let credSessionEpoch = getDshSessionEpoch()
     const dshTransport = new DshRemoteTransport(serverUrl, {
       deviceId: dshIdentity.deviceId,
@@ -314,7 +321,24 @@ export async function openLink(
       getAccessToken: async (opts) => {
         const epochBefore = getDshSessionEpoch()
         const token = await getDshAccessToken(serverUrl, { ...opts, signal })
-        if (token) credSessionEpoch = epochBefore
+        if (token) {
+          const epochAfter = getDshSessionEpoch()
+          if (epochAfter === epochBefore) {
+            credSessionEpoch = epochBefore
+          } else {
+            const latestEpoch = getDshSessionEpoch()
+            const latest = await loadDshSession(serverUrl)
+            if (latest !== null
+              && latest.deviceId === dshIdentity.deviceId
+              && latest.identityKey === dshIdentity.publicKey
+              && latest.accessToken === token
+              && getDshSessionEpoch() === latestEpoch) {
+              credSessionEpoch = latestEpoch
+            } else {
+              return null
+            }
+          }
+        }
         return token
       },
       onAuthError: (code) => {

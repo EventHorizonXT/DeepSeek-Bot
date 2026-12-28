@@ -323,10 +323,6 @@ export function PhonePage({ roster, actions, Section, Row }) {
 
   const startPair = () => {
     if (readOnly || busy) return
-    if (mode === 'official' && dshAuth !== null && !dshSignedIn) {
-      startOfficialAuth()
-      return
-    }
     if (phone.on && phone.status === 'online') {
       void run(actions.phonePair())
       return

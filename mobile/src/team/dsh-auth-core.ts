@@ -132,8 +132,18 @@ export function createDshAuthClient(deps: {
     return out
   }
 
-  const writeSessionIfEpoch = async (serverUrl: string, session: StoredDshSession, expectedEpoch: number): Promise<boolean> => withStoreLock(async () => {
+  const writeSessionIfEpoch = async (
+    serverUrl: string,
+    session: StoredDshSession,
+    expectedEpoch: number,
+    rotatedIdentity?: DeviceIdentity,
+  ): Promise<boolean> => withStoreLock(async () => {
     if (expectedEpoch !== authEpoch) return false
+    if (rotatedIdentity !== undefined) {
+      const idMap = parseJsonRecord(await deps.store.getItemAsync(IDENTITIES_KEY))
+      idMap[serverUrl] = rotatedIdentity
+      await deps.store.setItemAsync(IDENTITIES_KEY, JSON.stringify(idMap))
+    }
     const map = await readSessionsMap()
     map[serverUrl] = session
     await deps.store.setItemAsync(SESSIONS_KEY, JSON.stringify(map))
@@ -190,20 +200,26 @@ export function createDshAuthClient(deps: {
     return cleared
   }
 
+  const takeAndClearSession = async (
+    serverUrl: string,
+    expectedEpoch: number,
+  ): Promise<{ cleared: boolean; existing: StoredDshSession | null }> => withStoreLock(async () => {
+    if (expectedEpoch !== authEpoch) return { cleared: false, existing: null }
+    const map = await readSessionsMap()
+    const existing = map[serverUrl] ?? null
+    if (existing !== null) {
+      delete map[serverUrl]
+      if (Object.keys(map).length === 0) await deps.store.deleteItemAsync(SESSIONS_KEY)
+      else await deps.store.setItemAsync(SESSIONS_KEY, JSON.stringify(map))
+    }
+    return { cleared: true, existing }
+  })
+
   const readRotatedIdentity = async (serverUrl: string): Promise<DeviceIdentity | undefined> => {
     const map = parseJsonRecord(await deps.store.getItemAsync(IDENTITIES_KEY))
     const entry = map[serverUrl]
     return validRotatedIdentity(entry) ? entry : undefined
   }
-
-  const rotateIdentityFor = async (serverUrl: string): Promise<DeviceIdentity> => withStoreLock(async () => {
-    const map = parseJsonRecord(await deps.store.getItemAsync(IDENTITIES_KEY))
-    const keys = generateKeyPair()
-    const fresh: DeviceIdentity = { deviceId: dshDeviceIdFor(keys.publicKey), ...keys }
-    map[serverUrl] = fresh
-    await deps.store.setItemAsync(IDENTITIES_KEY, JSON.stringify(map))
-    return fresh
-  })
 
   const resolveDshClientIdentity = async (serverUrl: string, baseIdentity: DeviceIdentity): Promise<DeviceIdentity> => {
     const normalized = normalizeDshServerUrl(serverUrl)
@@ -338,6 +354,7 @@ export function createDshAuthClient(deps: {
             const { account } = await api.accountMe(result.token, abort.signal)
             if (epoch !== authEpoch) return
             let clientId = await resolveDshClientIdentity(serverUrl, options.identity)
+            let rotatedIdentity: DeviceIdentity | undefined
             const descriptorFor = (id: DeviceIdentity) => ({
               deviceId: id.deviceId,
               name: options.deviceName.trim().slice(0, 64) || 'DS Bot Phone',
@@ -352,7 +369,11 @@ export function createDshAuthClient(deps: {
             } catch (error) {
               if (error instanceof DshApiError && error.code === 'DEVICE_REVOKED') {
                 if (epoch !== authEpoch) return
-                clientId = await rotateIdentityFor(serverUrl)
+                // Generate rotated keypair in memory; persist IDENTITIES_KEY only together
+                // with SESSIONS_KEY after registerDevice succeeds so failures never desync them.
+                const keys = generateKeyPair()
+                clientId = { deviceId: dshDeviceIdFor(keys.publicKey), ...keys }
+                rotatedIdentity = clientId
                 tokens = await api.registerDevice(descriptorFor(clientId), result.token, abort.signal)
               } else {
                 throw error
@@ -365,7 +386,7 @@ export function createDshAuthClient(deps: {
               identityKey: clientId.publicKey,
               account,
               ...tokens,
-            }, epoch)
+            }, epoch, rotatedIdentity)
             if (!written || epoch !== authEpoch) return
             lastError = null
             notifyAuth()
@@ -410,19 +431,16 @@ export function createDshAuthClient(deps: {
     sessionEpoch += 1
     closePending()
     lastError = null
-    const existing = await loadDshSession(normalized)
-    if (epoch !== authEpoch) return
+    // Local-first sign-out: atomically remove local credentials and notify UI BEFORE
+    // best-effort remote revocation so slow networks, app exit, or subsequent login/cancel
+    // actions can never leave stale local credentials persisted.
+    const { cleared, existing } = await takeAndClearSession(normalized, epoch)
+    if (!cleared) return
+    notifyAuth()
     if (existing?.accessToken) {
       const api = new DshApiClient(normalized, { fetch: deps.fetchFn })
       await api.revokeSelf(existing.accessToken).catch(() => {})
     }
-    if (epoch !== authEpoch) return
-    if (existing !== null) {
-      const cleared = await clearSessionIfMatches(normalized, null, epoch)
-      if (cleared) notifyAuth()
-      return
-    }
-    notifyAuth()
   }
 
   const onDshAuthChange = (listener: () => void): (() => void) => {

@@ -1038,5 +1038,45 @@ describe('DshHostLink <-> DshRemoteTransport end-to-end', () => {
     releaseOld()
     // Even the old caller receives the newer valid session instead of throwing ACCOUNT_AUTH_INVALID!
     assert.equal((await staleRefreshPromise)?.accessToken, freshAfterRelogin.accessToken)
+
+    // 7. Transparent 4001 AUTH_EXPIRED retry inside connect() must NOT emit spurious onClose before ready.
+    let retryTokenCalls = 0
+    let preReadyCloseCount = 0
+    const retryTransport = new DshRemoteTransport(rejectMock.serverUrl, {
+      deviceId: clientId,
+      identityKey: clientKeys.publicKey,
+      targetDeviceId: hostId3,
+      getAccessToken: ({ forceRefresh } = {}) => {
+        retryTokenCalls += 1
+        return forceRefresh ? freshRequired : ['expired', 'before', 'retry', '0001'].join('-')
+      },
+    })
+    retryTransport.onClose(() => { preReadyCloseCount += 1 })
+    const retrySecure = new SecureTransport(retryTransport, { deviceId: clientId, ...clientKeys }, { deviceId: hostId3, identityKey: hostKeys3.publicKey })
+    const retryRpc = new RpcClient(retrySecure)
+    t.after(() => retryRpc.close())
+    await retryRpc.connect()
+    assert.equal(retryTokenCalls, 2)
+    assert.equal(preReadyCloseCount, 0, 'pre-ready 4001 refresh retry must not emit premature onClose')
+    assert.deepEqual(await retryRpc.rpc('ping', {}), { ok: true, value: 'ok' })
+
+    // 8. Bare JSON {} HTTP 403 (AUTH_FORBIDDEN without explicit server error.code) preserves local refresh tokens.
+    let json403Cleared = 0
+    const json403Manager = new DshCredentialManager({
+      api: new DshApiClient('https://dsh.r2049.cn', {
+        fetch: (async () => new Response(JSON.stringify({ detail: 'Forbidden by proxy' }), {
+          status: 403,
+          headers: { 'content-type': 'application/json' },
+        })) as unknown as typeof fetch,
+      }),
+      load: () => staleCreds,
+      save: () => true,
+      clear: () => { json403Cleared += 1 },
+    })
+    await assert.rejects(
+      () => json403Manager.getValidCredentials(),
+      (err: unknown) => err instanceof DshApiError && err.code === 'AUTH_FORBIDDEN',
+    )
+    assert.equal(json403Cleared, 0, 'bare HTTP 403 without explicit server auth code must not clear local tokens')
   })
 })
