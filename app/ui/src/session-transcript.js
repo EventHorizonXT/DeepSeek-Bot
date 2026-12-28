@@ -11,6 +11,7 @@ export { compactSessionRows, visibleTurnTailSet }
 import { turnActivity, turnReasoning } from '../../../ds-bot/src/client/turn-reasoning.js'
 import { closedOutcome } from '../../../ds-bot/src/shared/closed-cards.js'
 import { contentParts, viaOf } from '../../../ds-bot/src/client/user-message.js'
+import { isWorkerResultSource } from '../../../ds-bot/src/shared/worker-source.js'
 
 const ACTIVITY_PREFIX = '▸ '
 const HIDDEN_BOT_ROLES = new Set(['kickoff', 'room', 'goal', 'task-handoff', 'handback', 'secret'])
@@ -253,7 +254,7 @@ function classifyUserMessage(event, { turn, roster, sessionId, classic = false }
   if (source.kind === 'bot') {
     if (source.handoff === true) return { kind: 'part-start', key: `part:${event.seq}`, seq: event.seq, time: event.time, turn }
     if (source.role === 'update') return { kind: 'event', key: `ev:${event.seq}`, seq: event.seq, time: event.time, turn, eventKind: 'update' }
-    if (HIDDEN_BOT_ROLES.has(source.role) || source.deferred === true || source.silent === true || source.role === 'note' || source.role === 'cancelled') return null
+    if (HIDDEN_BOT_ROLES.has(source.role) || source.deferred === true || source.silent === true || source.role === 'note' || source.role === 'cancelled' || isWorkerResultSource(source)) return null
     if (source.role === 'resume' || source.resumed === true) return { kind: 'event', key: `ev:${event.seq}`, seq: event.seq, time: event.time, turn, eventKind: 'resume' }
     if (source.role === 'retry' || source.retried === true) return { kind: 'event', key: `ev:${event.seq}`, seq: event.seq, time: event.time, turn, eventKind: 'retry' }
     if (source.role === 'continue') return { kind: 'event', key: `ev:${event.seq}`, seq: event.seq, time: event.time, turn, eventKind: 'continue' }

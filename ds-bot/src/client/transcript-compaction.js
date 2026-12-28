@@ -82,8 +82,10 @@ const isFoldSessionEv = (r, roster, sid) => Boolean(r && typeof r === 'object' &
 ))
 
 export const isWorkerWaiting = w => w?.status === 'needs_input' || w?.status === 'blocked'
+// The Bot's own reply covers a partial result; a failure keeps its card as evidence.
 export const isVisibleWorkerReceipt = w => Boolean(w?.report) && !isWorkerWaiting(w)
-  && (!w.delivery || w.delivery === 'direct' || ['failed', 'needs_verification', 'partial', 'stopped'].includes(w.status))
+  && (!w.delivery || w.delivery === 'direct' || ['failed', 'needs_verification', 'stopped'].includes(w.status)
+    || (w.delivery === 'silent' && w.status === 'partial'))
 
 function learningProposalTurn(proposal, turns) {
   const placement = proposalPlacement(proposal, turns)

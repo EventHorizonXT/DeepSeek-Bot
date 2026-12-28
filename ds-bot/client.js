@@ -31317,7 +31317,7 @@ var init_transcript_compaction = __esm({
     findBot = (roster, ref) => ref && roster ? roster.byId?.[ref] ?? roster.bots?.find((b2) => typeof b2?.name === "string" && b2.name.toLowerCase() === String(ref).toLowerCase()) : void 0;
     isFoldSessionEv = (r, roster, sid) => Boolean(r && typeof r === "object" && (r.kind === "event" ? FOLD_EVENTS.has(r.eventKind) && !(r.eventKind === "schedule" && typeof r.fullText === "string" && r.fullText.trim() !== "") : r.kind === "tool" && isEventOnlyTool(r.block, roster, sid, r.turn)));
     isWorkerWaiting = (w) => w?.status === "needs_input" || w?.status === "blocked";
-    isVisibleWorkerReceipt = (w) => Boolean(w?.report) && !isWorkerWaiting(w) && (!w.delivery || w.delivery === "direct" || ["failed", "needs_verification", "partial", "stopped"].includes(w.status));
+    isVisibleWorkerReceipt = (w) => Boolean(w?.report) && !isWorkerWaiting(w) && (!w.delivery || w.delivery === "direct" || ["failed", "needs_verification", "stopped"].includes(w.status) || w.delivery === "silent" && w.status === "partial");
     groupFailureSignature = (r) => !r || typeof r !== "object" ? "" : `${r.botId ?? ""}\0${turnErrorSignature({ code: r.code, status: r.status, message: r.text })}`;
     isFoldableRelay = (r) => Boolean(r && typeof r === "object" && FOLD_RELAYS.has(r.kind) && !(r.kind === "done" && r.changes !== void 0) && !(r.kind === "schedule" && isScheduleChangeText(r.text)));
     isFoldableChatEventRow = (r) => Boolean(r && typeof r === "object" && (r.kind === "event" && FOLD_EVENTS.has(r.role) && !(r.role === "schedule" && (typeof r.text === "string" && r.text.trim() !== "" || typeof r.fullText === "string" && r.fullText.trim() !== "")) || r.kind === "relay" && isFoldableRelay(r.reply)));
@@ -84706,6 +84706,10 @@ function metaToolTextName(text) {
   return metaToolName(first);
 }
 
+// src/shared/worker-source.js
+var WORKER_REF_PREFIX = "ws_";
+var isWorkerResultSource = (source) => source?.role === "reply" && typeof source.workRef === "string" && source.workRef.startsWith(WORKER_REF_PREFIX);
+
 // src/client/repeated-calls.js
 var CALL_ROW_KIND = "ds-bot:tool-call";
 var SAME_ID_KIND = "ds-bot:same-id-calls";
@@ -90229,7 +90233,7 @@ function TriggerCell({ node, sessionId, openFile, useRoster, useSessions, useTur
       if (source.role === "kickoff" || source.role === "room" || source.role === "goal" || source.role === "task-handoff" || source.role === "handback") return null;
       if (source.role === "secret" || deferred) return null;
       if (source.role === "update") return (0, import_react76.createElement)(ProfileUpdateCell, { node });
-      if (source.role === "note" || source.role === "cancelled" || source.silent === true) return null;
+      if (source.role === "note" || source.role === "cancelled" || source.silent === true || isWorkerResultSource(source)) return null;
       if (source.role === "post") {
         if (source.logged !== void 0) return null;
         if (source.failed !== void 0 || source.resumed === true || source.stopped === true || source.done === true || source.resumedPause === true) return null;
