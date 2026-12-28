@@ -4083,6 +4083,7 @@ test('PR #4710 post-Router review: visibleTurnTailSet includes visible WorkerTur
     workers: [{ id: 'w', parentSessionId: sid, parentTurn: 1, status, delivery, report: { summary: 'Done' } }] } } }, sid)?.has(1))
   assert.equal(cardFor('synthesize', 'partial'), false, "the Bot's own reply already covers a partial result")
   assert.equal(cardFor('silent', 'partial'), true, 'no reply follows silent work, so its exception keeps a card')
+  assert.equal(cardFor('aggregate', 'partial'), true, 'an open batch has no reply yet')
   assert.equal(cardFor('synthesize', 'failed'), true, 'a failure keeps its card as evidence')
   const compacted = compactSessionRows(rows, { roster: rosterWithVisibleWorker, sessionId: sid, visibleTurnTails: visible })
   assert.equal(compacted.filter(r => r.kind === 'turn-error').length, 2, 'visible WorkerTurnTail on Turn 1 must prevent err-1 and err-2 from collapsing across it')
