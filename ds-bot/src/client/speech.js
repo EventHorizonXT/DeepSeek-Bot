@@ -6,6 +6,23 @@ export { listSystemVoices, onSystemVoicesChanged, replyTts, speechController } f
 export const VOICE_BUNDLE = '@deepseek-ai/dsh-experimental-voice-input-bundle'
 const USABLE = new Set(['ready', 'standby', 'waking'])
 
+const isExplicitLocalProvider = item => (
+  typeof item?.id === 'string'
+  && item.id.trim() !== ''
+  && item.location === 'host-local'
+)
+const isLegacyImplicitLocalProvider = item => (
+  item?.location === undefined
+  && typeof item?.id === 'string'
+  && item.id.trim() !== ''
+  && item.id.trim() !== 'deepseek-asr'
+)
+
+export function findLocalSpeechProvider(providers) {
+  const list = Array.isArray(providers) ? providers : []
+  return list.find(isExplicitLocalProvider) ?? list.find(isLegacyImplicitLocalProvider)
+}
+
 // Resolve the active provider for a catalog across both DSH 0.2.2 (explicit `providerId`)
 // and DSH 0.3.0 (`selection.mode === 'auto'` with `providerId: null` or auto-picked
 // `'deepseek-asr'`). When `allowDeepseekAsr` is false, explicit `'deepseek-asr'` stays
@@ -16,22 +33,32 @@ export function selectedSpeechProvider(catalog, options = undefined) {
     ? options.preferredEngine
     : 'auto'
   const allowDeepseek = preferredEngine !== 'local' && options?.allowDeepseekAsr !== false
+  const isUsable = item => item !== undefined && (item.preparation === undefined || USABLE.has(item.preparation?.phase))
   if (preferredEngine === 'deepseek') {
     if (!allowDeepseek) return undefined
     return providers.find(item => typeof item?.id === 'string' && item.id.trim() === 'deepseek-asr')
   }
+  if (preferredEngine === 'local') {
+    const explicitLocals = providers.filter(isExplicitLocalProvider)
+    const legacyLocals = providers.filter(isLegacyImplicitLocalProvider)
+    return explicitLocals.find(isUsable)
+      ?? legacyLocals.find(isUsable)
+      ?? explicitLocals[0]
+      ?? legacyLocals[0]
+  }
   const allowed = provider => typeof provider?.id === 'string' && provider.id.trim() !== ''
     && (allowDeepseek || provider.id.trim() !== 'deepseek-asr')
-  const isUsable = item => item !== undefined && (item.preparation === undefined || USABLE.has(item.preparation?.phase))
   const rawId = typeof catalog?.selection?.providerId === 'string' ? catalog.selection.providerId.trim() : ''
   const isAuto = catalog?.selection?.mode === 'auto'
   const explicitAuto = options?.preferredEngine === 'auto'
   const candidates = providers.filter(allowed)
   if (explicitAuto) {
     // DS Bot explicit Auto mode chooses the best usable recognizer for DS Bot
-    // (local-first when ready, otherwise any ready allowed cloud recognizer)
-    // without requiring mutations to the shared host speech controller.
-    const readyLocal = candidates.find(item => item.id.trim() !== 'deepseek-asr' && isUsable(item))
+    // (on-device `location: 'host-local'` first when ready, falling back to an
+    // ID check only when older catalogs omit `location`, then any ready allowed
+    // cloud recognizer) without mutating the shared host speech controller.
+    const readyLocal = candidates.find(item => isExplicitLocalProvider(item) && isUsable(item))
+      ?? candidates.find(item => isLegacyImplicitLocalProvider(item) && isUsable(item))
     if (readyLocal) return readyLocal
     const readyAny = candidates.find(isUsable)
     if (readyAny) return readyAny
@@ -39,9 +66,11 @@ export function selectedSpeechProvider(catalog, options = undefined) {
   if (rawId !== '') {
     const exact = providers.find(item => item?.id === rawId)
     if (exact !== undefined && allowed(exact)) return exact
-    if (!isAuto && !explicitAuto && preferredEngine !== 'local') return undefined
+    if (!isAuto && !explicitAuto) return undefined
   }
-  return candidates.find(isUsable) ?? candidates[0]
+  return candidates.find(item => isExplicitLocalProvider(item) && isUsable(item))
+    ?? candidates.find(isUsable)
+    ?? candidates[0]
 }
 
 export async function speechCatalog(speech, options = undefined) {
@@ -213,6 +242,20 @@ export async function openCapture({ deviceId } = {}) {
 
 const DEEPSEEK_ASR_DISABLED_MESSAGE = 'DeepSeek speech recognition is off in DS Bot settings.'
 
+function resolveTranscribeLanguage(catalog, providerId, rawSelectionId, rawLanguage) {
+  if (!rawLanguage) return undefined
+  if (!providerId || providerId === rawSelectionId) return rawLanguage
+  const providers = Array.isArray(catalog?.providers) ? catalog.providers : []
+  const chosen = providers.find(item => typeof item?.id === 'string' && item.id.trim() === providerId)
+  const supported = Array.isArray(chosen?.languages)
+    ? chosen.languages.filter(lang => typeof lang === 'string' && lang.trim() !== '').map(lang => lang.trim())
+    : []
+  if (supported.length === 0) return rawLanguage
+  if (supported.includes(rawLanguage)) return rawLanguage
+  if (supported.includes('auto')) return 'auto'
+  return supported[0]
+}
+
 export async function transcribeWave(speech, catalog, wave, signal, options = undefined) {
   if (wave.byteLength > catalog.maxAudioBytes) throw captureError('too-long')
   // Pick only `providerId` and `language`: DSH 0.3.0 adds `mode: 'auto' | 'explicit'`
@@ -220,7 +263,7 @@ export async function transcribeWave(speech, catalog, wave, signal, options = un
   const sel = catalog.selection ?? {}
   const rawId = typeof sel.providerId === 'string' ? sel.providerId.trim() : ''
   const isAuto = sel.mode === 'auto'
-  const language = (typeof sel.language === 'string' ? sel.language.trim() : '') || undefined
+  const rawLanguage = (typeof sel.language === 'string' ? sel.language.trim() : '') || undefined
   const preferredEngine = options?.preferredEngine === 'local' || options?.preferredEngine === 'deepseek'
     ? options.preferredEngine
     : 'auto'
@@ -240,7 +283,10 @@ export async function transcribeWave(speech, catalog, wave, signal, options = un
       providerId = picked && (picked.preparation === undefined || USABLE.has(picked.preparation?.phase)) ? picked.id.trim() : undefined
     }
     if (!providerId || providerId === 'deepseek-asr') {
-      throw Object.assign(new Error(DEEPSEEK_ASR_DISABLED_MESSAGE), { kind: 'service' })
+      const message = preferredEngine === 'local' && options?.allowDeepseekAsr !== false
+        ? 'Local speech recognition is not ready.'
+        : DEEPSEEK_ASR_DISABLED_MESSAGE
+      throw Object.assign(new Error(message), { kind: 'service' })
     }
   } else if (options?.preferredEngine === 'auto') {
     const picked = selectedSpeechProvider(catalog, options)
@@ -248,6 +294,7 @@ export async function transcribeWave(speech, catalog, wave, signal, options = un
       providerId = picked.id.trim()
     }
   }
+  const language = resolveTranscribeLanguage(catalog, providerId, rawId, rawLanguage)
   const request = { audioBase64: base64Of(wave), ...(providerId ? { providerId } : {}), ...(language ? { language } : {}) }
   const result = await speech.transcribe(request, signal)
   if (!result?.ok) throw Object.assign(new Error(result?.error?.message ?? 'Transcription failed'), { kind: 'service' })

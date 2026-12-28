@@ -54925,22 +54925,33 @@ var speechController = createSpeechController();
 // src/client/speech.js
 var VOICE_BUNDLE = "@deepseek-ai/dsh-experimental-voice-input-bundle";
 var USABLE = /* @__PURE__ */ new Set(["ready", "standby", "waking"]);
+var isExplicitLocalProvider = (item) => typeof item?.id === "string" && item.id.trim() !== "" && item.location === "host-local";
+var isLegacyImplicitLocalProvider = (item) => item?.location === void 0 && typeof item?.id === "string" && item.id.trim() !== "" && item.id.trim() !== "deepseek-asr";
+function findLocalSpeechProvider(providers) {
+  const list = Array.isArray(providers) ? providers : [];
+  return list.find(isExplicitLocalProvider) ?? list.find(isLegacyImplicitLocalProvider);
+}
 function selectedSpeechProvider(catalog, options = void 0) {
   const providers = Array.isArray(catalog?.providers) ? catalog.providers : [];
   const preferredEngine = options?.preferredEngine === "local" || options?.preferredEngine === "deepseek" ? options.preferredEngine : "auto";
   const allowDeepseek = preferredEngine !== "local" && options?.allowDeepseekAsr !== false;
+  const isUsable = (item) => item !== void 0 && (item.preparation === void 0 || USABLE.has(item.preparation?.phase));
   if (preferredEngine === "deepseek") {
     if (!allowDeepseek) return void 0;
     return providers.find((item) => typeof item?.id === "string" && item.id.trim() === "deepseek-asr");
   }
+  if (preferredEngine === "local") {
+    const explicitLocals = providers.filter(isExplicitLocalProvider);
+    const legacyLocals = providers.filter(isLegacyImplicitLocalProvider);
+    return explicitLocals.find(isUsable) ?? legacyLocals.find(isUsable) ?? explicitLocals[0] ?? legacyLocals[0];
+  }
   const allowed2 = (provider) => typeof provider?.id === "string" && provider.id.trim() !== "" && (allowDeepseek || provider.id.trim() !== "deepseek-asr");
-  const isUsable = (item) => item !== void 0 && (item.preparation === void 0 || USABLE.has(item.preparation?.phase));
   const rawId = typeof catalog?.selection?.providerId === "string" ? catalog.selection.providerId.trim() : "";
   const isAuto = catalog?.selection?.mode === "auto";
   const explicitAuto = options?.preferredEngine === "auto";
   const candidates = providers.filter(allowed2);
   if (explicitAuto) {
-    const readyLocal = candidates.find((item) => item.id.trim() !== "deepseek-asr" && isUsable(item));
+    const readyLocal = candidates.find((item) => isExplicitLocalProvider(item) && isUsable(item)) ?? candidates.find((item) => isLegacyImplicitLocalProvider(item) && isUsable(item));
     if (readyLocal) return readyLocal;
     const readyAny = candidates.find(isUsable);
     if (readyAny) return readyAny;
@@ -54948,9 +54959,9 @@ function selectedSpeechProvider(catalog, options = void 0) {
   if (rawId !== "") {
     const exact = providers.find((item) => item?.id === rawId);
     if (exact !== void 0 && allowed2(exact)) return exact;
-    if (!isAuto && !explicitAuto && preferredEngine !== "local") return void 0;
+    if (!isAuto && !explicitAuto) return void 0;
   }
-  return candidates.find(isUsable) ?? candidates[0];
+  return candidates.find((item) => isExplicitLocalProvider(item) && isUsable(item)) ?? candidates.find(isUsable) ?? candidates[0];
 }
 async function speechCatalog(speech, options = void 0) {
   const result = await speech.catalog();
@@ -55106,12 +55117,23 @@ async function openCapture({ deviceId } = {}) {
   };
 }
 var DEEPSEEK_ASR_DISABLED_MESSAGE = "DeepSeek speech recognition is off in DS Bot settings.";
+function resolveTranscribeLanguage(catalog, providerId, rawSelectionId, rawLanguage) {
+  if (!rawLanguage) return void 0;
+  if (!providerId || providerId === rawSelectionId) return rawLanguage;
+  const providers = Array.isArray(catalog?.providers) ? catalog.providers : [];
+  const chosen = providers.find((item) => typeof item?.id === "string" && item.id.trim() === providerId);
+  const supported = Array.isArray(chosen?.languages) ? chosen.languages.filter((lang) => typeof lang === "string" && lang.trim() !== "").map((lang) => lang.trim()) : [];
+  if (supported.length === 0) return rawLanguage;
+  if (supported.includes(rawLanguage)) return rawLanguage;
+  if (supported.includes("auto")) return "auto";
+  return supported[0];
+}
 async function transcribeWave(speech, catalog, wave2, signal, options = void 0) {
   if (wave2.byteLength > catalog.maxAudioBytes) throw captureError("too-long");
   const sel = catalog.selection ?? {};
   const rawId = typeof sel.providerId === "string" ? sel.providerId.trim() : "";
   const isAuto = sel.mode === "auto";
-  const language2 = (typeof sel.language === "string" ? sel.language.trim() : "") || void 0;
+  const rawLanguage = (typeof sel.language === "string" ? sel.language.trim() : "") || void 0;
   const preferredEngine = options?.preferredEngine === "local" || options?.preferredEngine === "deepseek" ? options.preferredEngine : "auto";
   let providerId = rawId || void 0;
   if (preferredEngine === "deepseek") {
@@ -55129,7 +55151,8 @@ async function transcribeWave(speech, catalog, wave2, signal, options = void 0) 
       providerId = picked && (picked.preparation === void 0 || USABLE.has(picked.preparation?.phase)) ? picked.id.trim() : void 0;
     }
     if (!providerId || providerId === "deepseek-asr") {
-      throw Object.assign(new Error(DEEPSEEK_ASR_DISABLED_MESSAGE), { kind: "service" });
+      const message = preferredEngine === "local" && options?.allowDeepseekAsr !== false ? "Local speech recognition is not ready." : DEEPSEEK_ASR_DISABLED_MESSAGE;
+      throw Object.assign(new Error(message), { kind: "service" });
     }
   } else if (options?.preferredEngine === "auto") {
     const picked = selectedSpeechProvider(catalog, options);
@@ -55137,6 +55160,7 @@ async function transcribeWave(speech, catalog, wave2, signal, options = void 0) 
       providerId = picked.id.trim();
     }
   }
+  const language2 = resolveTranscribeLanguage(catalog, providerId, rawId, rawLanguage);
   const request2 = { audioBase64: base64Of(wave2), ...providerId ? { providerId } : {}, ...language2 ? { language: language2 } : {} };
   const result = await speech.transcribe(request2, signal);
   if (!result?.ok) throw Object.assign(new Error(result?.error?.message ?? "Transcription failed"), { kind: "service" });
@@ -113418,7 +113442,7 @@ function asrStatusPill(engine, status, catalog, preparingPct) {
     return { state: "missing", text: hostText(cap.reason || t("Not ready")) };
   }
   if (engine === "local" || engine === "auto") {
-    const localProvider = (catalog?.providers ?? []).find((p) => p?.id && p.id !== "deepseek-asr");
+    const localProvider = findLocalSpeechProvider(catalog?.providers);
     const localPhase = localProvider?.preparation?.phase;
     if (isLocalPreparingPhase(localPhase)) {
       const pct = localPrepPercent(localProvider.preparation);
@@ -113501,7 +113525,7 @@ function VoiceSettingsForm({
   const asrPill = asrStatusPill(prefs.asrEngine, status, catalog, preparingPct);
   const ttsPill = ttsStatusPill(prefs.ttsEngine, status);
   const livePill = liveEnginePill(prefs.liveEngine, status);
-  const localProvider = (catalog?.providers ?? []).find((p) => p?.id && p.id !== "deepseek-asr");
+  const localProvider = findLocalSpeechProvider(catalog?.providers);
   const localPhase = localProvider?.preparation?.phase;
   const localReady = localPhase === "ready" || localPhase === "standby" || localPhase === "waking";
   const autoReady = prefs.asrEngine === "auto" && isAutoAsrUsable(status, catalog);
@@ -113831,7 +113855,7 @@ function VoiceSettingsPage({ roster, actions, run: run2, Section: Section2, Row:
       });
     }
   }, [actions, roster?.prefs?.deepseekServices?.asr]);
-  const localCatalogPhase = (catalog?.providers ?? []).find((p) => p?.id && p.id !== "deepseek-asr")?.preparation?.phase;
+  const localCatalogPhase = findLocalSpeechProvider(catalog?.providers)?.preparation?.phase;
   const pollingLocalDownload = preparingPct !== null || isLocalPreparingPhase(localCatalogPhase);
   (0, import_react115.useEffect)(() => {
     if (!pollingLocalDownload) return void 0;
@@ -113964,40 +113988,42 @@ function VoiceSettingsPage({ roster, actions, run: run2, Section: Section2, Row:
       const langs = Array.isArray(provider?.languages) ? provider.languages : [];
       return langs.length === 0 || langs.includes("auto") ? "auto" : String(langs[0]);
     };
-    const dsWasOff = roster?.prefs?.deepseekServices?.asr === false || status?.asr?.deepseek?.enabled === false;
     const prevSel = catalog?.selection;
-    const prevSelProviderId = prevSel?.mode !== "auto" && typeof prevSel?.providerId === "string" && prevSel.providerId.trim() !== "" ? prevSel.providerId.trim() : null;
+    const prevSelWasAuto = prevSel?.mode === "auto";
+    const prevSelProviderId = typeof prevSel?.providerId === "string" && prevSel.providerId.trim() !== "" ? prevSel.providerId.trim() : null;
     const prevSelLang = typeof prevSel?.language === "string" && prevSel.language.trim() !== "" ? prevSel.language.trim() : void 0;
-    let didEnableDsAsr = false;
     let didConfigureSpeech = false;
     const rollback = async () => {
-      if (didConfigureSpeech && prevSelProviderId && typeof speech?.configure === "function") {
-        didConfigureSpeech = false;
-        await Promise.resolve(speech.configure({
-          providerId: prevSelProviderId,
-          ...prevSelLang ? { language: prevSelLang } : {}
-        })).catch(() => {
-        });
+      if (!didConfigureSpeech || typeof speech?.configure !== "function") return;
+      didConfigureSpeech = false;
+      const langPatch = prevSelLang ? { language: prevSelLang } : {};
+      const tryConfigure = async (patch) => {
+        try {
+          const res = await Promise.resolve(speech.configure(patch));
+          return res?.ok !== false;
+        } catch {
+          return false;
+        }
+      };
+      if (prevSelWasAuto) {
+        if (await tryConfigure({ mode: "auto", ...langPatch })) return;
+        if (await tryConfigure({ providerId: null, ...langPatch })) return;
+        if (prevSelProviderId) await tryConfigure({ providerId: prevSelProviderId, ...langPatch });
+        return;
       }
-      if (didEnableDsAsr && typeof actions?.setDeepseekServices === "function") {
-        didEnableDsAsr = false;
-        await Promise.resolve(actions.setDeepseekServices({ asr: false })).catch(() => {
-        });
+      if (prevSelProviderId) {
+        await tryConfigure({ providerId: prevSelProviderId, ...langPatch });
       }
     };
     try {
       if (engine === "local") {
-        const local = (catalog?.providers ?? []).find((p) => p?.id && p.id !== "deepseek-asr");
+        const local = findLocalSpeechProvider(catalog?.providers);
         if (speech && local && typeof speech.configure === "function") {
           const result = await Promise.resolve(speech.configure({ providerId: local.id, language: languageFor(local) }));
           if (result?.ok === false) throw new Error(result?.error?.message ?? t("Could not save. Try again."));
           didConfigureSpeech = true;
         }
       } else if (engine === "deepseek") {
-        if (dsWasOff && typeof actions?.setDeepseekServices === "function") {
-          await Promise.resolve(actions.setDeepseekServices({ asr: true }));
-          didEnableDsAsr = true;
-        }
         if (speech && status?.asr?.deepseek?.available && status?.asr?.deepseek?.configured && typeof speech.configure === "function") {
           const result = await Promise.resolve(speech.configure({ providerId: "deepseek-asr", language: "auto" }));
           if (result?.ok === false) throw new Error(result?.error?.message ?? t("Could not save. Try again."));
@@ -125575,8 +125601,8 @@ function createRealtimeLiveSession({
   };
   const liveAudioOwner = {
     onSuspend() {
-      suspendedByReadAloud = true;
       closeGeminiPttIfHeld();
+      suspendedByReadAloud = true;
       pttHolding = false;
       if (ws && wsKind === "gemini" && geminiTurnInFlight) silencedGeminiTurn = true;
       capture?.setMuted(true);
@@ -125596,16 +125622,27 @@ function createRealtimeLiveSession({
       if (!active2 || muted) return;
       if (!isPtt()) capture?.setMuted(false);
       if (remoteAudio) remoteAudio.muted = false;
+      drainPendingOpenAiWorkPrompt();
+      drainPendingGeminiWorkPrompt();
     }
   };
   const isDeterministicOpenAiSignalingError = (error) => {
     if (!error || typeof error !== "object") return false;
-    if (error.kind === "blocked" || error.noWsFallback === true) return true;
+    if (error.kind === "blocked" || error.noWsFallback === true || error.details?.wsFallback === false) return true;
+    if (error.details?.wsFallback === true || error.details?.scope === "webrtc") return false;
     const code = typeof error.code === "string" ? error.code : "";
     const message = String(error.message ?? "");
     if (code === "bot/unavailable" || code === "bot/invalid") return true;
-    if (code === "bot/refused" && !/SDP exchange|empty SDP/i.test(message)) return true;
-    if (/not configured|custom gateway|no ephemeral session token|session creation failed \(HTTP (?:401|403|429)\)/i.test(message)) {
+    if (code === "bot/refused") {
+      if (/SDP exchange|empty SDP|no ephemeral session token/i.test(message)) return false;
+      const httpMatch = /session creation failed \(HTTP (\d{3})\)/i.exec(message);
+      if (httpMatch) {
+        const status = Number(httpMatch[1]);
+        return status === 401 || status === 403 || status === 429;
+      }
+      return true;
+    }
+    if (/not configured|custom gateway|session creation failed \(HTTP (?:401|403|429)\)/i.test(message)) {
       return true;
     }
     return false;
@@ -125658,8 +125695,8 @@ function createRealtimeLiveSession({
     kind: provider,
     start,
     mute() {
-      muted = true;
       closeGeminiPttIfHeld();
+      muted = true;
       pttHolding = false;
       if (ws && wsKind === "gemini" && geminiTurnInFlight) silencedGeminiTurn = true;
       capture?.setMuted(true);
@@ -125683,6 +125720,8 @@ function createRealtimeLiveSession({
       if (!isPtt()) capture.setMuted(false);
       if (remoteAudio) remoteAudio.muted = false;
       emitPhase("listening");
+      drainPendingOpenAiWorkPrompt();
+      drainPendingGeminiWorkPrompt();
     },
     interrupt() {
       if (ws && wsKind === "gemini" && geminiTurnInFlight) silencedGeminiTurn = true;
@@ -126190,7 +126229,12 @@ function LiveVoicePod({
         summary: approvalCountRef.current > 0 ? "Waiting for user approval on screen" : questionCountRef.current > 0 ? "Waiting for user answer on screen" : runningRef.current ? "Working" : latestReplyRef.current ? `Idle. Latest reply: ${latestReplyRef.current}` : "Idle"
       }),
       onState: (next) => {
-        if (live2) setPhase(next);
+        if (!live2) return;
+        if (next === "unsupported" || next === "setup" || next === "preparing" || next === "connecting" || next === "muted") {
+          pttActiveRef.current = false;
+          setPttActive(false);
+        }
+        setPhase(next);
       },
       onCaption: (next) => {
         if (live2) appendCaption(next);
@@ -126218,8 +126262,17 @@ function LiveVoicePod({
       writeLevel(0);
     };
   }, [sessionId, engine, engineResolved, inputMode, actions, cascadeAsrKey, liveTransportKey]);
+  const blocked = phase === "unsupported" || phase === "setup" || phase === "preparing" || phase === "connecting";
+  const muted = phase === "muted";
+  const pttReady = !blocked && !muted;
   const pttReadyRef = (0, import_react134.useRef)(false);
-  pttReadyRef.current = !(phase === "unsupported" || phase === "setup" || phase === "preparing" || phase === "connecting" || phase === "muted");
+  pttReadyRef.current = pttReady;
+  (0, import_react134.useEffect)(() => {
+    if (!pttReady) {
+      pttActiveRef.current = false;
+      setPttActive(false);
+    }
+  }, [pttReady]);
   const activatePtt = () => {
     if (pttActiveRef.current || !pttReadyRef.current) return false;
     const started = sessionRef.current?.beginPushToTalk?.();
@@ -126365,8 +126418,6 @@ function LiveVoicePod({
       }
     });
   };
-  const blocked = phase === "unsupported" || phase === "setup" || phase === "preparing" || phase === "connecting";
-  const muted = phase === "muted";
   const speaking = phase === "speaking";
   const statusLabel = inputMode === "ptt" && phase === "listening" ? t("Hold to talk") : t(LIVE_LABELS[phase] ?? "Live voice");
   const labelNode = phase === "thinking" || phase === "transcribing" ? (0, import_react134.createElement)(Shimmer, null, statusLabel) : statusLabel;

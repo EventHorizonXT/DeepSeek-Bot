@@ -101,7 +101,11 @@ const RELAY_CONNECT_TIMEOUT_MS = 20_000
 
 const invalid = message => Object.assign(new Error(message), { code: 'bot/invalid' })
 const unavailable = message => Object.assign(new Error(message), { code: 'bot/unavailable' })
-const refused = message => Object.assign(new Error(message), { code: 'bot/refused' })
+const refused = (message, details = undefined) => Object.assign(
+  new Error(message),
+  { code: 'bot/refused', ...(details ? { details } : {}) },
+)
+const isFatalOpenAiAuthStatus = status => status === 401 || status === 403 || status === 429
 
 const isRef = value => typeof value === 'string' && /^[A-Za-z_][A-Za-z0-9_]*$/.test(value)
 const isLegacyPreviewModel = model => /-preview(?:$|-)/i.test(String(model ?? ''))
@@ -1051,14 +1055,15 @@ export function liveVoiceRoutes(rt, { fetchImpl = globalThis.fetch, signal: host
         : Promise.resolve(null),
     ])
     const speechController = serviceOf(ctx, 'speechController') ?? serviceOf(ctx, 'speechToText')
-    let localAsr = { available: Boolean(speechController), ready: false, providerId: null, phase: 'unavailable', reason: undefined }
+    let localAsr = { available: false, ready: false, providerId: null, phase: 'unavailable', reason: undefined }
     if (speechController && typeof speechController.catalog === 'function') {
       try {
         const cat = await speechController.catalog()
         const providers = Array.isArray(cat?.providers)
           ? cat.providers
           : (Array.isArray(cat?.value?.providers) ? cat.value.providers : [])
-        const localProvider = providers.find(p => p?.id && p.id !== 'deepseek-asr')
+        const localProvider = providers.find(p => p?.id && p.location === 'host-local')
+          ?? providers.find(p => p?.id && p.location === undefined && p.id !== 'deepseek-asr')
         const phase = localProvider?.preparation?.phase ?? (localProvider ? 'ready' : 'unavailable')
         localAsr = {
           available: Boolean(localProvider),
@@ -1071,6 +1076,7 @@ export function liveVoiceRoutes(rt, { fetchImpl = globalThis.fetch, signal: host
         localAsr = { available: true, ready: false, providerId: null, phase: 'unknown', reason: 'Could not read local speech catalog' }
       }
     } else {
+      localAsr.available = false
       localAsr.reason = 'Voice input plugin is not active on this host'
     }
 
@@ -1219,7 +1225,12 @@ export function liveVoiceRoutes(rt, { fetchImpl = globalThis.fetch, signal: host
               usedGa = false
             } else {
               void gaRes.body?.cancel?.().catch(() => {})
-              throw refused(`OpenAI Realtime session creation failed (HTTP ${gaRes.status})`)
+              const fatal = isFatalOpenAiAuthStatus(gaRes.status)
+              throw refused(`OpenAI Realtime session creation failed (HTTP ${gaRes.status})`, {
+                status: gaRes.status,
+                scope: fatal ? 'provider' : 'webrtc',
+                wsFallback: !fatal,
+              })
             }
           }
 
@@ -1238,14 +1249,22 @@ export function liveVoiceRoutes(rt, { fetchImpl = globalThis.fetch, signal: host
             })
             if (!betaRes.ok) {
               void betaRes.body?.cancel?.().catch(() => {})
-              throw refused(`OpenAI Realtime session creation failed (HTTP ${betaRes.status})`)
+              const fatal = isFatalOpenAiAuthStatus(betaRes.status)
+              throw refused(`OpenAI Realtime session creation failed (HTTP ${betaRes.status})`, {
+                status: betaRes.status,
+                scope: fatal ? 'provider' : 'webrtc',
+                wsFallback: !fatal,
+              })
             }
             const json = await readBoundedJson(betaRes)
             token = typeof json?.client_secret?.value === 'string' ? json.client_secret.value : ''
             expiresAt = json?.client_secret?.expires_at ?? null
           }
           if (!token) {
-            throw refused('OpenAI Realtime returned no ephemeral session token')
+            throw refused('OpenAI Realtime returned no ephemeral session token', {
+              scope: 'webrtc',
+              wsFallback: true,
+            })
           }
 
           const offerSdp = typeof body?.sdp === 'string' && body.sdp.trim() !== '' ? body.sdp : ''
@@ -1282,11 +1301,18 @@ export function liveVoiceRoutes(rt, { fetchImpl = globalThis.fetch, signal: host
             }
             if (!sdpRes.ok) {
               void sdpRes.body?.cancel?.().catch(() => {})
-              throw refused(`OpenAI Realtime SDP exchange failed (HTTP ${sdpRes.status})`)
+              throw refused(`OpenAI Realtime SDP exchange failed (HTTP ${sdpRes.status})`, {
+                status: sdpRes.status,
+                scope: 'webrtc',
+                wsFallback: true,
+              })
             }
             const answerSdp = await readBoundedText(sdpRes)
             if (!answerSdp) {
-              throw refused('OpenAI Realtime returned an empty SDP answer')
+              throw refused('OpenAI Realtime returned an empty SDP answer', {
+                scope: 'webrtc',
+                wsFallback: true,
+              })
             }
             return {
               provider: 'openai',

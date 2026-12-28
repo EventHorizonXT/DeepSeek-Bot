@@ -9,7 +9,7 @@ import {
   readSavedMicDeviceId,
   saveMicDeviceId,
 } from './live/audio-engine.js'
-import { preparationStep, selectedSpeechProvider, speechCatalog } from './speech.js'
+import { findLocalSpeechProvider, preparationStep, selectedSpeechProvider, speechCatalog } from './speech.js'
 import {
   listSystemVoices,
   onSystemVoicesChanged,
@@ -117,7 +117,7 @@ function asrStatusPill(engine, status, catalog, preparingPct) {
     return { state: 'missing', text: hostText(cap.reason || t('Not ready')) }
   }
   if (engine === 'local' || engine === 'auto') {
-    const localProvider = (catalog?.providers ?? []).find(p => p?.id && p.id !== 'deepseek-asr')
+    const localProvider = findLocalSpeechProvider(catalog?.providers)
     const localPhase = localProvider?.preparation?.phase
     if (isLocalPreparingPhase(localPhase)) {
       const pct = localPrepPercent(localProvider.preparation)
@@ -218,7 +218,7 @@ export function VoiceSettingsForm({
   const ttsPill = ttsStatusPill(prefs.ttsEngine, status)
   const livePill = liveEnginePill(prefs.liveEngine, status)
 
-  const localProvider = (catalog?.providers ?? []).find(p => p?.id && p.id !== 'deepseek-asr')
+  const localProvider = findLocalSpeechProvider(catalog?.providers)
   const localPhase = localProvider?.preparation?.phase
   const localReady = localPhase === 'ready' || localPhase === 'standby' || localPhase === 'waking'
   const autoReady = prefs.asrEngine === 'auto' && isAutoAsrUsable(status, catalog)
@@ -528,7 +528,7 @@ export function VoiceSettingsPage({ roster, actions, run, Section, Row, Segmente
 
   // Poll local speech model preparation while downloading (explicitly ignoring
   // deepseek-asr so a ready cloud provider never short-circuits local progress).
-  const localCatalogPhase = (catalog?.providers ?? []).find(p => p?.id && p.id !== 'deepseek-asr')?.preparation?.phase
+  const localCatalogPhase = findLocalSpeechProvider(catalog?.providers)?.preparation?.phase
   const pollingLocalDownload = preparingPct !== null || isLocalPreparingPhase(localCatalogPhase)
   useEffect(() => {
     if (!pollingLocalDownload) return undefined
@@ -656,44 +656,50 @@ export function VoiceSettingsPage({ roster, actions, run, Section, Row, Segmente
       const langs = Array.isArray(provider?.languages) ? provider.languages : []
       return langs.length === 0 || langs.includes('auto') ? 'auto' : String(langs[0])
     }
-    const dsWasOff = roster?.prefs?.deepseekServices?.asr === false || status?.asr?.deepseek?.enabled === false
     const prevSel = catalog?.selection
-    const prevSelProviderId = prevSel?.mode !== 'auto' && typeof prevSel?.providerId === 'string' && prevSel.providerId.trim() !== ''
+    const prevSelWasAuto = prevSel?.mode === 'auto'
+    const prevSelProviderId = typeof prevSel?.providerId === 'string' && prevSel.providerId.trim() !== ''
       ? prevSel.providerId.trim()
       : null
     const prevSelLang = typeof prevSel?.language === 'string' && prevSel.language.trim() !== ''
       ? prevSel.language.trim()
       : undefined
-    let didEnableDsAsr = false
     let didConfigureSpeech = false
     const rollback = async () => {
-      if (didConfigureSpeech && prevSelProviderId && typeof speech?.configure === 'function') {
-        didConfigureSpeech = false
-        await Promise.resolve(speech.configure({
-          providerId: prevSelProviderId,
-          ...(prevSelLang ? { language: prevSelLang } : {}),
-        })).catch(() => {})
+      if (!didConfigureSpeech || typeof speech?.configure !== 'function') return
+      didConfigureSpeech = false
+      const langPatch = prevSelLang ? { language: prevSelLang } : {}
+      const tryConfigure = async (patch) => {
+        try {
+          const res = await Promise.resolve(speech.configure(patch))
+          return res?.ok !== false
+        } catch {
+          return false
+        }
       }
-      if (didEnableDsAsr && typeof actions?.setDeepseekServices === 'function') {
-        didEnableDsAsr = false
-        await Promise.resolve(actions.setDeepseekServices({ asr: false })).catch(() => {})
+      if (prevSelWasAuto) {
+        if (await tryConfigure({ mode: 'auto', ...langPatch })) return
+        if (await tryConfigure({ providerId: null, ...langPatch })) return
+        if (prevSelProviderId) await tryConfigure({ providerId: prevSelProviderId, ...langPatch })
+        return
+      }
+      if (prevSelProviderId) {
+        await tryConfigure({ providerId: prevSelProviderId, ...langPatch })
       }
     }
     try {
-      // Apply host speech controller / DeepSeek service prerequisites BEFORE committing
-      // `prefs.voice.asrEngine` so a failed host switch never leaves DS Bot prefs out of sync.
+      // Configure the host speech controller BEFORE committing `prefs.voice.asrEngine`
+      // so a rejected controller switch never persists out-of-sync DS Bot prefs.
+      // DeepSeek's `deepseekServices.asr` flag is synced atomically inside `voice-config`
+      // on the host so a failed switch or mid-flight unmount can never leave it enabled.
       if (engine === 'local') {
-        const local = (catalog?.providers ?? []).find(p => p?.id && p.id !== 'deepseek-asr')
+        const local = findLocalSpeechProvider(catalog?.providers)
         if (speech && local && typeof speech.configure === 'function') {
           const result = await Promise.resolve(speech.configure({ providerId: local.id, language: languageFor(local) }))
           if (result?.ok === false) throw new Error(result?.error?.message ?? t('Could not save. Try again.'))
           didConfigureSpeech = true
         }
       } else if (engine === 'deepseek') {
-        if (dsWasOff && typeof actions?.setDeepseekServices === 'function') {
-          await Promise.resolve(actions.setDeepseekServices({ asr: true }))
-          didEnableDsAsr = true
-        }
         if (speech && status?.asr?.deepseek?.available && status?.asr?.deepseek?.configured && typeof speech.configure === 'function') {
           const result = await Promise.resolve(speech.configure({ providerId: 'deepseek-asr', language: 'auto' }))
           if (result?.ok === false) throw new Error(result?.error?.message ?? t('Could not save. Try again.'))

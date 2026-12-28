@@ -1009,8 +1009,10 @@ export function createRealtimeLiveSession({
 
   const liveAudioOwner = {
     onSuspend() {
-      suspendedByReadAloud = true
+      // Close held Gemini PTT before setting `suspendedByReadAloud` so synchronous
+      // `flushPcm()` delivers trailing buffered samples before `activityEnd`.
       closeGeminiPttIfHeld()
+      suspendedByReadAloud = true
       pttHolding = false
       if (ws && wsKind === 'gemini' && geminiTurnInFlight) silencedGeminiTurn = true
       capture?.setMuted(true)
@@ -1030,17 +1032,31 @@ export function createRealtimeLiveSession({
       if (!active || muted) return
       if (!isPtt()) capture?.setMuted(false)
       if (remoteAudio) remoteAudio.muted = false
+      drainPendingOpenAiWorkPrompt()
+      drainPendingGeminiWorkPrompt()
     },
   }
 
   const isDeterministicOpenAiSignalingError = (error) => {
     if (!error || typeof error !== 'object') return false
-    if (error.kind === 'blocked' || error.noWsFallback === true) return true
+    if (error.kind === 'blocked' || error.noWsFallback === true || error.details?.wsFallback === false) return true
+    if (error.details?.wsFallback === true || error.details?.scope === 'webrtc') return false
     const code = typeof error.code === 'string' ? error.code : ''
     const message = String(error.message ?? '')
     if (code === 'bot/unavailable' || code === 'bot/invalid') return true
-    if (code === 'bot/refused' && !/SDP exchange|empty SDP/i.test(message)) return true
-    if (/not configured|custom gateway|no ephemeral session token|session creation failed \(HTTP (?:401|403|429)\)/i.test(message)) {
+    if (code === 'bot/refused') {
+      // SDP exchange, missing ephemeral token, and non-auth/non-quota token endpoint
+      // failures (e.g. HTTP 5xx) only affect WebRTC signaling and still allow Auto
+      // mode to fall back to the host WebSocket relay.
+      if (/SDP exchange|empty SDP|no ephemeral session token/i.test(message)) return false
+      const httpMatch = /session creation failed \(HTTP (\d{3})\)/i.exec(message)
+      if (httpMatch) {
+        const status = Number(httpMatch[1])
+        return status === 401 || status === 403 || status === 429
+      }
+      return true
+    }
+    if (/not configured|custom gateway|session creation failed \(HTTP (?:401|403|429)\)/i.test(message)) {
       return true
     }
     return false
@@ -1095,8 +1111,10 @@ export function createRealtimeLiveSession({
     kind: provider,
     start,
     mute() {
-      muted = true
+      // Flush held Gemini PTT before setting `muted` so trailing buffered PCM frames
+      // precede `activityEnd` rather than being dropped by the PCM sender guard.
       closeGeminiPttIfHeld()
+      muted = true
       pttHolding = false
       if (ws && wsKind === 'gemini' && geminiTurnInFlight) silencedGeminiTurn = true
       capture?.setMuted(true)
@@ -1120,6 +1138,8 @@ export function createRealtimeLiveSession({
       if (!isPtt()) capture.setMuted(false)
       if (remoteAudio) remoteAudio.muted = false
       emitPhase('listening')
+      drainPendingOpenAiWorkPrompt()
+      drainPendingGeminiWorkPrompt()
     },
     interrupt() {
       if (ws && wsKind === 'gemini' && geminiTurnInFlight) silencedGeminiTurn = true

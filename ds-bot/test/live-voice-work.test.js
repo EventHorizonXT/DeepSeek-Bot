@@ -5343,7 +5343,7 @@ test('R7 regressions: Realtime notifyWorkEvent queues during in-flight bridge to
   })
   assert.ok(collectText(winTree).includes('Open system settings'), 'Windows blocked mic error must expose Open system settings button')
 
-  // 3b. onSelectAsr('deepseek') rolls back deepseekServices.asr and explicit speech selection when setVoiceConfig fails.
+  // 3b. onSelectAsr('deepseek') never mutates deepseekServices.asr before setVoiceConfig and rolls back explicit speech selection on failure.
   const dsCalls = []
   const configureCalls = []
   const pageProps = {
@@ -5363,8 +5363,8 @@ test('R7 regressions: Realtime notifyWorkEvent queues during in-flight bridge to
           value: {
             selection: { mode: 'explicit', providerId: 'sensevoice-local', language: 'zh' },
             providers: [
-              { id: 'sensevoice-local', preparation: { phase: 'ready' } },
-              { id: 'deepseek-asr' },
+              { id: 'sensevoice-local', location: 'host-local', preparation: { phase: 'ready' } },
+              { id: 'deepseek-asr', location: 'cloud' },
             ],
           },
         }),
@@ -5389,7 +5389,7 @@ test('R7 regressions: Realtime notifyWorkEvent queues during in-flight bridge to
   const formNode = walkTree(tree1).find(n => typeof n?.props?.onSelectAsr === 'function')
   await formNode.props.onSelectAsr('deepseek')
   const plain = value => JSON.parse(JSON.stringify(value))
-  assert.deepEqual(plain(dsCalls), [{ asr: true }, { asr: false }], 'failed setVoiceConfig must roll back deepseekServices.asr to false')
+  assert.deepEqual(plain(dsCalls), [], 'onSelectAsr must NOT mutate deepseekServices.asr before setVoiceConfig commits atomically')
   assert.deepEqual(plain(configureCalls), [
     { providerId: 'deepseek-asr', language: 'auto' },
     { providerId: 'sensevoice-local', language: 'zh' },
@@ -5645,4 +5645,663 @@ test('LiveVoicePod restarts Cascade cleanly when asrEngine changes while open', 
   assert.equal(recovering.streams[0].track.stopped, false)
   recovering.unmount()
   assert.equal(recovering.streams[0].track.stopped, true, 'unmount must dispose the recovered OpenAI microphone track')
+})
+
+test('R8 regressions: PTT unmount reset, speechToText without catalog, Auto ASR location/language, onSelectAsr auto rollback, WebRTC 5xx/missing-token relay fallback, Gemini unmute drain & PTT flush', async () => {
+  // 1. buildVoiceStatus reports local.available = false when speechToText lacks catalog().
+  const routesNoCatalog = liveVoiceRoutes({
+    ctx: {
+      llm: { listConfigurableProviders: () => [] },
+      get: (name) => (name === 'speechToText' ? { snapshot: () => ({}) } : undefined),
+    },
+    state: { prefs: {} },
+    load: async () => {},
+    save: async () => {},
+  })
+  const noCatStatus = await routesNoCatalog['voice-status'].handler({})
+  assert.equal(noCatStatus.asr.local.available, false, 'speechToText without catalog() must report local.available = false')
+  assert.equal(noCatStatus.asr.local.ready, false)
+
+  // 2. Auto speech provider prefers host-local over preceding ready cloud provider, and
+  //    transcribeWave validates language against the chosen provider without mutating selection.
+  const cloudFirstCatalog = {
+    selection: { mode: 'explicit', providerId: 'other-cloud', language: 'fr' },
+    providers: [
+      { id: 'other-cloud', location: 'cloud', languages: ['auto', 'en', 'fr'], preparation: { phase: 'ready' } },
+      { id: 'sensevoice-local', location: 'host-local', languages: ['auto', 'zh', 'en'], preparation: { phase: 'ready' } },
+      { id: 'deepseek-asr', location: 'cloud', languages: ['auto'] },
+    ],
+    maxAudioBytes: 1_000_000,
+    maxDurationSeconds: 60,
+  }
+  assert.equal(
+    selectedSpeechProvider(cloudFirstCatalog, { allowDeepseekAsr: true, preferredEngine: 'auto' })?.id,
+    'sensevoice-local',
+    'Auto mode must prefer ready host-local recognizer over a preceding ready cloud recognizer',
+  )
+  assert.equal(
+    selectedSpeechProvider({
+      ...cloudFirstCatalog,
+      providers: [
+        { id: 'other-cloud', location: 'cloud', languages: ['auto', 'fr'], preparation: { phase: 'ready' } },
+        { id: 'sensevoice-local', location: 'host-local', languages: ['auto', 'zh', 'en'], preparation: { phase: 'unprepared' } },
+      ],
+    }, { allowDeepseekAsr: true, preferredEngine: 'local' })?.id,
+    'sensevoice-local',
+    'Local mode must never pick a cloud provider',
+  )
+  const legacyNoLocationCatalog = {
+    selection: { mode: 'auto', providerId: null, language: 'zh' },
+    providers: [
+      { id: 'deepseek-asr', preparation: { phase: 'ready' } },
+      { id: 'sensevoice-local', preparation: { phase: 'ready' } },
+    ],
+    maxAudioBytes: 1_000_000,
+    maxDurationSeconds: 60,
+  }
+  assert.equal(
+    selectedSpeechProvider(legacyNoLocationCatalog, { allowDeepseekAsr: true, preferredEngine: 'auto' })?.id,
+    'sensevoice-local',
+    'Older catalogs omitting location still fall back to non-DeepSeek ready provider',
+  )
+  const sentReqs = []
+  const mockSpeech = {
+    transcribe: async (req) => {
+      sentReqs.push(req)
+      return { ok: true, value: { text: 'hello' } }
+    },
+  }
+  await transcribeWave(mockSpeech, cloudFirstCatalog, new Uint8Array([1, 2, 3]), undefined, {
+    allowDeepseekAsr: true,
+    preferredEngine: 'auto',
+  })
+  assert.equal(sentReqs[0].providerId, 'sensevoice-local')
+  assert.equal(sentReqs[0].language, 'auto', 'unsupported shared language fr must fall back to chosen provider default auto')
+  assert.equal(cloudFirstCatalog.selection.language, 'fr', 'transcribeWave must not mutate shared catalog selection')
+
+  const noAutoLocalCatalog = {
+    selection: { mode: 'explicit', providerId: 'other-cloud', language: 'fr' },
+    providers: [
+      { id: 'other-cloud', location: 'cloud', languages: ['en', 'fr'], preparation: { phase: 'ready' } },
+      { id: 'local-zh', location: 'host-local', languages: ['zh', 'en'], preparation: { phase: 'ready' } },
+    ],
+    maxAudioBytes: 1_000_000,
+    maxDurationSeconds: 60,
+  }
+  await transcribeWave(mockSpeech, noAutoLocalCatalog, new Uint8Array([1, 2, 3]), undefined, {
+    allowDeepseekAsr: true,
+    preferredEngine: 'auto',
+  })
+  assert.equal(sentReqs[1].providerId, 'local-zh')
+  assert.equal(sentReqs[1].language, 'zh', 'when chosen provider lacks auto, unsupported language falls back to its first advertised language')
+  assert.equal(noAutoLocalCatalog.selection.language, 'fr')
+
+  // 3. Host live-realtime-session marks 5xx & missing-token as wsFallback: true, and 401 as wsFallback: false.
+  const makeHostRoutes = (fetchImpl) => liveVoiceRoutes({
+    ctx: {
+      llm: { listConfigurableProviders: () => [] },
+      get: (name) => (name === 'credentials' ? { resolve: async () => ({ value: 'sk-live', source: 'file' }) } : undefined),
+    },
+    state: { prefs: {} },
+    load: async () => {},
+    save: async () => {},
+  }, { fetchImpl })
+
+  const routes503 = makeHostRoutes(async () => new Response('unavailable', { status: 503 }))
+  await assert.rejects(
+    () => routes503['live-realtime-session'].handler({ body: { provider: 'openai', sdp: 'v=0\r\n' } }),
+    err => err?.code === 'bot/refused' && err?.details?.wsFallback === true && err?.details?.scope === 'webrtc',
+    'HTTP 503 on OpenAI client_secrets must allow Auto WS relay fallback',
+  )
+  const routesNoToken = makeHostRoutes(async () => new Response(JSON.stringify({}), { status: 200, headers: { 'content-type': 'application/json' } }))
+  await assert.rejects(
+    () => routesNoToken['live-realtime-session'].handler({ body: { provider: 'openai', sdp: 'v=0\r\n' } }),
+    err => err?.code === 'bot/refused' && err?.details?.wsFallback === true && err?.details?.scope === 'webrtc',
+    'Missing ephemeral token must allow Auto WS relay fallback',
+  )
+  const routes401 = makeHostRoutes(async () => new Response('unauthorized', { status: 401 }))
+  await assert.rejects(
+    () => routes401['live-realtime-session'].handler({ body: { provider: 'openai', sdp: 'v=0\r\n' } }),
+    err => err?.code === 'bot/refused' && err?.details?.wsFallback === false && err?.details?.scope === 'provider',
+    'HTTP 401 on OpenAI client_secrets must block Auto WS relay fallback',
+  )
+
+  // 4. Client OpenAI Auto mode falls back to Host WS relay on 503 and missing-token (both structured & plain bot/refused).
+  //    Also verify Gemini unmute/resume drains stranded pendingGeminiWorkPrompt AND Gemini mute/onSuspend
+  //    flushes buffered PCM BEFORE sending activityEnd.
+  const prevNavDesc = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  const prevWin = globalThis.window
+  const prevAudioCtx = globalThis.AudioContext
+  const prevRtc = globalThis.RTCPeerConnection
+  const prevWs = globalThis.WebSocket
+  const prevAudio = globalThis.Audio
+  const prevRaf = globalThis.requestAnimationFrame
+  const prevCaf = globalThis.cancelAnimationFrame
+  let lastProcessor = null
+  const createdSockets = []
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: {
+      mediaDevices: {
+        getUserMedia: async () => {
+          const track = { enabled: true, stop() {} }
+          return { getTracks: () => [track], getAudioTracks: () => [track] }
+        },
+      },
+    },
+  })
+  globalThis.Audio = class FakeAudioR8 { constructor() { this.muted = false } play() { return Promise.resolve() } pause() {} }
+  globalThis.AudioContext = class FakeAudioCtxR8 {
+    constructor() { this.sampleRate = 16000; this.currentTime = 0; this.destination = {} }
+    createMediaStreamSource() { return { connect() {}, disconnect() {} } }
+    createGain() { return { gain: { value: 0 }, connect() {}, disconnect() {} } }
+    createScriptProcessor() {
+      const proc = { connect() {}, disconnect() {}, onaudioprocess: null }
+      lastProcessor = proc
+      return proc
+    }
+    close() { return Promise.resolve() }
+  }
+  globalThis.RTCPeerConnection = class FakeRtcR8 {
+    addTrack() {}
+    createDataChannel() { return { readyState: 'connecting', close() {} } }
+    async createOffer() { return { type: 'offer', sdp: 'v=0\r\n' } }
+    async setLocalDescription() {}
+    close() {}
+  }
+  globalThis.WebSocket = class FakeWsR8 {
+    constructor(url) {
+      this.url = url
+      this.readyState = 1
+      this.sent = []
+      createdSockets.push(this)
+      queueMicrotask(() => this.onopen?.())
+    }
+    send(payload) { this.sent.push(JSON.parse(payload)) }
+    close() { this.readyState = 3 }
+  }
+  globalThis.requestAnimationFrame = () => 1
+  globalThis.cancelAnimationFrame = () => {}
+  globalThis.window = { location: { protocol: 'http:', host: '127.0.0.1:4123', origin: 'http://127.0.0.1:4123' } }
+  try {
+    for (const [label, err] of [
+      ['503-plain', Object.assign(new Error('OpenAI Realtime session creation failed (HTTP 503)'), { code: 'bot/refused' })],
+      ['missing-token-plain', Object.assign(new Error('OpenAI Realtime returned no ephemeral session token'), { code: 'bot/refused' })],
+      ['503-structured', Object.assign(new Error('OpenAI Realtime session creation failed (HTTP 503)'), { code: 'bot/refused', details: { status: 503, scope: 'webrtc', wsFallback: true } })],
+    ]) {
+      const requests = []
+      const s = createRealtimeLiveSession({
+        provider: 'openai',
+        sessionId: 'b1',
+        getTransport: () => 'auto',
+        hasWsRelay: () => true,
+        actions: {
+          createRealtimeSession: async (body) => {
+            requests.push(body)
+            if (body.transport === 'ws') {
+              return { provider: 'openai', transport: 'ws', protocol: 'ga', relayPath: LIVE_REALTIME_WS_ROUTE, ticket: 't-1', voice: 'verse', instructions: 'hi' }
+            }
+            throw err
+          },
+        },
+      })
+      await s.start()
+      assert.equal(requests.length, 2, `${label}: Auto mode must fall back to Host WS relay`)
+      assert.equal(requests[1].transport, 'ws', `${label}: second attempt must request transport='ws'`)
+      s.stop()
+    }
+
+    // 5a. Gemini stranded pendingGeminiWorkPrompt drains on unmute AND on Read Aloud resume.
+    const { speechController } = await import('../src/client/speech-playback.js')
+    const startGemini = async (inputMode = 'vad') => {
+      createdSockets.length = 0
+      lastProcessor = null
+      const session = createRealtimeLiveSession({
+        provider: 'gemini',
+        sessionId: 'b1',
+        getInputMode: () => inputMode,
+        hasWsRelay: () => true,
+        actions: {
+          createRealtimeSession: async () => ({
+            provider: 'gemini',
+            transport: 'ws',
+            relayPath: LIVE_REALTIME_WS_ROUTE,
+            ticket: 't-gem',
+            model: 'models/gemini-2.5-flash-native-audio-preview-12-2025',
+            voice: 'Aoede',
+            instructions: 'hi',
+          }),
+        },
+      })
+      await session.start()
+      const sock = createdSockets.at(-1)
+      sock.onmessage?.({ data: JSON.stringify({ setupComplete: {} }) })
+      await tick()
+      return { session, sock }
+    }
+
+    {
+      const { session, sock } = await startGemini('vad')
+      // Start a Gemini model turn so notifyWorkEvent queues pendingGeminiWorkPrompt.
+      sock.onmessage?.({ data: JSON.stringify({ serverContent: { modelTurn: { parts: [{ text: 'working' }] } } }) })
+      await tick()
+      session.notifyWorkEvent('Approval needed on screen')
+      // Mute before turnComplete arrives.
+      session.mute()
+      sock.onmessage?.({ data: JSON.stringify({ serverContent: { turnComplete: true } }) })
+      await tick()
+      assert.equal(sock.sent.some(m => m.clientContent), false, 'queued update must wait while muted')
+      // Unmute without another user turn: stranded update must drain immediately.
+      session.unmute()
+      assert.equal(
+        sock.sent.some(m => m.clientContent?.turns?.[0]?.parts?.[0]?.text?.includes('Approval needed on screen')),
+        true,
+        'unmute() must drain queued Gemini work prompt after turn completed while muted',
+      )
+      session.stop()
+    }
+
+    {
+      const { session, sock } = await startGemini('vad')
+      sock.onmessage?.({ data: JSON.stringify({ serverContent: { modelTurn: { parts: [{ text: 'working' }] } } }) })
+      await tick()
+      session.notifyWorkEvent('Question waiting for answer')
+      // Simulate Read Aloud taking over via speechController.
+      const fakeSynthesize = () => new Promise(() => {})
+      speechController.toggleMessage({ key: 'msg-r8', text: 'Read aloud', synthesizeSpeech: fakeSynthesize, prefs: { deepseekServices: { tts: 'deepseek' } } })
+      sock.onmessage?.({ data: JSON.stringify({ serverContent: { turnComplete: true } }) })
+      await tick()
+      assert.equal(sock.sent.some(m => m.clientContent), false, 'queued update must wait while suspended by Read Aloud')
+      // Stop Read Aloud so Live resumes: stranded update must drain immediately.
+      speechController.stop()
+      assert.equal(
+        sock.sent.some(m => m.clientContent?.turns?.[0]?.parts?.[0]?.text?.includes('Question waiting for answer')),
+        true,
+        'Read Aloud resume must drain queued Gemini work prompt',
+      )
+      session.stop()
+    }
+
+    // 5b. Gemini PTT flush before activityEnd on BOTH mute() and Read Aloud onSuspend().
+    for (const trigger of ['mute', 'readAloud']) {
+      const { session, sock } = await startGemini('ptt')
+      assert.equal(session.beginPushToTalk(), true)
+      sock.sent.length = 0
+      // Feed 512 samples (32ms @ 16kHz, below the 60ms chunk threshold so it stays buffered).
+      const halfChunk = new Float32Array(512).fill(0.25)
+      lastProcessor.onaudioprocess({ inputBuffer: { getChannelData: () => halfChunk } })
+      assert.equal(sock.sent.length, 0, '32ms of PCM should remain buffered until flush')
+
+      if (trigger === 'mute') {
+        session.mute()
+      } else {
+        const fakeSynthesize = () => new Promise(() => {})
+        speechController.toggleMessage({ key: 'msg-r8-ptt', text: 'Read aloud', synthesizeSpeech: fakeSynthesize, prefs: { deepseekServices: { tts: 'deepseek' } } })
+      }
+      const mediaIdx = sock.sent.findIndex(m => Array.isArray(m.realtimeInput?.mediaChunks))
+      const endIdx = sock.sent.findIndex(m => m.realtimeInput?.activityEnd !== undefined)
+      assert.ok(mediaIdx >= 0, `${trigger}: final buffered PCM frame must be flushed before closing PTT`)
+      assert.ok(endIdx > mediaIdx, `${trigger}: final PCM frame must precede activityEnd`)
+      speechController.stop()
+      session.stop()
+    }
+  } finally {
+    if (prevNavDesc) Object.defineProperty(globalThis, 'navigator', prevNavDesc)
+    globalThis.window = prevWin
+    globalThis.AudioContext = prevAudioCtx
+    globalThis.RTCPeerConnection = prevRtc
+    globalThis.WebSocket = prevWs
+    globalThis.Audio = prevAudio
+    globalThis.requestAnimationFrame = prevRaf
+    globalThis.cancelAnimationFrame = prevCaf
+  }
+
+  // 6. VoiceSettingsPage onSelectAsr('deepseek') from mode='auto' rolls back auto mode on
+  //    setVoiceConfig failure and on mid-flight unmount without ever enabling deepseekServices.asr.
+  const { runInNewContext } = await import('node:vm')
+  const { fileURLToPath } = await import('node:url')
+  const { build } = await import('esbuild')
+  const vsBundle = await build({
+    stdin: {
+      contents: "export { VoiceSettingsPage } from './src/client/voice-settings.js'",
+      resolveDir: fileURLToPath(new URL('..', import.meta.url)),
+    },
+    bundle: true,
+    format: 'cjs',
+    platform: 'browser',
+    write: false,
+    logLevel: 'silent',
+    external: ['react', 'react-dom', '@deepseek-ai/dsh-client-ui-primitives'],
+  })
+  const runVsScenario = async ({ configureImpl, setVoiceConfigImpl, unmountMidFlight = false }) => {
+    const hookSlots = []
+    const effects = []
+    let hookCursor = 0
+    const fakeReact = {
+      Fragment: Symbol('Fragment'),
+      createElement: (type, props, ...children) => ({ type, props: { ...props, children } }),
+      createContext: initial => ({ value: initial, Provider: ({ children }) => children }),
+      useContext: ctx => ctx.value,
+      useCallback: fn => fn,
+      useId: () => 'id',
+      useSyncExternalStore: (_sub, get) => get(),
+      useState(initial) {
+        const i = hookCursor++
+        if (hookSlots[i] === undefined) hookSlots[i] = { v: typeof initial === 'function' ? initial() : initial }
+        const slot = hookSlots[i]
+        return [slot.v, v => { slot.v = typeof v === 'function' ? v(slot.v) : v }]
+      },
+      useRef(initial) {
+        const i = hookCursor++
+        if (hookSlots[i] === undefined) hookSlots[i] = { current: initial }
+        return hookSlots[i]
+      },
+      useMemo: make => make(),
+      useEffect(fn, deps) {
+        const i = hookCursor++
+        const prev = hookSlots[i]
+        const changed = !prev || !deps || !prev.deps || deps.some((d, idx) => d !== prev.deps[idx])
+        hookSlots[i] = { deps, cleanup: prev?.cleanup }
+        if (changed) effects.push({ i, fn })
+      },
+    }
+    const vmMod = { exports: {} }
+    runInNewContext(vsBundle.outputFiles[0].text, {
+      module: vmMod,
+      exports: vmMod.exports,
+      Promise,
+      AbortController,
+      AbortSignal,
+      setTimeout,
+      clearTimeout,
+      require: name => (name === 'react'
+        ? fakeReact
+        : name === 'react-dom'
+          ? { createPortal: node => node }
+          : { MarkdownText: () => null }),
+    })
+    const walk = (node, hit = []) => {
+      if (!node || typeof node !== 'object') return hit
+      if (Array.isArray(node)) { for (const child of node) walk(child, hit); return hit }
+      hit.push(node)
+      if (node.props?.children) walk(node.props.children, hit)
+      return hit
+    }
+    const dsCalls = []
+    const configCalls = []
+    const voiceConfigCalls = []
+    let releaseConfigure = null
+    const props = {
+      roster: { prefs: { voice: { asrEngine: 'auto' }, deepseekServices: { asr: false } } },
+      actions: {
+        voiceStatus: async () => ({
+          prefs: { asrEngine: 'auto', ttsEngine: 'system', ttsVoice: '', ttsRate: 1, liveEngine: 'cascade', liveInputMode: 'vad', liveTransport: 'auto', openaiRealtimeVoice: 'verse', geminiRealtimeVoice: 'Aoede' },
+          asr: { local: { available: true, ready: false }, deepseek: { available: true, configured: true, enabled: false, ready: true }, openai: { available: true, configured: false } },
+          tts: { system: { available: true, configured: true }, deepseek: { available: true, configured: false }, openai: { available: true, configured: false } },
+          realtime: { wsRelay: true, openai: { configured: false }, gemini: { configured: false } },
+        }),
+        setDeepseekServices: async (patch) => { dsCalls.push(patch) },
+        setVoiceConfig: async (patch) => { voiceConfigCalls.push(patch); return setVoiceConfigImpl(patch) },
+        speech: () => ({
+          catalog: async () => ({
+            ok: true,
+            value: {
+              selection: { mode: 'auto', providerId: null, language: 'auto' },
+              providers: [
+                { id: 'sensevoice-local', location: 'host-local', preparation: { phase: 'unprepared' } },
+                { id: 'deepseek-asr', location: 'cloud' },
+              ],
+            },
+          }),
+          configure: async (req) => {
+            configCalls.push(req)
+            if (unmountMidFlight && configCalls.length === 1) {
+              await new Promise((resolve) => { releaseConfigure = resolve })
+            }
+            return configureImpl(req, configCalls.length)
+          },
+        }),
+      },
+      run: p => p.then(() => true, () => false),
+      Section: ({ children }) => fakeReact.createElement('section', null, children),
+      Row: ({ children }) => fakeReact.createElement('div', null, children),
+      Segmented: ({ children }) => fakeReact.createElement('div', null, children),
+      SelectMenu: () => fakeReact.createElement('select', null),
+    }
+    const render = () => {
+      hookCursor = 0
+      const tree = vmMod.exports.VoiceSettingsPage(props)
+      while (effects.length > 0) {
+        const { i, fn } = effects.shift()
+        const cleanup = fn()
+        hookSlots[i].cleanup = typeof cleanup === 'function' ? cleanup : null
+      }
+      return tree
+    }
+    const unmount = () => {
+      for (const slot of hookSlots) slot?.cleanup?.()
+    }
+    render()
+    await tick()
+    const tree = render()
+    const formNode = walk(tree).find(n => typeof n?.props?.onSelectAsr === 'function')
+    const pending = formNode.props.onSelectAsr('deepseek')
+    if (unmountMidFlight) {
+      await tick()
+      unmount()
+      releaseConfigure?.()
+    }
+    await pending
+    return { dsCalls, configCalls, voiceConfigCalls }
+  }
+
+  // 6a: speech.configure fails -> deepseekServices.asr untouched, setVoiceConfig not called.
+  const rFailCfg = await runVsScenario({
+    configureImpl: () => ({ ok: false, error: { message: 'busy' } }),
+    setVoiceConfigImpl: () => ({ ok: true }),
+  })
+  assert.deepEqual(rFailCfg.dsCalls, [])
+  assert.deepEqual(rFailCfg.voiceConfigCalls, [])
+
+  // 6b: setVoiceConfig fails after mode='auto' -> rollback tries { mode: 'auto' } then falls back to { providerId: null }.
+  const rFailSave = await runVsScenario({
+    configureImpl: (req, n) => (n === 2 && req.mode === 'auto' ? { ok: false } : { ok: true }),
+    setVoiceConfigImpl: () => { throw new Error('disk full') },
+  })
+  assert.deepEqual(rFailSave.dsCalls, [])
+  assert.deepEqual(JSON.parse(JSON.stringify(rFailSave.configCalls)), [
+    { providerId: 'deepseek-asr', language: 'auto' },
+    { mode: 'auto', language: 'auto' },
+    { providerId: null, language: 'auto' },
+  ])
+
+  // 6c: unmount mid-flight -> deepseekServices.asr untouched, setVoiceConfig not called, auto mode rolled back.
+  const rUnmount = await runVsScenario({
+    configureImpl: () => ({ ok: true }),
+    setVoiceConfigImpl: () => ({ ok: true }),
+    unmountMidFlight: true,
+  })
+  assert.deepEqual(rUnmount.dsCalls, [])
+  assert.deepEqual(rUnmount.voiceConfigCalls, [])
+  assert.deepEqual(JSON.parse(JSON.stringify(rUnmount.configCalls)), [
+    { providerId: 'deepseek-asr', language: 'auto' },
+    { mode: 'auto', language: 'auto' },
+  ])
+
+  // 7. LiveVoicePod resets pttActiveRef/pttActive when phase enters muted/connecting while pointer PTT is held.
+  const podBundle = await build({
+    stdin: {
+      contents: "export { LiveVoicePod } from './src/client/voice.js'",
+      resolveDir: fileURLToPath(new URL('..', import.meta.url)),
+    },
+    bundle: true,
+    format: 'cjs',
+    platform: 'browser',
+    write: false,
+    logLevel: 'silent',
+    external: ['react', 'react-dom', '@deepseek-ai/dsh-client-ui-primitives'],
+  })
+  const podHooks = []
+  const podEffects = []
+  let podCursor = 0
+  const podReact = {
+    Fragment: Symbol('Fragment'),
+    createElement: (type, props, ...children) => ({ type, props: { ...props, children } }),
+    createContext: initial => ({ value: initial, Provider: ({ children }) => children }),
+    useContext: ctx => ctx.value,
+    useCallback: fn => fn,
+    useId: () => 'id',
+    useSyncExternalStore: (_sub, get) => get(),
+    useState(initial) {
+      const i = podCursor++
+      if (podHooks[i] === undefined) podHooks[i] = { v: typeof initial === 'function' ? initial() : initial }
+      const slot = podHooks[i]
+      return [slot.v, v => { slot.v = typeof v === 'function' ? v(slot.v) : v }]
+    },
+    useRef(initial) {
+      const i = podCursor++
+      if (podHooks[i] === undefined) podHooks[i] = { current: initial }
+      return podHooks[i]
+    },
+    useMemo: make => make(),
+    useEffect(fn, deps) {
+      const i = podCursor++
+      const prev = podHooks[i]
+      const changed = !prev?.fn || !deps || !prev.deps || deps.length !== prev.deps.length || deps.some((d, idx) => d !== prev.deps[idx])
+      podHooks[i] = { deps, fn, cleanup: prev?.cleanup, pending: changed }
+      if (changed) podEffects.push(i)
+    },
+    useLayoutEffect(fn, deps) { return podReact.useEffect(fn, deps) },
+    cloneElement: (el, props, ...children) => ({ ...el, props: { ...props, ...props, children } }),
+    isValidElement: el => el !== null && typeof el === 'object',
+  }
+  const podSockets = []
+  class PodFakeWs {
+    constructor(url) {
+      this.url = url
+      this.readyState = 1
+      this.sent = []
+      podSockets.push(this)
+      queueMicrotask(() => this.onopen?.())
+    }
+    send(payload) { this.sent.push(JSON.parse(payload)) }
+    close() { this.readyState = 3 }
+  }
+  const podMod = { exports: {} }
+  runInNewContext(podBundle.outputFiles[0].text, {
+    module: podMod,
+    exports: podMod.exports,
+    Promise,
+    AbortController,
+    AbortSignal,
+    setTimeout,
+    clearTimeout,
+    queueMicrotask,
+    performance,
+    navigator: {
+      mediaDevices: {
+        getUserMedia: async () => {
+          const track = { enabled: true, stop() {} }
+          return { getTracks: () => [track], getAudioTracks: () => [track] }
+        },
+      },
+    },
+    window: {
+      location: { protocol: 'http:', host: '127.0.0.1:4123', origin: 'http://127.0.0.1:4123' },
+      addEventListener() {},
+      removeEventListener() {},
+    },
+    Audio: class { constructor() { this.muted = false } play() { return Promise.resolve() } pause() {} },
+    AudioContext: class {
+      constructor() { this.sampleRate = 16000; this.currentTime = 0; this.destination = {} }
+      createMediaStreamSource() { return { connect() {}, disconnect() {} } }
+      createGain() { return { gain: { value: 0 }, connect() {}, disconnect() {} } }
+      createScriptProcessor() { return { connect() {}, disconnect() {}, onaudioprocess: null } }
+      close() { return Promise.resolve() }
+    },
+    WebSocket: PodFakeWs,
+    requestAnimationFrame: () => 1,
+    cancelAnimationFrame() {},
+    require: name => (name === 'react'
+      ? podReact
+      : name === 'react-dom'
+        ? { createPortal: node => node, flushSync: fn => fn() }
+        : { MarkdownText: () => null, writeClipboard: async () => {} }),
+  })
+  const walkPod = (node, hit = []) => {
+    if (!node || typeof node !== 'object') return hit
+    if (Array.isArray(node)) { for (const child of node) walkPod(child, hit); return hit }
+    hit.push(node)
+    if (node.props?.action) walkPod(node.props.action, hit)
+    if (node.props?.panel) walkPod(node.props.panel, hit)
+    if (node.props?.children) walkPod(node.props.children, hit)
+    return hit
+  }
+  const podActions = {
+    liveRealtimeStatus: async () => ({ wsRelay: true, providers: { openai: { configured: false }, gemini: { configured: true } } }),
+    createRealtimeSession: async () => ({
+      provider: 'gemini',
+      transport: 'ws',
+      relayPath: LIVE_REALTIME_WS_ROUTE,
+      ticket: 't-pod',
+      model: 'models/gemini-2.5-flash-native-audio-preview-12-2025',
+      voice: 'Aoede',
+      instructions: 'hi',
+    }),
+  }
+  const renderPod = () => {
+    podCursor = 0
+    const tree = podMod.exports.LiveVoicePod({
+      sessionId: 'b1',
+      open: true,
+      roster: { prefs: { voice: { liveEngine: 'gemini', liveInputMode: 'ptt' } } },
+      actions: podActions,
+    })
+    while (podEffects.length > 0) {
+      const i = podEffects.shift()
+      const slot = podHooks[i]
+      if (!slot?.pending) continue
+      slot.pending = false
+      slot.cleanup?.()
+      const cleanup = slot.fn()
+      slot.cleanup = typeof cleanup === 'function' ? cleanup : null
+    }
+    return tree
+  }
+  renderPod()
+  await tick()
+  renderPod()
+  await tick()
+  const sock1 = podSockets.at(-1)
+  sock1.onmessage?.({ data: JSON.stringify({ setupComplete: {} }) })
+  await tick()
+  const treeListening = renderPod()
+  const pttBtn1 = walkPod(treeListening).find(n => n?.props && Object.hasOwn(n.props, 'data-live-ptt-btn'))
+  assert.ok(pttBtn1, 'PTT button must render while listening in PTT mode')
+  // Press PTT button with pointer (no pointerUp will fire because disconnect unmounts the button).
+  pttBtn1.props.onPointerDown({ stopPropagation() {}, pointerId: 1, currentTarget: {} })
+  assert.equal(sock1.sent.some(m => m.realtimeInput?.activityStart !== undefined), true, 'initial PTT press must send activityStart')
+
+  // Simulate abrupt socket disconnect -> phase enters 'muted' and unmounts PTT button.
+  sock1.onclose?.()
+  await tick()
+  const treeMuted = renderPod()
+  assert.equal(walkPod(treeMuted).find(n => n?.props && Object.hasOwn(n.props, 'data-live-ptt-btn')), undefined, 'PTT button unmounts on disconnect')
+
+  // Reconnect via Unmute button -> new socket connects -> PTT must NOT be stuck from prior unmount.
+  const unmuteBtn = walkPod(treeMuted).find(n => n?.props?.['aria-label'] === 'Unmute microphone')
+  assert.ok(unmuteBtn, 'Unmute button must be rendered when muted')
+  unmuteBtn.props.onClick({ stopPropagation() {} })
+  await tick()
+  const sock2 = podSockets.at(-1)
+  assert.notEqual(sock2, sock1, 'unmuting after disconnect must establish a fresh socket')
+  sock2.onmessage?.({ data: JSON.stringify({ setupComplete: {} }) })
+  await tick()
+  const treeReconnected = renderPod()
+  const pttBtn2 = walkPod(treeReconnected).find(n => n?.props && Object.hasOwn(n.props, 'data-live-ptt-btn'))
+  assert.ok(pttBtn2, 'PTT button must return after reconnect')
+  assert.equal(pttBtn2.props['aria-pressed'], false, 'PTT button must NOT stay pressed after disconnect unmount')
+  pttBtn2.props.onPointerDown({ stopPropagation() {}, pointerId: 2, currentTarget: {} })
+  assert.equal(sock2.sent.some(m => m.realtimeInput?.activityStart !== undefined), true, 'PTT press after reconnect must NOT be blocked by stuck pttActiveRef')
+  for (const slot of podHooks) slot?.cleanup?.()
 })

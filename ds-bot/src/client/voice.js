@@ -481,7 +481,14 @@ export function LiveVoicePod({
               ? 'Working'
               : (latestReplyRef.current ? `Idle. Latest reply: ${latestReplyRef.current}` : 'Idle'),
       }),
-      onState: (next) => { if (live) setPhase(next) },
+      onState: (next) => {
+        if (!live) return
+        if (next === 'unsupported' || next === 'setup' || next === 'preparing' || next === 'connecting' || next === 'muted') {
+          pttActiveRef.current = false
+          setPttActive(false)
+        }
+        setPhase(next)
+      },
       onCaption: (next) => { if (live) appendCaption(next) },
       onLevel: (val) => { if (live) writeLevel(val) },
       onNote: (msg) => {
@@ -505,10 +512,18 @@ export function LiveVoicePod({
     }
   }, [sessionId, engine, engineResolved, inputMode, actions, cascadeAsrKey, liveTransportKey])
 
+  const blocked = phase === 'unsupported' || phase === 'setup' || phase === 'preparing' || phase === 'connecting'
+  const muted = phase === 'muted'
+  const pttReady = !blocked && !muted
   const pttReadyRef = useRef(false)
-  pttReadyRef.current = !(
-    phase === 'unsupported' || phase === 'setup' || phase === 'preparing' || phase === 'connecting' || phase === 'muted'
-  )
+  pttReadyRef.current = pttReady
+
+  useEffect(() => {
+    if (!pttReady) {
+      pttActiveRef.current = false
+      setPttActive(false)
+    }
+  }, [pttReady])
 
   const activatePtt = () => {
     if (pttActiveRef.current || !pttReadyRef.current) return false
@@ -656,8 +671,6 @@ export function LiveVoicePod({
     })
   }
 
-  const blocked = phase === 'unsupported' || phase === 'setup' || phase === 'preparing' || phase === 'connecting'
-  const muted = phase === 'muted'
   const speaking = phase === 'speaking'
   const statusLabel = inputMode === 'ptt' && phase === 'listening'
     ? t('Hold to talk')
