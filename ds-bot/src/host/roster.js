@@ -700,6 +700,11 @@ export function install(rt) {
       // The model is fixed at creation, so a later change of the DSH default leaves it alone.
       const modelRef = model ? await rt.resolveModel(model, modelScope) : pickModel ? undefined : await rt.defaultBotModel()
       if (workMode === 'router' && rt.isLocalAgentRef?.(modelRef)) throw new Error('Choose a model for the Router and use the local agent as its Worker')
+      // A create that names no work mode inherits the team default for model Bots;
+      // local agents always run directly.
+      const resolvedWorkMode = workMode ?? (rt.isLocalAgentRef?.(modelRef) === true
+        ? 'direct'
+        : state.prefs?.defaultWorkMode === 'router' ? 'router' : 'direct')
       const executor = workerModel ? await rt.resolveModel(workerModel, modelScope) : undefined
       const cleanAvatarValue = cleanAvatar(avatar, { engine: model ? rt.localAgentBadge?.(modelRef) : undefined })
       // A thinking level needs a model to resolve against; with none it would be dropped
@@ -730,7 +735,7 @@ export function install(rt) {
         ...(cleanAvatarValue ? { avatar: cleanAvatarValue } : {}),
         ...(presetId !== undefined ? { agentPreset: presetId } : {}),
         ...(modelRef ? { model: modelRef } : {}),
-        ...(workMode === 'router' ? { workMode } : {}),
+        ...(resolvedWorkMode === 'router' ? { workMode: 'router' } : {}),
         ...(executor ? { workerModel: executor } : {}),
         ...(effortId ? { effort: effortId } : {}),
         ...(dir ? { workDir: dir } : {}),
@@ -925,7 +930,8 @@ export function install(rt) {
       // rather than starting the copy on some other composition. A copy of a Bot on
       // the default stays on it, not on the preset for new Bots.
       agentPreset: bot.agentPreset ?? null,
-      workMode: bot.workMode,
+      // A copy keeps the source Bot's work mode rather than inheriting the default for new Bots.
+      workMode: bot.workMode ?? 'direct',
       workerModel: bot.workerModel,
       // Two Bots would do the same work, so the copy starts with it switched off.
       duty: bot.duty?.text ? { text: bot.duty.text, on: false } : undefined,
@@ -939,6 +945,33 @@ export function install(rt) {
   const switchingModes = new Map()
   rt.isSwitchingWorkMode = id => switchingModes.has(id)
   rt.workModeTransition = id => switchingModes.get(id)
+
+  async function setAllWorkMode(workMode, { changeWorkMode = false } = {}) {
+    if (!['direct', 'router'].includes(workMode)) throw new Error('Unknown Bot work mode')
+    if (changeWorkMode !== true) throw new Error('Confirm the work mode change in Settings')
+    const ids = Object.values(state.bots).map(bot => bot.id)
+    const switched = []
+    const skipped = []
+    let unchanged = 0
+    for (const id of ids) {
+      const bot = liveBot(id)
+      if (bot === undefined) continue
+      if (rt.isLocalAgentRef?.(bot.model ?? bot.appliedModel) === true) continue
+      const current = bot.workMode === 'router' ? 'router' : 'direct'
+      if (current === workMode) {
+        unchanged += 1
+        continue
+      }
+      try {
+        await updateBot(id, { workMode, changeWorkMode: true })
+        switched.push({ id: bot.id, name: bot.name })
+      } catch (error) {
+        if (rt.readOnly?.() !== undefined) throw error
+        skipped.push({ id: bot.id, name: bot.name, reason: error?.message ?? String(error) })
+      }
+    }
+    return { workMode, switched, skipped, unchanged }
+  }
 
   async function updateBot(id, patch, actorId, fromSessionId, assertApiAccess) {
     // Keep new Worker orders out between the all-session idle check and the
@@ -2564,7 +2597,7 @@ export function install(rt) {
         if (idx >= 0) roomDeleteHooks.splice(idx, 1)
       }
     },
-    ensureWorkspace, keepTeamFolder, createSession, createBot, duplicateBot, updateBot, setFlags,
+    ensureWorkspace, keepTeamFolder, createSession, createBot, duplicateBot, updateBot, setAllWorkMode, setFlags,
     agentPresetRows, agentPresetFits: presetFits, botPresetOf, resolveOwnedPreset, presetProblem,
     saveSection, reorderSections, reorderPinned, deleteSection, deleteEmptySection, sectionEntryCounts,
     roomBusy, retitleRoom, createRoom, updateRoom, deleteRoom, deletingBots: deleting,

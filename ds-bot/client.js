@@ -75,6 +75,26 @@ var init_zh = __esm({
       "Worker reported": "工作会话自述",
       "Work directly": "直接执行",
       Router: "路由模式",
+      "New Bots only": "仅对新建 Bot 生效",
+      "Switch 1 Bot": "切换 1 个 Bot",
+      "Switch {count} Bots": "切换 {count} 个 Bot",
+      "Apply to 1 Bot": "应用到 1 个 Bot",
+      "Apply to {count} Bots": "应用到 {count} 个 Bot",
+      "1 model Bot currently works directly. Switching starts a fresh part in its chats.": "当前有 1 个模型 Bot 处于直接执行模式，切换后会为其对话开启新段。",
+      "{count} model Bots currently work directly. Switching starts a fresh part in their chats.": "当前有 {count} 个模型 Bot 处于直接执行模式，切换后会为其对话开启新段。",
+      "1 model Bot currently runs in Router mode. Switching starts a fresh part in its chats.": "当前有 1 个模型 Bot 处于路由模式，切换后会为其对话开启新段。",
+      "{count} model Bots currently run in Router mode. Switching starts a fresh part in their chats.": "当前有 {count} 个模型 Bot 处于路由模式，切换后会为其对话开启新段。",
+      "1 model Bot still works directly.": "有 1 个模型 Bot 仍处于直接执行模式。",
+      "{count} model Bots still work directly.": "有 {count} 个模型 Bot 仍处于直接执行模式。",
+      "1 model Bot still runs in Router mode.": "有 1 个模型 Bot 仍处于路由模式。",
+      "{count} model Bots still run in Router mode.": "有 {count} 个模型 Bot 仍处于路由模式。",
+      "Switched 1 Bot.": "已切换 1 个 Bot。",
+      "Switched {count} Bots.": "已切换 {count} 个 Bot。",
+      "Skipped {detail}": "已跳过：{detail}",
+      "Confirm the work mode change in Settings": "请在设置中确认切换工作模式",
+      "Finish or stop active Workers before changing work mode": "请先完成或停止进行中的工作会话，再切换工作模式",
+      "Work mode change already in progress": "工作模式正在切换中",
+      "Unknown Bot work mode": "未知的 Bot 工作模式",
       "Worker model": "执行模型",
       "Same model as Bot": "跟随 Bot 的模型",
       Workers: "工作会话",
@@ -4542,6 +4562,26 @@ var init_ja = __esm({
       "Worker reported": "実行側の報告",
       "Work directly": "直接実行",
       Router: "ルーター",
+      "New Bots only": "新規 Bot のみ",
+      "Switch 1 Bot": "1 件の Bot を切り替え",
+      "Switch {count} Bots": "{count} 件の Bot を切り替え",
+      "Apply to 1 Bot": "1 件の Bot に適用",
+      "Apply to {count} Bots": "{count} 件の Bot に適用",
+      "1 model Bot currently works directly. Switching starts a fresh part in its chats.": "1 件のモデル Bot が現在直接実行モードです。切り替えるとチャットで新しいパートを開始します。",
+      "{count} model Bots currently work directly. Switching starts a fresh part in their chats.": "{count} 件のモデル Bot が現在直接実行モードです。切り替えるとチャットで新しいパートを開始します。",
+      "1 model Bot currently runs in Router mode. Switching starts a fresh part in its chats.": "1 件のモデル Bot が現在ルーターモードです。切り替えるとチャットで新しいパートを開始します。",
+      "{count} model Bots currently run in Router mode. Switching starts a fresh part in their chats.": "{count} 件のモデル Bot が現在ルーターモードです。切り替えるとチャットで新しいパートを開始します。",
+      "1 model Bot still works directly.": "1 件のモデル Bot が直接実行のままです。",
+      "{count} model Bots still work directly.": "{count} 件のモデル Bot が直接実行のままです。",
+      "1 model Bot still runs in Router mode.": "1 件のモデル Bot がルーターモードのままです。",
+      "{count} model Bots still run in Router mode.": "{count} 件のモデル Bot がルーターモードのままです。",
+      "Switched 1 Bot.": "1 件の Bot を切り替えました。",
+      "Switched {count} Bots.": "{count} 件の Bot を切り替えました。",
+      "Skipped {detail}": "スキップ：{detail}",
+      "Confirm the work mode change in Settings": "設定で作業モードの変更を確認してください",
+      "Finish or stop active Workers before changing work mode": "作業モードを切り替える前に、実行中の作業セッションを完了または停止してください",
+      "Work mode change already in progress": "作業モードの切り替えが進行中です",
+      "Unknown Bot work mode": "不明な Bot 作業モードです",
       "Worker model": "実行モデル",
       "Same model as Bot": "Bot と同じモデル",
       Workers: "作業セッション",
@@ -9418,6 +9458,26 @@ var init_ko = __esm({
       "Worker reported": "작업 세션 보고",
       "Work directly": "직접 실행",
       Router: "라우터",
+      "New Bots only": "새 Bot에만 적용",
+      "Switch 1 Bot": "Bot 1개 전환",
+      "Switch {count} Bots": "Bot {count}개 전환",
+      "Apply to 1 Bot": "Bot 1개에 적용",
+      "Apply to {count} Bots": "Bot {count}개에 적용",
+      "1 model Bot currently works directly. Switching starts a fresh part in its chats.": "모델 Bot 1개가 현재 직접 실행 모드입니다. 전환하면 대화에서 새 파트를 시작합니다.",
+      "{count} model Bots currently work directly. Switching starts a fresh part in their chats.": "모델 Bot {count}개가 현재 직접 실행 모드입니다. 전환하면 대화에서 새 파트를 시작합니다.",
+      "1 model Bot currently runs in Router mode. Switching starts a fresh part in its chats.": "모델 Bot 1개가 현재 라우터 모드입니다. 전환하면 대화에서 새 파트를 시작합니다.",
+      "{count} model Bots currently run in Router mode. Switching starts a fresh part in their chats.": "모델 Bot {count}개가 현재 라우터 모드입니다. 전환하면 대화에서 새 파트를 시작합니다.",
+      "1 model Bot still works directly.": "모델 Bot 1개가 아직 직접 실행 모드입니다.",
+      "{count} model Bots still work directly.": "모델 Bot {count}개가 아직 직접 실행 모드입니다.",
+      "1 model Bot still runs in Router mode.": "모델 Bot 1개가 아직 라우터 모드입니다.",
+      "{count} model Bots still run in Router mode.": "모델 Bot {count}개가 아직 라우터 모드입니다.",
+      "Switched 1 Bot.": "Bot 1개를 전환했습니다.",
+      "Switched {count} Bots.": "Bot {count}개를 전환했습니다.",
+      "Skipped {detail}": "건너뜀: {detail}",
+      "Confirm the work mode change in Settings": "설정에서 작업 모드 전환을 확인하세요",
+      "Finish or stop active Workers before changing work mode": "작업 모드를 전환하기 전에 진행 중인 작업 세션을 완료하거나 중지하세요",
+      "Work mode change already in progress": "작업 모드 전환이 이미 진행 중입니다",
+      "Unknown Bot work mode": "알 수 없는 Bot 작업 모드입니다",
       "Worker model": "실행 모델",
       "Same model as Bot": "Bot과 같은 모델",
       Workers: "작업 세션",
@@ -14339,6 +14399,26 @@ var init_es = __esm({
       "Worker reported": "Resultado declarado",
       "Work directly": "Ejecución directa",
       Router: "Enrutador",
+      "New Bots only": "Solo nuevos Bots",
+      "Switch 1 Bot": "Cambiar 1 Bot",
+      "Switch {count} Bots": "Cambiar {count} Bots",
+      "Apply to 1 Bot": "Aplicar a 1 Bot",
+      "Apply to {count} Bots": "Aplicar a {count} Bots",
+      "1 model Bot currently works directly. Switching starts a fresh part in its chats.": "1 Bot de modelo usa actualmente ejecución directa. Cambiar inicia una parte nueva en sus chats.",
+      "{count} model Bots currently work directly. Switching starts a fresh part in their chats.": "{count} Bots de modelo usan actualmente ejecución directa. Cambiar inicia una parte nueva en sus chats.",
+      "1 model Bot currently runs in Router mode. Switching starts a fresh part in its chats.": "1 Bot de modelo usa actualmente modo enrutador. Cambiar inicia una parte nueva en sus chats.",
+      "{count} model Bots currently run in Router mode. Switching starts a fresh part in their chats.": "{count} Bots de modelo usan actualmente modo enrutador. Cambiar inicia una parte nueva en sus chats.",
+      "1 model Bot still works directly.": "1 Bot de modelo sigue en ejecución directa.",
+      "{count} model Bots still work directly.": "{count} Bots de modelo siguen en ejecución directa.",
+      "1 model Bot still runs in Router mode.": "1 Bot de modelo sigue en modo enrutador.",
+      "{count} model Bots still run in Router mode.": "{count} Bots de modelo siguen en modo enrutador.",
+      "Switched 1 Bot.": "Se cambió 1 Bot.",
+      "Switched {count} Bots.": "Se cambiaron {count} Bots.",
+      "Skipped {detail}": "Omitidos: {detail}",
+      "Confirm the work mode change in Settings": "Confirma el cambio de modo de trabajo en Ajustes",
+      "Finish or stop active Workers before changing work mode": "Termina o detén las sesiones de trabajo activas antes de cambiar el modo de trabajo",
+      "Work mode change already in progress": "Ya hay un cambio de modo de trabajo en curso",
+      "Unknown Bot work mode": "Modo de trabajo de Bot desconocido",
       "Worker model": "Modelo de ejecución",
       "Same model as Bot": "Mismo modelo que el Bot",
       Workers: "Sesiones de trabajo",
@@ -19260,6 +19340,26 @@ var init_fr = __esm({
       "Worker reported": "Résultat déclaré",
       "Work directly": "Exécution directe",
       Router: "Routeur",
+      "New Bots only": "Nouveaux Bots uniquement",
+      "Switch 1 Bot": "Basculer 1 Bot",
+      "Switch {count} Bots": "Basculer {count} Bots",
+      "Apply to 1 Bot": "Appliquer à 1 Bot",
+      "Apply to {count} Bots": "Appliquer à {count} Bots",
+      "1 model Bot currently works directly. Switching starts a fresh part in its chats.": "1 Bot modèle fonctionne actuellement en exécution directe. Le changement démarre une nouvelle partie dans ses discussions.",
+      "{count} model Bots currently work directly. Switching starts a fresh part in their chats.": "{count} Bots modèle fonctionnent actuellement en exécution directe. Le changement démarre une nouvelle partie dans leurs discussions.",
+      "1 model Bot currently runs in Router mode. Switching starts a fresh part in its chats.": "1 Bot modèle fonctionne actuellement en mode Routeur. Le changement démarre une nouvelle partie dans ses discussions.",
+      "{count} model Bots currently run in Router mode. Switching starts a fresh part in their chats.": "{count} Bots modèle fonctionnent actuellement en mode Routeur. Le changement démarre une nouvelle partie dans leurs discussions.",
+      "1 model Bot still works directly.": "1 Bot modèle fonctionne encore en exécution directe.",
+      "{count} model Bots still work directly.": "{count} Bots modèle fonctionnent encore en exécution directe.",
+      "1 model Bot still runs in Router mode.": "1 Bot modèle fonctionne encore en mode Routeur.",
+      "{count} model Bots still run in Router mode.": "{count} Bots modèle fonctionnent encore en mode Routeur.",
+      "Switched 1 Bot.": "1 Bot basculé.",
+      "Switched {count} Bots.": "{count} Bots basculés.",
+      "Skipped {detail}": "Ignoré : {detail}",
+      "Confirm the work mode change in Settings": "Confirmez le changement de mode de travail dans les réglages",
+      "Finish or stop active Workers before changing work mode": "Terminez ou arrêtez les sessions de travail actives avant de changer le mode de travail",
+      "Work mode change already in progress": "Changement de mode de travail déjà en cours",
+      "Unknown Bot work mode": "Mode de travail de Bot inconnu",
       "Worker model": "Modèle d’exécution",
       "Same model as Bot": "Même modèle que le Bot",
       Workers: "Sessions de travail",
@@ -24136,6 +24236,26 @@ var init_de = __esm({
       "Worker reported": "Rückmeldung",
       "Work directly": "Direkt ausführen",
       Router: "Router",
+      "New Bots only": "Nur neue Bots",
+      "Switch 1 Bot": "1 Bot umstellen",
+      "Switch {count} Bots": "{count} Bots umstellen",
+      "Apply to 1 Bot": "Auf 1 Bot anwenden",
+      "Apply to {count} Bots": "Auf {count} Bots anwenden",
+      "1 model Bot currently works directly. Switching starts a fresh part in its chats.": "1 Modell-Bot führt derzeit direkt aus. Beim Umstellen startet in seinen Chats ein neuer Abschnitt.",
+      "{count} model Bots currently work directly. Switching starts a fresh part in their chats.": "{count} Modell-Bots führen derzeit direkt aus. Beim Umstellen startet in ihren Chats ein neuer Abschnitt.",
+      "1 model Bot currently runs in Router mode. Switching starts a fresh part in its chats.": "1 Modell-Bot läuft derzeit im Router-Modus. Beim Umstellen startet in seinen Chats ein neuer Abschnitt.",
+      "{count} model Bots currently run in Router mode. Switching starts a fresh part in their chats.": "{count} Modell-Bots laufen derzeit im Router-Modus. Beim Umstellen startet in ihren Chats ein neuer Abschnitt.",
+      "1 model Bot still works directly.": "1 Modell-Bot führt noch direkt aus.",
+      "{count} model Bots still work directly.": "{count} Modell-Bots führen noch direkt aus.",
+      "1 model Bot still runs in Router mode.": "1 Modell-Bot läuft noch im Router-Modus.",
+      "{count} model Bots still run in Router mode.": "{count} Modell-Bots laufen noch im Router-Modus.",
+      "Switched 1 Bot.": "1 Bot umgestellt.",
+      "Switched {count} Bots.": "{count} Bots umgestellt.",
+      "Skipped {detail}": "Übersprungen: {detail}",
+      "Confirm the work mode change in Settings": "Bestätige den Wechsel des Arbeitsmodus in den Einstellungen",
+      "Finish or stop active Workers before changing work mode": "Beende oder stoppe laufende Arbeitssitzungen vor dem Wechsel des Arbeitsmodus",
+      "Work mode change already in progress": "Wechsel des Arbeitsmodus läuft bereits",
+      "Unknown Bot work mode": "Unbekannter Bot-Arbeitsmodus",
       "Worker model": "Ausführungsmodell",
       "Same model as Bot": "Modell des Bots",
       Workers: "Arbeitssitzungen",
@@ -39848,6 +39968,7 @@ var CACHED_PREF_KEYS = [
   "thinking",
   "defaultBotModel",
   "defaultBotPreset",
+  "defaultWorkMode",
   "enterToSend",
   "runningEnter",
   "settingsExpanded"
@@ -47434,6 +47555,7 @@ function teamActions({ call: call2, after, partFor, roster, ui, live: live2, car
     deleteAvatar: (id) => call2("avatar-delete", { id }),
     createRoom: (members, options = {}) => after(call2("create-room", { members, ...options })),
     updateBot: (id, patch) => after(call2("update-bot", { id, ...patch })),
+    setAllWorkMode: (workMode, { changeWorkMode = true } = {}) => after(call2("set-all-work-mode", { workMode, changeWorkMode })),
     sendWorker: (botId, workerId, message, revision, roomId) => after(call2("worker-send", { botId, workerId, roomId, message, revision, requestId: newSendRequestId() })),
     stopWorker: (botId, workerId, revision, roomId) => after(call2("worker-stop", { botId, workerId, revision, roomId })),
     inspectWorker: (botId, workerId, roomId) => call2("worker-inspect", { botId, workerId, roomId }),
@@ -93594,7 +93716,7 @@ function AccountLauncher({ seat = true, settingsOpen, openSettings: seatOpenSett
     groups.push([[t("Sign in to DeepSeek"), SignInIcon, () => actions.signIn()]]);
   }
   const confirmLabel = confirm === "cloud" ? t("Sign out") : accountT("signOut");
-  const confirmText = confirm === "cloud" ? t("Sign out of your DS Bot account?") : accountT(confirm === "running" ? "signOutRunningDescription" : confirm === "unknown" ? "signOutUnknownDescription" : "signOutDescription");
+  const confirmText2 = confirm === "cloud" ? t("Sign out of your DS Bot account?") : accountT(confirm === "running" ? "signOutRunningDescription" : confirm === "unknown" ? "signOutUnknownDescription" : "signOutDescription");
   return (0, import_react80.createElement)(
     import_react80.Fragment,
     null,
@@ -93609,7 +93731,7 @@ function AccountLauncher({ seat = true, settingsOpen, openSettings: seatOpenSett
       confirm !== null ? (0, import_react80.createElement)(
         Dialog,
         { variant: "inline", role: "alertdialog", label: confirmLabel, className: "bt-confirm", dismiss: "none" },
-        (0, import_react80.createElement)("p", { className: "bt-confirm-text" }, confirmText),
+        (0, import_react80.createElement)("p", { className: "bt-confirm-text" }, confirmText2),
         signOutError !== "" ? (0, import_react80.createElement)("p", { className: "bt-confirm-error", role: "alert" }, signOutError) : null,
         (0, import_react80.createElement)(
           "div",
@@ -99413,7 +99535,9 @@ function CreateBot({ roster, actions, start, brief = "", onBack, canGoBack, onCr
   const [library, setLibrary] = (0, import_react94.useState)(false);
   const [name, setName] = (0, import_react94.useState)(start?.name ?? "");
   const [mode, setMode] = (0, import_react94.useState)("model");
-  const [routing, setRouting] = (0, import_react94.useState)({ workMode: "direct" });
+  const defaultWorkMode = roster.prefs?.defaultWorkMode === "router" ? "router" : "direct";
+  const [routing, setRouting] = (0, import_react94.useState)({});
+  const workMode = routing.workMode ?? defaultWorkMode;
   const [model, setModel] = (0, import_react94.useState)(() => startModel(roster));
   const [agentModel, setAgentModel] = (0, import_react94.useState)("");
   const [ownLook, setOwnLook] = (0, import_react94.useState)(false);
@@ -99455,7 +99579,8 @@ function CreateBot({ roster, actions, start, brief = "", onBack, canGoBack, onCr
     setBusy(true);
     try {
       const payload = createPayload({ name: finalName, look, image, model: chosen, effort: chosenEffort, brief, role, instructions, workDir, extraDirs, agentPreset: local ? void 0 : pickedPreset, ownLook, sectionId: start?.sectionId });
-      const bot = await actions.createBot(local || routing.workMode !== "router" ? payload : { ...payload, ...routing });
+      const workPatch = local ? null : workMode === "router" ? { workMode: "router", ...routing.workerModel ? { workerModel: routing.workerModel } : {} } : defaultWorkMode === "router" ? { workMode: "direct" } : null;
+      const bot = await actions.createBot(workPatch ? { ...payload, ...workPatch } : payload);
       onCreated(bot);
     } catch (failure) {
       setError(failure?.message ?? String(failure));
@@ -99628,7 +99753,7 @@ function CreateBot({ roster, actions, start, brief = "", onBack, canGoBack, onCr
         { className: "bt-field" },
         (0, import_react94.createElement)("span", { className: "bt-field-label" }, t("Work mode")),
         (0, import_react94.createElement)(WorkMode, {
-          mode: routing.workMode,
+          mode: workMode,
           model: routing.workerModel,
           actions,
           roster,
@@ -116171,9 +116296,32 @@ function VoiceSettingsPage({ roster, actions, run: run2, Section: Section2, Row:
 // src/client/worker-settings.js
 var import_react117 = require("react");
 init_select_menu();
+init_collapse();
 init_controls();
 init_i18n();
 var PROFILE_ID_RE2 = /^[a-z0-9][a-z0-9_-]{0,31}$/;
+var workModeOf = (bot) => bot?.workMode === "router" ? "router" : "direct";
+function confirmText(mode, count) {
+  if (mode === "router") {
+    return count === 1 ? t("1 model Bot currently works directly. Switching starts a fresh part in its chats.") : t("{count} model Bots currently work directly. Switching starts a fresh part in their chats.", { count });
+  }
+  return count === 1 ? t("1 model Bot currently runs in Router mode. Switching starts a fresh part in its chats.") : t("{count} model Bots currently run in Router mode. Switching starts a fresh part in their chats.", { count });
+}
+function mismatchText(mode, count) {
+  if (mode === "router") {
+    return count === 1 ? t("1 model Bot still works directly.") : t("{count} model Bots still work directly.", { count });
+  }
+  return count === 1 ? t("1 model Bot still runs in Router mode.") : t("{count} model Bots still run in Router mode.", { count });
+}
+var switchLabel = (count) => count === 1 ? t("Switch 1 Bot") : t("Switch {count} Bots", { count });
+var applyLabel = (count) => count === 1 ? t("Apply to 1 Bot") : t("Apply to {count} Bots", { count });
+var switchedText = (count) => count === 1 ? t("Switched 1 Bot.") : t("Switched {count} Bots.", { count });
+function skippedText(skipped) {
+  const names2 = skipped.map((item) => item.name);
+  const reasons = [...new Set(skipped.map((item) => hostText(item.reason || "")).filter(Boolean))];
+  const detail = reasons.length === 1 ? `${names2.join(", ")} — ${reasons[0]}` : skipped.map((item) => item.reason ? `${item.name} (${hostText(item.reason)})` : item.name).join(", ");
+  return t("Skipped {detail}", { detail });
+}
 function executorOptions(roster, localAgents, extraRefs = []) {
   const seen = /* @__PURE__ */ new Set();
   const dshOptions = [];
@@ -116220,6 +116368,7 @@ function executorOptions(roster, localAgents, extraRefs = []) {
 }
 function WorkerRoutingSection({ roster, actions, run: run2, readOnly = false }) {
   const cfg = roster?.prefs?.workerConfig ?? {};
+  const defaultWorkMode = roster?.prefs?.defaultWorkMode === "router" ? "router" : "direct";
   const profiles = Array.isArray(cfg.profiles) ? cfg.profiles : [];
   const localAgents = useLocalAgents(true);
   const [adding, setAdding] = (0, import_react117.useState)(false);
@@ -116230,6 +116379,89 @@ function WorkerRoutingSection({ roster, actions, run: run2, readOnly = false }) 
   const [draftError, setDraftError] = (0, import_react117.useState)("");
   const [saving, setSaving] = (0, import_react117.useState)(false);
   const [editing, setEditing] = (0, import_react117.useState)(null);
+  const [pendingMode, setPendingMode] = (0, import_react117.useState)(null);
+  const [savingMode, setSavingMode] = (0, import_react117.useState)(false);
+  const [modeError, setModeError] = (0, import_react117.useState)("");
+  const [modeResult, setModeResult] = (0, import_react117.useState)(null);
+  const lastPending = (0, import_react117.useRef)(null);
+  const lastPendingCount = (0, import_react117.useRef)(0);
+  const modelBots = (0, import_react117.useMemo)(
+    () => (roster?.bots ?? []).filter((bot) => !botEngineOf(bot)),
+    [roster?.bots]
+  );
+  const differing = (0, import_react117.useMemo)(
+    () => modelBots.filter((bot) => workModeOf(bot) !== defaultWorkMode),
+    [modelBots, defaultWorkMode]
+  );
+  const pendingDiffering = (0, import_react117.useMemo)(
+    () => pendingMode ? modelBots.filter((bot) => workModeOf(bot) !== pendingMode.mode) : [],
+    [modelBots, pendingMode]
+  );
+  const confirmOpen = Boolean(pendingMode && (pendingMode.changeDefault || pendingDiffering.length > 0));
+  if (confirmOpen) {
+    lastPending.current = pendingMode;
+    lastPendingCount.current = pendingDiffering.length;
+  }
+  const shownPending = confirmOpen ? pendingMode : lastPending.current;
+  const shownCount = confirmOpen ? pendingDiffering.length : lastPendingCount.current;
+  const stagedMode = confirmOpen && pendingMode.changeDefault ? pendingMode.mode : defaultWorkMode;
+  const saveDefaultOnly = async (targetMode) => {
+    if (readOnly || savingMode) return false;
+    setSavingMode(true);
+    setModeError("");
+    try {
+      await actions.setPrefs({ defaultWorkMode: targetMode });
+      setPendingMode(null);
+      return true;
+    } catch (failure) {
+      setModeError(failure?.message ?? String(failure));
+      return false;
+    } finally {
+      setSavingMode(false);
+    }
+  };
+  const pickWorkMode = (nextMode) => {
+    if (readOnly || savingMode) return;
+    setModeError("");
+    setModeResult(null);
+    if (nextMode === defaultWorkMode) {
+      setPendingMode(null);
+      return;
+    }
+    const toSwitch = modelBots.filter((bot) => workModeOf(bot) !== nextMode);
+    if (toSwitch.length === 0 || typeof actions?.setAllWorkMode !== "function") {
+      setPendingMode(null);
+      void saveDefaultOnly(nextMode);
+      return;
+    }
+    setPendingMode({ mode: nextMode, changeDefault: true });
+  };
+  const switchExisting = async (target) => {
+    if (readOnly || savingMode || !target) return;
+    setSavingMode(true);
+    setModeError("");
+    let defaultSaved = !target.changeDefault;
+    try {
+      if (target.changeDefault) {
+        await actions.setPrefs({ defaultWorkMode: target.mode });
+        defaultSaved = true;
+      }
+      if (typeof actions?.setAllWorkMode === "function" && modelBots.some((bot) => workModeOf(bot) !== target.mode)) {
+        const res = await actions.setAllWorkMode(target.mode, { changeWorkMode: true });
+        setModeResult({
+          switched: Array.isArray(res?.switched) ? res.switched : [],
+          skipped: Array.isArray(res?.skipped) ? res.skipped : [],
+          unchanged: res?.unchanged ?? 0
+        });
+      }
+      setPendingMode(null);
+    } catch (failure) {
+      setModeError(failure?.message ?? String(failure));
+      if (defaultSaved && target.changeDefault) setPendingMode({ mode: target.mode, changeDefault: false });
+    } finally {
+      setSavingMode(false);
+    }
+  };
   const options = (0, import_react117.useMemo)(
     () => executorOptions(roster, localAgents, [cfg.defaultModel, ...profiles.map((p) => p.model)]),
     [roster, localAgents, cfg.defaultModel, profiles]
@@ -116306,6 +116538,91 @@ function WorkerRoutingSection({ roster, actions, run: run2, readOnly = false }) 
         }
       }, adding ? t("Cancel") : t("Add profile"))
     },
+    (0, import_react117.createElement)(
+      "div",
+      { className: "bt-wk-mode-block", "data-default-work-mode": defaultWorkMode },
+      (0, import_react117.createElement)(
+        SettingRow,
+        { label: t("Work mode"), settingId: "default-work-mode" },
+        (0, import_react117.createElement)(Choice, {
+          label: t("Work mode"),
+          value: stagedMode,
+          options: [["direct", "Work directly"], ["router", "Router"]],
+          disabled: readOnly || savingMode,
+          pick: pickWorkMode
+        })
+      ),
+      !confirmOpen && !readOnly && differing.length > 0 && typeof actions?.setAllWorkMode === "function" ? (0, import_react117.createElement)(
+        "div",
+        { className: "bt-wk-mode-sync", "data-work-mode-sync": differing.length },
+        (0, import_react117.createElement)("span", { className: "bt-set-hint" }, mismatchText(defaultWorkMode, differing.length)),
+        (0, import_react117.createElement)("button", {
+          type: "button",
+          className: "bt-soft bt-soft-sm",
+          disabled: savingMode,
+          onClick: () => {
+            setModeError("");
+            setModeResult(null);
+            setPendingMode({ mode: defaultWorkMode, changeDefault: false });
+          }
+        }, applyLabel(differing.length))
+      ) : null,
+      !confirmOpen && modeResult && (modeResult.switched.length > 0 || modeResult.skipped.length > 0) ? (0, import_react117.createElement)(
+        "div",
+        { className: "bt-wk-mode-feedback", "data-work-mode-result": "" },
+        modeResult.switched.length > 0 ? (0, import_react117.createElement)("div", { className: "bt-set-hint", role: "status" }, switchedText(modeResult.switched.length)) : null,
+        modeResult.skipped.length > 0 ? (0, import_react117.createElement)("div", { className: "bt-note bt-danger", role: "alert" }, skippedText(modeResult.skipped)) : null
+      ) : null,
+      !confirmOpen && modeError ? (0, import_react117.createElement)(
+        "div",
+        { className: "bt-wk-mode-feedback" },
+        (0, import_react117.createElement)("div", { className: "bt-note bt-danger", role: "alert" }, hostText(modeError))
+      ) : null,
+      (0, import_react117.createElement)(
+        Collapse,
+        { open: confirmOpen },
+        shownPending ? (0, import_react117.createElement)(
+          "div",
+          { className: "bt-runmode bt-wk-mode-confirm-wrap", "data-global-work-mode-confirm": shownPending.mode },
+          (0, import_react117.createElement)(
+            "div",
+            { className: "bt-runmode-confirm", role: "group", "aria-label": t("Work mode") },
+            shownCount > 0 ? (0, import_react117.createElement)("div", { className: "bt-runmode-note" }, confirmText(shownPending.mode, shownCount)) : null,
+            modeError ? (0, import_react117.createElement)("div", { className: "bt-note bt-danger", role: "alert" }, hostText(modeError)) : null,
+            (0, import_react117.createElement)(
+              "div",
+              { className: "bt-runmode-actions" },
+              (0, import_react117.createElement)("button", {
+                type: "button",
+                className: "bt-soft bt-soft-sm",
+                disabled: savingMode,
+                onClick: () => {
+                  setPendingMode(null);
+                  setModeError("");
+                }
+              }, t("Cancel")),
+              shownPending.changeDefault && shownCount > 0 ? (0, import_react117.createElement)("button", {
+                type: "button",
+                className: "bt-soft bt-soft-sm",
+                disabled: readOnly || savingMode,
+                onClick: () => void saveDefaultOnly(shownPending.mode)
+              }, t("New Bots only")) : null,
+              shownCount > 0 ? (0, import_react117.createElement)("button", {
+                type: "button",
+                className: "bt-send bt-soft-sm",
+                disabled: readOnly || savingMode,
+                onClick: () => void switchExisting(shownPending)
+              }, savingMode ? t("Switching…") : switchLabel(shownCount)) : shownPending.changeDefault ? (0, import_react117.createElement)("button", {
+                type: "button",
+                className: "bt-send bt-soft-sm",
+                disabled: readOnly || savingMode,
+                onClick: () => void saveDefaultOnly(shownPending.mode)
+              }, t("Save")) : null
+            )
+          )
+        ) : null
+      )
+    ),
     (0, import_react117.createElement)(
       SettingRow,
       { label: t("Default worker executor"), settingId: "worker-default-executor" },
@@ -119444,6 +119761,13 @@ var SETTINGS_LOOK_CSS = `
 /* The form for a new Bot: its looks in two lines instead of a screen of them. */
 .bt-intent :is(.bt-create-looks,.bt-create-section){padding:0;border:0;border-radius:0;background:none}
 .bt-intent .bt-create-looks .bt-shapes{grid-template-columns:repeat(auto-fill,minmax(80px,1fr))}
+/* Global Work mode block inside Worker routing. */
+.bt-wk-mode-block{display:flex;flex-direction:column}
+.bt-wk-mode-block:has(>.bt-wk-mode-sync,>.bt-wk-mode-feedback)>.bt-set-row{min-height:40px;padding-bottom:4px}
+.bt-wk-mode-sync{display:flex;align-items:center;justify-content:space-between;gap:8px 14px;flex-wrap:wrap;padding:0 16px 12px}
+.bt-wk-mode-sync>.bt-set-hint{flex:1 1 180px;min-width:0}
+.bt-wk-mode-feedback{display:flex;flex-direction:column;gap:4px;padding:0 16px 12px}
+.bt-runmode.bt-wk-mode-confirm-wrap{padding:0 16px 12px}
 .bt-intent .bt-create-looks .bt-colors{grid-template-columns:repeat(auto-fit,minmax(40px,1fr))}
 .bt-intent .bt-pv-row-name{font-size:13px;line-height:18px;font-weight:500}
 /* Apps in two columns; Plugins keep surfaced catalog cards in full view, and stay borderless single rows in Settings Intent (only). */
@@ -119468,6 +119792,7 @@ var SEARCH_ENTRIES = [
   { id: "default-model", label: "Default model", group: "General", section: "New Bots", page: "general", icon: "general", settingId: "default-model", keywords: "new bots model default 默认模型 新建 机器人 模型" },
   { id: "default-agent-preset", label: "Agent preset", group: "General", section: "New Bots", page: "general", icon: "general", settingId: "default-agent-preset", keywords: "new bots team default preset agent 新建 默认预设 预设 角色" },
   { id: "worker-routing", label: "Worker routing", group: "General", page: "general", icon: "general", settingId: "worker-routing", keywords: "router worker executor profile routing 执行器 路由 工作会话" },
+  { id: "default-work-mode", label: "Work mode", group: "General", section: "Worker routing", page: "general", icon: "general", settingId: "default-work-mode", keywords: "work mode direct router default global all bots 工作模式 直接执行 路由模式 全局 默认" },
   { id: "permission", label: "Default permissions", group: "General", section: "New Bots", page: "general", icon: "general", settingId: "permission", requiresDshItem: "permission", keywords: "permission permissions default preset sandbox approval full access workspace read only 权限 默认权限 预设 沙箱 审批 只读 完全访问" },
   { id: "language", label: "Language", group: "General", section: "Basics", page: "general", icon: "general", settingId: "language", requiresDshItem: "language", keywords: "language locale english chinese japanese korean french german spanish ui 语言 界面语言 中文 英文 简体 繁体 日语 韩语 切换语言" },
   { id: "enter-send", label: "Enter sends message", group: "General", section: "Basics", page: "general", icon: "general", settingId: "enter-send", keywords: "input keyboard enter send newline 回车 发送 换行 输入" },
@@ -120038,6 +120363,7 @@ function settingControls({ roster, actions, dsh, dark = false, device = {} }) {
   }
   pref("settings-expanded", "Always open full settings", "General", { kind: "switch", value: prefs.settingsExpanded !== false }, (settingsExpanded) => ({ settingsExpanded }));
   pref("default-model", "Default model", "New Bots", { kind: "model", value: prefs.defaultBotModel ?? null, nullable: true, fallback: roster.defaultModel }, (defaultBotModel) => ({ defaultBotModel }));
+  pref("default-work-mode", "Work mode", "Worker routing", { kind: "choice", value: prefs.defaultWorkMode === "router" ? "router" : "direct", options: [["direct", t("Work directly")], ["router", t("Router")]] }, (defaultWorkMode) => ({ defaultWorkMode }));
   pref("approval-model", "Approval model", "Approvals", { kind: "model", value: prefs.approvalModel ?? null, nullable: true, fallback: prefs.defaultBotModel ?? roster.defaultModel }, (approvalModel) => ({ approvalModel }));
   pref("memory", "Bring up related memory", "Memory", { kind: "switch", value: prefs.memoryAutoRecall !== false }, (memoryAutoRecall) => ({ memoryAutoRecall }));
   if (roster.memoryReviewAvailable === true) {
