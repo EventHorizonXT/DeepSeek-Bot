@@ -1,5 +1,5 @@
-// Keeping the keyboard inside an open dialog. The desktop window loads a file whole, so this
-// stays out of overlay-hooks.js, which the first screen needs.
+// Keeps Tab inside the foreground modal. Apart from overlay-hooks.js, which loads at start:
+// only dialogs and the settings tour need it.
 import { useRef } from 'react'
 import { acquireInert, releaseInert, useSafeLayoutEffect } from './overlay-hooks.js'
 import { ownedPopups } from './popup-ownership.js'
