@@ -52172,6 +52172,7 @@ function DynamicIsland({
   const visiblePods = pods.filter((entry) => entry && entry.node !== null && entry.node !== void 0);
   const hasPods = visiblePods.length > 0;
   const anyOpen = expanded || visiblePods.some((entry) => entry.open === true);
+  const inline = pill !== null && pill !== void 0 && visiblePods.length === 1 && visiblePods[0].inline === true;
   const compact2 = hoverReveal && hasPods && !anyOpen && !hovered;
   const resolvedMorphKey = compact2 ? `compact:${morphKey}` : morphKey;
   useMorph(island, resolvedMorphKey, { width: true, curve: anyOpen ? SPRING_SHAPE : SPRING_SLIDE });
@@ -52204,6 +52205,7 @@ function DynamicIsland({
       className: className ? `bt-island ${className}` : "bt-island",
       "data-open": anyOpen || void 0,
       "data-compact": compact2 || void 0,
+      "data-inline": inline || void 0,
       "data-no-pill": hasTop ? void 0 : "",
       onMouseEnter: onEnter,
       onMouseLeave: onLeave,
@@ -52214,7 +52216,7 @@ function DynamicIsland({
     compact2 || !hasPods ? null : (0, import_react17.createElement)(
       "div",
       { className: "bt-goal-pod" },
-      visiblePods.map((entry, idx) => (0, import_react17.createElement)(import_react17.Fragment, { key: entry.id ?? idx }, entry.node))
+      visiblePods.map((entry, idx) => (0, import_react17.createElement)(import_react17.Fragment, { key: entry.id ?? idx }, typeof entry.node === "function" ? entry.node(inline) : entry.node))
     )
   );
 }
@@ -75789,7 +75791,7 @@ function useAgentModels(actions) {
   };
   return [reading, read, readingRoute];
 }
-function useModelPicker({ bot, roster, actions, run: run2, onPick, onPickEffort, withEfforts, fallbackModel, allowEngineSwitch = false, isOpen = false }) {
+function useModelPicker({ bot, roster, actions, run: run2, onPick, onPickEffort, withEfforts, fallbackModel, allowEngineSwitch = false, isOpen = false, presets }) {
   const [reading, readModels, readingRoute] = useAgentModels(actions);
   const inherited = !bot.model && !bot.appliedModel && (roster.models ?? []).some((model) => model.ref === fallbackModel && !model.needsKey && !isLocalRoute(model.ref));
   const current2 = bot.model ?? bot.appliedModel ?? (inherited ? fallbackModel : void 0);
@@ -75812,6 +75814,7 @@ function useModelPicker({ bot, roster, actions, run: run2, onPick, onPickEffort,
     bot,
     roster,
     actions,
+    presets,
     shown,
     current: current2,
     currentEngine,
@@ -75865,11 +75868,12 @@ function useModelPicker({ bot, roster, actions, run: run2, onPick, onPickEffort,
   };
 }
 var modelTrigger = (picker, { wide, compact: compact2, disabled, button, isOpen, onClick, unsetLabel }) => {
-  const { shown, models: models2, withEfforts, effortLabel, inherited, local, current: current2 } = picker;
+  const { shown, models: models2, withEfforts, effortLabel, inherited, local, current: current2, presets } = picker;
   const emptyLabel = unsetLabel ?? t("Choose a model");
   const accessibleName = unsetLabel !== void 0 ? `${picker.bot.name}: ${shown?.name ?? unsetLabel}` : t("Model: {model}", { model: shown?.name ?? t("none") });
   if (compact2) {
     const sub2 = withEfforts && effortLabel !== void 0 ? effortLabel : null;
+    const name = presets?.list.find(({ id }) => id === presets.current)?.name ?? (local && current2.endsWith("/default") ? shown?.provider : shown?.name) ?? emptyLabel;
     return (0, import_react53.createElement)(
       "button",
       {
@@ -75879,13 +75883,13 @@ var modelTrigger = (picker, { wide, compact: compact2, disabled, button, isOpen,
         disabled,
         "aria-haspopup": "menu",
         "aria-expanded": isOpen,
-        "aria-label": accessibleName,
-        title: shown ? sub2 ? `${shown.name} · ${sub2}` : shown.name : emptyLabel,
+        "aria-label": [`${picker.presets ? picker.bot.name : t("Model")}: ${name}`, sub2].filter(Boolean).join(" · "),
+        title: [name, sub2].filter(Boolean).join(" · "),
         "data-missing": shown !== void 0 && !shown.served && models2.length > 0 ? "" : void 0,
         "data-empty": !shown || void 0,
         onClick
       },
-      (0, import_react53.createElement)("span", { className: "bt-model-name" }, shown?.name ?? emptyLabel),
+      (0, import_react53.createElement)("span", { className: "bt-model-name" }, name),
       sub2 ? (0, import_react53.createElement)("span", { className: "bt-model-compact-effort" }, sub2) : null,
       (0, import_react53.createElement)(Caret)
     );
@@ -75957,7 +75961,8 @@ var modelSearch = ({ models: models2, query, setQuery, allowEngineSwitch, tab, l
   ) : null;
 };
 var modelScroll = (picker, pick2, unsetLabel, close) => {
-  const { roster, models: models2, current: current2, currentEngine, local, reading, readingRoute, readModels, opening, query, allowEngineSwitch, tab, localAgents, actions } = picker;
+  const { roster, models: models2, presets, currentEngine, local, reading, readingRoute, readModels, opening, query, allowEngineSwitch, tab, localAgents, actions } = picker;
+  const current2 = presets?.current ? void 0 : picker.current;
   if (allowEngineSwitch && tab === "local") {
     return (0, import_react53.createElement)(
       "div",
@@ -75986,6 +75991,20 @@ var modelScroll = (picker, pick2, unsetLabel, close) => {
       (0, import_react53.createElement)("span", { className: "bt-menu-label" }, unsetLabel),
       (0, import_react53.createElement)("span", { className: "bt-model-tick", "aria-hidden": true }, current2 === void 0 ? (0, import_react53.createElement)(CheckIcon) : null)
     ) : null,
+    presets?.list.length > 0 && !query.trim() ? (0, import_react53.createElement)(
+      import_react53.Fragment,
+      null,
+      (0, import_react53.createElement)("div", { className: "bt-model-group", role: "presentation" }, presets.label),
+      presets.list.map(({ id, name }) => (0, import_react53.createElement)(
+        "button",
+        { key: id, type: "button", role: "menuitemradio", "aria-checked": id === presets.current, onClick: () => {
+          close();
+          presets.pick(id);
+        } },
+        (0, import_react53.createElement)("span", { className: "bt-menu-label" }, name),
+        (0, import_react53.createElement)("span", { className: "bt-model-tick", "aria-hidden": true }, id === presets.current ? (0, import_react53.createElement)(CheckIcon) : null)
+      ))
+    ) : null,
     models2.length > 0 ? (0, import_react53.createElement)(ModelRows, { roster: { ...roster, models: models2 }, current: current2, onPick: pick2, query, opening }) : local && !allowEngineSwitch ? null : (0, import_react53.createElement)("div", { className: "bt-model-none" }, t("No models are set up in DeepSeek Harness yet.")),
     reading && !allowEngineSwitch ? (0, import_react53.createElement)("div", { className: "bt-model-none" }, t("Reading models…")) : null
   );
@@ -76003,9 +76022,9 @@ var modelMenuLabel = (bot) => t("Model for {name}", { name: bot.name });
 function ModelMenu(props) {
   return props.inline ? (0, import_react53.createElement)(InlineModelMenu, props) : (0, import_react53.createElement)(PopupModelMenu, props);
 }
-function PopupModelMenu({ bot, roster, actions, run: run2, wide = false, compact: compact2 = false, disabled = false, align = "right", onPick, onPickEffort, withEfforts = true, fallbackModel, unsetLabel, portalRef, openRef, allowEngineSwitch = false, onStageEngineSwitch }) {
+function PopupModelMenu({ bot, roster, actions, run: run2, wide = false, compact: compact2 = false, disabled = false, align = "right", onPick, onPickEffort, withEfforts = true, fallbackModel, unsetLabel, portalRef, openRef, allowEngineSwitch = false, onStageEngineSwitch, presets }) {
   const { isOpen, shownPlace, leaving, button, menu, open, close } = useAnchoredMenu(allowEngineSwitch ? 280 : wide ? 260 : 240, align);
-  const picker = useModelPicker({ bot, roster, actions, run: run2, onPick, onPickEffort, withEfforts, fallbackModel, allowEngineSwitch, isOpen });
+  const picker = useModelPicker({ bot, roster, actions, run: run2, onPick, onPickEffort, withEfforts, fallbackModel, allowEngineSwitch, isOpen, presets });
   const { manage, hasEfforts } = picker;
   const hasModels = picker.models.length > 0;
   (0, import_react53.useEffect)(() => {
@@ -125498,12 +125517,12 @@ function GoalIsland({ room: room2, goal, view, open, composing, approvalPod = nu
   const hasGoalRow = composing || view !== null;
   const pods = [
     ...extraPods.filter((p) => p && p.placement !== "after"),
-    hasApprovals ? { id: "approvals", node: approvalPod, open: apvExpanded } : null,
+    hasApprovals ? { id: "approvals", node: approvalPod, open: apvExpanded, inline: true } : null,
     hasTasks ? { id: "tasks", node: taskPod, open: taskExpanded } : null,
     hasGoalRow ? { id: "goal", node: (0, import_react132.createElement)(GoalIslandPod, { room: room2, goal, view, open: goalExpanded, composing, roomWork, roster, actions }), open: goalExpanded || composing } : null,
     ...extraPods.filter((p) => p && p.placement === "after")
   ].filter(Boolean);
-  const extraKey = extraPods.map((p) => `${p.id}:${p.open ? `1:${p.count ?? ""}` : "0"}`).join(",");
+  const extraKey = extraPods.map((p) => `${p.id}:${p.open ? `1:${p.count ?? ""}` : "0"}:${p.fit ?? ""}`).join(",");
   const morphKey = apvExpanded ? `apv:${approvalsCount}` : taskExpanded ? `task:${taskCount}` : extraOpen ? `extra:${extraKey}` : goalExpanded ? "goal" : composing ? "compose" : `closed:${extraKey}`;
   const close = () => {
     if (composing) actions.closeGoalCompose?.();
@@ -125547,6 +125566,23 @@ body:is([data-bt-effects=reduced],[data-bt-effects=off]) .bt-island::before{disp
 .bt-island .bt-pill{width:100%;max-width:none;background:none;-webkit-backdrop-filter:none;backdrop-filter:none;border:0;box-shadow:none;border-radius:20px}
 .bt-island[data-compact] .bt-pill{width:auto;padding-right:10px}
 .bt-island[data-compact] .bt-pill-go{display:none}
+.bt-island[data-inline]{display:grid;grid-template-columns:auto minmax(0,1fr)}
+.bt-island[data-inline]:not([data-open]){width:auto;max-width:min(480px,calc(100% - 120px))}
+.bt-island[data-inline][data-open]{width:min(440px,calc(100% - 48px))}
+.bt-island[data-inline] .bt-pill{width:auto;max-width:200px;padding-right:14px}
+.bt-island[data-inline] .bt-pill-go{display:none}
+.bt-island[data-inline] .bt-goal-pod{display:contents}
+.bt-island[data-inline] :is(.bt-island-pod-bar,.bt-apv-bar){width:auto;height:32px;margin:4px 4px 4px 0;padding:0 12px 0 10px;gap:8px}
+.bt-island[data-inline] :is(.bt-island-pod-bar,.bt-apv-bar)::before{inset:0}
+.bt-island[data-inline] :is(.bt-island-pod-bar,.bt-apv-bar)::after{content:"";position:absolute;left:-.5px;top:9px;bottom:9px;width:.5px;background:var(--bt-line-2);transition:opacity .12s ease}
+.bt-island[data-inline]:has(.bt-pill:hover) :is(.bt-island-pod-bar,.bt-apv-bar)::after,.bt-island[data-inline] :is(.bt-island-pod-bar,.bt-apv-bar):hover::after{opacity:0}
+.bt-island[data-inline] :is(.bt-island-pod-dot,.bt-apv-dot){margin:0 1px}
+.bt-island[data-inline] .bt-goal-chev{margin-left:0}
+.bt-island[data-inline][data-open] .bt-goal-chev{margin-left:auto}
+.bt-island[data-inline] .bt-goal-pod>.bt-island-slot:not([data-closing]){grid-column:1/-1;margin-top:0}
+.bt-island[data-inline] .bt-goal-pod>.bt-island-slot[data-closing]{grid-column:1/-1}
+.bt-island[data-inline] .bt-island-panel{border-top:0}
+.bt-island[data-inline] .bt-mw-island-panel .bt-island-panel-body{padding-top:2px}
 .bt-island-chip{flex:none;display:inline-flex;align-items:center;gap:5px;height:24px;margin-right:8px;padding:0 9px;border:0;border-radius:999px;background:color-mix(in srgb,var(--bt-accent) 13%,transparent);color:var(--bt-accent);font:inherit;font-size:12px;line-height:16px;font-weight:600;font-variant-numeric:tabular-nums;cursor:pointer;transition:background-color .14s ease,${spring(SPRING_TAP, "scale")}}
 .bt-island-chip:hover{background:color-mix(in srgb,var(--bt-accent) 22%,transparent)}
 .bt-island-chip:active{scale:.94}
@@ -126597,6 +126633,7 @@ var MEMBER_CSS = `
 .bt-mw-island-list{display:flex;flex-direction:column;gap:2px}
 .bt-mw-island-row{display:flex;align-items:center;gap:8px;min-width:0;border-radius:10px;padding:0 6px;transition:background-color .12s ease}
 .bt-mw-island-row:hover{background:var(--bt-hover)}
+@media (hover:hover){.bt-mw-island-row:not(:hover,:focus-within) .bt-member-stop{opacity:0}}
 .bt-mw-island-btn{flex:1;min-width:0;display:flex;align-items:center;gap:8px;padding:6px 2px;border:0;background:none;color:var(--bt-ink);font:inherit;text-align:left;cursor:pointer;border-radius:8px}
 .bt-mw-island-btn:focus-visible{outline:2px solid var(--bt-accent);outline-offset:-2px}
 .bt-mw-island-btn>.bt-mark{flex:none}
@@ -131560,7 +131597,7 @@ function Result({ worker, bot, sessionId, actions }) {
     verification ? (0, import_react139.createElement)("div", { className: "bt-wk-note" }, (0, import_react139.createElement)("span", { className: "bt-wk-by" }, t("Worker reported")), verification) : null
   );
 }
-function MessageField({ label, name = label, draft, setDraft, send, busy, error, prefs, autoFocus }) {
+function MessageField({ label, name = label, draft, setDraft, send, busy, error, prefs, autoFocus, tools }) {
   const field = (0, import_react139.useRef)(null);
   (0, import_react139.useLayoutEffect)(() => {
     const node = field.current;
@@ -131573,7 +131610,7 @@ function MessageField({ label, name = label, draft, setDraft, send, busy, error,
   };
   return (0, import_react139.createElement)(
     "form",
-    { className: "bt-side-form", onSubmit: (event) => {
+    { className: tools ? "bt-side-form bt-wk-compose" : "bt-side-form", onSubmit: (event) => {
       event.preventDefault();
       submit();
     } },
@@ -131596,6 +131633,7 @@ function MessageField({ label, name = label, draft, setDraft, send, busy, error,
         submit();
       }
     }),
+    tools,
     (0, import_react139.createElement)("button", { type: "submit", className: "bt-side-send", "aria-label": t("Send message"), disabled: busy || !draft.trim() }, (0, import_react139.createElement)(ArrowUpIcon)),
     error ? (0, import_react139.createElement)("p", { className: "bt-side-fail", role: "alert" }, error) : null
   );
@@ -131609,7 +131647,6 @@ function Continue({ worker, roster, actions }) {
   const label = asksUser(worker) ? t("Reply") : t("Follow-up message");
   return (0, import_react139.createElement)(MessageField, { label, name: `${label}: ${worker.title}`, draft, setDraft, send: run2, busy, error, prefs: roster.prefs });
 }
-var PROFILE = "profile:";
 function NewWorker({ tab, bot, roster, actions, onBack }) {
   const draftKey = `worker:${bot.id}`;
   const [draft, setText] = (0, import_react139.useState)(() => readDraftText(draftKey));
@@ -131617,40 +131654,50 @@ function NewWorker({ tab, bot, roster, actions, onBack }) {
     setText(text);
     keepDraftText({ chatId: draftKey, part: draftKey, text });
   };
-  const [executor, setExecutor] = (0, import_react139.useState)("");
-  const localAgents = useLocalAgents(true);
-  const { defaultModel, profiles = [] } = roster.prefs?.workerConfig ?? {};
-  const usual = workerModelLabel(bot.workerModel ?? defaultModel ?? bot.model ?? bot.appliedModel, roster);
-  const [, ...models2] = executorOptions(roster, localAgents);
-  const options = [
-    { value: "", label: [t("Default"), usual].filter(Boolean).join(" · ") },
-    ...profiles.length ? [{ group: t("Worker profiles"), options: profiles.map(({ id, name }) => ({ value: PROFILE + id, label: name })) }] : [],
-    ...models2
-  ];
+  const [choice, setChoice] = (0, import_react139.useState)({});
+  const { defaultModel, defaultEffort, profiles = [] } = roster.prefs?.workerConfig ?? {};
+  const profile = profiles.find(({ id }) => id === choice.profile);
+  const primary = bot.model ?? bot.appliedModel;
+  const model = profile?.model ?? choice.model ?? bot.workerModel ?? defaultModel ?? primary;
+  const effort = choice.effort !== void 0 ? choice.effort : profile?.effort ?? (model === defaultModel ? defaultEffort : void 0) ?? (model === primary ? bot.effort : void 0);
   const request2 = (0, import_react139.useRef)({});
   const { busy, error, run: run2 } = useCardAction(async () => {
     const goal = draft.trim();
-    const order = JSON.stringify([goal, executor]);
+    const order = JSON.stringify([goal, choice]);
     if (request2.current.order !== order) request2.current = { order, id: newSendRequestId() };
-    await actions.startWorker(bot.sessionId ?? bot.id, bot.id, {
-      goal,
-      requestId: request2.current.id,
-      ...executor.startsWith(PROFILE) ? { profile: executor.slice(PROFILE.length) } : executor ? { model: executor } : {}
-    });
+    await actions.startWorker(bot.sessionId ?? bot.id, bot.id, { goal, requestId: request2.current.id, ...choice });
     keepDraftText({ chatId: draftKey, part: draftKey, text: "" });
   });
   return (0, import_react139.createElement)(
     import_react139.Fragment,
     null,
     (0, import_react139.createElement)(PaneHead, { title: tab.title, onBack }),
-    (0, import_react139.createElement)(
-      "div",
-      { className: "bt-wk-meta" },
-      (0, import_react139.createElement)("span", { className: "bt-wk-line" }, t("Worker model")),
-      (0, import_react139.createElement)("span", { className: "bt-wk-pick" }, (0, import_react139.createElement)(SelectMenu, { label: t("Worker model"), value: executor, options, disabled: busy, onChange: setExecutor }))
-    ),
     (0, import_react139.createElement)("div", { className: "bt-drawer-body" }),
-    (0, import_react139.createElement)(MessageField, { label: t("What should be done?"), draft, setDraft, send: run2, busy, error, prefs: roster.prefs, autoFocus: true })
+    (0, import_react139.createElement)(MessageField, {
+      label: t("What should be done?"),
+      draft,
+      setDraft,
+      send: run2,
+      busy,
+      error,
+      prefs: roster.prefs,
+      autoFocus: true,
+      tools: (0, import_react139.createElement)(ModelMenu, {
+        bot: { id: "worker-model", name: t("Worker model"), model, effort: effort ?? void 0 },
+        roster,
+        actions,
+        disabled: busy,
+        compact: true,
+        align: "left",
+        allowEngineSwitch: true,
+        presets: { label: t("Worker profiles"), list: profiles, current: profile?.id, pick: (id) => setChoice({ profile: id }) },
+        onPick: (ref) => setChoice({ model: ref }),
+        onStageEngineSwitch: (staged) => {
+          if (staged) setChoice({ model: staged.target });
+        },
+        onPickEffort: (next) => setChoice((prev) => ({ ...prev, effort: next ?? null }))
+      })
+    })
   );
 }
 var PaneHead = ({ title, onBack, children }) => (0, import_react139.createElement)(
@@ -131702,6 +131749,7 @@ function WorkerDetail({ worker, owner, roster, actions, useWork = NO_HOOK, visib
     if (body.current && pinned.current) body.current.scrollTop = body.current.scrollHeight;
   }, [lines, worker.updatedAt, doing, approval, visible]);
   const profile = roster.prefs?.workerConfig?.profiles?.find((entry) => entry.id === worker.profile)?.name;
+  const effort = worker.effort && (roster.models?.find(({ ref }) => ref === worker.model)?.reasoning?.efforts?.find(({ id }) => id === worker.effort)?.name ?? worker.effort);
   const time = pending ? tone === "live" && Number.isFinite(worker.startedAt) ? (0, import_react139.createElement)(Elapsed, { at: worker.startedAt }) : null : Number.isFinite(worker.startedAt) && Number.isFinite(worker.finishedAt) ? (0, import_react139.createElement)("span", null, `· ${elapsedLabel(Math.max(1e3, worker.finishedAt - worker.startedAt))}`) : null;
   const settled = tone === "live" && lines ? endedSteps(lines) : lines;
   const story = worker.report && settled?.at(-1)?.role === "answer" && worker.report.summary?.includes(settled.at(-1).text) ? settled.slice(0, -1) : settled;
@@ -131715,7 +131763,7 @@ function WorkerDetail({ worker, owner, roster, actions, useWork = NO_HOOK, visib
       (0, import_react139.createElement)(WorkerMark, { tone }),
       (0, import_react139.createElement)("span", { className: "bt-wk-line bt-wk-state", "data-tone": tone, role: "status" }, t(label)),
       time ? (0, import_react139.createElement)("span", { className: "bt-wk-time" }, time) : null,
-      (0, import_react139.createElement)("span", { className: "bt-wk-model", title: worker.model }, [owner?.members ? bot?.name : null, profile, worker.model && workerModelLabel(worker.model, roster)].filter(Boolean).join(" · "))
+      (0, import_react139.createElement)("span", { className: "bt-wk-model", title: worker.model }, [owner?.members ? bot?.name : null, profile, worker.model && workerModelLabel(worker.model, roster), effort].filter(Boolean).join(" · "))
     ),
     (0, import_react139.createElement)(
       "div",
@@ -131765,7 +131813,18 @@ var WORKER_CSS = `
 .bt-wk-meta{flex:none;display:flex;align-items:center;gap:6px;min-width:0;padding:0 16px 10px 18px;border-bottom:.5px solid var(--bt-line)}
 .bt-wk-meta .bt-wk-line{flex:none}
 .bt-wk-model{flex:1;min-width:0;margin-left:8px;text-align:right;font-size:12px;line-height:16px;color:var(--bt-ink-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.bt-wk-pick{margin-left:auto;min-width:0}
+.bt-wk-bar{display:flex;min-width:0;white-space:pre}
+.bt-wk-bar>:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.bt-wk-bar>:last-child{flex:none}
+.bt-wk-compose{margin:0 12px 12px;padding:4px 6px 6px;gap:4px;border:.5px solid var(--bt-line-2);border-radius:18px;background:var(--bt-card);transition:border-color .12s ease}
+.bt-wk-compose:focus-within{border-color:color-mix(in srgb,var(--bt-ink) 24%,transparent)}
+.bt-wk-compose .bt-side-input{flex:1 0 100%;min-height:78px;padding:8px 10px 4px;border:0;border-radius:12px;background:none}
+.bt-wk-compose .bt-side-send{width:32px;height:32px;margin-left:auto}
+.bt-wk-compose>.bt-side-fail{padding:0 10px 6px}
+.bt-wk-compose .bt-model-trigger-compact{flex:0 1 auto;gap:6px;height:32px;padding:0 10px;border-radius:999px;background:none;color:var(--bt-ink-2);font-size:13px;line-height:18px}
+.bt-wk-compose .bt-model-trigger-compact:is(:hover,[aria-expanded=true]){background:var(--bt-hover);color:var(--bt-ink)}
+.bt-wk-compose .bt-model-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:inherit;color:inherit}
+.bt-wk-compose .bt-model-compact-effort{flex:none;color:var(--bt-ink-3)}
 .bt-wk-body{gap:14px;padding:16px}
 .bt-wk-body>*{flex:none;min-width:0}
 :is(.bt-wk-body,.bt-wk-card) .bt-md>:first-child{margin-top:0}
@@ -131795,7 +131854,7 @@ var WORKER_CSS = `
 var import_react140 = require("react");
 init_i18n();
 var TONES3 = { ask: "star", live: "accent", idle: "idle" };
-function WorkerIslandPod({ bot, roster, actions, useWork, open, onToggle, onClose }) {
+function WorkerIslandPod({ bot, roster, actions, useWork, open, inline = false, onToggle, onClose }) {
   const scroll = (0, import_react140.useRef)(null);
   useScrollFade(scroll, { active: open });
   const doing = useWork((work) => work?.workers);
@@ -131810,12 +131869,13 @@ function WorkerIslandPod({ bot, roster, actions, useWork, open, onToggle, onClos
     actions.openWorker(bot.sessionId ?? bot.id, worker);
   };
   const several = list.length > 1;
-  const text = `${first.title} · ${tone === "live" ? `${workPhrase(doing?.[first.id])}…` : t(label)}`;
+  const listed = inline && several && open;
+  const text = listed ? t("Workers") : tone !== "live" ? `${first.title} · ${t(label)}` : inline ? first.title : `${first.title} · ${workPhrase(doing?.[first.id])}…`;
   return (0, import_react140.createElement)(IslandPod, {
-    dotTone: TONES3[tone],
-    label: tone === "live" ? (0, import_react140.createElement)(Shimmer, null, text) : (0, import_react140.createElement)("span", { className: tone === "ask" ? "bt-mw-ask" : void 0 }, text),
+    dotTone: listed ? null : TONES3[tone],
+    label: tone === "live" && !listed ? (0, import_react140.createElement)(Shimmer, null, text) : listed ? (0, import_react140.createElement)("span", { className: "bt-mw-ask" }, text) : (0, import_react140.createElement)("span", { className: tone === "ask" ? "bt-wk-bar bt-mw-ask" : "bt-wk-bar" }, (0, import_react140.createElement)("span", null, first.title), (0, import_react140.createElement)("span", null, ` · ${t(label)}`)),
     count: several ? list.length : null,
-    action: several ? null : (0, import_react140.createElement)("span", { className: "bt-mw-go", "aria-hidden": true }, (0, import_react140.createElement)(ChevronRightIcon)),
+    action: several || inline ? null : (0, import_react140.createElement)("span", { className: "bt-mw-go", "aria-hidden": true }, (0, import_react140.createElement)(ChevronRightIcon)),
     open: several && open,
     expandable: several,
     onClick: several ? onToggle : () => show2(first),
@@ -132356,7 +132416,10 @@ function HeaderPill({ sessionId, useRoster, useSessions, useSessionStatus, useSe
     if (showLiveVoiceRef.current) closeVoiceRef.current?.();
   }, []);
   const workerOwner = room2 ?? bot;
-  const pendingWorkers = !away && (room2 ? currentPart(room2) : bot?.sessionId) === sessionId ? workerOwner?.workers?.filter(isWorkerPending).length ?? 0 : 0;
+  const underWay = !away && (room2 ? currentPart(room2) : bot?.sessionId) === sessionId ? workerOwner?.workers?.filter(isWorkerPending) ?? [] : [];
+  const pendingWorkers = underWay.length;
+  const workerAsks = useWork?.((work) => work?.approvals?.length) ?? 0;
+  const workerFit = `${underWay.map((worker) => worker.id + worker.status)}:${workerAsks}`;
   const workersExpandable = pendingWorkers > 1;
   const [openExtraPod, setOpenExtraPod] = (0, import_react141.useState)(null);
   const externalPodOpen = goalOpen || goalCompose || approvalOpen;
@@ -132394,7 +132457,10 @@ function HeaderPill({ sessionId, useRoster, useSessions, useSessionStatus, useSe
     pendingWorkers > 0 ? {
       id: "workers",
       open: workerOpen,
-      node: (0, import_react141.createElement)(WorkerIslandPod, { bot: workerOwner, roster, actions, useWork, open: workerOpen, onToggle: () => toggleExtraPod("workers"), onClose: () => setOpenExtraPod(null) })
+      inline: true,
+      count: pendingWorkers,
+      fit: workerFit,
+      node: (inline) => (0, import_react141.createElement)(WorkerIslandPod, { bot: workerOwner, roster, actions, useWork, open: workerOpen, inline, onToggle: () => toggleExtraPod("workers"), onClose: () => setOpenExtraPod(null) })
     } : null,
     connStatus ? { id: "connection", node: (0, import_react141.createElement)(ConnectionIslandPod, { status: connStatus, onReconnect }), open: false } : null,
     showLiveVoice ? {
@@ -132473,7 +132539,8 @@ function HeaderPill({ sessionId, useRoster, useSessions, useSessionStatus, useSe
   (0, import_react141.useEffect)(() => {
     if (approvalOpen && !showApprovals) actions.closeApproval?.();
   }, [approvalOpen, showApprovals]);
-  const podRows = (showGoal ? 1 : 0) + (showApprovals ? 1 : 0) + extraPods.length;
+  const pods = (showGoal ? 1 : 0) + (showApprovals ? 1 : 0) + extraPods.length;
+  const podRows = pods === 1 && (showApprovals || extraPods[0]?.inline) ? 0 : pods;
   (0, import_react141.useEffect)(() => {
     if (podRows <= 0) return void 0;
     document.body.dataset.btGoal = podRows > 1 ? "2" : "";

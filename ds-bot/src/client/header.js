@@ -561,7 +561,11 @@ export function HeaderPill({ sessionId, useRoster, useSessions, useSessionStatus
     if (showLiveVoiceRef.current) closeVoiceRef.current?.()
   }, [])
   const workerOwner = room ?? bot
-  const pendingWorkers = !away && (room ? currentPart(room) : bot?.sessionId) === sessionId ? workerOwner?.workers?.filter(isWorkerPending).length ?? 0 : 0
+  const underWay = !away && (room ? currentPart(room) : bot?.sessionId) === sessionId ? workerOwner?.workers?.filter(isWorkerPending) ?? [] : []
+  const pendingWorkers = underWay.length
+  const workerAsks = useWork?.(work => work?.approvals?.length) ?? 0
+  // What the capsule shows, so it glides to its new width.
+  const workerFit = `${underWay.map(worker => worker.id + worker.status)}:${workerAsks}`
   const workersExpandable = pendingWorkers > 1
   const [openExtraPod, setOpenExtraPod] = useState(null)
   const externalPodOpen = goalOpen || goalCompose || approvalOpen
@@ -597,8 +601,8 @@ export function HeaderPill({ sessionId, useRoster, useSessions, useSessionStatus
   const workerOpen = activeExtraPod === 'workers' && workersExpandable
   const extraPods = [
     pendingWorkers > 0 ? {
-      id: 'workers', open: workerOpen,
-      node: h(WorkerIslandPod, { bot: workerOwner, roster, actions, useWork, open: workerOpen, onToggle: () => toggleExtraPod('workers'), onClose: () => setOpenExtraPod(null) }),
+      id: 'workers', open: workerOpen, inline: true, count: pendingWorkers, fit: workerFit,
+      node: inline => h(WorkerIslandPod, { bot: workerOwner, roster, actions, useWork, open: workerOpen, inline, onToggle: () => toggleExtraPod('workers'), onClose: () => setOpenExtraPod(null) }),
     } : null,
     connStatus ? { id: 'connection', node: h(ConnectionIslandPod, { status: connStatus, onReconnect }), open: false } : null,
     showLiveVoice ? {
@@ -679,7 +683,8 @@ export function HeaderPill({ sessionId, useRoster, useSessions, useSessionStatus
   useEffect(() => {
     if (approvalOpen && !showApprovals) actions.closeApproval?.()
   }, [approvalOpen, showApprovals])
-  const podRows = (showGoal ? 1 : 0) + (showApprovals ? 1 : 0) + extraPods.length
+  const pods = (showGoal ? 1 : 0) + (showApprovals ? 1 : 0) + extraPods.length
+  const podRows = pods === 1 && (showApprovals || extraPods[0]?.inline) ? 0 : pods
   // The island pads the transcript so its pod does not cover the first message.
   useEffect(() => {
     if (podRows <= 0) return undefined

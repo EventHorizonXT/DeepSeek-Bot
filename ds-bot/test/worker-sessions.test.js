@@ -384,6 +384,8 @@ test('the user starts a Worker on any model: once per request, with a card and w
     assert.deepEqual([row.title, row.model, row.delivery, row.parentSessionId], ['Fix login', 'other/model', 'direct', 'dm'])
     assert.equal(row.parentTurn, 4, 'a chat not opened since a restart still has its last turn')
     assert.throws(() => rt.startUserWorker('b', { goal: 'x', model: 'm/x', profile: 'coding' }, 'k0'), /Unknown Worker profile|not both/)
+    assert.equal(rt.startUserWorker('b', { goal: 'x', model: 'other/model', effort: 'max' }, 'k4').effort, 'max')
+    assert.equal(rt.startUserWorker('b', { goal: 'x', effort: null }, 'k5').effort, undefined, 'null is the level of the model itself')
     assert.throws(() => rt.startUserWorker('b', { goal: ' ' }, 'k2'), /needs a goal/)
     assert.throws(() => rt.startUserWorker('nobody', { goal: 'x' }, 'k3'), /Unknown Bot/)
     const settle = () => {

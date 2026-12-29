@@ -29,9 +29,9 @@ const owner = { id: 'b', name: 'Ada', sessionId: 'dm', workMode: 'router' }
 const actions = { openWorker() {}, stopWorker: async () => {}, sendWorker: async () => {}, inspectWorker: async () => [] }
 const rosterOf = bot => ({ byId: { b: bot, dm: bot }, roomsById: {}, models: [], prefs: {} })
 const workOf = work => select => select(work)
-const island = (workers, work = {}, open = false) => {
+const island = (workers, work = {}, open = false, inline = false) => {
   const bot = { ...owner, workers }
-  return render(WorkerIslandPod, { bot, roster: rosterOf(bot), actions, useWork: workOf(work), open, onToggle() {}, onClose() {} })
+  return render(WorkerIslandPod, { bot, roster: rosterOf(bot), actions, useWork: workOf(work), open, inline, onToggle() {}, onClose() {} })
 }
 
 test('the island shows only work under way and leads with what needs the user', () => {
@@ -43,6 +43,26 @@ test('the island shows only work under way and leads with what needs the user', 
   assert.match(several, /ask · Waiting for your answer/)
   assert.match(several, /aria-expanded="true"/)
   assert.ok(several.indexOf('data-worker-id="ask"') < several.indexOf('data-worker-id="w"'))
+})
+
+test('on the pill\'s own row the island names the work, not its changing step, and repeats nothing once open', () => {
+  const work = { workers: { w: { note: 'Reading the brief' } } }
+  const one = island([row({})], work, false, true)
+  assert.match(one, />Draft</)
+  assert.doesNotMatch(one, /Reading the brief/)
+  const several = [row({}), settled('ask', 'needs_input')]
+  assert.match(island(several, work, false, true), />ask<\/span><span> · Waiting for your answer/)
+  const open = island(several, work, true, true)
+  assert.match(open, />Workers</)
+  assert.equal(open.match(/>ask</g).length, 1)
+})
+
+test('a new Worker starts from the model and level its Bot would use', () => {
+  const models = [{ ref: 'p/m', name: 'Model M', provider: 'p', reasoning: { efforts: [{ id: 'high', name: 'High' }, { id: 'max', name: 'Max' }], defaultEffort: 'high' } }]
+  const form = (bot, workerConfig) => render(WorkerPane, { tab: { id: 'new', title: 'New' }, owner: { ...owner, ...bot }, roster: { ...rosterOf(owner), models, prefs: { workerConfig } }, actions, useWork: workOf({}), visible: true, onRow() {}, onBack() {} })
+  assert.match(form({ model: 'p/m' }), /Worker model: Model M · High/)
+  assert.match(form({ model: 'p/m', effort: 'max' }), /Worker model: Model M · Max/)
+  assert.match(form({ model: 'x/y' }, { defaultModel: 'p/m', defaultEffort: 'max' }), /Worker model: Model M · Max/)
 })
 
 test('a line DS Bot itself wrote about a run is translated, what the run wrote is not', async (t) => {
@@ -234,11 +254,11 @@ test('a CLI Worker records its steps, live ones included, and marks a failed one
   assert.deepEqual(live.steps(w), [], 'the record has them now')
 })
 
-test('a new Worker tab takes the order and offers the usual executor, profiles and models', () => {
+test('a new Worker tab takes the order and offers the usual model', () => {
   const bot = { ...owner, workerModel: 'p/m' }
   const roster = { ...rosterOf(bot), models: [{ ref: 'p/m', name: 'Usual', provider: 'p' }], prefs: { workerConfig: { profiles: [{ id: 'coding', name: 'Coding', model: 'p/m' }] } } }
   const html = render(WorkerPane, { tab: { id: 'new', title: 'New Worker Session' }, owner: bot, roster, actions, visible: true, onRow() {}, onBack() {} })
   assert.match(html, /New Worker Session/)
-  assert.match(html, /Default · Usual/)
+  assert.match(html, />Usual</)
   assert.match(html, /placeholder="What should be done\?"/)
 })

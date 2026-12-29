@@ -775,14 +775,14 @@ export function install(rt) {
     return { worker_id: worker.id, ...briefOf(worker) }
   }
   /** The user's own order, from the panel: any configured model, and a result card in the chat. */
-  function startUserWorker(botId, { goal, model, profile }, key) {
+  function startUserWorker(botId, { goal, model, profile, effort }, key) {
     const bot = rt.botOf(botId)
     if (!bot || retiringOwner(botId)) throw new Error('Unknown Bot')
     requireRouter(botId)
     if (typeof goal !== 'string' || !goal.trim()) throw new Error('A Worker needs a goal')
     const parentSessionId = rt.chatOf(botId)
     const { worker, created } = journal().accept({
-      botId, ...workerRoute(model ? { ...bot, workerModel: model } : bot, rt.state?.prefs?.workerConfig, profile ? { profile, model } : {}),
+      botId, ...workerRoute(model ? { ...bot, workerModel: model } : bot, rt.state?.prefs?.workerConfig, profile ? { profile, model, effort } : { effort }),
       answerOnly: false, fromUser: true, delivery: 'direct', parentSessionId, parentTurn: lastTurnOf(parentSessionId),
       title: redact({ botId }, goal.trim()).split('\n')[0].slice(0, 120),
       workDir: rt.workDirOf({ botId }) ?? rt.teamFolder(), input: [goal.trim()], attachments: [],
@@ -889,7 +889,7 @@ export function install(rt) {
     return publicRow(w)
   }
   function publicRow(w) {
-    const row = { ...briefOf(w), startedAt: w.startedAt, workDir: w.workDir }
+    const row = { ...briefOf(w), effort: w.effort, startedAt: w.startedAt, workDir: w.workDir }
     // A turn may only become hidden at turn/end, after the receipt landed.
     if (!w.roomId && w.report) {
       const sid = w.resultSessionId ?? w.parentSessionId

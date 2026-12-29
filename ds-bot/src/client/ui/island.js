@@ -214,7 +214,10 @@ function IslandDismiss({ island, close }) {
 
 // The single canonical morphing top surface of DS Bot.
 // Accepts the primary `pill` plus an ordered list of active `pods`:
-//   { id: string, node: ReactNode, open?: boolean, hoverOnly?: boolean }
+//   { id: string, node: ReactNode, open?: boolean, hoverOnly?: boolean, inline?: boolean }
+// A lone `inline` pod sits on the pill's own row: the capsule grows sideways to hold it,
+// and only its panel opens below. A `node` function learns whether it is inline: give it a
+// label there that does not change while work runs.
 export function DynamicIsland({
   pill,
   pods = [],
@@ -233,6 +236,7 @@ export function DynamicIsland({
   const visiblePods = pods.filter(entry => entry && entry.node !== null && entry.node !== undefined)
   const hasPods = visiblePods.length > 0
   const anyOpen = expanded || visiblePods.some(entry => entry.open === true)
+  const inline = pill !== null && pill !== undefined && visiblePods.length === 1 && visiblePods[0].inline === true
   const compact = hoverReveal && hasPods && !anyOpen && !hovered
   const resolvedMorphKey = compact ? `compact:${morphKey}` : morphKey
   useMorph(island, resolvedMorphKey, { width: true, curve: anyOpen ? SPRING_SHAPE : SPRING_SLIDE })
@@ -259,6 +263,7 @@ export function DynamicIsland({
     className: className ? `bt-island ${className}` : 'bt-island',
     'data-open': anyOpen || undefined,
     'data-compact': compact || undefined,
+    'data-inline': inline || undefined,
     'data-no-pill': hasTop ? undefined : '',
     onMouseEnter: onEnter,
     onMouseLeave: onLeave,
@@ -269,7 +274,7 @@ export function DynamicIsland({
   compact || !hasPods
     ? null
     : h('div', { className: 'bt-goal-pod' },
-        visiblePods.map((entry, idx) => h(Fragment, { key: entry.id ?? idx }, entry.node))))
+        visiblePods.map((entry, idx) => h(Fragment, { key: entry.id ?? idx }, typeof entry.node === 'function' ? entry.node(inline) : entry.node))))
 }
 
 export const ISLAND_CSS = `

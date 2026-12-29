@@ -11,7 +11,7 @@ import { StopWorker, WorkerLine, WorkerMark } from './worker-view.js'
 const TONES = { ask: 'star', live: 'accent', idle: 'idle' }
 
 // Only work under way. What it returned is in the chat, and all of it in the panel.
-export function WorkerIslandPod({ bot, roster, actions, useWork, open, onToggle, onClose }) {
+export function WorkerIslandPod({ bot, roster, actions, useWork, open, inline = false, onToggle, onClose }) {
   const scroll = useRef(null)
   useScrollFade(scroll, { active: open })
   const doing = useWork(work => work?.workers)
@@ -23,12 +23,18 @@ export function WorkerIslandPod({ bot, roster, actions, useWork, open, onToggle,
   const { label, tone } = workerState(first, approvalOf(approvals, first))
   const show = worker => { onClose?.(); actions.openWorker(bot.sessionId ?? bot.id, worker) }
   const several = list.length > 1
-  const text = `${first.title} · ${tone === 'live' ? `${workPhrase(doing?.[first.id])}…` : t(label)}`
+  // On the pill's row the capsule fits its text, so the changing step stays in the list.
+  const listed = inline && several && open
+  const text = listed ? t('Workers')
+    : tone !== 'live' ? `${first.title} · ${t(label)}`
+      : inline ? first.title : `${first.title} · ${workPhrase(doing?.[first.id])}…`
   return h(IslandPod, {
-    dotTone: TONES[tone],
-    label: tone === 'live' ? h(Shimmer, null, text) : h('span', { className: tone === 'ask' ? 'bt-mw-ask' : undefined }, text),
+    dotTone: listed ? null : TONES[tone],
+    label: tone === 'live' && !listed ? h(Shimmer, null, text) : listed ? h('span', { className: 'bt-mw-ask' }, text)
+      // Short of room, the title gives way: the state is what the user must see.
+      : h('span', { className: tone === 'ask' ? 'bt-wk-bar bt-mw-ask' : 'bt-wk-bar' }, h('span', null, first.title), h('span', null, ` · ${t(label)}`)),
     count: several ? list.length : null,
-    action: several ? null : h('span', { className: 'bt-mw-go', 'aria-hidden': true }, h(ChevronRightIcon)),
+    action: several || inline ? null : h('span', { className: 'bt-mw-go', 'aria-hidden': true }, h(ChevronRightIcon)),
     open: several && open, expandable: several,
     onClick: several ? onToggle : () => show(first),
     barClassName: 'bt-mw-island-bar',

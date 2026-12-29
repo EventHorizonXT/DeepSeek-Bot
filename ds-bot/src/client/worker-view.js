@@ -5,7 +5,8 @@ import { ArrowUpIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon } from './ico
 import { Elapsed, Shimmer, workPhrase } from './cells.js'
 import { MarkdownText } from './dsh-primitives.js'
 import { ApprovalCard } from './member-status.js'
-import { executorOptions, workerModelLabel } from './work-mode.js'
+import { ModelMenu } from './model-menu.js'
+import { workerModelLabel } from './work-mode.js'
 import { useLocalAgents } from './agent-cards.js'
 import { SelectMenu } from './select-menu.js'
 import { keepDraftText, readDraftText } from './draft-keep.js'
@@ -177,7 +178,7 @@ function Result({ worker, bot, sessionId, actions }) {
     verification ? h('div', { className: 'bt-wk-note' }, h('span', { className: 'bt-wk-by' }, t('Worker reported')), verification) : null)
 }
 
-function MessageField({ label, name = label, draft, setDraft, send, busy, error, prefs, autoFocus }) {
+function MessageField({ label, name = label, draft, setDraft, send, busy, error, prefs, autoFocus, tools }) {
   const field = useRef(null)
   useLayoutEffect(() => {
     const node = field.current
@@ -186,7 +187,7 @@ function MessageField({ label, name = label, draft, setDraft, send, busy, error,
     if (node.scrollHeight > 0) node.style.height = `${Math.min(node.scrollHeight, 160)}px`
   }, [draft])
   const submit = () => { if (draft.trim()) void send() }
-  return h('form', { className: 'bt-side-form', onSubmit: (event) => { event.preventDefault(); submit() } },
+  return h('form', { className: tools ? 'bt-side-form bt-wk-compose' : 'bt-side-form', onSubmit: (event) => { event.preventDefault(); submit() } },
     h('textarea', {
       ref: field, className: 'bt-side-input', rows: 1, value: draft, disabled: busy, autoFocus, placeholder: label, 'aria-label': name,
       onChange: event => setDraft(event.target.value),
@@ -199,6 +200,7 @@ function MessageField({ label, name = label, draft, setDraft, send, busy, error,
         submit()
       },
     }),
+    tools,
     h('button', { type: 'submit', className: 'bt-side-send', 'aria-label': t('Send message'), disabled: busy || !draft.trim() }, h(ArrowUpIcon)),
     error ? h('p', { className: 'bt-side-fail', role: 'alert' }, error) : null)
 }
@@ -213,8 +215,6 @@ function Continue({ worker, roster, actions }) {
   return h(MessageField, { label, name: `${label}: ${worker.title}`, draft, setDraft, send: run, busy, error, prefs: roster.prefs })
 }
 
-const PROFILE = 'profile:'
-
 /** The user's own order: what to do and who does it. The tab then becomes that Worker. */
 function NewWorker({ tab, bot, roster, actions, onBack }) {
   const draftKey = `worker:${bot.id}`
@@ -223,34 +223,36 @@ function NewWorker({ tab, bot, roster, actions, onBack }) {
     setText(text)
     keepDraftText({ chatId: draftKey, part: draftKey, text })
   }
-  const [executor, setExecutor] = useState('')
-  const localAgents = useLocalAgents(true)
-  const { defaultModel, profiles = [] } = roster.prefs?.workerConfig ?? {}
-  const usual = workerModelLabel(bot.workerModel ?? defaultModel ?? bot.model ?? bot.appliedModel, roster)
-  const [, ...models] = executorOptions(roster, localAgents)
-  const options = [
-    { value: '', label: [t('Default'), usual].filter(Boolean).join(' · ') },
-    ...(profiles.length ? [{ group: t('Worker profiles'), options: profiles.map(({ id, name }) => ({ value: PROFILE + id, label: name })) }] : []),
-    ...models,
-  ]
+  // Holds only what the user chose; `effort: null` is the model's own level.
+  const [choice, setChoice] = useState({})
+  const { defaultModel, defaultEffort, profiles = [] } = roster.prefs?.workerConfig ?? {}
+  const profile = profiles.find(({ id }) => id === choice.profile)
+  const primary = bot.model ?? bot.appliedModel
+  const model = profile?.model ?? choice.model ?? bot.workerModel ?? defaultModel ?? primary
+  const effort = choice.effort !== undefined ? choice.effort
+    : profile?.effort ?? (model === defaultModel ? defaultEffort : undefined) ?? (model === primary ? bot.effort : undefined)
   // A repeat after a lost answer must find the Worker it already started.
   const request = useRef({})
   const { busy, error, run } = useCardAction(async () => {
     const goal = draft.trim()
-    const order = JSON.stringify([goal, executor])
+    const order = JSON.stringify([goal, choice])
     if (request.current.order !== order) request.current = { order, id: newSendRequestId() }
-    await actions.startWorker(bot.sessionId ?? bot.id, bot.id, {
-      goal, requestId: request.current.id,
-      ...(executor.startsWith(PROFILE) ? { profile: executor.slice(PROFILE.length) } : executor ? { model: executor } : {}),
-    })
+    await actions.startWorker(bot.sessionId ?? bot.id, bot.id, { goal, requestId: request.current.id, ...choice })
     keepDraftText({ chatId: draftKey, part: draftKey, text: '' })
   })
   return h(Fragment, null, h(PaneHead, { title: tab.title, onBack }),
-    h('div', { className: 'bt-wk-meta' },
-      h('span', { className: 'bt-wk-line' }, t('Worker model')),
-      h('span', { className: 'bt-wk-pick' }, h(SelectMenu, { label: t('Worker model'), value: executor, options, disabled: busy, onChange: setExecutor }))),
     h('div', { className: 'bt-drawer-body' }),
-    h(MessageField, { label: t('What should be done?'), draft, setDraft, send: run, busy, error, prefs: roster.prefs, autoFocus: true }))
+    h(MessageField, {
+      label: t('What should be done?'), draft, setDraft, send: run, busy, error, prefs: roster.prefs, autoFocus: true,
+      tools: h(ModelMenu, {
+        bot: { id: 'worker-model', name: t('Worker model'), model, effort: effort ?? undefined }, roster, actions, disabled: busy,
+        compact: true, align: 'left', allowEngineSwitch: true,
+        presets: { label: t('Worker profiles'), list: profiles, current: profile?.id, pick: id => setChoice({ profile: id }) },
+        onPick: ref => setChoice({ model: ref }),
+        onStageEngineSwitch: staged => { if (staged) setChoice({ model: staged.target }) },
+        onPickEffort: next => setChoice(prev => ({ ...prev, effort: next ?? null })),
+      }),
+    }))
 }
 
 const PaneHead = ({ title, onBack, children }) => h('div', { className: 'bt-subhead' },
@@ -293,6 +295,7 @@ export function WorkerDetail({ worker, owner, roster, actions, useWork = NO_HOOK
     if (body.current && pinned.current) body.current.scrollTop = body.current.scrollHeight
   }, [lines, worker.updatedAt, doing, approval, visible])
   const profile = roster.prefs?.workerConfig?.profiles?.find(entry => entry.id === worker.profile)?.name
+  const effort = worker.effort && (roster.models?.find(({ ref }) => ref === worker.model)?.reasoning?.efforts?.find(({ id }) => id === worker.effort)?.name ?? worker.effort)
   const time = pending
     ? tone === 'live' && Number.isFinite(worker.startedAt) ? h(Elapsed, { at: worker.startedAt }) : null
     : Number.isFinite(worker.startedAt) && Number.isFinite(worker.finishedAt)
@@ -306,7 +309,7 @@ export function WorkerDetail({ worker, owner, roster, actions, useWork = NO_HOOK
       h(WorkerMark, { tone }),
       h('span', { className: 'bt-wk-line bt-wk-state', 'data-tone': tone, role: 'status' }, t(label)),
       time ? h('span', { className: 'bt-wk-time' }, time) : null,
-      h('span', { className: 'bt-wk-model', title: worker.model }, [owner?.members ? bot?.name : null, profile, worker.model && workerModelLabel(worker.model, roster)].filter(Boolean).join(' · '))),
+      h('span', { className: 'bt-wk-model', title: worker.model }, [owner?.members ? bot?.name : null, profile, worker.model && workerModelLabel(worker.model, roster), effort].filter(Boolean).join(' · '))),
     h('div', {
       ref: body, className: 'bt-drawer-body bt-wk-body', 'data-worker-detail': worker.id,
       onScroll: ({ currentTarget: node }) => { pinned.current = node.scrollHeight - node.scrollTop - node.clientHeight < 24 },
@@ -349,7 +352,18 @@ export const WORKER_CSS = `
 .bt-wk-meta{flex:none;display:flex;align-items:center;gap:6px;min-width:0;padding:0 16px 10px 18px;border-bottom:.5px solid var(--bt-line)}
 .bt-wk-meta .bt-wk-line{flex:none}
 .bt-wk-model{flex:1;min-width:0;margin-left:8px;text-align:right;font-size:12px;line-height:16px;color:var(--bt-ink-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.bt-wk-pick{margin-left:auto;min-width:0}
+.bt-wk-bar{display:flex;min-width:0;white-space:pre}
+.bt-wk-bar>:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.bt-wk-bar>:last-child{flex:none}
+.bt-wk-compose{margin:0 12px 12px;padding:4px 6px 6px;gap:4px;border:.5px solid var(--bt-line-2);border-radius:18px;background:var(--bt-card);transition:border-color .12s ease}
+.bt-wk-compose:focus-within{border-color:color-mix(in srgb,var(--bt-ink) 24%,transparent)}
+.bt-wk-compose .bt-side-input{flex:1 0 100%;min-height:78px;padding:8px 10px 4px;border:0;border-radius:12px;background:none}
+.bt-wk-compose .bt-side-send{width:32px;height:32px;margin-left:auto}
+.bt-wk-compose>.bt-side-fail{padding:0 10px 6px}
+.bt-wk-compose .bt-model-trigger-compact{flex:0 1 auto;gap:6px;height:32px;padding:0 10px;border-radius:999px;background:none;color:var(--bt-ink-2);font-size:13px;line-height:18px}
+.bt-wk-compose .bt-model-trigger-compact:is(:hover,[aria-expanded=true]){background:var(--bt-hover);color:var(--bt-ink)}
+.bt-wk-compose .bt-model-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:inherit;color:inherit}
+.bt-wk-compose .bt-model-compact-effort{flex:none;color:var(--bt-ink-3)}
 .bt-wk-body{gap:14px;padding:16px}
 .bt-wk-body>*{flex:none;min-width:0}
 :is(.bt-wk-body,.bt-wk-card) .bt-md>:first-child{margin-top:0}

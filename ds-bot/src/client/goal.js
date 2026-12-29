@@ -197,12 +197,12 @@ export function GoalIsland({ room, goal, view, open, composing, approvalPod = nu
   const hasGoalRow = composing || view !== null
   const pods = [
     ...extraPods.filter(p => p && p.placement !== 'after'),
-    hasApprovals ? { id: 'approvals', node: approvalPod, open: apvExpanded } : null,
+    hasApprovals ? { id: 'approvals', node: approvalPod, open: apvExpanded, inline: true } : null,
     hasTasks ? { id: 'tasks', node: taskPod, open: taskExpanded } : null,
     hasGoalRow ? { id: 'goal', node: h(GoalIslandPod, { room, goal, view, open: goalExpanded, composing, roomWork, roster, actions }), open: goalExpanded || composing } : null,
     ...extraPods.filter(p => p && p.placement === 'after'),
   ].filter(Boolean)
-  const extraKey = extraPods.map(p => `${p.id}:${p.open ? `1:${p.count ?? ''}` : '0'}`).join(',')
+  const extraKey = extraPods.map(p => `${p.id}:${p.open ? `1:${p.count ?? ''}` : '0'}:${p.fit ?? ''}`).join(',')
   const morphKey = apvExpanded ? `apv:${approvalsCount}` : taskExpanded ? `task:${taskCount}` : extraOpen ? `extra:${extraKey}` : goalExpanded ? 'goal' : composing ? 'compose' : `closed:${extraKey}`
   const close = () => {
     if (composing) actions.closeGoalCompose?.()
@@ -247,6 +247,23 @@ body:is([data-bt-effects=reduced],[data-bt-effects=off]) .bt-island::before{disp
 .bt-island .bt-pill{width:100%;max-width:none;background:none;-webkit-backdrop-filter:none;backdrop-filter:none;border:0;box-shadow:none;border-radius:20px}
 .bt-island[data-compact] .bt-pill{width:auto;padding-right:10px}
 .bt-island[data-compact] .bt-pill-go{display:none}
+.bt-island[data-inline]{display:grid;grid-template-columns:auto minmax(0,1fr)}
+.bt-island[data-inline]:not([data-open]){width:auto;max-width:min(480px,calc(100% - 120px))}
+.bt-island[data-inline][data-open]{width:min(440px,calc(100% - 48px))}
+.bt-island[data-inline] .bt-pill{width:auto;max-width:200px;padding-right:14px}
+.bt-island[data-inline] .bt-pill-go{display:none}
+.bt-island[data-inline] .bt-goal-pod{display:contents}
+.bt-island[data-inline] :is(.bt-island-pod-bar,.bt-apv-bar){width:auto;height:32px;margin:4px 4px 4px 0;padding:0 12px 0 10px;gap:8px}
+.bt-island[data-inline] :is(.bt-island-pod-bar,.bt-apv-bar)::before{inset:0}
+.bt-island[data-inline] :is(.bt-island-pod-bar,.bt-apv-bar)::after{content:"";position:absolute;left:-.5px;top:9px;bottom:9px;width:.5px;background:var(--bt-line-2);transition:opacity .12s ease}
+.bt-island[data-inline]:has(.bt-pill:hover) :is(.bt-island-pod-bar,.bt-apv-bar)::after,.bt-island[data-inline] :is(.bt-island-pod-bar,.bt-apv-bar):hover::after{opacity:0}
+.bt-island[data-inline] :is(.bt-island-pod-dot,.bt-apv-dot){margin:0 1px}
+.bt-island[data-inline] .bt-goal-chev{margin-left:0}
+.bt-island[data-inline][data-open] .bt-goal-chev{margin-left:auto}
+.bt-island[data-inline] .bt-goal-pod>.bt-island-slot:not([data-closing]){grid-column:1/-1;margin-top:0}
+.bt-island[data-inline] .bt-goal-pod>.bt-island-slot[data-closing]{grid-column:1/-1}
+.bt-island[data-inline] .bt-island-panel{border-top:0}
+.bt-island[data-inline] .bt-mw-island-panel .bt-island-panel-body{padding-top:2px}
 .bt-island-chip{flex:none;display:inline-flex;align-items:center;gap:5px;height:24px;margin-right:8px;padding:0 9px;border:0;border-radius:999px;background:color-mix(in srgb,var(--bt-accent) 13%,transparent);color:var(--bt-accent);font:inherit;font-size:12px;line-height:16px;font-weight:600;font-variant-numeric:tabular-nums;cursor:pointer;transition:background-color .14s ease,${spring(SPRING_TAP, 'scale')}}
 .bt-island-chip:hover{background:color-mix(in srgb,var(--bt-accent) 22%,transparent)}
 .bt-island-chip:active{scale:.94}

@@ -440,6 +440,7 @@ export const MEMBER_CSS = `
 .bt-mw-island-list{display:flex;flex-direction:column;gap:2px}
 .bt-mw-island-row{display:flex;align-items:center;gap:8px;min-width:0;border-radius:10px;padding:0 6px;transition:background-color .12s ease}
 .bt-mw-island-row:hover{background:var(--bt-hover)}
+@media (hover:hover){.bt-mw-island-row:not(:hover,:focus-within) .bt-member-stop{opacity:0}}
 .bt-mw-island-btn{flex:1;min-width:0;display:flex;align-items:center;gap:8px;padding:6px 2px;border:0;background:none;color:var(--bt-ink);font:inherit;text-align:left;cursor:pointer;border-radius:8px}
 .bt-mw-island-btn:focus-visible{outline:2px solid var(--bt-accent);outline-offset:-2px}
 .bt-mw-island-btn>.bt-mark{flex:none}
