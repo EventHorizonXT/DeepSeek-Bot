@@ -4488,6 +4488,21 @@ test('Per-session right panel preview tabs persist across Bot switches and reloa
       team.actions.toggleRightPanel()
     }
 
+    // It also leaves the panel on the page it was closed on, not on the last tab.
+    team.actions.setRightPanelTab(tabA)
+    team.actions.closePanel()
+    team.actions.openFile('src/peek.js')
+    team.actions.closeWorkspaceTab(probe.render().props.rightPanel.tab)
+    team.actions.toggleRightPanel()
+    assert.equal(probe.render().props.view, 'workspace')
+    assert.equal(probe.render().props.rightPanel.tab, tabA)
+    team.actions.setPanelView('details')
+    team.actions.closePanel()
+    team.actions.openFile('src/peek.js')
+    team.actions.closeWorkspaceTab(probe.render().props.rightPanel.tab)
+    team.actions.toggleRightPanel()
+    assert.equal(probe.render().props.view, 'details')
+
     // Once another tab was opened after it, it closes like any other tab.
     team.actions.closePanel()
     team.actions.openFile('src/peek.js')

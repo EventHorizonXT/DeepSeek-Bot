@@ -39733,7 +39733,10 @@ function createTeamStore({
     });
   }
   const closedPanel = (id) => closedPanels.get(panelOwner(id));
-  const keepClosedPanel = (id, rightPanel) => closedPanels.set(panelOwner(id), { ...closedPanel(id), rightPanel });
+  const keepClosedPanel = (id, rightPanel, from) => {
+    const { view, side: side2, fileTab } = from ?? closedPanel(id) ?? {};
+    closedPanels.set(panelOwner(id), { view, side: side2, fileTab, rightPanel });
+  };
   {
     let last = ui.getSnapshot().fileTabs;
     ui.subscribe(() => {

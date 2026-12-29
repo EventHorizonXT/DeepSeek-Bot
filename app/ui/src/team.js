@@ -685,7 +685,8 @@ export function createTeam({ onPluginsChange } = {}) {
     const snap = roster.getSnapshot()
     const fallbackId = shown.getSnapshot() ?? fallbackSubject ?? snap.mainBotId ?? snap.bots?.[0]?.id ?? null
     ui.set((state) => {
-      const prev = normalizeRightPanel(state.rightPanel ?? (state.details === null ? store.closedPanel(fallbackId)?.rightPanel : null))
+      const closed = state.details === null ? store.closedPanel(fallbackId) ?? {} : null
+      const prev = normalizeRightPanel(state.rightPanel ?? closed?.rightPanel)
       const isNewTab = !prev.tabs.includes(tabId)
       const nextTabs = isNewTab ? [...prev.tabs, tabId] : prev.tabs
       const base = { ...prev, tabs: nextTabs, tab: tabId }
@@ -696,9 +697,10 @@ export function createTeam({ onPluginsChange } = {}) {
       const collapsedPreviewTabs = nextPanel.tabs.filter(id => prev.collapsedPreviewTabs.includes(id) || (inheritsCollapse && id === tabId))
       const details = state.details ?? fallbackId
       // Opened over a closed panel: closing it closes the panel again, and the tabs the
-      // panel held stay for the next time it opens.
+      // panel held stay for the next time it opens, on the page it was left on.
       const peek = isPreviewTabId(tabId) && (inheritsCollapse || prev.peek === tabId) ? tabId : null
-      const nextRightPanel = { ...nextPanel, collapsedPreviewTabs, peek }
+      const peekFrom = peek && closed ? { view: closed.view, side: closed.side, fileTab: closed.fileTab, tab: closed.rightPanel?.tab } : prev.peekFrom
+      const nextRightPanel = { ...nextPanel, collapsedPreviewTabs, peek, peekFrom }
       saveSessionWorkspace(shown.getSnapshot() ?? fallbackSubject, nextRightPanel)
       return {
         ...state,
@@ -1084,7 +1086,9 @@ export function createTeam({ onPluginsChange } = {}) {
             })
             saveSessionWorkspace(shown.getSnapshot(), nextRightPanel)
             if (prev.peek === targetId && peeked === null && state.view === 'workspace' && prev.tab === targetId) {
-              held = { id: state.details, panel: nextRightPanel }
+              const from = prev.peekFrom ?? {}
+              const panel = remaining.includes(from.tab) ? syncActivePreviewFields({ ...nextRightPanel, tab: from.tab }) : nextRightPanel
+              held = { id: state.details, panel, from }
               return { ...state, ...CLOSED_PANEL }
             }
             return {
@@ -1128,20 +1132,21 @@ export function createTeam({ onPluginsChange } = {}) {
               task: null,
             }
           }
-          held = { id: state.details, panel: null }
+          held = { id: state.details, panel: null, from: prev.peek === targetId ? prev.peekFrom : null }
           return { ...state, ...CLOSED_PANEL }
         })
-        if (held?.id) store.keepClosedPanel(held.id, held.panel)
+        if (held?.id) store.keepClosedPanel(held.id, held.panel, held.from)
       },
       closeRightPanel: () => actions.closePanel(),
-      toggleRightPanel: () => {
+      // The shortcut closes any page (`anyPage`); Classic Agent's header button goes from the browser to Files.
+      toggleRightPanel: ({ anyPage = false } = {}) => {
         const state = ui.getSnapshot()
         const id = shown.getSnapshot()
         const snap = roster.getSnapshot()
         const inTeam = Boolean(id && (snap.byId?.[id] || snap.roomsById?.[id]))
         // A narrow window folds the open panel away: the toggle then brings it back.
         if (state.details && panelFolded(state.view)) ui.set(value => ({ ...value, panelYield: true }))
-        else if (state.details && (inTeam || state.view === 'workspace')) actions.closePanel()
+        else if (state.details && (anyPage || inTeam || state.view === 'workspace')) actions.closePanel()
         else if (inTeam || (!state.details && id && store.closedPanel(id)?.rightPanel)) actions.openPanel(id)
         else actions.openFiles()
       },

@@ -129,7 +129,10 @@ export function createTeamStore({
     })
   }
   const closedPanel = id => closedPanels.get(panelOwner(id))
-  const keepClosedPanel = (id, rightPanel) => closedPanels.set(panelOwner(id), { ...closedPanel(id), rightPanel })
+  const keepClosedPanel = (id, rightPanel, from) => {
+    const { view, side, fileTab } = from ?? closedPanel(id) ?? {}
+    closedPanels.set(panelOwner(id), { view, side, fileTab, rightPanel })
+  }
   {
     let last = ui.getSnapshot().fileTabs
     ui.subscribe(() => {

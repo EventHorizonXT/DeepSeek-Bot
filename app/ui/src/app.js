@@ -719,8 +719,7 @@ export function App({ initialTeam } = {}) {
       return
     }
     if (hit === 'right-panel') {
-      if (uiSnap.details && mode === 'agent') actions.closePanel()
-      else actions.toggleRightPanel?.()
+      actions.toggleRightPanel?.({ anyPage: true })
       return
     }
     if (hit === 'terminal') {

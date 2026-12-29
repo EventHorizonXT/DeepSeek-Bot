@@ -627,7 +627,8 @@ button.dsb-sub-crumb:focus-visible{outline:2px solid var(--bt-accent);outline-of
 
 /* Opens the right panel, on the very spot where the panel's own button closes it. */
 .dsb-panel-open{position:absolute;top:calc(12px + env(safe-area-inset-top,0px));right:8px;z-index:10}
-body:has(>.bt-panel) .dsb-panel-open.dsb-panel-open.dsb-panel-open{display:none}
+/* Back as soon as the panel starts to leave, so focus can return to it. */
+body:has(>.bt-panel:not([data-leaving])) .dsb-panel-open.dsb-panel-open.dsb-panel-open{display:none}
 .dsb-panel-open:hover{background:var(--bt-hover);color:var(--bt-ink)}
 html[data-windows-titlebar]:not([data-fullscreen]) body[data-bt-os=windows] .dsb-panel-open{top:calc(var(--bt-titlebar-h,0px) + 12px)}
 body:is([data-bt-effects=reduced],[data-bt-effects=off],[data-bt-os=windows]) :is(.dsb-mobile-menu,.dsb-panel-open){-webkit-backdrop-filter:none;backdrop-filter:none}
