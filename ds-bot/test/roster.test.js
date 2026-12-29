@@ -3402,6 +3402,13 @@ test('defaultWorkMode pref validates, sanitizes on load, applies to new model Bo
   assert.equal(localRes.ok, true, JSON.stringify(localRes.error))
   assert.equal(localRes.value.workMode, undefined)
 
+  // A Bot created without a chosen model (pickModel) stays direct so it can still bind a local agent.
+  const unpicked = await rt.createBot({ name: 'UnpickedBot', pickModel: true, createdBy: null })
+  assert.equal(unpicked.workMode, undefined)
+  const boundLocal = await call('update-bot', { id: unpicked.id, model: cli, changeEngine: true })
+  assert.equal(boundLocal.ok, true, JSON.stringify(boundLocal.error))
+  assert.equal(rt.botOf(unpicked.id).model, cli)
+
   // Duplicating a Direct Bot keeps Direct mode instead of inheriting global router mode.
   const directCopy = (await call('duplicate-bot', { id: explicitDirect.id })).value
   assert.equal(directCopy.workMode, undefined)

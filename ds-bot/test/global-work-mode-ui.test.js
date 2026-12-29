@@ -27,6 +27,14 @@ const slots = []
 let idx = 0
 let concrete = null
 let props = {}
+let pendingEffects = []
+let rendering = false
+let needsRerender = false
+
+const depsChanged = (prev, next) => {
+  if (!prev || !next || prev.length !== next.length) return true
+  return prev.some((value, i) => !Object.is(value, next[i]))
+}
 
 const expand = (node) => {
   if (node === null || node === undefined || node === false || node === true) return node
@@ -36,9 +44,52 @@ const expand = (node) => {
   return { ...node, props: { ...node.props, children: expand(node.props?.children) } }
 }
 
+const flushEffects = () => {
+  const queue = pendingEffects
+  pendingEffects = []
+  for (const run of queue) run()
+}
+
 const rerender = () => {
-  idx = 0
-  concrete = expand(mod.exports.WorkerRoutingSection(props))
+  if (rendering) {
+    needsRerender = true
+    return
+  }
+  let passes = 0
+  do {
+    needsRerender = false
+    rendering = true
+    idx = 0
+    try {
+      concrete = expand(mod.exports.WorkerRoutingSection(props))
+    } finally {
+      rendering = false
+    }
+    flushEffects()
+    passes += 1
+  } while (needsRerender && passes < 20)
+}
+
+const resetSlots = () => {
+  for (const slot of slots) {
+    if (slot && typeof slot.cleanup === 'function') slot.cleanup()
+  }
+  slots.length = 0
+  pendingEffects = []
+}
+
+const scheduleEffect = (fn, deps) => {
+  const i = idx++
+  const prev = slots[i]
+  if (!prev || depsChanged(prev.deps, deps)) {
+    const entry = { deps, cleanup: prev?.cleanup }
+    slots[i] = entry
+    pendingEffects.push(() => {
+      if (typeof entry.cleanup === 'function') entry.cleanup()
+      const cleanup = fn()
+      entry.cleanup = typeof cleanup === 'function' ? cleanup : undefined
+    })
+  }
 }
 
 const react = {
@@ -46,14 +97,16 @@ const react = {
   Fragment: 'fragment',
   useCallback: fn => fn,
   useMemo: make => make(),
-  useEffect() {},
-  useLayoutEffect() {},
+  useEffect: scheduleEffect,
+  useLayoutEffect: scheduleEffect,
   useId: () => ':r0:',
   useState: (init) => {
     const i = idx++
     if (!(i in slots)) slots[i] = typeof init === 'function' ? init() : init
     return [slots[i], (value) => {
-      slots[i] = typeof value === 'function' ? value(slots[i]) : value
+      const next = typeof value === 'function' ? value(slots[i]) : value
+      if (Object.is(next, slots[i])) return
+      slots[i] = next
       rerender()
     }]
   },
@@ -70,7 +123,7 @@ runInNewContext(outputFiles[0].text, {
   exports: mod.exports,
   setTimeout,
   clearTimeout,
-  window: { matchMedia: () => ({ matches: false }), addEventListener() {}, removeEventListener() {} },
+  window: { matchMedia: () => ({ matches: true }), addEventListener() {}, removeEventListener() {} },
   document: { documentElement: { style: {} } },
   require: name => (name === 'react' ? react : name === 'react-dom' ? { createPortal: n => n } : {}),
 })
@@ -98,7 +151,7 @@ const collect = (match, root = concrete) => {
 
 const button = text => collect(n => n.type === 'button' && flatten(n).join('') === text)[0]
 const render = (nextProps) => {
-  slots.length = 0
+  resetSlots()
   props = {
     roster: { models: [{ ref: 'ds/flash', name: 'Flash', providerName: 'DS' }], bots: [], prefs: {} },
     actions: { setPrefs: async () => ({}), setAllWorkMode: async () => ({ switched: [], skipped: [], unchanged: 0 }) },
@@ -109,7 +162,16 @@ const render = (nextProps) => {
   rerender()
 }
 
-const flush = () => new Promise(resolve => setImmediate(resolve))
+const flush = () => new Promise(resolve => setTimeout(resolve, 10))
+const applyPrefPatch = (patch) => {
+  const nextPrefs = { ...(props.roster.prefs ?? {}) }
+  if ('defaultWorkMode' in patch) {
+    if (patch.defaultWorkMode === 'router') nextPrefs.defaultWorkMode = 'router'
+    else delete nextPrefs.defaultWorkMode
+  }
+  props = { ...props, roster: { ...props.roster, prefs: nextPrefs } }
+  rerender()
+}
 
 test('WorkerRoutingSection saves defaultWorkMode immediately when no existing model Bots differ (ignoring local-agent Bots)', async () => {
   const savedPrefs = []
@@ -121,7 +183,11 @@ test('WorkerRoutingSection saves defaultWorkMode immediately when no existing mo
       prefs: {},
     },
     actions: {
-      setPrefs: async patch => { savedPrefs.push(JSON.parse(JSON.stringify(patch))); return patch },
+      setPrefs: async (patch) => {
+        savedPrefs.push(JSON.parse(JSON.stringify(patch)))
+        applyPrefPatch(patch)
+        return patch
+      },
       setAllWorkMode: async (mode, opts) => { bulkCalls.push({ mode, opts }); return { switched: [], skipped: [], unchanged: 0 } },
     },
   })
@@ -133,7 +199,9 @@ test('WorkerRoutingSection saves defaultWorkMode immediately when no existing mo
   await flush()
   assert.deepEqual(savedPrefs, [{ defaultWorkMode: 'router' }])
   assert.deepEqual(bulkCalls, [])
+  assert.equal(button('Router').props['aria-pressed'], true)
   assert.equal(collect(n => n.props?.['data-global-work-mode-confirm'] !== undefined).length, 0)
+  resetSlots()
 })
 
 test('WorkerRoutingSection confirms before switching differing model Bots, supports New Bots only, and reports partial busy skips', async () => {
@@ -147,7 +215,7 @@ test('WorkerRoutingSection confirms before switching differing model Bots, suppo
   render({
     roster: { models: [{ ref: 'ds/flash', name: 'Flash', providerName: 'DS' }], bots, prefs: {} },
     actions: {
-      setPrefs: async patch => { savedPrefs.push(JSON.parse(JSON.stringify(patch))); return patch },
+      setPrefs: async (patch) => { savedPrefs.push(JSON.parse(JSON.stringify(patch))); return patch },
       setAllWorkMode: async (mode, opts) => {
         bulkCalls.push({ mode, opts: JSON.parse(JSON.stringify(opts)) })
         return {
@@ -187,11 +255,12 @@ test('WorkerRoutingSection confirms before switching differing model Bots, suppo
   const text = flatten(result[0]).join(' ')
   assert.match(text, /Switched 1 Bot\./)
   assert.match(text, /Skipped Coder — Wait for the current turn to finish before starting a new part/)
+  resetSlots()
 })
 
-test('WorkerRoutingSection retains confirmation and drops New Bots only if bulk switch fails after default pref saved', async () => {
-  let failBulk = true
+test('WorkerRoutingSection keeps confirmation open while bulk switch is in flight, retries after synced failure, and drops retry if default reverts', async () => {
   const savedPrefs = []
+  let bulkDeferred = Promise.withResolvers()
   render({
     roster: {
       models: [{ ref: 'ds/flash', name: 'Flash', providerName: 'DS' }],
@@ -199,29 +268,101 @@ test('WorkerRoutingSection retains confirmation and drops New Bots only if bulk 
       prefs: {},
     },
     actions: {
-      setPrefs: async patch => { savedPrefs.push(JSON.parse(JSON.stringify(patch))); return patch },
-      setAllWorkMode: async () => {
-        if (failBulk) throw new Error('Host busy')
-        return { workMode: 'router', switched: [{ id: 'chief', name: 'Chief' }], skipped: [], unchanged: 0 }
+      setPrefs: async (patch) => {
+        savedPrefs.push(JSON.parse(JSON.stringify(patch)))
+        applyPrefPatch(patch)
+        return patch
       },
+      setAllWorkMode: () => bulkDeferred.promise,
     },
   })
 
   button('Router').props.onClick()
   button('Switch 1 Bot').props.onClick()
   await flush()
+
+  // Mid-flight: setPrefs already updated roster.prefs.defaultWorkMode -> router,
+  // yet the confirmation box must stay open in "Switching…" without flashing the mismatch bar.
   assert.deepEqual(savedPrefs, [{ defaultWorkMode: 'router' }])
-  // Confirm stays open with error alert and no redundant New Bots only button.
+  assert.equal(button('Router').props['aria-pressed'], true)
+  assert.equal(collect(n => n.props?.['data-global-work-mode-confirm'] === 'router').length, 1)
+  assert.equal(collect(n => n.props?.['data-work-mode-sync'] !== undefined).length, 0)
+  assert.equal(button('Switching…')?.props.disabled, true)
+
+  // Bulk failure with synced defaultWorkMode='router' retains retry confirm aligned with Router choice.
+  bulkDeferred.reject(new Error('Host busy'))
+  await flush()
+  assert.equal(button('Router').props['aria-pressed'], true)
   assert.equal(collect(n => n.props?.['data-global-work-mode-confirm'] === 'router').length, 1)
   assert.equal(button('New Bots only'), undefined)
   assert.match(flatten(collect(n => n.props?.role === 'alert')[0]).join(' '), /Host busy/)
 
   // Retry succeeds without calling setPrefs a second time.
-  failBulk = false
+  bulkDeferred = Promise.withResolvers()
   button('Switch 1 Bot').props.onClick()
+  bulkDeferred.resolve({ workMode: 'router', switched: [{ id: 'chief', name: 'Chief' }], skipped: [], unchanged: 0 })
   await flush()
   assert.equal(savedPrefs.length, 1)
+  assert.equal(collect(n => n.props?.['data-global-work-mode-confirm'] !== undefined).length, 0)
   assert.match(flatten(collect(n => n.props?.['data-work-mode-result'] !== undefined)[0]).join(' '), /Switched 1 Bot\./)
+
+  // Regression guard: if another window reverts defaultWorkMode back to direct while bulk switch fails,
+  // confirmation MUST close instead of offering a router bulk switch while Choice shows Work directly.
+  const revertedBulk = Promise.withResolvers()
+  let bulkCalls = 0
+  render({
+    roster: {
+      models: [{ ref: 'ds/flash', name: 'Flash', providerName: 'DS' }],
+      bots: [{ id: 'chief', name: 'Chief', model: 'ds/flash' }],
+      prefs: {},
+    },
+    actions: {
+      setPrefs: async (patch) => { applyPrefPatch(patch); return patch },
+      setAllWorkMode: () => { bulkCalls += 1; return revertedBulk.promise },
+    },
+  })
+  button('Router').props.onClick()
+  button('Switch 1 Bot').props.onClick()
+  await flush()
+  // External window reverts defaultWorkMode to direct before setAllWorkMode rejects.
+  applyPrefPatch({ defaultWorkMode: 'direct' })
+  revertedBulk.reject(new Error('Host busy'))
+  await flush()
+  assert.equal(bulkCalls, 1)
+  assert.equal(button('Work directly').props['aria-pressed'], true)
+  assert.equal(button('Router').props['aria-pressed'], false)
+  assert.equal(collect(n => n.props?.['data-global-work-mode-confirm'] !== undefined).length, 0)
+  assert.match(flatten(collect(n => n.props?.role === 'alert')[0]).join(' '), /Host busy/)
+  resetSlots()
+})
+
+test('WorkerRoutingSection reports superseded bulk switches distinctly instead of ordinary completion', async () => {
+  let response = { workMode: 'router', switched: [{ id: 'chief', name: 'Chief' }], skipped: [], unchanged: 0, superseded: true }
+  render({
+    roster: {
+      models: [{ ref: 'ds/flash', name: 'Flash', providerName: 'DS' }],
+      bots: [{ id: 'chief', name: 'Chief', model: 'ds/flash' }],
+      prefs: { defaultWorkMode: 'router' },
+    },
+    actions: {
+      setPrefs: async () => ({}),
+      setAllWorkMode: async () => response,
+    },
+  })
+  button('Apply to 1 Bot').props.onClick()
+  button('Switch 1 Bot').props.onClick()
+  await flush()
+  let feedback = flatten(collect(n => n.props?.['data-work-mode-result'] !== undefined)[0]).join(' ')
+  assert.match(feedback, /Switched 1 Bot before a newer work mode change took over\./)
+  assert.doesNotMatch(feedback, /Switched 1 Bot\./)
+
+  response = { workMode: 'router', switched: [], skipped: [], unchanged: 0, superseded: true }
+  button('Apply to 1 Bot').props.onClick()
+  button('Switch 1 Bot').props.onClick()
+  await flush()
+  feedback = flatten(collect(n => n.props?.['data-work-mode-result'] !== undefined)[0]).join(' ')
+  assert.match(feedback, /Stopped because a newer work mode change took over\./)
+  resetSlots()
 })
 
 test('WorkerRoutingSection shows mismatch sync bar when defaultWorkMode is already set and some model Bots still differ', async () => {
@@ -255,6 +396,7 @@ test('WorkerRoutingSection shows mismatch sync bar when defaultWorkMode is alrea
   button('Switch 1 Bot').props.onClick()
   await flush()
   assert.deepEqual(bulkCalls, [{ mode: 'router', opts: { changeWorkMode: true } }])
+  resetSlots()
 })
 
 test('WorkerRoutingSection handles reverse router -> direct switch, setPrefs failure retention, readOnly, and stale pendingMode reset', async () => {
@@ -270,8 +412,9 @@ test('WorkerRoutingSection handles reverse router -> direct switch, setPrefs fai
       prefs: { defaultWorkMode: 'router' },
     },
     actions: {
-      setPrefs: async () => {
+      setPrefs: async (patch) => {
         if (failPrefs) throw new Error('Prefs save failed')
+        applyPrefPatch(patch)
         return {}
       },
       setAllWorkMode: async (mode, opts) => {
@@ -283,6 +426,7 @@ test('WorkerRoutingSection handles reverse router -> direct switch, setPrefs fai
 
   // Reverse switch router -> direct stages confirm with router-mode copy.
   button('Work directly').props.onClick()
+  assert.equal(button('Work directly').props['aria-pressed'], true)
   const confirm = collect(n => n.props?.['data-global-work-mode-confirm'] === 'direct')
   assert.equal(confirm.length, 1)
   assert.match(flatten(confirm[0]).join(' '), /2 model Bots currently run in Router mode/)
@@ -291,6 +435,7 @@ test('WorkerRoutingSection handles reverse router -> direct switch, setPrefs fai
   button('Switch 2 Bots').props.onClick()
   await flush()
   assert.equal(bulkCalls.length, 0)
+  assert.equal(button('Work directly').props['aria-pressed'], true)
   assert.ok(button('New Bots only'))
   assert.match(flatten(collect(n => n.props?.role === 'alert')[0]).join(' '), /Prefs save failed/)
 
@@ -302,7 +447,7 @@ test('WorkerRoutingSection handles reverse router -> direct switch, setPrefs fai
   assert.match(flatten(collect(n => n.props?.['data-work-mode-result'] !== undefined)[0]).join(' '), /Switched 2 Bots\./)
 
   // Stale pendingMode guard: opening Apply for router, then external flip of defaultWorkMode -> direct
-  // must immediately drop confirmation so stale buttons cannot bulk-switch in the wrong direction.
+  // must immediately close the confirmation (and disable buttons during exit) so stale buttons cannot switch.
   bulkCalls.length = 0
   render({
     roster: {
@@ -321,18 +466,20 @@ test('WorkerRoutingSection handles reverse router -> direct switch, setPrefs fai
   button('Apply to 1 Bot').props.onClick()
   assert.equal(collect(n => n.props?.['data-global-work-mode-confirm'] === 'router').length, 1)
   // Simulate external pref change to direct while component stays mounted.
-  props = { ...props, roster: { ...props.roster, prefs: {} } }
-  rerender()
+  applyPrefPatch({ defaultWorkMode: 'direct' })
   assert.equal(button('Work directly').props['aria-pressed'], true)
-  const staleConfirm = collect(n => n.props?.['data-global-work-mode-confirm'] !== undefined)
-  if (staleConfirm.length > 0) {
-    // Even if lingering inside Collapse, buttons are disabled and cannot trigger bulk switch.
-    const switchBtn = button('Switch 1 Bot')
-    assert.equal(switchBtn.props.disabled, true)
-    switchBtn.props.onClick()
-    await flush()
-    assert.equal(bulkCalls.length, 0)
-  }
+  // Immediately on the closing frame, Collapse marks aria-hidden/closed and even a stale click on
+  // Collapse's frozen exit snapshot cannot trigger a bulk switch.
+  const collapse = collect(n => n.props?.className === 'bt-collapse')[0]
+  assert.ok(collapse)
+  assert.equal(collapse.props['aria-hidden'], true)
+  assert.equal(collapse.props['data-open'], undefined)
+  const closingBtn = button('Switch 1 Bot')
+  assert.ok(closingBtn)
+  closingBtn.props.onClick()
+  await flush()
+  assert.equal(collect(n => n.props?.['data-global-work-mode-confirm'] !== undefined).length, 0)
+  assert.equal(bulkCalls.length, 0)
 
   // readOnly disables Choice buttons and hides the mismatch sync bar.
   render({
@@ -346,6 +493,7 @@ test('WorkerRoutingSection handles reverse router -> direct switch, setPrefs fai
   assert.equal(button('Work directly').props.disabled, true)
   assert.equal(button('Router').props.disabled, true)
   assert.equal(collect(n => n.props?.['data-work-mode-sync'] !== undefined).length, 0)
+  resetSlots()
 })
 
 test('settingControls exposes default-work-mode choice spec for Settings Intent under New Bots', () => {

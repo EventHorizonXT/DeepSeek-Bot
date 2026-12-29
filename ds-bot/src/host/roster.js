@@ -701,8 +701,8 @@ export function install(rt) {
       const modelRef = model ? await rt.resolveModel(model, modelScope) : pickModel ? undefined : await rt.defaultBotModel()
       if (workMode === 'router' && rt.isLocalAgentRef?.(modelRef)) throw new Error('Choose a model for the Router and use the local agent as its Worker')
       // A create that names no work mode inherits the team default for model Bots;
-      // local agents always run directly.
-      const resolvedWorkMode = workMode ?? (rt.isLocalAgentRef?.(modelRef) === true
+      // local agents and Bots whose model has not been chosen yet start directly.
+      const resolvedWorkMode = workMode ?? (modelRef === undefined || rt.isLocalAgentRef?.(modelRef) === true
         ? 'direct'
         : state.prefs?.defaultWorkMode === 'router' ? 'router' : 'direct')
       const executor = workerModel ? await rt.resolveModel(workerModel, modelScope) : undefined

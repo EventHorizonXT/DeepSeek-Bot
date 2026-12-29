@@ -91,6 +91,9 @@ var init_zh = __esm({
       "{count} model Bots still run in Router mode.": "有 {count} 个模型 Bot 仍处于路由模式。",
       "Switched 1 Bot.": "已切换 1 个 Bot。",
       "Switched {count} Bots.": "已切换 {count} 个 Bot。",
+      "Stopped because a newer work mode change took over.": "已有新的工作模式变更接管，本次切换已中止。",
+      "Switched 1 Bot before a newer work mode change took over.": "已切换 1 个 Bot，随后被新的工作模式变更接管。",
+      "Switched {count} Bots before a newer work mode change took over.": "已切换 {count} 个 Bot，随后被新的工作模式变更接管。",
       "Skipped {detail}": "已跳过：{detail}",
       "Confirm the work mode change in Settings": "请在设置中确认切换工作模式",
       "Finish or stop active Workers before changing work mode": "请先完成或停止进行中的工作会话，再切换工作模式",
@@ -4579,6 +4582,9 @@ var init_ja = __esm({
       "{count} model Bots still run in Router mode.": "{count} 件のモデル Bot がルーターモードのままです。",
       "Switched 1 Bot.": "1 件の Bot を切り替えました。",
       "Switched {count} Bots.": "{count} 件の Bot を切り替えました。",
+      "Stopped because a newer work mode change took over.": "新しい作業モード変更が開始されたため中断しました。",
+      "Switched 1 Bot before a newer work mode change took over.": "1 件の Bot を切り替えた後、新しい作業モード変更に引き継がれました。",
+      "Switched {count} Bots before a newer work mode change took over.": "{count} 件の Bot を切り替えた後、新しい作業モード変更に引き継がれました。",
       "Skipped {detail}": "スキップ：{detail}",
       "Confirm the work mode change in Settings": "設定で作業モードの変更を確認してください",
       "Finish or stop active Workers before changing work mode": "作業モードを切り替える前に、実行中の作業セッションを完了または停止してください",
@@ -9476,6 +9482,9 @@ var init_ko = __esm({
       "{count} model Bots still run in Router mode.": "모델 Bot {count}개가 아직 라우터 모드입니다.",
       "Switched 1 Bot.": "Bot 1개를 전환했습니다.",
       "Switched {count} Bots.": "Bot {count}개를 전환했습니다.",
+      "Stopped because a newer work mode change took over.": "새 작업 모드 변경이 시작되어 중단되었습니다.",
+      "Switched 1 Bot before a newer work mode change took over.": "Bot 1개를 전환한 뒤 새 작업 모드 변경으로 넘어갔습니다.",
+      "Switched {count} Bots before a newer work mode change took over.": "Bot {count}개를 전환한 뒤 새 작업 모드 변경으로 넘어갔습니다.",
       "Skipped {detail}": "건너뜀: {detail}",
       "Confirm the work mode change in Settings": "설정에서 작업 모드 전환을 확인하세요",
       "Finish or stop active Workers before changing work mode": "작업 모드를 전환하기 전에 진행 중인 작업 세션을 완료하거나 중지하세요",
@@ -14418,6 +14427,9 @@ var init_es = __esm({
       "{count} model Bots still run in Router mode.": "{count} Bots de modelo siguen en modo enrutador.",
       "Switched 1 Bot.": "Se cambió 1 Bot.",
       "Switched {count} Bots.": "Se cambiaron {count} Bots.",
+      "Stopped because a newer work mode change took over.": "Detenido porque un cambio más reciente de modo de trabajo tomó el relevo.",
+      "Switched 1 Bot before a newer work mode change took over.": "Se cambió 1 Bot antes de que un cambio más reciente de modo de trabajo tomara el relevo.",
+      "Switched {count} Bots before a newer work mode change took over.": "Se cambiaron {count} Bots antes de que un cambio más reciente de modo de trabajo tomara el relevo.",
       "Skipped {detail}": "Omitidos: {detail}",
       "Confirm the work mode change in Settings": "Confirma el cambio de modo de trabajo en Ajustes",
       "Finish or stop active Workers before changing work mode": "Termina o detén las sesiones de trabajo activas antes de cambiar el modo de trabajo",
@@ -19360,6 +19372,9 @@ var init_fr = __esm({
       "{count} model Bots still run in Router mode.": "{count} Bots modèle fonctionnent encore en mode Routeur.",
       "Switched 1 Bot.": "1 Bot basculé.",
       "Switched {count} Bots.": "{count} Bots basculés.",
+      "Stopped because a newer work mode change took over.": "Interrompu car un changement de mode de travail plus récent a pris le relais.",
+      "Switched 1 Bot before a newer work mode change took over.": "1 Bot basculé avant qu’un changement de mode de travail plus récent prenne le relais.",
+      "Switched {count} Bots before a newer work mode change took over.": "{count} Bots basculés avant qu’un changement de mode de travail plus récent prenne le relais.",
       "Skipped {detail}": "Ignoré : {detail}",
       "Confirm the work mode change in Settings": "Confirmez le changement de mode de travail dans les réglages",
       "Finish or stop active Workers before changing work mode": "Terminez ou arrêtez les sessions de travail actives avant de changer le mode de travail",
@@ -24257,6 +24272,9 @@ var init_de = __esm({
       "{count} model Bots still run in Router mode.": "{count} Modell-Bots laufen noch im Router-Modus.",
       "Switched 1 Bot.": "1 Bot umgestellt.",
       "Switched {count} Bots.": "{count} Bots umgestellt.",
+      "Stopped because a newer work mode change took over.": "Gestoppt, da eine neuere Änderung des Arbeitsmodus übernommen hat.",
+      "Switched 1 Bot before a newer work mode change took over.": "1 Bot umgestellt, bevor eine neuere Änderung des Arbeitsmodus übernahm.",
+      "Switched {count} Bots before a newer work mode change took over.": "{count} Bots umgestellt, bevor eine neuere Änderung des Arbeitsmodus übernahm.",
       "Skipped {detail}": "Übersprungen: {detail}",
       "Confirm the work mode change in Settings": "Bestätige den Wechsel des Arbeitsmodus in den Einstellungen",
       "Finish or stop active Workers before changing work mode": "Beende oder stoppe laufende Arbeitssitzungen vor dem Wechsel des Arbeitsmodus",
@@ -116322,6 +116340,7 @@ function mismatchText(mode, count) {
 var switchLabel = (count) => count === 1 ? t("Switch 1 Bot") : t("Switch {count} Bots", { count });
 var applyLabel = (count) => count === 1 ? t("Apply to 1 Bot") : t("Apply to {count} Bots", { count });
 var switchedText = (count) => count === 1 ? t("Switched 1 Bot.") : t("Switched {count} Bots.", { count });
+var supersededText = (count) => count > 0 ? count === 1 ? t("Switched 1 Bot before a newer work mode change took over.") : t("Switched {count} Bots before a newer work mode change took over.", { count }) : t("Stopped because a newer work mode change took over.");
 function skippedText(skipped) {
   const names2 = skipped.map((item) => item.name);
   const reasons = [...new Set(skipped.map((item) => hostText(item.reason || "")).filter(Boolean))];
@@ -116391,6 +116410,7 @@ function WorkerRoutingSection({ roster, actions, run: run2, readOnly = false }) 
   const [modeResult, setModeResult] = (0, import_react117.useState)(null);
   const lastPending = (0, import_react117.useRef)(null);
   const lastPendingCount = (0, import_react117.useRef)(0);
+  const activePendingRef = (0, import_react117.useRef)(null);
   const modelBots = (0, import_react117.useMemo)(
     () => (roster?.bots ?? []).filter((bot) => !botEngineOf(bot)),
     [roster?.bots]
@@ -116403,14 +116423,11 @@ function WorkerRoutingSection({ roster, actions, run: run2, readOnly = false }) 
     () => pendingMode ? modelBots.filter((bot) => workModeOf(bot) !== pendingMode.mode) : [],
     [modelBots, pendingMode]
   );
-  const activePending = !pendingMode ? null : pendingMode.changeDefault ? pendingMode.mode === defaultWorkMode ? null : pendingMode : pendingDiffering.length === 0 ? null : pendingMode.mode === defaultWorkMode || pendingMode.awaitingDefault === true ? pendingMode : null;
+  const activePending = !pendingMode ? null : savingMode ? pendingMode : pendingMode.changeDefault ? pendingMode.mode === defaultWorkMode ? null : pendingMode : pendingMode.mode === defaultWorkMode && pendingDiffering.length > 0 ? pendingMode : null;
+  activePendingRef.current = activePending;
   (0, import_react117.useEffect)(() => {
-    if (pendingMode && !activePending) {
-      setPendingMode(null);
-    } else if (pendingMode?.awaitingDefault && defaultWorkMode === pendingMode.mode) {
-      setPendingMode((prev) => prev?.awaitingDefault && prev.mode === defaultWorkMode ? { ...prev, awaitingDefault: false } : prev);
-    }
-  }, [pendingMode, activePending, defaultWorkMode]);
+    if (!savingMode && pendingMode && !activePending) setPendingMode(null);
+  }, [savingMode, pendingMode, activePending]);
   const confirmOpen = Boolean(activePending);
   if (confirmOpen) {
     lastPending.current = activePending;
@@ -116418,7 +116435,7 @@ function WorkerRoutingSection({ roster, actions, run: run2, readOnly = false }) 
   }
   const shownPending = confirmOpen ? activePending : lastPending.current;
   const shownCount = confirmOpen ? pendingDiffering.length : lastPendingCount.current;
-  const stagedMode = confirmOpen && activePending.changeDefault ? activePending.mode : defaultWorkMode;
+  const stagedMode = confirmOpen && (activePending.changeDefault || savingMode) ? activePending.mode : defaultWorkMode;
   const saveDefaultOnly = async (targetMode) => {
     if (readOnly || savingMode) return false;
     setSavingMode(true);
@@ -116451,29 +116468,26 @@ function WorkerRoutingSection({ roster, actions, run: run2, readOnly = false }) 
     setPendingMode({ mode: nextMode, changeDefault: true });
   };
   const switchExisting = async (target) => {
-    if (readOnly || savingMode || !target || !activePending) return;
+    if (readOnly || savingMode || !target || activePendingRef.current?.mode !== target.mode) return;
     setSavingMode(true);
     setModeError("");
-    let defaultSaved = !target.changeDefault;
     try {
       if (target.changeDefault) {
         await actions.setPrefs({ defaultWorkMode: target.mode });
-        defaultSaved = true;
+        setPendingMode({ mode: target.mode, changeDefault: false });
       }
       if (typeof actions?.setAllWorkMode === "function" && modelBots.some((bot) => workModeOf(bot) !== target.mode)) {
         const res = await actions.setAllWorkMode(target.mode, { changeWorkMode: true });
         setModeResult({
           switched: Array.isArray(res?.switched) ? res.switched : [],
           skipped: Array.isArray(res?.skipped) ? res.skipped : [],
-          unchanged: res?.unchanged ?? 0
+          unchanged: res?.unchanged ?? 0,
+          superseded: res?.superseded === true
         });
       }
       setPendingMode(null);
     } catch (failure) {
       setModeError(failure?.message ?? String(failure));
-      if (defaultSaved && target.changeDefault) {
-        setPendingMode({ mode: target.mode, changeDefault: false, awaitingDefault: defaultWorkMode !== target.mode });
-      }
     } finally {
       setSavingMode(false);
     }
@@ -116583,10 +116597,10 @@ function WorkerRoutingSection({ roster, actions, run: run2, readOnly = false }) 
           }
         }, applyLabel(differing.length))
       ) : null,
-      !confirmOpen && modeResult && (modeResult.switched.length > 0 || modeResult.skipped.length > 0) ? (0, import_react117.createElement)(
+      !confirmOpen && modeResult && (modeResult.superseded || modeResult.switched.length > 0 || modeResult.skipped.length > 0) ? (0, import_react117.createElement)(
         "div",
         { className: "bt-wk-mode-feedback", "data-work-mode-result": "" },
-        modeResult.switched.length > 0 ? (0, import_react117.createElement)("div", { className: "bt-set-hint", role: "status" }, switchedText(modeResult.switched.length)) : null,
+        modeResult.superseded ? (0, import_react117.createElement)("div", { className: "bt-set-hint", role: "status" }, supersededText(modeResult.switched.length)) : modeResult.switched.length > 0 ? (0, import_react117.createElement)("div", { className: "bt-set-hint", role: "status" }, switchedText(modeResult.switched.length)) : null,
         modeResult.skipped.length > 0 ? (0, import_react117.createElement)("div", { className: "bt-note bt-danger", role: "alert" }, skippedText(modeResult.skipped)) : null
       ) : null,
       !confirmOpen && modeError ? (0, import_react117.createElement)(
@@ -116622,7 +116636,7 @@ function WorkerRoutingSection({ roster, actions, run: run2, readOnly = false }) 
                 className: "bt-soft bt-soft-sm",
                 disabled: readOnly || savingMode || !confirmOpen,
                 onClick: () => {
-                  if (confirmOpen) void saveDefaultOnly(shownPending.mode);
+                  if (activePendingRef.current?.mode === shownPending.mode) void saveDefaultOnly(shownPending.mode);
                 }
               }, t("New Bots only")) : null,
               shownCount > 0 ? (0, import_react117.createElement)("button", {
@@ -116635,7 +116649,7 @@ function WorkerRoutingSection({ roster, actions, run: run2, readOnly = false }) 
                 className: "bt-send bt-soft-sm",
                 disabled: readOnly || savingMode || !confirmOpen,
                 onClick: () => {
-                  if (confirmOpen) void saveDefaultOnly(shownPending.mode);
+                  if (activePendingRef.current?.mode === shownPending.mode) void saveDefaultOnly(shownPending.mode);
                 }
               }, t("Save")) : null
             )

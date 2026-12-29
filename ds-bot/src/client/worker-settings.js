@@ -34,6 +34,11 @@ function mismatchText(mode, count) {
 const switchLabel = count => (count === 1 ? t('Switch 1 Bot') : t('Switch {count} Bots', { count }))
 const applyLabel = count => (count === 1 ? t('Apply to 1 Bot') : t('Apply to {count} Bots', { count }))
 const switchedText = count => (count === 1 ? t('Switched 1 Bot.') : t('Switched {count} Bots.', { count }))
+const supersededText = count => (count > 0
+  ? (count === 1
+    ? t('Switched 1 Bot before a newer work mode change took over.')
+    : t('Switched {count} Bots before a newer work mode change took over.', { count }))
+  : t('Stopped because a newer work mode change took over.'))
 
 function skippedText(skipped) {
   const names = skipped.map(item => item.name)
@@ -108,6 +113,7 @@ export function WorkerRoutingSection({ roster, actions, run, readOnly = false })
   const [modeResult, setModeResult] = useState(null)
   const lastPending = useRef(null)
   const lastPendingCount = useRef(0)
+  const activePendingRef = useRef(null)
 
   const modelBots = useMemo(
     () => (roster?.bots ?? []).filter(bot => !botEngineOf(bot)),
@@ -121,21 +127,18 @@ export function WorkerRoutingSection({ roster, actions, run, readOnly = false })
     () => (pendingMode ? modelBots.filter(bot => workModeOf(bot) !== pendingMode.mode) : []),
     [modelBots, pendingMode],
   )
-  // Drop stale confirmations synchronously if defaultWorkMode flipped externally
-  // or all differing Bots already moved into the target mode.
+  // Keep the active confirmation open while saving; otherwise drop stale
+  // confirmations synchronously if defaultWorkMode flipped externally or all
+  // differing Bots already moved into the target mode.
   const activePending = !pendingMode ? null
-    : pendingMode.changeDefault
-      ? (pendingMode.mode === defaultWorkMode ? null : pendingMode)
-      : pendingDiffering.length === 0
-        ? null
-        : (pendingMode.mode === defaultWorkMode || pendingMode.awaitingDefault === true ? pendingMode : null)
+    : savingMode ? pendingMode
+      : pendingMode.changeDefault
+        ? (pendingMode.mode === defaultWorkMode ? null : pendingMode)
+        : (pendingMode.mode === defaultWorkMode && pendingDiffering.length > 0 ? pendingMode : null)
+  activePendingRef.current = activePending
   useEffect(() => {
-    if (pendingMode && !activePending) {
-      setPendingMode(null)
-    } else if (pendingMode?.awaitingDefault && defaultWorkMode === pendingMode.mode) {
-      setPendingMode(prev => (prev?.awaitingDefault && prev.mode === defaultWorkMode ? { ...prev, awaitingDefault: false } : prev))
-    }
-  }, [pendingMode, activePending, defaultWorkMode])
+    if (!savingMode && pendingMode && !activePending) setPendingMode(null)
+  }, [savingMode, pendingMode, activePending])
   const confirmOpen = Boolean(activePending)
   if (confirmOpen) {
     lastPending.current = activePending
@@ -143,7 +146,7 @@ export function WorkerRoutingSection({ roster, actions, run, readOnly = false })
   }
   const shownPending = confirmOpen ? activePending : lastPending.current
   const shownCount = confirmOpen ? pendingDiffering.length : lastPendingCount.current
-  const stagedMode = confirmOpen && activePending.changeDefault ? activePending.mode : defaultWorkMode
+  const stagedMode = confirmOpen && (activePending.changeDefault || savingMode) ? activePending.mode : defaultWorkMode
 
   const saveDefaultOnly = async (targetMode) => {
     if (readOnly || savingMode) return false
@@ -177,14 +180,13 @@ export function WorkerRoutingSection({ roster, actions, run, readOnly = false })
   }
 
   const switchExisting = async (target) => {
-    if (readOnly || savingMode || !target || !activePending) return
+    if (readOnly || savingMode || !target || activePendingRef.current?.mode !== target.mode) return
     setSavingMode(true)
     setModeError('')
-    let defaultSaved = !target.changeDefault
     try {
       if (target.changeDefault) {
         await actions.setPrefs({ defaultWorkMode: target.mode })
-        defaultSaved = true
+        setPendingMode({ mode: target.mode, changeDefault: false })
       }
       if (typeof actions?.setAllWorkMode === 'function' && modelBots.some(bot => workModeOf(bot) !== target.mode)) {
         const res = await actions.setAllWorkMode(target.mode, { changeWorkMode: true })
@@ -192,14 +194,12 @@ export function WorkerRoutingSection({ roster, actions, run, readOnly = false })
           switched: Array.isArray(res?.switched) ? res.switched : [],
           skipped: Array.isArray(res?.skipped) ? res.skipped : [],
           unchanged: res?.unchanged ?? 0,
+          superseded: res?.superseded === true,
         })
       }
       setPendingMode(null)
     } catch (failure) {
       setModeError(failure?.message ?? String(failure))
-      if (defaultSaved && target.changeDefault) {
-        setPendingMode({ mode: target.mode, changeDefault: false, awaitingDefault: defaultWorkMode !== target.mode })
-      }
     } finally { setSavingMode(false) }
   }
 
@@ -302,9 +302,13 @@ export function WorkerRoutingSection({ roster, actions, run, readOnly = false })
           },
         }, applyLabel(differing.length)))
       : null,
-    !confirmOpen && modeResult && (modeResult.switched.length > 0 || modeResult.skipped.length > 0)
+    !confirmOpen && modeResult && (modeResult.superseded || modeResult.switched.length > 0 || modeResult.skipped.length > 0)
       ? h('div', { className: 'bt-wk-mode-feedback', 'data-work-mode-result': '' },
-        modeResult.switched.length > 0 ? h('div', { className: 'bt-set-hint', role: 'status' }, switchedText(modeResult.switched.length)) : null,
+        modeResult.superseded
+          ? h('div', { className: 'bt-set-hint', role: 'status' }, supersededText(modeResult.switched.length))
+          : modeResult.switched.length > 0
+            ? h('div', { className: 'bt-set-hint', role: 'status' }, switchedText(modeResult.switched.length))
+            : null,
         modeResult.skipped.length > 0 ? h('div', { className: 'bt-note bt-danger', role: 'alert' }, skippedText(modeResult.skipped)) : null)
       : null,
     !confirmOpen && modeError
@@ -327,7 +331,7 @@ export function WorkerRoutingSection({ roster, actions, run, readOnly = false })
               type: 'button',
               className: 'bt-soft bt-soft-sm',
               disabled: readOnly || savingMode || !confirmOpen,
-              onClick: () => { if (confirmOpen) void saveDefaultOnly(shownPending.mode) },
+              onClick: () => { if (activePendingRef.current?.mode === shownPending.mode) void saveDefaultOnly(shownPending.mode) },
             }, t('New Bots only')) : null,
             shownCount > 0
               ? h('button', {
@@ -341,7 +345,7 @@ export function WorkerRoutingSection({ roster, actions, run, readOnly = false })
                   type: 'button',
                   className: 'bt-send bt-soft-sm',
                   disabled: readOnly || savingMode || !confirmOpen,
-                  onClick: () => { if (confirmOpen) void saveDefaultOnly(shownPending.mode) },
+                  onClick: () => { if (activePendingRef.current?.mode === shownPending.mode) void saveDefaultOnly(shownPending.mode) },
                 }, t('Save'))
                 : null))) : null)),
   h(SettingRow, { label: t('Default worker executor'), settingId: 'worker-default-executor' },
