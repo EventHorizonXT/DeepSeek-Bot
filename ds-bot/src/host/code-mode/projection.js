@@ -558,6 +558,18 @@ function buildProjectedScriptResult(callId, hiddenCalls, resultByCallId) {
   })
 }
 
+// The result of a call that is separated from it by another message. A later call that
+// reuses the id owns every result after it.
+function findLateToolResult(messages, from, callId) {
+  for (let i = from; i < messages.length; i++) {
+    const message = messages[i]
+    if (message?.role === 'tool' && toolCallIdOf(message) === callId) return message
+    if (message?.role === 'assistant' && Array.isArray(message.content)
+      && message.content.some(block => block?.type === 'tool-call' && block.id === callId)) return undefined
+  }
+  return undefined
+}
+
 // Project historical direct calls to tools that are no longer declared at top level
 // (e.g. an older session upgraded into layered/code-only Code Mode) into deterministic
 // `run_code` calls and results on the fly without mutating persisted session logs.
@@ -582,10 +594,13 @@ export function projectDirectToolCallsForCodeMode(messages, declaredToolNames) {
 
   const projectCallId = createSubCallIdProjector(existingCallIds)
   const projected = []
+  // Results that arrived after another message and were folded into their `run_code` result.
+  const foldedResults = new Set()
 
   for (let i = 0; i < messages.length; i++) {
     const message = messages[i]
 
+    if (foldedResults.has(message)) continue
     if (message?.role !== 'assistant' || !Array.isArray(message.content)) {
       projected.push(message)
       continue
@@ -598,7 +613,7 @@ export function projectDirectToolCallsForCodeMode(messages, declaredToolNames) {
       projected.push(message)
       let nextIndex = i + 1
       while (nextIndex < messages.length && messages[nextIndex]?.role === 'tool') {
-        projected.push(messages[nextIndex])
+        if (!foldedResults.has(messages[nextIndex])) projected.push(messages[nextIndex])
         nextIndex++
       }
       i = nextIndex - 1
@@ -610,6 +625,10 @@ export function projectDirectToolCallsForCodeMode(messages, declaredToolNames) {
     let nextIndex = i + 1
     while (nextIndex < messages.length && messages[nextIndex]?.role === 'tool') {
       const toolMsg = messages[nextIndex]
+      if (foldedResults.has(toolMsg)) {
+        nextIndex++
+        continue
+      }
       contiguousTools.push(toolMsg)
       const callId = toolCallIdOf(toolMsg)
       if (callId !== undefined && !resultByCallId.has(callId)) resultByCallId.set(callId, toolMsg)
@@ -644,6 +663,13 @@ export function projectDirectToolCallsForCodeMode(messages, declaredToolNames) {
 
     if (hiddenCalls.length > 0) {
       for (const call of hiddenCalls) {
+        if (typeof call.id === 'string' && call.id !== '' && !resultByCallId.has(call.id) && !declaredIdsInTurn.has(call.id)) {
+          const late = findLateToolResult(messages, nextIndex, call.id)
+          if (late !== undefined) {
+            resultByCallId.set(call.id, late)
+            foldedResults.add(late)
+          }
+        }
         const hiddenResult = resultByCallId.get(call.id)
         if (hiddenResult !== undefined) consumedToolMessages.add(hiddenResult)
       }

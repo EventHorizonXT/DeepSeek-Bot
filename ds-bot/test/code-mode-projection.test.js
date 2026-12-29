@@ -1213,3 +1213,25 @@ test('only a legacy Code Mode turn whose tool call was lost is retried (#4868)',
   assert.doesNotMatch(reminder.content[0].text, /reply directly to the user/, 'the reminder must not ask for text a silent end left out on purpose')
   await fiber.dispose()
 })
+
+test('a hidden call keeps its result when another message separates them (#4868)', () => {
+  const direct = (id, args) => makeAssistant([{ type: 'tool-call', id, name: 'pwsh', arguments: args }])
+  const history = [
+    makeUser('go'),
+    direct('p1', '{"command":"first"}'),
+    makeUser('steer'),
+    makeToolResult('p1', 'late output'),
+    direct('p1', '{"command":"second"}'),
+    makeToolResult('p1', 'own output'),
+    direct('p2', '{"command":"third"}'),
+    makeUser('never answered'),
+  ]
+  const projected = projectDirectToolCallsForCodeMode(history, ['run_code'])
+  const callIds = projected.flatMap(m => (m.role === 'assistant' ? m.content : [])).filter(b => b.type === 'tool-call').map(b => b.id)
+  const results = projected.filter(m => m.role === 'tool')
+  assert.equal(new Set(callIds).size, 3)
+  assert.deepEqual(results.map(toolCallIdOf), callIds, 'every call has exactly one result and no result is orphaned')
+  assert.match(JSON.stringify(results[0].content), /late output/)
+  assert.match(JSON.stringify(results[1].content), /own output/)
+  assert.doesNotMatch(JSON.stringify(results[1].content), /late output/)
+})
