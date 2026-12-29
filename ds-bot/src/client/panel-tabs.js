@@ -132,11 +132,19 @@ export function forgetTab(subject, key) {
   const order = orderOf(subject)
   if (order.includes(key)) saveOrder(subject, order.filter(item => item !== key))
 }
+export function replaceTab(subject, oldKey, newKey) {
+  trails.set(subject, [...trailOf(subject).filter(item => item !== oldKey && item !== newKey), newKey])
+  const order = orderOf(subject)
+  const next = order.includes(oldKey)
+    ? order.filter(item => item !== newKey).map(item => (item === oldKey ? newKey : item))
+    : mergeOrder(order, [newKey])
+  if (next !== order) saveOrder(subject, next)
+}
 
 let orders = null
 const readOrders = () => {
   if (orders !== null) return orders
-  orders = {}
+  orders = Object.create(null)
   try {
     const saved = JSON.parse(globalThis.localStorage?.getItem(STORAGE.panelTabs) ?? 'null')
     for (const [subject, keys] of Object.entries(saved ?? {})) {

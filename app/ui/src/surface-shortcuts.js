@@ -72,12 +72,13 @@ export function closeActiveSurface({
   if (uiSnap?.details) {
     // The strip closes its own tab and goes back to the one used before it.
     const onTerminal = uiSnap.view === 'workspace' && uiSnap.rightPanel?.tab === 'terminal'
-    if (!onTerminal && closeActivePanelTab?.() === true) return true
+    const expectedKey = uiSnap.view === 'workspace' && uiSnap.rightPanel?.tab ? `ws:${uiSnap.rightPanel.tab}` : undefined
+    if (!onTerminal && closeActivePanelTab?.(expectedKey) === true) return true
     if (uiSnap.view === 'workspace') {
       const tab = uiSnap.rightPanel?.tab
       if (tab === 'terminal') {
         const result = closeActiveTerminal?.()
-        if (result === 'closed-subtab' || closeActivePanelTab?.() === true) return true
+        if (result === 'closed-subtab' || closeActivePanelTab?.('ws:terminal') === true) return true
         actions?.closeWorkspaceTab?.('terminal')
         return true
       }

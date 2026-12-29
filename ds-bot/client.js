@@ -43819,7 +43819,7 @@ function assembleTeamActions({
     // The panel as it was left: the same tab in front, the others beside it.
     openPanel: (id) => {
       const { view = "details", side: side2 = null, worker = null, fileTab = null, rightPanel } = store.closedPanel(id) ?? {};
-      const empty = view === "workspace" && !rightPanel?.tabs?.length;
+      const empty = view === "task" || view === "workspace" && !rightPanel?.tabs?.length;
       ui.set((state) => ({ ...state, inbox: false, details: id, view: empty ? "details" : view, side: side2, worker, fileTab, task: null, renaming: false, tab: null, panelYield: true }));
     },
     toggleDetails: (id, force) => {
@@ -140000,10 +140000,16 @@ function forgetTab(subject, key) {
   const order = orderOf(subject);
   if (order.includes(key)) saveOrder(subject, order.filter((item) => item !== key));
 }
+function replaceTab(subject, oldKey, newKey) {
+  trails.set(subject, [...trailOf(subject).filter((item) => item !== oldKey && item !== newKey), newKey]);
+  const order = orderOf(subject);
+  const next = order.includes(oldKey) ? order.filter((item) => item !== newKey).map((item) => item === oldKey ? newKey : item) : mergeOrder(order, [newKey]);
+  if (next !== order) saveOrder(subject, next);
+}
 var orders = null;
 var readOrders = () => {
   if (orders !== null) return orders;
-  orders = {};
+  orders = /* @__PURE__ */ Object.create(null);
   try {
     const saved = JSON.parse(globalThis.localStorage?.getItem(STORAGE.panelTabs) ?? "null");
     for (const [subject, keys] of Object.entries(saved ?? {})) {
@@ -142028,17 +142034,24 @@ function PanelStrip({ bot, roomSubject, subject, workers = [], worker = null, br
     const isShown = activeKey === DETAILS_KEY ? hasSubjectDetails : activeTab !== void 0;
     const gone = before.owner === owner && before.listed && !tabs.some((tab) => tab.key === before.key);
     let redirected = false;
+    let promoted = false;
     if (gone && !ownerClosing?.has(before.key)) {
-      const next = tabAfterClose(tabs, trailOf(owner), before.key, hasSubjectDetails, before.prevKeys);
-      markClosing(owner, before.key);
-      if (next !== null && next !== activeKey) {
-        show2(next);
-        redirected = true;
+      if (activeTab !== void 0 && activeKey !== before.key && !before.prevKeys.includes(activeKey)) {
+        promoted = true;
+        replaceTab(owner, before.key, activeKey);
+        redraw((count) => count + 1);
+      } else {
+        const next = tabAfterClose(tabs, trailOf(owner), before.key, hasSubjectDetails, before.prevKeys);
+        markClosing(owner, before.key);
+        if (next !== null && next !== activeKey) {
+          show2(next);
+          redirected = true;
+        }
       }
     }
     last.current = { owner, key: activeKey, listed: activeTab !== void 0, prevKeys: currentKeys };
-    if (!redirected && isShown && trailOf(owner).at(-1) !== activeKey) noteUsed(owner, activeKey);
-    if (order !== orderOf(owner)) saveOrder(owner, order);
+    if (!redirected && !promoted && isShown && trailOf(owner).at(-1) !== activeKey) noteUsed(owner, activeKey);
+    if (!promoted && order !== orderOf(owner)) saveOrder(owner, order);
     const liveClosing = closing.current.get(owner);
     if (liveClosing) {
       for (const key of liveClosing) {
@@ -142050,15 +142063,16 @@ function PanelStrip({ bot, roomSubject, subject, workers = [], worker = null, br
     }
   });
   const closeActive = (0, import_react165.useRef)(null);
-  closeActive.current = () => {
+  closeActive.current = (expectedKey) => {
     if (!activeTab?.closable) return false;
+    if (expectedKey !== void 0 && activeTab.key !== expectedKey) return false;
     closeTab(activeTab);
     return true;
   };
   (0, import_react165.useLayoutEffect)(() => {
     const slot = workspace?.closeActiveRef;
     if (!slot) return void 0;
-    const run2 = () => closeActive.current();
+    const run2 = (expectedKey) => closeActive.current(expectedKey);
     slot.current = run2;
     return () => {
       if (slot.current === run2) slot.current = null;

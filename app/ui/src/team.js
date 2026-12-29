@@ -934,7 +934,8 @@ export function createTeam({ onPluginsChange } = {}) {
         const fileLine = Number.isInteger(path?.line) && path.line > 0 ? path.line : null
         const fileEndLine = Number.isInteger(path?.endLine) && path.endLine > 0 ? path.endLine : null
         const fileFallback = typeof path?.onUnavailable === 'function' ? path.onUnavailable : null
-        const currentPanel = uiSnap?.rightPanel
+        const fallbackOwnerId = uiSnap?.details ?? shown.getSnapshot?.() ?? fileSessionId ?? rosterSnap?.mainBotId ?? rosterSnap?.bots?.[0]?.id ?? null
+        const currentPanel = uiSnap?.rightPanel ?? (uiSnap?.details === null && fallbackOwnerId ? store.closedPanel(fallbackOwnerId)?.rightPanel ?? null : null)
         const existingEntries = Object.values(currentPanel?.previews ?? {})
         const normTarget = normalizePreviewPosix(target)
         const targetIsAbs = normTarget.startsWith('/') || /^[a-z]:\//.test(normTarget)
@@ -1023,7 +1024,8 @@ export function createTeam({ onPluginsChange } = {}) {
           ? (rosterSnap.byId?.[ownerSessionId] ?? (rosterSnap.bots ?? []).find(item => item?.id === ownerSessionId || item?.sessionId === ownerSessionId || (Array.isArray(item?.parts) && item.parts.includes(ownerSessionId))))
           : null
         const ownerBotId = ownerBot?.id ?? null
-        const currentPanel = uiSnap?.rightPanel ?? null
+        const fallbackOwnerId = uiSnap?.details ?? shown.getSnapshot?.() ?? ownerSessionId ?? rosterSnap?.mainBotId ?? rosterSnap?.bots?.[0]?.id ?? null
+        const currentPanel = uiSnap?.rightPanel ?? (uiSnap?.details === null && fallbackOwnerId ? store.closedPanel(fallbackOwnerId)?.rightPanel ?? null : null)
         const occupying = currentPanel?.previews?.[baseTabId] ?? null
         const occupiedByOther = occupying !== null && (
           (occupying.sessionId ?? null) !== ownerSessionId

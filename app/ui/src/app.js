@@ -844,7 +844,7 @@ export function App({ initialTeam } = {}) {
       actions,
       closeTopOverlay: closeTopCloseLayer,
       closeActiveTerminal: () => closeActiveTerminalRef.current?.(),
-      closeActivePanelTab: () => closeActivePanelTabRef.current?.(),
+      closeActivePanelTab: expectedKey => closeActivePanelTabRef.current?.(expectedKey),
       isRecording: isShortcutRecording,
     })
   }, [team, actions])

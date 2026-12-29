@@ -20,7 +20,7 @@ import { approvalOf, canStartWorker, workerState } from './worker-model.js'
 import { sideChatsOf, stripMenuKeys } from './side-model.js'
 import { RightPanelIcon } from './icons.js'
 import { usePanelTabDrag } from './panel-tab-drag.js'
-import { DETAILS_KEY, activeTabKey, arrange, forgetTab, listPanelTabs, mergeOrder, moveKey, noteUsed, orderOf, saveOrder, shortAddress, tabAfterClose, trailOf, visibleUrl } from './panel-tabs.js'
+import { DETAILS_KEY, activeTabKey, arrange, forgetTab, listPanelTabs, mergeOrder, moveKey, noteUsed, orderOf, replaceTab, saveOrder, shortAddress, tabAfterClose, trailOf, visibleUrl } from './panel-tabs.js'
 import { CanvasIcon, ReaderIcon } from './side-app-icons.js'
 import { ImportCard, ImportMenu, PreviewCard, RemoteDebugCard, SafariPermissionCard, orderImportSources, siteMatchesHost, useCookieImportFlow } from './cookie-import-ui.js'
 import { attachSideAppView, defaultWidthOf, getSideApp, isFileApp, isSideAppAvailable, sideAppsVersion, subscribeSideApps, widthRangeOf } from './side-apps.js'
@@ -202,17 +202,26 @@ export function PanelStrip({ bot, roomSubject, subject, workers = [], worker = n
     const isShown = activeKey === DETAILS_KEY ? hasSubjectDetails : activeTab !== undefined
     const gone = before.owner === owner && before.listed && !tabs.some(tab => tab.key === before.key)
     let redirected = false
+    let promoted = false
     if (gone && !ownerClosing?.has(before.key)) {
-      const next = tabAfterClose(tabs, trailOf(owner), before.key, hasSubjectDetails, before.prevKeys)
-      markClosing(owner, before.key)
-      if (next !== null && next !== activeKey) {
-        show(next)
-        redirected = true
+      if (activeTab !== undefined && activeKey !== before.key && !before.prevKeys.includes(activeKey)) {
+        // In-place tab key replacement (e.g. startWorker promoting `worker:new` -> `worker:<id>`):
+        // transfer the slot in order/trail without yanking the user back to an older tab.
+        promoted = true
+        replaceTab(owner, before.key, activeKey)
+        redraw(count => count + 1)
+      } else {
+        const next = tabAfterClose(tabs, trailOf(owner), before.key, hasSubjectDetails, before.prevKeys)
+        markClosing(owner, before.key)
+        if (next !== null && next !== activeKey) {
+          show(next)
+          redirected = true
+        }
       }
     }
     last.current = { owner, key: activeKey, listed: activeTab !== undefined, prevKeys: currentKeys }
-    if (!redirected && isShown && trailOf(owner).at(-1) !== activeKey) noteUsed(owner, activeKey)
-    if (order !== orderOf(owner)) saveOrder(owner, order)
+    if (!redirected && !promoted && isShown && trailOf(owner).at(-1) !== activeKey) noteUsed(owner, activeKey)
+    if (!promoted && order !== orderOf(owner)) saveOrder(owner, order)
     const liveClosing = closing.current.get(owner)
     if (liveClosing) {
       for (const key of liveClosing) {
@@ -224,11 +233,16 @@ export function PanelStrip({ bot, roomSubject, subject, workers = [], worker = n
     }
   })
   const closeActive = useRef(null)
-  closeActive.current = () => { if (!activeTab?.closable) return false; closeTab(activeTab); return true }
+  closeActive.current = (expectedKey) => {
+    if (!activeTab?.closable) return false
+    if (expectedKey !== undefined && activeTab.key !== expectedKey) return false
+    closeTab(activeTab)
+    return true
+  }
   useLayoutEffect(() => {
     const slot = workspace?.closeActiveRef
     if (!slot) return undefined
-    const run = () => closeActive.current()
+    const run = expectedKey => closeActive.current(expectedKey)
     slot.current = run
     return () => { if (slot.current === run) slot.current = null }
   }, [workspace?.closeActiveRef])

@@ -6288,6 +6288,20 @@ test('peek collapse clears across session switches and persists restored from.ta
     const b2Snap = probe.render().props
     assert.equal(b2Snap.rightPanel?.peek ?? null, null, 'switching sessions must clear b1 peek')
     assert.equal(b2Snap.rightPanel?.peekFrom ?? null, null, 'switching sessions must clear b1 peekFrom')
+
+    // 4. Opening a same-path file for another Bot while the panel is closed inspects closedPanels
+    // so it allocates a distinct owner-scoped tab instead of overwriting the preserved tab.
+    team.actions.openSession('b1')
+    team.actions.openFile({ path: '/shared/notes.md', sessionId: 'b1', botId: 'b1' })
+    const b1SharedTab = probe.render().props.rightPanel.tab
+    team.actions.closePanel()
+    assert.equal(probe.render().props.details, null)
+    team.actions.openFile({ path: '/shared/notes.md', sessionId: 'b1', botId: 'b2' })
+    const afterClosedCollision = probe.render().props.rightPanel
+    assert.notEqual(afterClosedCollision.tab, b1SharedTab, 'closed-panel collision must allocate a distinct scoped tabId')
+    assert.equal(afterClosedCollision.previews[b1SharedTab]?.botId, 'b1', 'preserved b1 preview entry must stay intact')
+    assert.equal(afterClosedCollision.previews[afterClosedCollision.tab]?.botId, 'b2')
+    assert.equal(afterClosedCollision.peek, afterClosedCollision.tab, 'new cross-Bot preview over closed panel arms peek collapse')
   } finally {
     probe.unmount()
     sandbox.__testCall = prevCall

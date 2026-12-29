@@ -935,7 +935,65 @@ test('closing the shown tab goes back to the one used before it, for every kind 
   state.view = 'side'; state.side = 's1'
   Object.assign(inst.props, props())
   inst.render()
+  assert.equal(closeActiveRef.current('ws:files'), false, 'mismatched expectedKey must not close an unrelated active tab')
+  assert.deepEqual(did, [])
   assert.equal(closeActiveRef.current(), true)
   assert.deepEqual(did, ['view workspace', 'select files', 'close s1'])
+  inst.unmount()
+})
+
+test('PanelStrip keeps focus and strip slot when worker:new promotes in-place to worker:<id>', () => {
+  const h = createHarness()
+  const { PanelStrip } = h.exports
+  const did = []
+  const state = {
+    view: 'worker',
+    worker: 'new',
+    workers: [{ id: 'new', title: 'New worker' }],
+    ws: 'files',
+  }
+  const props = () => ({
+    bot: { id: 'promo', name: 'Bot' },
+    subject: 'promo',
+    view: state.view,
+    worker: state.worker,
+    workers: state.workers,
+    sides: [],
+    ids: [],
+    active: null,
+    workspace: {
+      tabs: [{ id: 'files', label: 'Files' }],
+      active: state.ws,
+      onSelect: (id) => { did.push(`select ${id}`); state.ws = id },
+      onCloseTab: id => did.push(`close ${id}`),
+    },
+    useBrowserPages: sel => sel({}),
+    onView: (view) => { did.push(`view ${view}`); state.view = view },
+    actions: {
+      openWorker: (_, tab) => { did.push(`worker ${tab.id}`); state.view = 'worker'; state.worker = tab.id },
+      closeWorker: (_, id) => did.push(`close-worker ${id}`),
+      closePanel() {},
+    },
+  })
+  const inst = h.mount(PanelStrip, props())
+  // Start on Details, then open New Worker Session (order: [worker:new, ws:files]).
+  state.view = 'details'
+  Object.assign(inst.props, props())
+  inst.render()
+  state.view = 'worker'; state.worker = 'new'
+  Object.assign(inst.props, props())
+  inst.render()
+  // Promote worker:new -> worker:w-42 in-place (as actions.startWorker does).
+  state.worker = 'w-42'
+  state.workers = [{ id: 'w-42', title: 'Build fix' }]
+  Object.assign(inst.props, props())
+  inst.render()
+  const tree = inst.render()
+  assert.deepEqual(did, [], 'in-place worker:new promotion must NOT redirect back to Details or another tab')
+  assert.equal(state.view, 'worker')
+  assert.equal(state.worker, 'w-42')
+  const tabKeys = allNodes(tree, n => Boolean(n.props?.['data-worker'] || n.props?.['data-ws-tab']))
+    .map(n => n.props['data-worker'] ? `worker:${n.props['data-worker']}` : `ws:${n.props['data-ws-tab']}`)
+  assert.deepEqual(tabKeys, ['worker:w-42', 'ws:files'], 'promoted worker keeps worker:new slot in the strip')
   inst.unmount()
 })
