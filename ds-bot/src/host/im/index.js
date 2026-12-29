@@ -28,10 +28,11 @@ import { extractTurnUsage, formatCompactTokens, formatElapsed, formatHelperError
 
 const RECONCILE_MS = 15_000
 // Bot-to-Bot coordination inputs a clean delegated turn may be fed by: a
-// `delegate_work` request, its reply/answer/revise return, or a blocking
-// ask_back/answer exchange. Any other input makes a turn ineligible for the
-// same-turn non-IM notice exemption in `ownsNotice`.
-const DELEGATION_INPUT_ROLES = new Set(['request', 'reply', 'ask_back', 'answer', 'revise'])
+// `delegate_work` request, a revise, or a blocking ask_back/answer exchange.
+// A `reply` return is routed to `isDispatchReturn` and claims its origin there,
+// never through the same-turn non-IM notice exemption in `ownsNotice`. Any
+// other input makes a turn ineligible for that exemption.
+const DELEGATION_INPUT_ROLES = new Set(['request', 'ask_back', 'answer', 'revise'])
 const RUNTIME_SAVE_MS = 400
 const RECENT_VIEW_CODES_KEEP = 100
 const VIEW_REPLY_VERSION = 3
@@ -6882,6 +6883,14 @@ export function install(rt) {
   const imVia = new Map()
   // Live-only launch facts: replayed/persisted work must not inherit a new turn's chat.
   const turnWork = new Map()
+  // Once any non-delegation input enters a turn, its delegation notice exemption
+  // can never arm: `delegationInputOnly` only moves undefined -> true -> false.
+  const poisonDelegationTurn = (sessionId) => {
+    const work = turnWork.get(sessionId)
+    if (work === undefined) return
+    work.delegationInputOnly = false
+    delete work.delegationImOrigin
+  }
   // Live-only IM launch chat of a background job (`job:<jobId>`) or a one-shot
   // subagent (`child:<childId>`), carried past the end of the turn that started it
   // so a settlement notice arriving in a later turn can still find its originating
@@ -7354,6 +7363,7 @@ export function install(rt) {
             && childProactiveClean === true
           if (clean2HopIm || clean2HopProactive) {
             nonImTurn.add(sessionId)
+            poisonDelegationTurn(sessionId)
             return
           }
         }
@@ -7593,6 +7603,7 @@ export function install(rt) {
         }
         if (typeof rpcId === 'string' && rpcId.startsWith('api:') && !origins.has(session.id)) apiOrigins.add(session.id)
         if (imOrigin?.mixed === true) {
+          poisonDelegationTurn(session.id)
           if (typeof source?.coordWorkId === 'string' && source.coordWorkId !== '' && !source.coordWorkId.startsWith('fg:')) {
             const db = readableCoordDb()
             const targetWork = db?.getWork(source.coordWorkId)
@@ -7618,6 +7629,7 @@ export function install(rt) {
             recordHandoffProvenance(session.id, captureMemberLaunchProvenance(session.id) ?? { mixed: true })
           }
         } else if (typeof imOrigin === 'string') {
+          poisonDelegationTurn(session.id)
           const resumed = resumedOrigins.get(imOrigin)
           resumedOrigins.delete(imOrigin)
           // Still what the Bot started itself: the user may yet join it from elsewhere.
@@ -7625,6 +7637,7 @@ export function install(rt) {
           if (resumed === undefined) dropOrigin(session.id)
           else claimOrigin(session.id, resumed.connId, resumed.chatKey, resumed.senderId, resumed.binding, { accountEpoch: resumed.accountEpoch ?? 0, skipRoomActiveCheck: true })
         } else if (isTaskReport) {
+          poisonDelegationTurn(session.id)
           // Resolve the persisted `imOrigin` from `rt.coordDb` (`works`) or legacy `task.imOrigin`
           // so deferred redelivery and post-restart recovery never lose the IM chat claim.
           // For group tasks, `onRoomLine` reads `originOf(room.sessionId)`, so restore onto
@@ -7639,9 +7652,11 @@ export function install(rt) {
             excludeWorkIds: [`task:${source.taskId}`, source.taskId],
           })
         } else if (isSelfStart) {
+          poisonDelegationTurn(session.id)
           selfStarted.add(session.id)
           restoreSavedOrigin(session.id, normalizeCoordImOrigin(imOrigin), { requireBinding: true, dropWhenUnsaved: true })
         } else if (isDispatchReturn) {
+          poisonDelegationTurn(session.id)
           // Restore the originating IM chat when a Bot reply or group report returns for
           // work dispatched from an IM turn (#1836, #1894), consulting `rt.coordDb`
           // (`calls`/`works`) first with pairing, binding and anti-mix checks. Non-IM
@@ -8097,11 +8112,7 @@ export function install(rt) {
               taintCoordForSession(session.id)
               if (!origins.has(session.id)) nonImTurn.add(session.id)
               nonImInput.add(session.id)
-              const work = turnWork.get(session.id)
-              if (work !== undefined) {
-                work.delegationInputOnly = false
-                delete work.delegationImOrigin
-              }
+              poisonDelegationTurn(session.id)
               if (!proactiveTainted.has(session.id) && !origins.has(session.id) && !mixed.has(session.id) && !apiOrigins.has(session.id)) {
                 const prior = proactiveTurns.get(session.id)
                 if (prior && prior.kind !== proactiveTrigger.kind) {
@@ -8125,11 +8136,12 @@ export function install(rt) {
               proactiveTurns.delete(session.id)
               proactiveTainted.add(session.id)
               // Only a turn fed solely by Bot-to-Bot delegation relays
-              // (`delegate_work` requests/returns, ask/answer, revise) bound to
+              // (`delegate_work` requests, revise, ask_back/answer) bound to
               // running task work with one clean caller IM origin may own a
               // same-turn non-IM notice. Any Web/Desktop/API input, greeting
-              // kickoff, user `continue`, user-facing handoff, or unbound relay
-              // keeps the turn from qualifying.
+              // kickoff, user `continue`, dispatch return, task report,
+              // user-facing handoff, or unbound relay keeps the turn from
+              // qualifying.
               const work = turnWork.get(session.id)
               if (work !== undefined) {
                 const relayOrigin = delegationRelayImOrigin(session.id, source)

@@ -1367,3 +1367,85 @@ for (const [label, seedWork] of [
     assert.deepEqual(s.fake.sent, [], 'a relay turn without a running delegated task work must fail closed')
   })
 }
+
+// PR #4860 review P1: a clean 2-hop dispatch return arriving first in a delegate
+// Bot's turn (another chat's origin u2, or a clean proactive round) still marks
+// the turn non-IM. A later delegate relay for W1 (u1) must not arm the same-turn
+// notice exemption: the settlement has to taint W1 and withhold its IM relay.
+const runTwoHopThenDelegateFlow = async (s, { proactive = false, child = false } = {}) => {
+  const { one } = await pairedConn(s)
+  one.paired.push({ id: 'u2', name: 'U2', at: 1 })
+  one.chats['dm-u2'] = { kind: 'direct', title: 'U2', target: { botId: 'a' }, at: 1 }
+  await s.rt.save()
+  const u2 = { connId: one.id, chatKey: 'dm-u2', senderId: 'u2', binding: 'bot:a' }
+
+  await dm(s, 'u1', 'ask Writer to find the file')
+  const reqId = s.prompts.at(-1).requestId
+  s.emitEvent('a', 'turn/start', { turn: 1 })
+  s.emitEvent('a', 'user/message', { source: { kind: 'user', rpcId: reqId }, content: [{ type: 'text', text: 'ask Writer to find the file' }] })
+  const tool = (name, args, sessionId) => s.rt.teamTools.find(d => d.name === name).execute(args, { agent: { id: sessionId } })
+  await tool('delegate_work', { to: 'Writer', goal: 'find the file', deliver_to: 'me' }, 'a')
+  const sentToB = s.agentOf('b').lastFollowup
+  const workId = sentToB.source.coordWorkId
+  s.emitEvent('a', 'assistant/message', { message: { content: [{ type: 'text', text: 'delegated' }] } })
+  s.emitEvent('a', 'turn/end', { turn: 1, reason: { kind: 'completed' } })
+  await s.flush()
+  assert.deepEqual(s.fake.sent.map(entry => [entry.chat.key, entry.text]), [['dm-u1', 'delegated']])
+  s.fake.sent.length = 0
+
+  const twoHopId = proactive ? 'w2-2hop-proactive' : 'w2-2hop-foreign'
+  s.rt.coordDb.createWork({
+    workId: twoHopId,
+    botId: 'b',
+    kind: 'task',
+    logicalAddress: `task:${twoHopId}`,
+    status: 'running',
+    sessionId: 'b',
+    ...(proactive ? {} : { imOrigin: u2 }),
+    meta: proactive ? { proactiveOrigin: true } : { imOrigin: u2 },
+  })
+
+  s.emitEvent('b', 'turn/start', { turn: 2 })
+  s.emitEvent('b', 'user/message', {
+    source: {
+      kind: SOURCE_KIND,
+      form: 'relay',
+      role: 'reply',
+      coordWorkId: twoHopId,
+      replyTo: twoHopId,
+      ...(proactive ? {} : { imOrigin: u2 }),
+    },
+    content: [{ type: 'text', text: '2-hop child reply' }],
+  })
+  // The 2-hop work is settled before the same-turn settlement arrives, as when
+  // its reply was already handled inside the turn.
+  s.rt.coordDb.settleWork({ workId: twoHopId, outcome: 'done', force: true, summary: 'done', notifyParents: false })
+  s.emitEvent('b', 'user/message', { source: sentToB.source, content: sentToB.content })
+  if (child) {
+    s.emitEvent('b', 'subagent/catalog', { version: 3, childId: 'sub-2hop', mode: 'one-shot', childCreatedAt: 1, label: 'Review', name: 'review-1' })
+    s.emitEvent('b', 'user/message', childNotice('sub-2hop', 'Background subagent review-1 finished. Output:\nprivate 2-hop output'))
+  } else {
+    s.emitEvent('b', 'job/registered', { jobId: 'bash-2hop', owner: 'b' })
+    s.emitEvent('b', 'user/message', jobNotice('bash-2hop', 'background job bash-2hop finished [status: completed]. Output:\nprivate 2-hop output'))
+  }
+  s.emitEvent('b', 'assistant/message', { message: { content: [{ type: 'text', text: 'Writer done.' }] } })
+  endTurn(s, 2, 'b')
+  await s.flush()
+  return { workId }
+}
+
+for (const [label, opts] of [
+  ['a clean 2-hop IM return of another chat first', {}],
+  ['a clean 2-hop proactive return first', { proactive: true }],
+]) {
+  for (const [kind, child] of [['job', false], ['subagent', true]]) {
+    test(`reply origin: ${label} and a same-turn ${kind} notice in a delegate turn fails closed`, async (t) => {
+      const s = await start()
+      t.after(s.stop)
+      const { workId } = await runTwoHopThenDelegateFlow(s, { ...opts, child })
+      const work = s.rt.coordDb.getWork(workId)
+      assert.equal(work?.apiMeta?.imOriginMixed, true, 'the same-turn notice must taint the delegated work')
+      assert.deepEqual(s.fake.sent, [], 'no chat may receive the delegated reply')
+    })
+  }
+}
