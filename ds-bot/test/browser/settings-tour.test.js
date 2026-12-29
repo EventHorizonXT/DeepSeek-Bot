@@ -358,3 +358,28 @@ test('Settings guide keeps owned portaled .bt-menu controls interactive while di
     }
   } finally { await browser.close() }
 })
+
+test('Settings guide renders structured details, directional caret, and clickable step-dot navigation', async () => {
+  const browser = await launchBrowser()
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 860 } })
+    try {
+      await page.setContent(`<style>${botOwnCss(UI_CSS + SHELL_CSS)} *{animation:none!important;transition:none!important}</style><div id="root"></div>`)
+      await page.addScriptTag({ content: fixture.outputFiles[0].text })
+      await page.getByRole('button', { name: 'Open guide', exact: true }).click()
+      await page.locator('.bt-tour-layer[data-tour-step="search"] .bt-tour-spot').waitFor()
+
+      assert.ok(await page.locator('.bt-tour-kicker').count() === 1, 'domain kicker badge renders')
+      assert.ok(await page.locator('.bt-tour-points li').count() >= 2, 'detailed bullet points render')
+      assert.ok(await page.locator('.bt-tour-example').count() >= 2, 'search prompt examples render on step 1')
+      assert.equal(await page.locator('.bt-tour-caret').count(), 1, 'directional caret renders on desktop')
+      assert.ok(await page.locator('.bt-tour-dot').count() >= 8, 'clickable step dots render for full walkthrough')
+
+      // Click step dot 1 directly to jump to step 2 (bm-bar).
+      await page.locator('.bt-tour-dot').nth(1).click()
+      await page.locator('.bt-tour-layer[data-tour-step="bm-bar"] .bt-tour-spot').waitFor()
+      assert.equal(await page.locator('#current-page').textContent(), 'bot-models')
+      assert.equal(await page.locator('.bt-tour-dot').nth(1).getAttribute('aria-current'), 'step')
+    } finally { await page.close() }
+  } finally { await browser.close() }
+})

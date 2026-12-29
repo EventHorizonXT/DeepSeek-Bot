@@ -119,7 +119,7 @@ export function GeneralPage({ roster, actions, run, dsh, openAdvanced = 0, devic
         prefs.defaultBotPreset ? h('button', { type: 'button', className: 'bt-soft bt-soft-sm', disabled: readOnly, onClick: () => run(actions.setPrefs({ defaultBotPreset: null })) }, t('Reset')) : null),
       ...newBotDsh.map(id => dshItem(dsh, id))),
     h(WorkerRoutingSection, { key: 'worker-routing', roster, actions, run, readOnly }),
-    h(SetSection, { key: 'basics' },
+    h(SetSection, { key: 'basics', tour: 'general-basics' },
       basicDsh.includes('language') ? dshItem(dsh, 'language') : null,
       h(SetRow, { label: t('Enter sends message'), settingId: 'enter-send' },
         h(Switch, { label: t('Enter sends message'), on: prefs.enterToSend !== false, disabled: readOnly, onChange: enterToSend => run(actions.setPrefs({ enterToSend })) })),
@@ -555,7 +555,7 @@ export function settingsPage(page, id, env) {
     case 'api': return h(ApiPage, { roster, actions, ...parts })
     case 'computer': return h(ComputerPage, { roster, actions, run, ...parts, Switch })
     case 'browser': return h(BrowserPage, { roster, actions, run, ...parts })
-    case 'web-search': return hasSection(dsh, 'web-search') ? dsh.renderSlot('settings.section', { close }, { only: 'web-search' }) : null
+    case 'web-search': return hasSection(dsh, 'web-search') ? h('div', { className: 'bt-dsh-section', 'data-tour': 'web-search-pane' }, dsh.renderSlot('settings.section', { close }, { only: 'web-search' })) : null
     case 'capabilities': return h(CapabilitiesPage, { roster, actions, run })
     case 'secrets': return h(SecretsPage, { roster, actions, run, Section: SetSection })
     case 'usage': return h(UsagePage, { roster, actions, focusId: id })

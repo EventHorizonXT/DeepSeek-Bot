@@ -1,17 +1,28 @@
 // Interactive step-by-step spotlight walkthrough for Settings.
-// Highlights actual controls inside `.bt-settings` (`[data-tour="..."]`) and gives one
-// concise action cue telling the user where to click. Runs once automatically on first
-// open, can be replayed from About DS Bot, and every section has its own focused guide.
-import { createElement as h, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { CloseIcon } from './icons.js'
+// Highlights actual controls inside `.bt-settings` (`[data-tour="..."]`) with concentric
+// framing, a directional coach card, clickable progress dots, and detailed actionable cues.
+// Runs once automatically on first open, replays from Overview or About DS Bot, and every
+// Settings page has its own dedicated section guide.
+import { createElement as h, Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import {
+  ApiIcon, BlocksIcon, ChatsIcon, ClockIcon, CloseIcon, CompassIcon, ConnectorIcon,
+  GaugeIcon, GearIcon, GlobeIcon, InfoIcon, KeyboardIcon, LayersIcon, LockIcon, MicIcon,
+  MonitorIcon, OverviewIcon, PaletteIcon, PeopleIcon, PersonIcon, PhoneIcon, PuzzleIcon,
+  SearchIcon, SendIcon, ShieldIcon, SlidersIcon, TerminalIcon, WaveIcon,
+} from './icons.js'
 import { ESCAPE_PRIORITY, acquireInert, hasRelevantModalMutation, releaseInert, settingsOwnsKeyboard } from './overlay-hooks.js'
 import { Dialog } from './ui/dialog.js'
+import { useScrollFade } from './ui/scroll-fade.js'
 import { isImeComposing } from './enter-key.js'
 import { t } from './i18n.js'
+import { ensureManagedStyle } from './managed-style.js'
+import { SPRING_SHAPE, SPRING_SLIDE, SPRING_TAP, spring } from './motion.js'
 import { ownedPopups } from './popup-ownership.js'
 import { STORAGE } from './storage.js'
 
 export const TOUR_SEEN_KEY = STORAGE.settingsTour
+
+const isMac = () => typeof navigator !== 'undefined' && /mac|iphone|ipad/i.test(navigator.userAgentData?.platform ?? navigator.platform ?? navigator.userAgent ?? '')
 
 export function canAutoStartTour() {
   if (typeof window === 'undefined') return false
@@ -32,110 +43,912 @@ export function markTourSeen() {
   }
 }
 
+const TOUR_ICONS = {
+  search: SearchIcon,
+  overview: OverviewIcon,
+  account: PersonIcon,
+  general: GearIcon,
+  voice: MicIcon,
+  shortcuts: KeyboardIcon,
+  appearance: PaletteIcon,
+  models: SlidersIcon,
+  'bot-models': LayersIcon,
+  'local-agents': TerminalIcon,
+  'deepseek-services': WaveIcon,
+  bots: PeopleIcon,
+  groups: ChatsIcon,
+  schedules: ClockIcon,
+  plugins: PuzzleIcon,
+  connectors: ConnectorIcon,
+  im: SendIcon,
+  phone: PhoneIcon,
+  api: ApiIcon,
+  computer: MonitorIcon,
+  browser: GlobeIcon,
+  'web-search': SearchIcon,
+  capabilities: BlocksIcon,
+  secrets: LockIcon,
+  usage: GaugeIcon,
+  about: InfoIcon,
+  privacy: ShieldIcon,
+  feedback: InfoIcon,
+  guide: CompassIcon,
+}
+
 const SECTION_TOURS = {
+  overview: [
+    {
+      target: 'search',
+      icon: 'search',
+      badge: 'Quick command',
+      title: 'Say what to change',
+      cue: 'Describe any change in your own words, or type the name of a setting, Bot, or model to jump straight to it.',
+      points: [
+        'Change settings directly from the bar — review every proposed edit before applying, and undo in one click.',
+        'Type any page, Bot, connector, or plugin name to adjust it in place without leaving your current view.',
+      ],
+      examples: ['Switch to dark mode', 'Make text larger', 'Add a provider'],
+      tip: 'Press {shortcut} from any Settings page to focus this bar.',
+    },
+    {
+      target: 'ov-team',
+      icon: 'bots',
+      badge: 'Overview',
+      title: 'Team snapshot',
+      cue: 'See your Bots at a glance, spot any missing API keys, and jump straight into a Bot profile.',
+      points: [
+        'Click any Bot card to edit its model, instructions, workspace folder, work mode, and permissions.',
+        'Click "+ New Bot" to add a specialist, or use the top-right link to open full Team settings.',
+      ],
+    },
+    {
+      target: 'ov-tiles',
+      icon: 'overview',
+      badge: 'Overview',
+      title: 'Status cards',
+      cue: 'Each card summarizes live counts and health across models, extensions, connections, tools, schedules, appearance, and 7-day usage.',
+      points: [
+        'Click any card to open that domain directly — amber chips highlight items that need attention.',
+        'The 7-day usage card tracks recent token volume and opens detailed charts by Bot and model.',
+      ],
+    },
+  ],
+  account: [
+    {
+      target: 'account-cloud',
+      icon: 'account',
+      badge: 'Account',
+      title: 'DS Bot account',
+      cue: 'Sign in with your DS Bot account to use Official relay for mobile pairing and synced cloud services.',
+      points: [
+        'Pick a sign-in provider to authenticate in your browser, or paste the callback link if your browser does not return automatically.',
+        'Once signed in, manage linked providers or sign out cleanly from this card.',
+      ],
+    },
+  ],
   general: [
-    { target: 'default-model', title: 'Default model', cue: 'Pick the default model new Bots start with.' },
-    { target: 'locations', title: 'Locations', cue: 'Click the folder menu to change the default team workspace.' },
-    { target: 'advanced', title: 'Advanced', cue: 'Click here to expand memory limits and background timeouts.' },
+    {
+      target: 'default-model',
+      icon: 'general',
+      badge: 'General',
+      title: 'Default model',
+      cue: 'Choose the default model and agent preset that newly created Bots start with.',
+      points: [
+        'Pick any configured cloud model for new Bots, or click "Reset" to follow the engine default.',
+        'Use the Worker routing section below to choose which model or local agent handles delegated work.',
+      ],
+    },
+    {
+      target: 'locations',
+      icon: 'general',
+      badge: 'General',
+      title: 'Locations',
+      cue: 'Control the default workspace folder your Bots work in and where DS Bot stores local data.',
+      points: [
+        'Click the Team workspace menu to switch the shared default folder for new Bots and group chats.',
+        'Check Data location below to view or relocate your local DS Bot data directory.',
+      ],
+    },
+    {
+      target: 'general-basics',
+      icon: 'general',
+      badge: 'General',
+      title: 'Language & behavior',
+      cue: 'Tune interface language, Enter key behavior while chatting, and how Settings opens.',
+      points: [
+        'Choose whether Enter sends messages and whether sending during a run queues or steers the Bot.',
+        'Toggle "Always open full settings" to open full pages directly or start from the compact command bar.',
+      ],
+    },
+    {
+      target: 'advanced',
+      icon: 'general',
+      badge: 'General',
+      title: 'Advanced',
+      cue: 'Expand memory size limits, approval/auxiliary models, learning, and background command timeouts.',
+      points: [
+        'Adjust team, Bot, and group memory budgets to balance recall depth against prompt size.',
+        'Configure how long commands wait before moving to the background and optional approval models.',
+      ],
+    },
+  ],
+  voice: [
+    {
+      target: 'voice-mic',
+      icon: 'voice',
+      badge: 'Voice',
+      title: 'Microphone',
+      cue: 'Pick your input microphone, verify system permission, and check live input levels.',
+      points: [
+        'Choose a specific microphone or follow your system default input device.',
+        'Click "Test" to see the live level meter and confirm DS Bot can hear you clearly.',
+      ],
+    },
+    {
+      target: 'voice-asr',
+      icon: 'voice',
+      badge: 'Voice',
+      title: 'Speech recognition',
+      cue: 'Select which engine transcribes your spoken dictation into text.',
+      points: [
+        'Use Auto to pick the best ready engine, Local for private on-device dictation, or DeepSeek / OpenAI cloud APIs.',
+        'If a local speech model is not downloaded yet, start setup directly from this row.',
+      ],
+    },
+    {
+      target: 'voice-tts',
+      icon: 'voice',
+      badge: 'Voice',
+      title: 'Read aloud',
+      cue: 'Configure how Bots read replies aloud, including engine, voice timbre, and playback speed.',
+      points: [
+        'Switch between System voices, DeepSeek, or OpenAI, then pick a voice and drag the speed slider.',
+        'Click "Voice preview" to audition your selected voice and speed immediately.',
+      ],
+    },
+    {
+      target: 'voice-live',
+      icon: 'voice',
+      badge: 'Voice',
+      title: 'Live voice',
+      cue: 'Set up real-time two-way voice conversations with your Bots.',
+      points: [
+        'Pick Standard (dictation + read-aloud cascade) or low-latency OpenAI Live / Gemini Live engines.',
+        'Choose Hands-free (auto voice detection) or Push to talk to control when your microphone sends audio.',
+      ],
+    },
+  ],
+  shortcuts: [
+    {
+      target: 'sc-search',
+      icon: 'shortcuts',
+      badge: 'Shortcuts',
+      title: 'Find & reset shortcuts',
+      cue: 'Filter commands by action name or key combination, and reset all custom bindings in one click.',
+      points: [
+        'Type an action like "settings" or a key like "K" to locate any binding quickly.',
+        'Use "Reset all" whenever you want to restore every customized shortcut to its default.',
+      ],
+    },
+    {
+      target: 'sc-list',
+      icon: 'shortcuts',
+      badge: 'Shortcuts',
+      title: 'Record custom keys',
+      cue: 'Click any key badge to record a new keyboard combination or side mouse button.',
+      points: [
+        'Press your desired shortcut while recording; conflicts are detected automatically so you can replace or cancel.',
+        'Customized shortcuts show a dot and an individual Reset button; scroll down to inspect fixed system shortcuts.',
+      ],
+    },
   ],
   appearance: [
-    { target: 'theme-grid', title: 'Theme', cue: 'Click a preview card to switch the visual theme.' },
-    { target: 'accent', title: 'Accent', cue: 'Pick a preset color or click the last swatch for a custom color.' },
-    { target: 'layout', title: 'Messages', cue: 'Switch between Bubble and Flat layout, or adjust width below.' },
-    { target: 'motion', title: 'Motion', cue: 'Tune interface motion and Bot animation intensity here.' },
+    {
+      target: 'theme-grid',
+      icon: 'appearance',
+      badge: 'Appearance',
+      title: 'Theme',
+      cue: 'Switch the overall visual theme and preview every change live in the chat sample above.',
+      points: [
+        'Click any built-in theme card to switch instantly, or toggle Light, Dark, and System mode above.',
+        'Use "New theme" or "Import…" to create your own palette or bring in a VS Code theme.',
+      ],
+    },
+    {
+      target: 'accent',
+      icon: 'appearance',
+      badge: 'Appearance',
+      title: 'Accent & colors',
+      cue: 'Pick a preset accent swatch or open the color picker on the last swatch for a custom highlight color.',
+      points: [
+        'The chosen accent updates buttons, active tabs, focus rings, and selection highlights everywhere.',
+        'Expand the Colors section below to fine-tune background, sidebar, bubble, and text shades per mode.',
+      ],
+    },
+    {
+      target: 'layout',
+      icon: 'appearance',
+      badge: 'Appearance',
+      title: 'Messages & typography',
+      cue: 'Customize reading comfort — switch message layouts, adjust column width, and toggle thinking blocks.',
+      points: [
+        'Choose between Bubble cards and Flat editorial layout, then drag the width slider to fit your screen.',
+        'Control whether Bot reasoning blocks stay visible and tune font family, size, line height, and density above.',
+      ],
+    },
+    {
+      target: 'motion',
+      icon: 'appearance',
+      badge: 'Appearance',
+      title: 'Motion',
+      cue: 'Dial in interface transitions and Bot avatar liveliness to match your preference.',
+      points: [
+        'Switch interface effects between Full, Reduced, and Off for calmer visuals or lower GPU usage.',
+        'Choose Lively, Subtle, or Quiet for Bot avatar animations independently of UI transitions.',
+      ],
+    },
   ],
   models: [
-    { target: 'provider-list', title: 'Providers', cue: 'Click a provider to set its API key, endpoint, and models.' },
-    { target: 'provider-add', title: 'Add a provider', cue: 'Click here to add a known provider or a custom OpenAI, Anthropic, or Gemini endpoint.' },
+    {
+      target: 'provider-list',
+      icon: 'models',
+      badge: 'Models',
+      title: 'Providers',
+      cue: 'Manage every cloud model provider connected to DS Bot from one clean list.',
+      points: [
+        'Click any provider row to enter or rotate its API key, edit the base URL, and enable or disable models.',
+        'Avatars on the right show which Bots currently rely on each provider; amber text flags missing keys.',
+      ],
+    },
+    {
+      target: 'provider-add',
+      icon: 'models',
+      badge: 'Models',
+      title: 'Add a provider',
+      cue: 'Connect additional cloud model vendors or your own compatible API gateway.',
+      points: [
+        'Choose from built-in presets or add a custom OpenAI, Anthropic, or Gemini-compatible endpoint.',
+        'Once saved, its models immediately appear in every Bot model picker and batch switcher.',
+      ],
+    },
   ],
   'bot-models': [
-    { target: 'bm-list', title: 'Select Bots', cue: 'Check the Bots whose model you want to switch together.' },
-    { target: 'bm-bar', title: 'Choose a model', cue: 'Click "Select all" or pick a model here to apply it in one click.' },
+    {
+      target: 'bm-list',
+      icon: 'bot-models',
+      badge: 'Models',
+      title: 'Select Bots',
+      cue: 'Check the Bots whose model you want to update together.',
+      points: [
+        'Pick individual Bots below or use "Select all" in the control bar to update the whole team at once.',
+        "Each row shows each Bot's currently assigned model so you can compare before switching.",
+      ],
+    },
+    {
+      target: 'bm-bar',
+      icon: 'bot-models',
+      badge: 'Models',
+      title: 'Choose a model',
+      cue: 'Apply a single model across every checked Bot in one click.',
+      points: [
+        'Open the model picker in this bar to choose any configured cloud model or local agent.',
+        "Changes take effect cleanly on each Bot's next turn without interrupting running chats.",
+      ],
+    },
   ],
   'local-agents': [
-    { target: 'la-detected', title: 'Local agents', cue: 'Click the refresh icon to scan local CLIs, or "Sign in" to log in through the official page.' },
-    { target: 'la-add', title: 'Add agent', cue: 'Click "+ Add agent" to register an ACP-compatible command.' },
+    {
+      target: 'la-detected',
+      icon: 'local-agents',
+      badge: 'Models',
+      title: 'Local agents',
+      cue: 'Run Bots directly through local CLI agents installed on your machine, such as Claude Code, Codex, Antigravity, or Gemini CLI.',
+      points: [
+        'Click the refresh icon at the bottom to re-scan local CLIs, or click "Sign in" to authenticate via the official flow.',
+        'Add multiple accounts per agent and hover over rows to inspect live usage quotas where supported.',
+      ],
+    },
+    {
+      target: 'la-add',
+      icon: 'local-agents',
+      badge: 'Models',
+      title: 'Add agent',
+      cue: 'Register any custom ACP-compatible CLI command as a local agent.',
+      points: [
+        'Provide a display name, command, arguments, and optional environment variables.',
+        'Registered agents become selectable anywhere you choose a Bot model or worker executor.',
+      ],
+    },
   ],
   'deepseek-services': [
-    { target: 'svc-key', title: 'DeepSeek API', cue: 'Confirm the API key is ready, or click "Manage models" to set it up.' },
-    { target: 'svc-ocr', title: 'Image and document reading', cue: 'Turn on this switch to read images and documents with DeepSeek.' },
-    { target: 'svc-tts', title: 'Text to speech', cue: 'Switch to DeepSeek here for voice replies, or enable dictation below.' },
+    {
+      target: 'svc-key',
+      icon: 'deepseek-services',
+      badge: 'Models',
+      title: 'DeepSeek API',
+      cue: 'Verify that your DeepSeek API key is ready for built-in OCR, speech, and web services.',
+      points: [
+        'Green status confirms DeepSeek services can authenticate; otherwise click "Providers" to enter your key.',
+        'All toggles below share this credential without requiring separate setup.',
+      ],
+    },
+    {
+      target: 'svc-ocr',
+      icon: 'deepseek-services',
+      badge: 'Models',
+      title: 'Image and document reading',
+      cue: 'Turn on DeepSeek OCR so Bots can extract text and structure from images, screenshots, and documents.',
+      points: [
+        'Useful whenever a Bot model lacks native vision or needs high-accuracy document text extraction.',
+        'Toggle off anytime if you prefer every Bot to rely strictly on its own multimodal model.',
+      ],
+    },
+    {
+      target: 'svc-tts',
+      icon: 'deepseek-services',
+      badge: 'Models',
+      title: 'Voice & dictation services',
+      cue: 'Enable DeepSeek speech synthesis for reading replies aloud and speech recognition for voice input.',
+      points: [
+        'Turn on "Read replies aloud" and pick a voice, or enable dictation below for fast voice-to-text.',
+        'Fine-tune microphone devices, playback speed, and Live voice engines under General → Voice.',
+      ],
+    },
   ],
   bots: [
-    { target: 'main-bot', title: 'Main Bot', cue: 'Pick your primary Main Bot from this dropdown.' },
-    { target: 'new-bot', title: 'New Bot', cue: 'Click "+ New Bot" to create a new team member.' },
-    { target: 'bot-list', title: 'Bots', cue: 'Click any Bot row to edit its role, model, folder, and permissions.' },
+    {
+      target: 'main-bot',
+      icon: 'bots',
+      badge: 'Team',
+      title: 'Main Bots',
+      cue: 'Choose which Bots hold Main Bot privileges by clicking their pills here.',
+      points: [
+        'Main Bots can create and edit other Bots and coordinate group chats; you can keep one or several.',
+        'At least one Main Bot is always required — when you have multiple, pick which one appears first in the sidebar.',
+      ],
+    },
+    {
+      target: 'new-bot',
+      icon: 'bots',
+      badge: 'Team',
+      title: 'New Bot',
+      cue: 'Create a new long-lived teammate tailored to a specific role, model, and workspace.',
+      points: [
+        'Give it a name, role label, instructions, avatar, and model or local agent.',
+        'Each Bot keeps its own memory, permissions, and independent conversation history.',
+      ],
+    },
+    {
+      target: 'bot-list',
+      icon: 'bots',
+      badge: 'Team',
+      title: 'Bots',
+      cue: 'Click any Bot row to inspect or edit its full profile, work mode, and safety settings.',
+      points: [
+        'Configure instructions, model, thinking level, work mode, Code Mode, workspace folder, and tool permissions.',
+        'Mark a Bot as Private to isolate its folder, memory, and chats from the rest of the team.',
+      ],
+    },
   ],
   groups: [
-    { target: 'new-group', title: 'Create group chat', cue: 'Click "+ Create group chat" to put multiple Bots in one room.' },
-    { target: 'group-list', title: 'Group chats', cue: 'Click a group row to change its members, admin, or shared folder.' },
+    {
+      target: 'new-group',
+      icon: 'groups',
+      badge: 'Team',
+      title: 'Create group chat',
+      cue: 'Bring two or more Bots into one shared room so they can collaborate visibly.',
+      points: [
+        'Pick the participating Bots, designate a group admin, and choose a shared working folder.',
+        'Use @mentions in the group to direct specific Bots while everyone shares context.',
+      ],
+    },
+    {
+      target: 'group-list',
+      icon: 'groups',
+      badge: 'Team',
+      title: 'Group chats',
+      cue: 'Click any existing group chat to adjust its members, admin, folder, or visibility.',
+      points: [
+        'Add or remove Bots anytime without losing the group conversation history.',
+        'Hide quiet rooms from the sidebar or transfer the group admin role in one click.',
+      ],
+    },
   ],
   schedules: [
     {
       target: 'new-task',
-      title: 'New task',
-      cue: 'Click "+ New task" to pick a Bot, schedule, and prompt.',
+      icon: 'schedules',
+      badge: 'Team',
+      title: 'Scheduled tasks',
+      cue: 'Automate recurring or one-time prompts so Bots run checks, summaries, and workflows on schedule.',
+      points: [
+        'Click "+ New task" to pick the target Bot, schedule cadence, and instructions to run.',
+        'Pause, trigger manually, or review recent runs for each task directly in the list below.',
+      ],
       fallback: {
         target: 'open-plugins',
+        icon: 'schedules',
+        badge: 'Team',
         title: 'Turn on scheduled tasks',
-        cue: 'Turn on scheduled tasks to run prompts automatically on a schedule.',
+        cue: 'Enable the scheduler plugin first to run Bot prompts automatically on a schedule.',
+        points: [
+          'Click the highlighted button to turn on scheduled tasks or open Engine plugins.',
+          'Once enabled, you can create recurring reminders, digests, and automated checks here.',
+        ],
+      },
+    },
+  ],
+  plugins: [
+    {
+      target: 'plugins-bar',
+      icon: 'plugins',
+      badge: 'Extensions',
+      title: 'Filter & manage plugins',
+      cue: 'Browse plugins by category, inspect everything currently installed, or install custom packages.',
+      points: [
+        'Click the Installed summary to review active plugins in one place.',
+        'Click "+ Custom" to install a plugin from an npm package, repository, or custom registry source.',
+      ],
+    },
+    {
+      target: 'plugins-browser',
+      icon: 'plugins',
+      badge: 'Extensions',
+      title: 'Browser control',
+      cue: 'Choose and toggle the browser plugin that lets Bots open pages, click, and inspect live web apps.',
+      points: [
+        'Turn Bot Browser on or off directly from this card, or click the card to manage per-Bot access.',
+        'If multiple browser plugins are installed, switch the active browser slot cleanly here.',
+      ],
+      fallback: {
+        target: 'plugins-bar',
+        icon: 'plugins',
+        badge: 'Extensions',
+        title: 'Plugin controls',
+        cue: 'Use the toolbar to filter categories, review installed plugins, or add custom sources.',
+      },
+    },
+    {
+      target: 'plugins-catalog',
+      icon: 'plugins',
+      badge: 'Extensions',
+      title: 'Discover plugins',
+      cue: 'Install recommended memory, browser, and capability plugins directly from the catalog.',
+      points: [
+        'Click any plugin card to read its full details, security tier, and per-Bot access controls.',
+        'Third-party or updated plugins ask for explicit approval before running.',
+      ],
+      fallback: {
+        target: 'plugins-custom',
+        icon: 'plugins',
+        badge: 'Extensions',
+        title: 'Add custom plugins',
+        cue: 'Install community packages or register your own plugin registry feed here.',
+        points: [
+          'Paste a package name or repository URL, or add a custom registry JSON source.',
+          'Manage updates and removals anytime from Installed plugins.',
+        ],
       },
     },
   ],
   connectors: [
-    { target: 'conn-grid', title: 'Connectors', cue: 'Click + on any app to sign in or paste credentials.' },
-    { target: 'conn-custom', title: 'Custom', cue: 'Click "+ Custom" to add your own MCP server.' },
+    {
+      target: 'conn-grid',
+      icon: 'connectors',
+      badge: 'Extensions',
+      title: 'Connectors',
+      cue: 'Connect everyday services like Mail, GitHub, Slack, and Notion to your Bots in one streamlined dialog.',
+      points: [
+        'Click + on any app to sign in with OAuth or enter credentials — status updates immediately on return.',
+        'Use category filters above to browse apps, or click a connected app to manage which Bots can use it.',
+      ],
+      fallback: {
+        target: 'conn-custom',
+        icon: 'connectors',
+        badge: 'Extensions',
+        title: 'Add a custom connector',
+        cue: 'All recommended apps are already connected — add your own MCP server here anytime.',
+      },
+    },
+    {
+      target: 'conn-custom',
+      icon: 'connectors',
+      badge: 'Extensions',
+      title: 'Custom MCP server',
+      cue: 'Connect any remote or local MCP server that is not listed in the built-in catalog.',
+      points: [
+        'Enter the server address — DS Bot automatically detects whether OAuth sign-in is required.',
+        'Each connector connects independently without interrupting your other active connections.',
+      ],
+    },
   ],
   im: [
-    { target: 'im-platforms', title: 'Add an IM bot', cue: 'Click a platform below and follow its steps to bind a Bot.' },
+    {
+      target: 'im-platforms',
+      icon: 'im',
+      badge: 'Connect',
+      title: 'Add an IM bot',
+      cue: 'Bind your Bots to external messaging platforms so you can chat with them from your daily IM apps.',
+      points: [
+        'Click any platform below (Telegram, Discord, Slack, Feishu, DingTalk, WeCom, QQ, and more) for guided setup.',
+        'Choose which Bot or group chat handles each channel and manage active bindings in one list.',
+      ],
+    },
   ],
   phone: [
-    { target: 'phone-pair', title: 'Pair a phone', cue: 'Click "Turn on & pair" to show a one-time QR code, then scan it on your phone.' },
-    { target: 'phone-server', title: 'Connection mode', cue: 'Choose official relay, a custom relay server, Tailscale mesh, or an SSH tunnel.' },
+    {
+      target: 'phone-server',
+      icon: 'phone',
+      badge: 'Connect',
+      title: 'Connection mode',
+      cue: 'Choose how your phone reaches this computer — all traffic stays end-to-end encrypted.',
+      points: [
+        'Official relay works out of the box with your DS Bot account; Custom relay lets you self-host.',
+        'Use Tailscale or SSH tunnel if you prefer direct private network routing with no relay.',
+      ],
+    },
+    {
+      target: 'phone-pair',
+      icon: 'phone',
+      badge: 'Connect',
+      title: 'Pair a phone',
+      cue: 'Generate a one-time QR code to pair the DS Bot mobile app with this desktop.',
+      points: [
+        'Click "Turn on & pair" (or "Show QR code") and scan the code inside the DS Bot mobile app.',
+        'Review or revoke paired devices anytime in the Paired devices list below.',
+      ],
+    },
   ],
   api: [
-    { target: 'api-switch', title: 'Enable local API server', cue: 'Turn on this switch so other local agents can reach your Bots.' },
-    { target: 'api-add', title: 'Access tokens', cue: 'Click "New token", then choose the allowed targets and scopes before creating it.' },
+    {
+      target: 'api-switch',
+      icon: 'api',
+      badge: 'Connect',
+      title: 'Local API server',
+      cue: 'Expose a local API endpoint so scripts, editors, and other local agents can talk to your Bots.',
+      points: [
+        'Turn on the local API server and optionally enable OpenAI-compatible routing.',
+        'The server listens locally on your machine and requires scoped tokens for every request.',
+      ],
+    },
+    {
+      target: 'api-add',
+      icon: 'api',
+      badge: 'Connect',
+      title: 'Access tokens',
+      cue: 'Issue least-privilege tokens bound to specific Bots and permission scopes.',
+      points: [
+        'Click "New token", select the allowed target Bots and scopes, and copy the secret once created.',
+        'Inspect recent calls in the API activity log below and revoke any token immediately.',
+      ],
+    },
   ],
   computer: [
-    { target: 'comp-switch', title: 'Computer use', cue: 'Turn on this switch and grant system permissions when prompted.' },
-    { target: 'comp-bots', title: 'Bots', cue: 'Pick how each Bot may control the computer from its dropdown.' },
+    {
+      target: 'comp-switch',
+      icon: 'computer',
+      badge: 'Tools',
+      title: 'Computer use',
+      cue: 'Allow selected Bots to see your screen and operate desktop apps when you ask them to.',
+      points: [
+        'Turn on Computer use and grant OS Screen Recording / Accessibility permissions when prompted.',
+        'You stay in control: you can stop active computer control immediately at any time.',
+      ],
+    },
+    {
+      target: 'comp-bots',
+      icon: 'computer',
+      badge: 'Tools',
+      title: 'Per-Bot permissions',
+      cue: 'Decide individually which Bots can observe or control your desktop.',
+      points: [
+        "Pick each Bot's permission level from its menu so only trusted Bots can drive the mouse and keyboard.",
+        'Bots without permission cannot trigger computer actions even if the global switch is on.',
+      ],
+    },
   ],
   browser: [
-    { target: 'browser-allow', title: 'Allowed actions', cue: 'Click "+ Allow action" to pre-approve posting, uploads, downloads, or deletes.' },
+    {
+      target: 'browser-allow',
+      icon: 'browser',
+      badge: 'Tools',
+      title: 'Browser permissions & cookies',
+      cue: 'Control how Bots interact with websites and pre-approve trusted actions.',
+      points: [
+        'Click "+ Allow action" to pre-approve posting, uploads, downloads, or deletes on specific sites per Bot.',
+        'Import browser cookies above when you want a Bot to access sites you are already signed into.',
+      ],
+    },
+  ],
+  'web-search': [
+    {
+      target: 'web-search-pane',
+      icon: 'web-search',
+      badge: 'Tools',
+      title: 'Web search & fetch',
+      cue: 'Configure how Bots search the web and read online pages.',
+      points: [
+        'Pick your preferred search provider or keep Auto to route across available providers seamlessly.',
+        'Add provider keys or adjust fetch behavior here whenever a Bot needs up-to-date online facts.',
+      ],
+    },
   ],
   capabilities: [
-    { target: 'cap-add', title: 'Shared capabilities', cue: 'Click "+ Add capability" to add a shared MCP server, skill, or pack.' },
+    {
+      target: 'cap-add',
+      icon: 'capabilities',
+      badge: 'Tools',
+      title: 'Shared capabilities',
+      cue: 'Create reusable MCP servers, skills, or capability packs that multiple Bots can share.',
+      points: [
+        'Click "+ Add capability" to define a shared skill or MCP bundle once instead of configuring every Bot separately.',
+        "Enable or disable any shared capability inside each Bot's settings page.",
+      ],
+    },
   ],
   secrets: [
-    { target: 'secret-encrypt', title: 'Encryption at rest', cue: 'Click here to protect saved keys on disk with a passphrase.' },
-    { target: 'secret-add', title: 'Secrets', cue: 'Click "+ Add a key" to save a key and choose which Bots can use it.' },
+    {
+      target: 'secret-encrypt',
+      icon: 'secrets',
+      badge: 'Tools',
+      title: 'Encryption at rest',
+      cue: 'Protect saved secrets on disk with a passphrase so keys are never stored in plain text.',
+      points: [
+        'Set a passphrase to encrypt the local secrets vault and configure external shell/vault providers below.',
+        'Secrets are injected safely only into authorized Bot actions and masked from diagnostics.',
+      ],
+    },
+    {
+      target: 'secret-add',
+      icon: 'secrets',
+      badge: 'Tools',
+      title: 'Secrets',
+      cue: 'Store API keys, tokens, and credentials once and grant access strictly to the Bots that need them.',
+      points: [
+        'Click "+ Add a key" to save a secret and choose whether all Bots or only selected Bots may use it.',
+        'Bots can also request missing secrets via a secure confirmation card in chat.',
+      ],
+    },
   ],
   usage: [
-    { target: 'usage-tabs', title: 'Time range', cue: 'Switch time ranges here or pick custom dates from the calendar.' },
+    {
+      target: 'usage-tabs',
+      icon: 'usage',
+      badge: 'Usage',
+      title: 'Usage analytics',
+      cue: 'Monitor token consumption across your entire team, individual Bots, models, and purposes.',
+      points: [
+        'Switch between Today, 7 days, 30 days, or pick a custom date range from the calendar.',
+        'Click any Bot or model breakdown row below to drill into its dedicated usage timeline.',
+      ],
+    },
+  ],
+  about: [
+    {
+      target: 'about-updates',
+      icon: 'about',
+      badge: 'About DS Bot',
+      title: 'Version & updates',
+      cue: 'Check for updates, choose Stable or Alpha channels, read release notes, or roll back if needed.',
+      points: [
+        'Toggle Automatic updates or switch update channels to test upcoming Alpha builds early.',
+        'Use "Roll back version" to safely return to a previous compatible release whenever needed.',
+      ],
+    },
+    {
+      target: 'about-guide',
+      icon: 'guide',
+      badge: 'About DS Bot',
+      title: 'Settings guide',
+      cue: 'Replay the full Settings walkthrough anytime from this row — or use the Guide button on any page.',
+      points: [
+        'Click "Start" to walk through every core area of DS Bot Settings from the beginning.',
+        'You can also press ⌘K / Ctrl K and search "Settings guide" to jump right back here.',
+      ],
+    },
+  ],
+  privacy: [
+    {
+      target: 'privacy-dsbot',
+      icon: 'privacy',
+      badge: 'Privacy',
+      title: 'DS Bot telemetry',
+      cue: 'Control optional anonymous usage counts and error reports, and inspect everything ever sent.',
+      points: [
+        'Toggle usage statistics or error reports off anytime — nothing sensitive or private is ever included.',
+        'Click "Show" next to Recently sent data to audit exact JSON payloads, or rotate your anonymous ID.',
+      ],
+    },
+    {
+      target: 'privacy-dsh',
+      icon: 'privacy',
+      badge: 'Privacy',
+      title: 'DeepSeek Harness logs',
+      cue: 'Manage upstream session-log and feedback-session preferences for DeepSeek Harness.',
+      points: [
+        'Private Bots and saved secrets are always excluded regardless of these switches.',
+        'Use "Reset" if you previously overrode the engine default and want to restore it.',
+      ],
+    },
+  ],
+  feedback: [
+    {
+      target: 'feedback-report',
+      icon: 'feedback',
+      badge: 'Feedback',
+      title: 'Report a problem',
+      cue: 'Open a pre-filled GitHub issue with sanitized system and error diagnostics attached.',
+      points: [
+        'Describe what happened above, preview or copy the diagnostic bundle, and click "Report on GitHub".',
+        'API keys, access tokens, and your home folder path are automatically redacted before anything leaves.',
+      ],
+    },
+    {
+      target: 'feedback-errors',
+      icon: 'feedback',
+      badge: 'Feedback',
+      title: 'Recent errors',
+      cue: 'Review recent model, host, and window errors in one timeline or download the full sanitized log.',
+      points: [
+        'Click "Download" to save ds-bot-diagnostics.log for troubleshooting or sharing with maintainers.',
+        'Click "Clear" once an issue is resolved to start with a clean log.',
+      ],
+    },
   ],
 }
 
 export const hasSectionTour = page => Object.hasOwn(SECTION_TOURS, page)
 
-export function stepsForTour(mode, { hasProviders = true } = {}) {
+export function stepsForTour(mode, { hasProviders = true, hasVoice = false } = {}) {
   if (mode === 'full') {
     return [
-      { page: 'overview', target: 'search', title: 'Say what to change', cue: 'Type what you want to change in your own words, or the name of any setting, Bot, or model.' },
+      {
+        page: 'overview',
+        target: 'search',
+        icon: 'search',
+        badge: 'Quick command',
+        title: 'Say what to change',
+        cue: 'Describe any change in your own words, or type the name of a setting, Bot, or model to jump straight to it.',
+        points: [
+          'Change settings directly from the bar — review every proposed edit before applying, and undo in one click.',
+          'Type any page, Bot, connector, or plugin name to adjust it in place without leaving your current view.',
+        ],
+        examples: ['Switch to dark mode', 'Make text larger', 'Add a provider'],
+        tip: 'Press {shortcut} from any Settings page to focus this bar.',
+      },
       hasProviders
-        ? { page: 'models', target: 'provider-list', title: 'Models', cue: 'Click a provider to enter your API key, or click "+ Add a provider".' }
-        : { page: 'bot-models', target: 'bm-bar', title: 'Bot models', cue: 'Select Bots below and pick a model here to switch them together.' },
-      { page: 'bots', target: 'new-bot', title: 'Team', cue: 'Click "+ New Bot" to add a member, or click any Bot row to edit it.' },
-      { page: 'phone', target: 'phone-pair', title: 'Connect', cue: 'Click "Turn on & pair" to show a one-time QR code, then scan it on your phone.' },
-      { page: 'appearance', target: 'theme-grid', title: 'Appearance', cue: 'Pick a theme, accent color, and layout here. Replay this guide anytime in About DS Bot.' },
+        ? {
+          page: 'models',
+          target: 'provider-list',
+          icon: 'models',
+          badge: 'Models',
+          title: 'Models & providers',
+          cue: 'Connect cloud model providers here so your Bots can run on DeepSeek, OpenAI, Anthropic, Gemini, or custom APIs.',
+          points: [
+            'Click any provider row to enter its API key, customize its endpoint, or manage available models.',
+            'Click "+ Add a provider" below to connect another vendor or any OpenAI / Anthropic / Gemini-compatible endpoint.',
+            'Use the tabs above for Local agents (Claude Code, Codex, Antigravity), batch Bot models, and DeepSeek OCR / voice services.',
+          ],
+          tip: 'You can interact with the highlighted controls directly while this guide stays open.',
+        }
+        : {
+          page: 'bot-models',
+          target: 'bm-bar',
+          icon: 'bot-models',
+          badge: 'Models',
+          title: 'Bot models',
+          cue: 'Assign or batch-switch the models powering your Bots from one bar.',
+          points: [
+            'Check individual Bots below or click "Select all" to update the whole team together.',
+            'Pick a model in this bar to apply it across every selected Bot in one click.',
+          ],
+        },
+      {
+        page: 'bots',
+        target: 'bot-list',
+        icon: 'bots',
+        badge: 'Team',
+        title: 'Your Bot team',
+        cue: 'Every Bot is a long-lived teammate with its own instructions, model, workspace folder, work mode, and permissions.',
+        points: [
+          'Click "+ New Bot" to add a specialist, or click any Bot row to edit its role, model, Code Mode, and privacy.',
+          'Main Bots (above) can create and change other Bots and run group chats.',
+          'Switch tabs above to create multi-Bot Group chats and automated Scheduled tasks.',
+        ],
+      },
+      {
+        page: 'plugins',
+        target: 'plugins-browser',
+        icon: 'plugins',
+        badge: 'Extensions',
+        title: 'Plugins & Connectors',
+        cue: 'Give your team browser control, external memory plugins, and one-click connections to everyday apps.',
+        points: [
+          'Toggle Bot Browser here, browse recommended plugins below, or click "+ Custom" to add a package or registry.',
+          'Switch to the Connectors tab to sign in to Mail, GitHub, Slack, Notion, or custom MCP servers in one dialog.',
+          'Click any plugin to inspect its security tier and choose which Bots can access it.',
+        ],
+        fallback: {
+          target: 'plugins-bar',
+          icon: 'plugins',
+          badge: 'Extensions',
+          title: 'Plugins & Connectors',
+          cue: 'Install browser and memory plugins or connect external apps and MCP servers for your Bots.',
+          points: [
+            'Browse plugins by category, inspect Installed plugins, or click "+ Custom" to install a package or registry.',
+            'Switch to the Connectors tab to connect Mail, GitHub, Slack, Notion, or your own MCP server.',
+          ],
+        },
+      },
+      {
+        page: 'im',
+        target: 'im-platforms',
+        icon: 'im',
+        badge: 'Connect',
+        title: 'IM, phone & local API',
+        cue: 'Talk to your Bots from your favorite messaging apps, your phone, or external local tools.',
+        points: [
+          'Click any IM platform below (Telegram, Discord, Slack, Feishu, QQ, and more) to bind a Bot step by step.',
+          'Open the Phone tab to pair the DS Bot mobile app via one-time QR code over Official relay, Custom relay, Tailscale, or SSH.',
+          'Open the API tab to issue scoped tokens so other local agents or scripts can call your Bots.',
+        ],
+      },
+      {
+        page: 'computer',
+        target: 'comp-switch',
+        icon: 'computer',
+        badge: 'Tools & safety',
+        title: 'Tools, browser & secrets',
+        cue: 'Enable desktop and browser control with explicit per-Bot permissions and encrypted secret storage.',
+        points: [
+          "Turn on Computer use and pick each Bot's permission level, or pre-approve specific Browser actions per Bot.",
+          'Share reusable MCP servers and skills under Capabilities so multiple Bots can use them.',
+          'Store API keys in Secrets with optional passphrase encryption at rest and per-Bot access limits.',
+        ],
+      },
+      {
+        page: 'general',
+        target: 'default-model',
+        icon: 'general',
+        badge: 'General',
+        title: hasVoice ? 'Defaults, workspace & voice' : 'Defaults & workspace',
+        cue: hasVoice
+          ? 'Set defaults for new Bots, your team workspace folder, voice engines, and custom keyboard shortcuts.'
+          : 'Set defaults for new Bots, your team workspace folder, input behavior, and advanced limits.',
+        points: hasVoice
+          ? [
+            'Pick the default model, agent preset, worker routing, and default team workspace folder.',
+            'Choose Enter behavior and whether Settings opens in full view or compact command bar by default.',
+            'Switch tabs above to configure Voice (microphone, dictation, read-aloud, live voice) and keyboard Shortcuts.',
+          ]
+          : [
+            'Pick the default model, agent preset, worker routing, and default team workspace folder.',
+            'Choose Enter behavior and whether Settings opens in full view or compact command bar by default.',
+            'Expand Advanced below to tune memory budgets and background command timeouts.',
+          ],
+      },
+      {
+        page: 'appearance',
+        target: 'theme-grid',
+        icon: 'appearance',
+        badge: 'Appearance',
+        title: 'Appearance & usage',
+        cue: 'Personalize themes, accent colors, fonts, message layout, and motion — and check Usage anytime.',
+        points: [
+          'Click any theme card to preview live above, or customize accent colors, typography, and Bubble vs Flat layout.',
+          'Track token usage by Bot, model, and date range in Usage from the left sidebar.',
+          'Replay this full tour anytime from Overview or About DS Bot, or click "Guide" on any page for focused help.',
+        ],
+      },
     ]
   }
   return SECTION_TOURS[mode] ?? []
 }
 
 const PAD = 6
-const EDGE = 16
-const GAP = 14
+const EDGE = 12
+const GAP = 12
+const CARET_SAFE = 28
 
 function clamp(value, min, max) {
   return Math.max(min, Math.min(max, value))
@@ -144,7 +957,13 @@ function clamp(value, min, max) {
 function sameSpot(a, b) {
   if (a === b) return true
   if (!a || !b) return false
-  return a.left === b.left && a.top === b.top && a.width === b.width && a.height === b.height && a.dialogW === b.dialogW && a.dialogH === b.dialogH
+  return a.left === b.left
+    && a.top === b.top
+    && a.width === b.width
+    && a.height === b.height
+    && a.dialogW === b.dialogW
+    && a.dialogH === b.dialogH
+    && a.shape === b.shape
 }
 
 function findTourTarget(dialogEl, targetKey) {
@@ -164,7 +983,17 @@ function resolveStep(dialogEl, step) {
   const primary = findTourTarget(dialogEl, step.target)
   if (primary || !step.fallback) return { step, targetEl: primary }
   const fallback = findTourTarget(dialogEl, step.fallback.target)
-  return fallback ? { step: step.fallback, targetEl: fallback } : { step, targetEl: null }
+  return fallback ? { step: { ...step, ...step.fallback }, targetEl: fallback } : { step, targetEl: null }
+}
+
+function isTopAskBar(el, rect, dialogRect) {
+  if (el.classList?.contains?.('bt-intent-ask')) return true
+  if (el.matches?.('.bt-intent-ask')) return true
+  // Fallback geometry check for full-width top bar touching the top edge of the console.
+  return el.getAttribute?.('data-tour') === 'search'
+    && Math.abs(rect.top - dialogRect.top) <= 2
+    && rect.width >= dialogRect.width - 16
+    && rect.height <= 76
 }
 
 export function measureSpotlightElement(dialogEl, el) {
@@ -173,9 +1002,47 @@ export function measureSpotlightElement(dialogEl, el) {
   const rect = el.getBoundingClientRect()
   if (dialogRect.width <= 0 || dialogRect.height <= 0 || rect.width <= 0 || rect.height <= 0) return null
 
-  let left = rect.left - dialogRect.left - PAD
+  // The top natural-language command bar spans flush across the rounded Settings pane;
+  // inset inside the bar so top corners sit concentrically inside the 26px shell and the
+  // bottom edge never bleeds over the sidebar or page sheet below.
+  if (isTopAskBar(el, rect, dialogRect)) {
+    const insetX = dialogRect.width > 768 ? 8 : 6
+    const insetY = dialogRect.width > 768 ? 6 : 4
+    const left = Math.max(insetX, rect.left - dialogRect.left + insetX)
+    const top = Math.max(insetY, rect.top - dialogRect.top + insetY)
+    const right = Math.min(dialogRect.width - insetX, rect.right - dialogRect.left - insetX)
+    const bottom = Math.min(rect.bottom - dialogRect.top - insetY, dialogRect.height - insetY)
+    const width = right - left
+    const height = bottom - top
+    if (width <= 8 || height <= 8) return null
+    return {
+      left: Math.round(left),
+      top: Math.round(top),
+      width: Math.round(width),
+      height: Math.round(height),
+      dialogW: Math.round(dialogRect.width),
+      dialogH: Math.round(dialogRect.height),
+      shape: 'bar',
+    }
+  }
+
+  let rLeft = rect.left
+  let rRight = rect.right
+  // Inside `.bt-intent`, `.bt-set-card` uses -16px inline margin so row hover surfaces
+  // reach past the section heading. Union horizontally with a direct card child so row
+  // logos and chevrons never press against the spotlight border.
+  const innerCard = typeof el.querySelector === 'function' ? el.querySelector('.bt-set-card') : null
+  if (innerCard && typeof innerCard.getBoundingClientRect === 'function') {
+    const cardRect = innerCard.getBoundingClientRect()
+    if (cardRect.width > 0 && cardRect.height > 0) {
+      rLeft = Math.min(rLeft, cardRect.left)
+      rRight = Math.max(rRight, cardRect.right)
+    }
+  }
+
+  let left = rLeft - dialogRect.left - PAD
   let top = rect.top - dialogRect.top - PAD
-  let right = rect.right - dialogRect.left + PAD
+  let right = rRight - dialogRect.left + PAD
   let bottom = rect.bottom - dialogRect.top + PAD
 
   // Clip against the scroll viewport when the target lives inside `.bt-settings-scroll`
@@ -189,8 +1056,8 @@ export function measureSpotlightElement(dialogEl, el) {
     const clipRight = clip.right - dialogRect.left
     top = Math.max(top, clipTop + 2)
     bottom = Math.min(bottom, clipBottom - 2)
-    left = Math.max(left, clipLeft + 2)
-    right = Math.min(right, clipRight - 2)
+    left = Math.max(left, clipLeft + 4)
+    right = Math.min(right, clipRight - 4)
   } else {
     left = Math.max(left, 4)
     top = Math.max(top, 4)
@@ -201,6 +1068,7 @@ export function measureSpotlightElement(dialogEl, el) {
   const width = right - left
   const height = bottom - top
   if (width <= 8 || height <= 8) return null
+  const compact = el.tagName === 'BUTTON' || el.tagName === 'A' || (rect.width <= 240 && rect.height <= 44)
   return {
     left: Math.round(left),
     top: Math.round(top),
@@ -208,6 +1076,7 @@ export function measureSpotlightElement(dialogEl, el) {
     height: Math.round(height),
     dialogW: Math.round(dialogRect.width),
     dialogH: Math.round(dialogRect.height),
+    shape: compact ? 'compact' : 'card',
   }
 }
 
@@ -215,7 +1084,7 @@ export function measureSpotlight(dialogEl, targetKey) {
   return measureSpotlightElement(dialogEl, findTourTarget(dialogEl, targetKey))
 }
 
-export function placeCard(spot, cardW, cardH) {
+export function computeCardLayout(spot, cardW, cardH) {
   if (!spot) return null
   const { left, top, width, height, dialogW, dialogH } = spot
   const right = left + width
@@ -224,38 +1093,120 @@ export function placeCard(spot, cardW, cardH) {
   // Narrow / mobile viewport: dock cleanly at bottom (or top if spotlight covers bottom).
   if (dialogW <= 640) {
     const fitsBottom = bottom + GAP + cardH <= dialogH - EDGE
-    return fitsBottom
-      ? { left: 12, right: 12, bottom: 12 }
-      : { left: 12, right: 12, top: 12 }
+    return {
+      style: fitsBottom
+        ? { left: 12, right: 12, bottom: 12 }
+        : { left: 12, right: 12, top: 12 },
+      side: 'dock',
+      caretPos: null,
+    }
   }
 
   const maxLeft = Math.max(EDGE, dialogW - cardW - EDGE)
   const maxTop = Math.max(EDGE, dialogH - cardH - EDGE)
+  const spotCenterX = left + width / 2
+  const spotCenterY = top + height / 2
+  const caretXFor = cardLeft => Math.round(clamp(spotCenterX - cardLeft, CARET_SAFE, Math.max(CARET_SAFE, cardW - CARET_SAFE)))
+  const caretYFor = cardTop => Math.round(clamp(spotCenterY - cardTop, CARET_SAFE, Math.max(CARET_SAFE, cardH - CARET_SAFE)))
 
-  // Left rail target: place to the right of the spotlight.
-  if (left < 220 && right + GAP + cardW <= dialogW - EDGE) {
-    return { left: Math.round(right + GAP), top: Math.round(clamp(top, EDGE, maxTop)) }
+  const alignedLeft = () => {
+    // Full-width top bars (e.g. search bar) center cleanly over the content pane so
+    // neither the left rail nor the Overview page heading is sliced in half.
+    if (width > dialogW * 0.6 || width >= cardW) {
+      return Math.round(clamp(spotCenterX - cardW / 2, EDGE, maxLeft))
+    }
+    // Right-aligned compact controls (e.g. + New Bot, + Custom) right-align cleanly.
+    if (right > dialogW - 180) {
+      return Math.round(clamp(right - cardW, EDGE, maxLeft))
+    }
+    return Math.round(clamp(left, EDGE, maxLeft))
+  }
+
+  // Narrow left-rail target: place to the right of the spotlight.
+  if (left < 220 && width < 260 && right + GAP + cardW <= dialogW - EDGE) {
+    const cardLeft = Math.round(right + GAP)
+    const cardTop = Math.round(clamp(top, EDGE, maxTop))
+    return { style: { left: cardLeft, top: cardTop }, side: 'left', caretPos: caretYFor(cardTop) }
   }
   // Below spotlight.
   if (bottom + GAP + cardH <= dialogH - EDGE) {
-    return { left: Math.round(clamp(left, EDGE, maxLeft)), top: Math.round(bottom + GAP) }
+    const cardLeft = alignedLeft()
+    const cardTop = Math.round(bottom + GAP)
+    return { style: { left: cardLeft, top: cardTop }, side: 'top', caretPos: caretXFor(cardLeft) }
   }
   // Above spotlight.
   if (top - GAP - cardH >= EDGE) {
-    return { left: Math.round(clamp(left, EDGE, maxLeft)), top: Math.round(top - GAP - cardH) }
+    const cardLeft = alignedLeft()
+    const cardTop = Math.round(top - GAP - cardH)
+    return { style: { left: cardLeft, top: cardTop }, side: 'bottom', caretPos: caretXFor(cardLeft) }
   }
   // Left of spotlight.
   if (left - GAP - cardW >= EDGE) {
-    return { left: Math.round(left - GAP - cardW), top: Math.round(clamp(top, EDGE, maxTop)) }
+    const cardLeft = Math.round(left - GAP - cardW)
+    const cardTop = Math.round(clamp(spotCenterY - cardH / 2, EDGE, maxTop))
+    return { style: { left: cardLeft, top: cardTop }, side: 'right', caretPos: caretYFor(cardTop) }
+  }
+  // Right of spotlight.
+  if (right + GAP + cardW <= dialogW - EDGE) {
+    const cardLeft = Math.round(right + GAP)
+    const cardTop = Math.round(clamp(spotCenterY - cardH / 2, EDGE, maxTop))
+    return { style: { left: cardLeft, top: cardTop }, side: 'left', caretPos: caretYFor(cardTop) }
+  }
+  // If neither side fits the full unclipped height, place cleanly on whichever vertical
+  // side offers more room (with bounded maxHeight) so the card never covers the spotlight.
+  const spaceBelow = dialogH - EDGE - (bottom + GAP)
+  const spaceAbove = top - GAP - EDGE
+  const MIN_CONSTRAINED_H = 180
+  if (spaceBelow >= spaceAbove && spaceBelow >= MIN_CONSTRAINED_H) {
+    const cardLeft = alignedLeft()
+    const cardTop = Math.round(bottom + GAP)
+    return {
+      style: { left: cardLeft, top: cardTop, maxHeight: Math.round(spaceBelow) },
+      side: 'top',
+      caretPos: caretXFor(cardLeft),
+    }
+  }
+  if (spaceAbove >= MIN_CONSTRAINED_H) {
+    const cardLeft = alignedLeft()
+    const avail = Math.round(spaceAbove)
+    const effectiveH = Math.min(cardH, avail)
+    const cardTop = Math.round(top - GAP - effectiveH)
+    return {
+      style: { left: cardLeft, top: cardTop, maxHeight: avail },
+      side: 'bottom',
+      caretPos: caretXFor(cardLeft),
+    }
   }
   // Fallback inside dialog bottom-right.
-  return { left: Math.round(maxLeft), top: Math.round(maxTop) }
+  return { style: { left: Math.round(maxLeft), top: Math.round(maxTop) }, side: 'dock', caretPos: null }
 }
 
-export function SettingsTour({ tour, currentPage, dialogRef, hasProviders, onNavigate, onDismiss }) {
+export function placeCard(spot, cardW, cardH) {
+  return computeCardLayout(spot, cardW, cardH)?.style ?? null
+}
+
+function renderTip(text) {
+  if (!text) return null
+  const localized = t(text)
+  if (!localized.includes('{shortcut}')) return localized
+  const parts = localized.split('{shortcut}')
+  const shortcut = isMac() ? '⌘K' : 'Ctrl K'
+  return parts.map((chunk, i) => (i === 0
+    ? chunk
+    : h(Fragment, { key: i }, h('kbd', { className: 'bt-tour-kbd' }, shortcut), chunk)))
+}
+
+function naturalCardSize(box) {
+  if (!box || box.offsetWidth <= 0 || box.offsetHeight <= 0) return null
+  const bodyEl = typeof box.querySelector === 'function' ? box.querySelector('.bt-tour-body') : null
+  const overflow = bodyEl ? Math.max(0, (bodyEl.scrollHeight ?? 0) - (bodyEl.clientHeight ?? 0)) : 0
+  return { width: box.offsetWidth, height: box.offsetHeight + overflow }
+}
+
+export function SettingsTour({ tour, currentPage, dialogRef, hasProviders, hasVoice = false, onNavigate, onDismiss }) {
   const steps = useMemo(
-    () => (tour ? stepsForTour(tour.mode, { hasProviders }) : []),
-    [tour?.mode, hasProviders],
+    () => (tour ? stepsForTour(tour.mode, { hasProviders, hasVoice }) : []),
+    [tour?.mode, hasProviders, hasVoice],
   )
   const tourKey = tour ? `${tour.mode}:${tour.nonce}` : ''
   const [stepState, setStepState] = useState({ key: tourKey, index: 0 })
@@ -263,9 +1214,10 @@ export function SettingsTour({ tour, currentPage, dialogRef, hasProviders, onNav
   const index = stepState.key === tourKey ? stepState.index : 0
   const [spot, setSpot] = useState(null)
   const [resolvedStep, setResolvedStep] = useState(null)
-  const [cardSize, setCardSize] = useState({ width: 304, height: 140 })
+  const [cardSize, setCardSize] = useState({ width: 416, height: 260 })
   const layerRef = useRef(null)
   const cardRef = useRef(null)
+  const bodyRef = useRef(null)
   const scrolledRef = useRef('')
   const currentPageRef = useRef(currentPage)
   currentPageRef.current = currentPage
@@ -276,10 +1228,21 @@ export function SettingsTour({ tour, currentPage, dialogRef, hasProviders, onNav
   const step = active ? steps[Math.min(index, steps.length - 1)] : null
   const isLast = active && index >= steps.length - 1
 
+  useScrollFade(bodyRef, { axis: 'y', active, syncKey: `${tourKey}:${index}:${cardSize.height}` })
+
+  useLayoutEffect(() => {
+    if (active) ensureManagedStyle(SETTINGS_TOUR_CSS, 'settings-tour', { afterLazy: true })
+  }, [active])
+
   const dismiss = useCallback(() => {
     if (tour?.mode === 'full') markTourSeen()
     onDismiss()
   }, [tour?.mode, onDismiss])
+
+  const goTo = useCallback((nextIndex) => {
+    if (!active) return
+    setStepState({ key: tourKey, index: clamp(nextIndex, 0, steps.length - 1) })
+  }, [active, tourKey, steps.length])
 
   const next = useCallback(() => {
     if (!active) return
@@ -292,9 +1255,27 @@ export function SettingsTour({ tour, currentPage, dialogRef, hasProviders, onNav
     setStepState(prev => ({ key: tourKey, index: Math.max(0, (prev.key === tourKey ? prev.index : 0) - 1) }))
   }, [active, tourKey])
 
+  // Keep card dimensions synchronized immediately before paint when step copy changes so
+  // above-target placement never overlaps the spotlight for a frame.
+  useLayoutEffect(() => {
+    if (!active) return undefined
+    const box = cardRef.current
+    if (!box) return undefined
+    const measureCard = () => {
+      const nextSize = naturalCardSize(box)
+      if (nextSize) {
+        setCardSize(prev => (prev.width === nextSize.width && prev.height === nextSize.height ? prev : nextSize))
+      }
+    }
+    measureCard()
+    if (typeof ResizeObserver !== 'function') return undefined
+    const ro = new ResizeObserver(measureCard)
+    ro.observe(box)
+    return () => ro.disconnect()
+  }, [active, tourKey, index, resolvedStep?.step?.target])
+
   // Tour sits above SettingsDialog (0) and below dialogs/sheets opened on top of Settings;
   // the coach Dialog below registers its Escape at TOUR priority.
-
   useLayoutEffect(() => {
     if (!active) return undefined
     const dialog = dialogRef?.current ?? layerRef.current?.closest?.('.bt-settings')
@@ -426,9 +1407,9 @@ export function SettingsTour({ tour, currentPage, dialogRef, hasProviders, onNav
     let raf = 0
     const stepKey = `${tourKey}:${index}`
     const sync = () => {
-      const box = cardRef.current
-      if (box && box.offsetWidth > 0 && box.offsetHeight > 0) {
-        setCardSize(prev => (prev.width === box.offsetWidth && prev.height === box.offsetHeight ? prev : { width: box.offsetWidth, height: box.offsetHeight }))
+      const nextSize = naturalCardSize(cardRef.current)
+      if (nextSize) {
+        setCardSize(prev => (prev.width === nextSize.width && prev.height === nextSize.height ? prev : nextSize))
       }
       // Scroll off-screen targets into view BEFORE clipping against `.bt-settings-scroll`.
       const resolved = resolveStep(dialogEl, step)
@@ -439,7 +1420,7 @@ export function SettingsTour({ tour, currentPage, dialogRef, hasProviders, onNav
         scrolledRef.current = targetKey
         resolved.targetEl.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
       }
-      const measured = measureSpotlight(dialogEl, shown.target)
+      const measured = measureSpotlightElement(dialogEl, resolved.targetEl)
       setSpot(prev => (sameSpot(prev, measured) ? prev : measured))
     }
     const schedule = () => {
@@ -464,6 +1445,11 @@ export function SettingsTour({ tour, currentPage, dialogRef, hasProviders, onNav
       observer = new MutationObserver(onMutate)
       observer.observe(dialogEl, { childList: true, subtree: true, attributes: false })
     }
+    let resizeObserver = null
+    if (typeof ResizeObserver === 'function') {
+      resizeObserver = new ResizeObserver(schedule)
+      resizeObserver.observe(dialogEl)
+    }
     return () => {
       clearTimeout(settleTimer)
       if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(raf)
@@ -471,6 +1457,7 @@ export function SettingsTour({ tour, currentPage, dialogRef, hasProviders, onNav
       dialogEl.removeEventListener?.('scroll', schedule, true)
       dialogEl.removeEventListener?.('animationend', schedule, true)
       observer?.disconnect()
+      resizeObserver?.disconnect()
     }
   }, [active, step, currentPage, dialogRef, tourKey, index])
 
@@ -481,10 +1468,16 @@ export function SettingsTour({ tour, currentPage, dialogRef, hasProviders, onNav
   const activeSpot = step.page && step.page !== currentPage ? null : spot
   const narrowViewport = typeof window !== 'undefined' && typeof window.innerWidth === 'number' && window.innerWidth <= 640
   const fallbackStyle = narrowViewport ? { left: 12, right: 12, bottom: 12 } : { right: 20, bottom: 20 }
-  const cardStyle = placeCard(activeSpot, cardSize.width, cardSize.height) ?? fallbackStyle
+  const layout = computeCardLayout(activeSpot, cardSize.width, cardSize.height)
+  const cardStyle = layout?.style ?? fallbackStyle
+  const caretSide = layout && layout.side !== 'dock' && layout.caretPos !== null ? layout.side : null
   const backdropStyle = activeSpot ? {
     clipPath: `polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, ${activeSpot.left}px ${activeSpot.top}px, ${activeSpot.left}px ${activeSpot.top + activeSpot.height}px, ${activeSpot.left + activeSpot.width}px ${activeSpot.top + activeSpot.height}px, ${activeSpot.left + activeSpot.width}px ${activeSpot.top}px, ${activeSpot.left}px ${activeSpot.top}px, 0 0)`,
   } : undefined
+
+  const BadgeIcon = TOUR_ICONS[shownStep.icon] ?? CompassIcon
+  const points = Array.isArray(shownStep.points) ? shownStep.points : []
+  const examples = Array.isArray(shownStep.examples) ? shownStep.examples : []
 
   return h(Dialog, {
     variant: 'coach',
@@ -505,6 +1498,7 @@ export function SettingsTour({ tour, currentPage, dialogRef, hasProviders, onNav
   }),
   activeSpot ? h('div', {
     className: 'bt-tour-spot',
+    'data-shape': activeSpot.shape || undefined,
     'aria-hidden': true,
     style: { left: activeSpot.left, top: activeSpot.top, width: activeSpot.width, height: activeSpot.height },
   }) : null,
@@ -512,18 +1506,96 @@ export function SettingsTour({ tour, currentPage, dialogRef, hasProviders, onNav
     ref: cardRef,
     tabIndex: -1,
     className: 'bt-tour-card',
+    'data-side': caretSide || undefined,
     style: cardStyle,
     onMouseDown: event => event.stopPropagation(),
   },
-  h('div', { className: 'bt-tour-head' },
-    h('span', { className: 'bt-tour-title' }, t(shownStep.title)),
+  caretSide ? h('span', {
+    className: 'bt-tour-caret',
+    'data-side': caretSide,
+    'aria-hidden': true,
+    style: { '--bt-tour-caret-pos': `${layout.caretPos}px` },
+  }) : null,
+  h('div', { className: 'bt-tour-meta' },
+    h('span', { className: 'bt-tour-kicker' },
+      h(BadgeIcon),
+      h('span', null, t(shownStep.badge ?? 'Guide'))),
     h('div', { className: 'bt-tour-head-end' },
       steps.length > 1 ? h('span', { className: 'bt-tour-count' }, `${index + 1} / ${steps.length}`) : null,
       h('button', { type: 'button', className: 'bt-tour-close', 'aria-label': t('Close'), title: t('Close'), onClick: dismiss }, h(CloseIcon)))),
-  h('p', { className: 'bt-tour-cue' }, t(shownStep.cue)),
+  h('div', { key: stepKey, ref: bodyRef, className: 'bt-tour-body' },
+    h('div', { className: 'bt-tour-title' }, t(shownStep.title)),
+    h('p', { className: 'bt-tour-cue' }, t(shownStep.cue)),
+    points.length > 0 ? h('ul', { className: 'bt-tour-points' },
+      points.map((point, i) => h('li', { key: i }, h('span', { className: 'bt-tour-bullet', 'aria-hidden': true }), h('span', null, t(point))))) : null,
+    examples.length > 0 ? h('div', { className: 'bt-tour-examples', 'aria-label': t('Try typing') },
+      examples.map((sample, i) => h('span', { key: i, className: 'bt-tour-example' }, `“${t(sample)}”`))) : null,
+    shownStep.tip ? h('p', { className: 'bt-tour-tip' }, renderTip(shownStep.tip)) : null),
+  steps.length > 1 ? h('div', { className: 'bt-tour-steps', role: 'group', 'aria-label': t('Guide steps') },
+    steps.map((item, i) => h('button', {
+      key: `${item.page ?? tour.mode}:${item.target}:${i}`,
+      type: 'button',
+      tabIndex: i === index ? 0 : -1,
+      className: 'bt-tour-dot',
+      'data-state': i === index ? 'active' : i < index ? 'done' : 'todo',
+      'aria-current': i === index ? 'step' : undefined,
+      'aria-label': t('Step {current} of {total}: {title}', { current: i + 1, total: steps.length, title: t(item.title) }),
+      title: t(item.title),
+      onClick: () => goTo(i),
+    }, h('span', { className: 'bt-tour-dot-pill', 'aria-hidden': true })))) : null,
   h('div', { className: 'bt-tour-foot' },
     h('button', { type: 'button', className: 'bt-tour-skip', onClick: dismiss }, t('Skip')),
     h('div', { className: 'bt-tour-nav' },
       index > 0 ? h('button', { type: 'button', className: 'bt-soft bt-soft-sm', onClick: prev }, t('Back')) : null,
       h('button', { type: 'button', className: 'bt-send bt-soft-sm', onClick: next }, isLast ? t('Done') : t('Next'))))))
 }
+
+export const SETTINGS_TOUR_CSS = `
+.bt-tour-card{position:absolute;width:416px;max-width:calc(100% - 24px);max-height:calc(100% - 24px);padding:13px 16px 11px;border-radius:16px;border:.5px solid var(--bt-glass-rim);background:var(--bt-tour-card-bg);box-shadow:var(--bt-tour-card-shadow);color:var(--bt-ink);pointer-events:auto;box-sizing:border-box;display:flex;flex-direction:column;gap:7px;outline:none;transition:${spring(SPRING_SLIDE, 'left')},${spring(SPRING_SLIDE, 'top')};animation:bt-q-in ${SPRING_SHAPE.duration}ms ${SPRING_SHAPE.easing},bt-veil-in .18s ease-out}
+.bt-tour-caret{position:absolute;width:10px;height:10px;background:var(--bt-tour-card-bg);pointer-events:none;box-sizing:border-box}
+.bt-tour-caret[data-side=top]{top:-5px;left:var(--bt-tour-caret-pos,50%);translate:-50% 0;rotate:45deg;border-top:.5px solid var(--bt-glass-rim);border-left:.5px solid var(--bt-glass-rim)}
+.bt-tour-caret[data-side=bottom]{bottom:-5px;left:var(--bt-tour-caret-pos,50%);translate:-50% 0;rotate:45deg;border-right:.5px solid var(--bt-glass-rim);border-bottom:.5px solid var(--bt-glass-rim)}
+.bt-tour-caret[data-side=left]{left:-5px;top:var(--bt-tour-caret-pos,50%);translate:0 -50%;rotate:45deg;border-left:.5px solid var(--bt-glass-rim);border-bottom:.5px solid var(--bt-glass-rim)}
+.bt-tour-caret[data-side=right]{right:-5px;top:var(--bt-tour-caret-pos,50%);translate:0 -50%;rotate:45deg;border-top:.5px solid var(--bt-glass-rim);border-right:.5px solid var(--bt-glass-rim)}
+.bt-tour-meta{flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:26px}
+.bt-tour-kicker{display:inline-flex;align-items:center;gap:5px;min-width:0;height:22px;padding:0 9px 0 7px;border-radius:999px;background:var(--bt-accent-soft);color:var(--bt-accent);font-size:11px;line-height:16px;font-weight:500}
+.bt-tour-kicker svg{width:13px;height:13px;flex:none}
+.bt-tour-kicker>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bt-tour-head-end{flex:none;display:flex;align-items:center;gap:4px}
+.bt-tour-count{flex:none;font-size:11px;line-height:16px;font-weight:500;font-variant-numeric:tabular-nums;padding:2px 8px;border-radius:999px;background:var(--bt-hover);color:var(--bt-ink-2)}
+.bt-tour-close{width:28px;height:28px;margin-right:-4px;border:0;border-radius:50%;corner-shape:round;background:none;color:var(--bt-ink-3);display:inline-flex;align-items:center;justify-content:center;padding:0;cursor:pointer;transition:background-color .12s ease,color .12s ease}
+.bt-tour-close:hover{background:var(--bt-hover);color:var(--bt-ink)}
+.bt-tour-close:focus-visible{outline:2px solid var(--bt-accent);outline-offset:1px}
+.bt-tour-close svg{width:14px;height:14px}
+.bt-tour-body{display:flex;flex-direction:column;gap:6px;min-height:0;overflow-y:auto;scrollbar-width:thin;animation:bt-tour-step-in .16s ease-out}
+.bt-tour-body[data-fade=top]{-webkit-mask-image:linear-gradient(to bottom,transparent,#000 14px);mask-image:linear-gradient(to bottom,transparent,#000 14px)}
+.bt-tour-body[data-fade=bottom]{-webkit-mask-image:linear-gradient(to top,transparent,#000 14px);mask-image:linear-gradient(to top,transparent,#000 14px)}
+.bt-tour-body[data-fade=both]{-webkit-mask-image:linear-gradient(to bottom,transparent,#000 14px,#000 calc(100% - 14px),transparent);mask-image:linear-gradient(to bottom,transparent,#000 14px,#000 calc(100% - 14px),transparent)}
+@keyframes bt-tour-step-in{from{opacity:0;translate:0 4px}to{opacity:1;translate:0 0}}
+.bt-tour-title{font-size:15px;line-height:20px;font-weight:600;color:var(--bt-ink);letter-spacing:-.01em}
+.bt-tour-cue{margin:0;font-size:13px;line-height:19px;color:var(--bt-ink-2);text-wrap:pretty}
+.bt-tour-points{margin:0;padding:8px 11px;list-style:none;display:flex;flex-direction:column;gap:5px;border-radius:10px;background:var(--bt-hover);border:.5px solid var(--bt-line)}
+.bt-tour-points li{display:flex;align-items:flex-start;gap:8px;font-size:12px;line-height:17px;color:var(--bt-ink);text-wrap:pretty}
+.bt-tour-bullet{flex:none;width:5px;height:5px;margin-top:6px;border-radius:50%;background:var(--bt-accent);opacity:.82}
+.bt-tour-examples{display:flex;flex-wrap:wrap;gap:6px}
+.bt-tour-example{display:inline-flex;align-items:center;padding:3px 8px;border-radius:6px;border:.5px solid var(--bt-line-2);background:var(--bt-main);color:var(--bt-ink-2);font-size:11px;line-height:16px}
+.bt-tour-tip{margin:0;font-size:11px;line-height:16px;color:var(--bt-ink-3);text-wrap:pretty}
+.bt-tour-kbd{display:inline-flex;align-items:center;margin:0 2px;padding:0 5px;border-radius:4px;border:.5px solid var(--bt-line-2);background:var(--bt-hover);color:var(--bt-ink-2);font:500 11px/16px var(--bt-mono)}
+.bt-tour-steps{flex:none;display:flex;align-items:center;gap:2px;margin:-4px 0 -4px -4px}
+.bt-tour-dot{height:28px;min-width:14px;padding:0 3px;border:0;border-radius:8px;background:none;display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
+.bt-tour-dot:focus-visible{outline:2px solid var(--bt-accent);outline-offset:-2px}
+.bt-tour-dot-pill{display:block;height:5px;width:6px;border-radius:999px;background:var(--bt-line-2);transition:${spring(SPRING_SLIDE, 'width')},background-color .16s ease}
+.bt-tour-dot:hover .bt-tour-dot-pill{background:var(--bt-ink-3)}
+.bt-tour-dot[data-state=done] .bt-tour-dot-pill{background:color-mix(in srgb,var(--bt-accent) 42%,transparent)}
+.bt-tour-dot[data-state=active] .bt-tour-dot-pill{width:20px;background:var(--bt-accent)}
+.bt-tour-foot{flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;padding-top:8px;border-top:.5px solid var(--bt-line)}
+.bt-tour-skip{height:28px;border:0;background:none;padding:0 8px;margin-left:-8px;border-radius:8px;color:var(--bt-ink-3);font:inherit;font-size:12px;line-height:16px;font-weight:500;cursor:pointer;transition:background-color .12s ease,color .12s ease}
+.bt-tour-skip:hover{background:var(--bt-hover);color:var(--bt-ink)}
+.bt-tour-skip:focus-visible{outline:2px solid var(--bt-accent);outline-offset:1px}
+.bt-tour-nav{display:flex;align-items:center;gap:6px}
+.bt-tour-nav .bt-soft-sm{height:28px;padding:0 13px;font-size:12px;font-weight:500;transition:background-color .12s ease,color .12s ease,${spring(SPRING_TAP, 'scale')}}
+.bt-tour-nav .bt-send{height:28px;padding:0 14px;font-size:12px;font-weight:500}
+@media (max-width:640px){.bt-tour-card{width:auto;max-width:calc(100% - 24px);padding:14px 16px 12px}.bt-tour-caret{display:none}}
+@media (prefers-reduced-motion:reduce){.bt-tour-card,.bt-tour-body,.bt-tour-dot-pill{animation:none;transition:none}}
+body:is([data-bt-effects=reduced],[data-bt-effects=off]) .bt-tour-card,body:is([data-bt-effects=reduced],[data-bt-effects=off]) .bt-tour-body,body:is([data-bt-effects=reduced],[data-bt-effects=off]) .bt-tour-dot-pill{animation:none;transition:none}
+`

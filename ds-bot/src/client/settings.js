@@ -751,7 +751,7 @@ export function SettingsPages({ page, id, roster, actions: hostActions, useUpdat
   })
 
   const guideKey = activePart ?? shown
-  const showSectionGuide = !section && depth === 0 && !usageFocus && hasSectionTour(guideKey)
+  const showSectionGuide = !section && depth === 0 && !usageFocus && (guideKey === 'overview' || hasSectionTour(guideKey))
 
   // Phone width: Overview's list of pages, in the rail's order.
   const homeGroups = railGroups.slice(1).map(items => ({
@@ -845,11 +845,11 @@ export function SettingsPages({ page, id, roster, actions: hostActions, useUpdat
             typeof dsh?.renderSlot === 'function' && shown === 'general' ? h('div', { className: 'bt-settings-actions' }, dsh.renderSlot('settings.action', {})) : null,
             showSectionGuide ? h('button', {
               type: 'button',
-              className: 'bt-icon-btn bt-tour-trigger',
-              'aria-label': t('Guide'),
-              title: t('Guide'),
-              onClick: () => startTour(guideKey),
-            }, h(CompassIcon)) : null)),
+              className: 'bt-soft bt-soft-sm bt-with-icon bt-tour-trigger',
+              'aria-label': guideKey === 'overview' ? t('Settings guide') : t('Guide'),
+              title: guideKey === 'overview' ? t('Settings guide') : t('Guide'),
+              onClick: () => startTour(guideKey === 'overview' ? 'full' : guideKey),
+            }, h(CompassIcon), h('span', { className: 'bt-tour-trigger-label' }, t('Guide'))) : null)),
         domainPages ? h('div', { className: 'bt-settings-anchors-wrap' },
           h(tabbed ? 'div' : 'nav', {
             ref: anchors.box,
@@ -877,6 +877,7 @@ export function SettingsPages({ page, id, roster, actions: hostActions, useUpdat
           h(PageBoundary, { reset: shown }, h(UsagePage, { roster, actions, focusId: usageFocus, active: shown === 'usage' }))) : null),
       searchSpot && !tour && !leaving ? h('div', {
         className: 'bt-tour-spot bt-search-spot',
+        'data-shape': searchSpot.shape || undefined,
         'data-leaving': searchSpot.leaving ? '' : undefined,
         'aria-hidden': true,
         style: { left: searchSpot.left, top: searchSpot.top, width: searchSpot.width, height: searchSpot.height },
@@ -886,6 +887,7 @@ export function SettingsPages({ page, id, roster, actions: hostActions, useUpdat
         currentPage: activePart ?? shown,
         dialogRef,
         hasProviders,
+        hasVoice,
         onNavigate: go,
         onDismiss: dismissTour,
       }))

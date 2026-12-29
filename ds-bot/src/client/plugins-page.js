@@ -1312,7 +1312,7 @@ export function PluginsPage({ roster, actions, Section, Row, only = null, initia
 
   return h('div', { className: 'bt-plugins-page', 'aria-busy': loading || undefined },
     banners,
-    h('div', { className: 'bt-plg-bar' },
+    h('div', { className: 'bt-plg-bar', 'data-tour': 'plugins-bar' },
       // Two filters that show the same list are no choice (unless deep-linked into a specific filter).
       showCategories ? h('div', { className: 'bt-plg-cats', role: 'group', 'aria-label': t('Categories') },
         availableCategories.map(([id, label]) => h('button', {
@@ -1330,6 +1330,7 @@ export function PluginsPage({ roster, actions, Section, Row, only = null, initia
         h('button', {
           type: 'button',
           className: 'bt-soft bt-soft-sm bt-with-icon',
+          'data-tour': 'plugins-custom',
           disabled: readOnly,
           onClick: () => { if (!readOnly) setSubview('add') },
         }, h(PlusIcon), t('Custom')))),
@@ -1361,7 +1362,7 @@ export function PluginsPage({ roster, actions, Section, Row, only = null, initia
     loading && !view
       ? h(DelayedLoading, null, h('p', { className: 'bt-plg-empty' }, t('Loading…')))
       : [
-        showBrowserSection ? h('section', { key: 'browser-slot', className: 'bt-plg-section bt-plg-browser-sec' },
+        showBrowserSection ? h('section', { key: 'browser-slot', className: 'bt-plg-section bt-plg-browser-sec', 'data-tour': 'plugins-browser' },
           h('div', { className: 'bt-plg-sec-head' },
             h('h3', null, t('Browser control'))),
           stagePlugin && !normalizedQuery && sourceFilter === 'all' ? h(BrowserStage, {
@@ -1430,7 +1431,7 @@ export function PluginsPage({ roster, actions, Section, Row, only = null, initia
               onCopy: handleCopy,
               onConsent: handleConsent,
             })))) : null,
-        recommendedDiscover.length > 0 ? h('section', { key: 'recommended', className: 'bt-plg-section', 'data-section': 'recommended' },
+        recommendedDiscover.length > 0 ? h('section', { key: 'recommended', className: 'bt-plg-section', 'data-section': 'recommended', 'data-tour': 'plugins-catalog' },
           h('div', { className: 'bt-plg-sec-head' },
             h('h3', null, t('Recommended'))),
           h('div', { className: 'bt-plg-grid' },

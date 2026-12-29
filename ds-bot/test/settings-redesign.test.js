@@ -14,7 +14,7 @@ const bundleCache = new Map()
 const SETTINGS_BUNDLE_ENTRY = [
   "export { GeneralPage, SettingsPages as SettingsDialog } from './src/client/settings.js'",
   "export { searchHits } from './src/client/settings-palette.js'",
-  "export { SettingsTour, TOUR_SEEN_KEY, placeCard, stepsForTour } from './src/client/settings-tour.js'",
+  "export { SettingsTour, TOUR_SEEN_KEY, computeCardLayout, hasSectionTour, measureSpotlightElement, placeCard, stepsForTour } from './src/client/settings-tour.js'",
 ].join('\n')
 
 function loadBundle(contents, extraOptions = {}) {
@@ -791,7 +791,7 @@ test('SettingsTour auto-runs once on first open, catches Escape before Settings,
     new Function('module', 'exports', 'require', code)(mod, mod.exports, id => (
       id === '@deepseek-ai/dsh-client-ui-primitives' ? primitivesStub : id === 'react-dom' ? { createPortal: el => el } : harness.React
     ))
-    const { SettingsDialog, TOUR_SEEN_KEY, placeCard, stepsForTour } = mod.exports
+    const { SettingsDialog, TOUR_SEEN_KEY, computeCardLayout, hasSectionTour, measureSpotlightElement, placeCard, stepsForTour } = mod.exports
 
     let closed = 0
     const opened = []
@@ -867,24 +867,85 @@ test('SettingsTour auto-runs once on first open, catches Escape before Settings,
     assert.ok(tourLayer)
     assert.equal(tourLayer.props['data-tour-mode'], 'full')
 
-    // Smart card placement keeps popover inside dialog bounds on desktop and mobile.
-    const railPos = placeCard({ left: 10, top: 16, width: 192, height: 32, dialogW: 1100, dialogH: 780 }, 304, 140)
-    assert.ok(railPos.left > 202, 'left-rail target places card to the right')
+    // Smart card placement keeps popover inside dialog bounds on desktop and mobile,
+    // centers under full-width top bars so Overview is never clipped, and computes directional carets.
+    const railLayout = computeCardLayout({ left: 10, top: 16, width: 192, height: 32, dialogW: 1100, dialogH: 780 }, 368, 200)
+    assert.ok(railLayout.style.left > 202, 'left-rail target places card to the right')
+    assert.equal(railLayout.side, 'left')
+    const barLayout = computeCardLayout({ left: 8, top: 6, width: 1084, height: 48, dialogW: 1100, dialogH: 780, shape: 'bar' }, 416, 240)
+    assert.equal(barLayout.side, 'top')
+    assert.ok(barLayout.style.left >= 320 && barLayout.style.left <= 370, `wide top bar centers card clear of sidebar & Overview heading (got left=${barLayout.style.left})`)
+    assert.equal(barLayout.style.top, 66, 'card sits cleanly below inset top bar without overlapping Overview')
+    const constrainedLayout = computeCardLayout({ left: 214, top: 180, width: 860, height: 280, dialogW: 1100, dialogH: 780 }, 416, 360)
+    assert.equal(constrainedLayout.side, 'top', 'tall spotlight still places card cleanly below without overlapping spotlight')
+    assert.equal(constrainedLayout.style.top, 472)
+    assert.equal(constrainedLayout.style.maxHeight, 296)
     const belowPos = placeCard({ left: 240, top: 80, width: 500, height: 100, dialogW: 1100, dialogH: 780 }, 304, 140)
     assert.ok(belowPos.top >= 190, 'upper content target places card below')
     const abovePos = placeCard({ left: 240, top: 600, width: 500, height: 120, dialogW: 1100, dialogH: 780 }, 304, 140)
     assert.ok(abovePos.top <= 450, 'bottom content target places card above')
-    const mobilePos = placeCard({ left: 16, top: 120, width: 340, height: 80, dialogW: 390, dialogH: 844 }, 304, 140)
-    assert.equal(mobilePos.bottom, 12, 'mobile target near top docks card at bottom')
+    const mobileLayout = computeCardLayout({ left: 16, top: 120, width: 340, height: 80, dialogW: 390, dialogH: 844 }, 304, 140)
+    assert.equal(mobileLayout.style.bottom, 12, 'mobile target near top docks card at bottom')
+    assert.equal(mobileLayout.side, 'dock')
 
-    // Every data-tour target referenced by settings-tour.js exists in client source.
+    // Concentric top askBar inset keeps spotlight inside the 60px header bar (zero bleed into row 2).
+    const mockDialog = { getBoundingClientRect: () => ({ left: 0, top: 0, right: 1100, bottom: 780, width: 1100, height: 780 }) }
+    const mockAskBar = {
+      classList: { contains: name => name === 'bt-intent-ask' },
+      getBoundingClientRect: () => ({ left: 0, top: 0, right: 1100, bottom: 60, width: 1100, height: 60 }),
+    }
+    const barSpot = measureSpotlightElement(mockDialog, mockAskBar)
+    assert.equal(barSpot.shape, 'bar')
+    assert.equal(barSpot.top, 6)
+    assert.equal(barSpot.left, 8)
+    assert.equal(barSpot.top + barSpot.height, 54, 'top askBar spotlight stops 6px above row 2')
+
+    // Negative-margin .bt-set-card inside a .bt-set-section expands horizontal spotlight bounds cleanly.
+    const mockScroll = { getBoundingClientRect: () => ({ left: 204, top: 60, right: 1090, bottom: 770, width: 886, height: 710 }) }
+    const mockInnerCard = { getBoundingClientRect: () => ({ left: 220, top: 140, right: 1074, bottom: 260, width: 854, height: 120 }) }
+    const mockSection = {
+      tagName: 'SECTION',
+      getBoundingClientRect: () => ({ left: 236, top: 120, right: 1058, bottom: 260, width: 822, height: 140 }),
+      querySelector: sel => (sel === '.bt-set-card' ? mockInnerCard : null),
+      closest: sel => (sel === '.bt-settings-scroll' ? mockScroll : null),
+    }
+    const sectionSpot = measureSpotlightElement(mockDialog, mockSection)
+    assert.equal(sectionSpot.left, 214, 'spotlight unions -16px .bt-set-card left bound + PAD')
+    assert.equal(sectionSpot.left + sectionSpot.width, 1080, 'spotlight unions -16px .bt-set-card right bound + PAD')
+
+    // Overview header Guide button launches the full walkthrough directly.
+    currentPage = 'overview'
+    tree = draw()
+    const overviewGuide = findAll(tree, n => n.type === 'button' && typeof n.props?.className === 'string' && n.props.className.includes('bt-tour-trigger'))[0]
+    assert.ok(overviewGuide, 'Overview page exposes header Guide button')
+    overviewGuide.props.onClick()
+    tree = draw()
+    const fullFromOverview = findAll(tree, n => String(n.props?.className ?? '').split(/\s+/).includes('bt-tour-layer'))[0]
+    assert.equal(fullFromOverview.props['data-tour-mode'], 'full')
+    assert.ok(findAll(fullFromOverview, n => n.props?.className === 'bt-tour-points').length === 1, 'step renders structured detail points')
+    const dots = findAll(fullFromOverview, n => n.type === 'button' && n.props?.className === 'bt-tour-dot')
+    assert.equal(dots.length, stepsForTour('full', { hasProviders: true }).length, 'clickable step dots match step count')
+    // Clicking step dot 2 jumps directly to step 3 (bots / bot-list).
+    dots[2].props.onClick()
+    tree = draw()
+    assert.equal(currentPage, 'bots')
+    tree = draw()
+    assert.equal(findAll(tree, n => String(n.props?.className ?? '').split(/\s+/).includes('bt-tour-layer'))[0].props['data-tour-step'], 'bot-list')
+
+    // Every data-tour target (and fallback) across ALL 27 pages + full tour exists in client source.
     const clientDir = join(repoRoot, 'ds-bot/src/client')
     const allClientSource = readdirSync(clientDir).filter(f => f.endsWith('.js') && f !== 'settings-tour.js').map(f => readFileSync(join(clientDir, f), 'utf8')).join('\n')
-    const modes = ['full', 'general', 'appearance', 'models', 'bot-models', 'local-agents', 'deepseek-services', 'bots', 'groups', 'schedules', 'connectors', 'im', 'phone', 'api', 'computer', 'browser', 'capabilities', 'secrets', 'usage']
+    const modes = ['full', 'overview', 'account', 'general', 'voice', 'shortcuts', 'appearance', 'models', 'bot-models', 'local-agents', 'deepseek-services', 'bots', 'groups', 'schedules', 'plugins', 'connectors', 'im', 'phone', 'api', 'computer', 'browser', 'web-search', 'capabilities', 'secrets', 'usage', 'about', 'privacy', 'feedback']
     for (const mode of modes) {
-      for (const step of stepsForTour(mode, { hasProviders: true, hasAdvancedModels: true })) {
+      if (mode !== 'full') assert.equal(hasSectionTour(mode), true, `section tour must exist for "${mode}"`)
+      for (const step of stepsForTour(mode, { hasProviders: true, hasVoice: true })) {
         const present = allClientSource.includes(`'${step.target}'`) || allClientSource.includes(`"${step.target}"`)
         assert.ok(present, `tour target "${step.target}" (${mode}) must exist in client source`)
+        assert.ok(Array.isArray(step.points) && step.points.length >= 2, `tour step "${step.target}" (${mode}) should provide detailed points`)
+        if (step.fallback) {
+          const fbPresent = allClientSource.includes(`'${step.fallback.target}'`) || allClientSource.includes(`"${step.fallback.target}"`)
+          assert.ok(fbPresent, `tour fallback "${step.fallback.target}" (${mode}) must exist in client source`)
+        }
       }
     }
 
