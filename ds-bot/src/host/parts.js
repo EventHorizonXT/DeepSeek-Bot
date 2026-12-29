@@ -1709,8 +1709,15 @@ export function install(rt) {
     // The newest message that does not go over word for word; a note must reach past it.
     let leftOut
     let oldest
+    const kept = []
     const read = {}
     const stamp = line => (group ? `[${clock(line.time)}]` : `[part ${number} #${line.seq} · ${clock(line.time)}]`)
+    const entryOf = (line, text) => {
+      const entry = `${stamp(line)} ${text}`
+      if (text === line.text) kept.push({ seq: line.seq, entry })
+      else leftOut ??= line.seq
+      return entry
+    }
     const recentClipHint = line => (group ? 'the full text is in the saved record' : `read_own_chat around "part ${number} #${line.seq}" shows all of it`)
     try {
       for await (const line of partLines(sessionId, AbortSignal.timeout(HANDOFF_READ_MS), { group, pages: HISTORY_SCAN_PAGES, read })) {
@@ -1721,7 +1728,7 @@ export function install(rt) {
             if (text !== line.text) clipped = true
             const cost = estimateTokens(text)
             if (!full && (trailing.length === 0 || used + cost <= budget)) {
-              trailing.push(`${stamp(line)} ${text}`)
+              trailing.push(entryOf(line, text))
               used += cost
             } else {
               full = true
@@ -1735,7 +1742,7 @@ export function install(rt) {
           // or letting applyHandoffBudget evict it behind interim assistant output).
           const text = packClipHeadTail(line.text, RECENT_LINE_MAX, recentClipHint(line))
           if (text !== line.text) clipped = true
-          initiating = `${stamp(line)} ${text}`
+          initiating = entryOf(line, text)
           used += estimateTokens(text)
           continue
         }
@@ -1748,7 +1755,7 @@ export function install(rt) {
             if (text !== line.text) clipped = true
             const cost = estimateTokens(text)
             if (!full && used + cost <= budget) {
-              olderRecent.push(`${stamp(line)} ${text}`)
+              olderRecent.push(entryOf(line, text))
               used += cost
             } else {
               full = true
@@ -1758,7 +1765,7 @@ export function install(rt) {
           }
           const text = packClipHeadTail(line.text, RECENT_LINE_MAX, recentClipHint(line))
           if (text !== line.text) clipped = true
-          olderRecent.push(`${stamp(line)} ${text}`)
+          olderRecent.push(entryOf(line, text))
           used += estimateTokens(text)
           idleExchangePaired = true
           continue
@@ -1768,7 +1775,7 @@ export function install(rt) {
           if (text !== line.text) clipped = true
           const cost = estimateTokens(text)
           if ((!activeTurn && olderRecent.length === 0) || used + cost <= budget) {
-            olderRecent.push(`${stamp(line)} ${text}`)
+            olderRecent.push(entryOf(line, text))
             used += cost
             if (!activeTurn && olderRecent.length === 1 && line.who === 'you') idleReplyCollected = true
             continue
@@ -1807,6 +1814,7 @@ export function install(rt) {
     return {
       recent,
       leftOut,
+      kept,
       earlier: earlier.reverse(),
       tools,
       unlisted,
@@ -4534,7 +4542,7 @@ export function install(rt) {
     }
     const budgetSession = sourceSession ?? fresh.session
     const targetWindow = await targetWindowTokensOf(bot, budgetSession, lines)
-    let budgeted = applyHandoffBudget(carried, {
+    const fit = () => applyHandoffBudget(carried, {
       session: budgetSession,
       targetWindowTokens: targetWindow,
       noteBody: noteText(segment) ?? '',
@@ -4543,30 +4551,27 @@ export function install(rt) {
       maxHistoryTokens: budget + LIST_TOKENS + TOOL_TRAIL_TOKENS,
       pinCurrentTurn: !hasRuntimeLostUnread,
     })
+    const storedSegment = () => (bot === undefined
+      ? [room?.parts]
+      : room !== undefined
+        ? [room.segments?.[bot.id]]
+        : [threadOfPart(bot, targetId)?.segments, bot.segments])
+      .map(list => list?.find(entry => entry?.sessionId === segment.sessionId))
+      .find(stored => stored !== undefined)
+    let budgeted = fit()
+    if (Number.isInteger(meta.restSeq) && segment.sessionId === oldSessionId && segment.fallback === undefined && !noteReaches(meta.restSeq, budgeted)) {
+      const at = parts.findIndex(part => part?.sessionId === segment.sessionId)
+      const previous = parts.slice(0, Math.max(0, at)).findLast(part => part?.endedAt !== undefined && !Number.isInteger(part.throughSeq))
+      const note = segmentNoteOf(previous)
+      await dropRestNote([segment, storedSegment()].filter(Boolean), note ? { note, noteFrom: previous.noteFrom ?? previous.number } : {})
+      budgeted = fit()
+    }
     if (segment.fallback === 'whole' && budgeted.whole !== true) {
       segment.fallback = 'trimmed'
-      const segmentLists = bot === undefined
-        ? [room?.parts]
-        : room !== undefined
-          ? [room.segments?.[bot.id]]
-          : [threadOfPart(bot, targetId)?.segments, bot.segments]
-      for (const list of segmentLists) {
-        const stored = list?.find(entry => entry?.sessionId === segment.sessionId)
-        if (stored !== undefined) {
-          stored.fallback = 'trimmed'
-          break
-        }
-      }
+      const stored = storedSegment()
+      if (stored !== undefined) stored.fallback = 'trimmed'
       await rt.save()
-      budgeted = applyHandoffBudget(carried, {
-        session: budgetSession,
-        targetWindowTokens: targetWindow,
-        noteBody: noteText(segment) ?? '',
-        carry: recoveredUnread,
-        held: recoveredHeld,
-        maxHistoryTokens: budget + LIST_TOKENS + TOOL_TRAIL_TOKENS,
-        pinCurrentTurn: !hasRuntimeLostUnread,
-      })
+      budgeted = fit()
     }
     const text = handoffPackage({
       room: effectiveRoom,
@@ -4692,6 +4697,8 @@ export function install(rt) {
         engine,
         preset,
         rested,
+        // The note is the newest part's, and so is how far it reaches.
+        ...(newestMeta.restSeq !== undefined ? { restSeq: newestMeta.restSeq } : {}),
         bare,
         ...(whose !== undefined ? { whose } : {}),
         ...(failed !== undefined ? { failed } : {}),
@@ -6719,7 +6726,7 @@ export function install(rt) {
     const previous = parts.slice(0, -1).findLast(part => part?.endedAt !== undefined && !Number.isInteger(part.throughSeq)) ?? parts.at(-2)
     const previousNote = job.contentBlocked || job.manualClean ? undefined : segmentNoteOf(previous)
     const earlierNote = previousNote ? { note: previousNote, noteFrom: previous.noteFrom ?? previous.number } : {}
-    let carried = job.folder ? await readLines() : undefined
+    let carried = job.folder || job.rested ? await readLines() : undefined
     // Apply the destination byte budget before deciding whether a folder change
     // can skip writing a summary note: if instructions, queued input, or work
     // reserve trim or drop any message, a summary note is still required.
@@ -6751,8 +6758,10 @@ export function install(rt) {
       // The user is waiting and the prefix is long cold: only a note written beforehand
       // is used. Without one, the messages themselves go over.
       const ready = await rt.readRestNote?.(agent.id)
-      carried ??= await readLines()
-      if (ready !== undefined && noteReaches(ready, carried)) written = { note: ready.note }
+      if (ready !== undefined && noteReaches(ready.seq, carried)) {
+        written = { note: ready.note }
+        job.restSeq = ready.seq
+      }
     } else if (tryToolRepairNote || (!job.bare && !job.preset && !job.engine && !job.overflow && job.cutoff !== true && job.runtimeLost !== true && job.failed === undefined && !whole && bot !== undefined)) {
       try {
         const timeoutMs = tryToolRepairNote ? TOOL_REPAIR_NOTE_TIMEOUT_MS : NOTE_TIMEOUT_MS
@@ -6902,6 +6911,7 @@ export function install(rt) {
         engine: job.engine === true,
         preset: job.preset === true,
         rested: job.rested === true,
+        ...(job.restSeq !== undefined ? { restSeq: job.restSeq } : {}),
         ...(job.whose !== undefined ? { whose: job.whose } : {}),
         ...(sanitizedInfo !== undefined ? { info: sanitizedInfo } : {}),
         ...(resume && job.joined?.length ? { joined: job.joined } : {}),
@@ -7304,7 +7314,7 @@ export function install(rt) {
           ? unreadRequestsForRuntimeLost(session, agent.id, job, { markOriginSent: false })
           : []
         const budgetCarry = budgetUnread.length > 0 ? [...budgetUnread, ...job.carry] : job.carry
-        budgeted = applyHandoffBudget(carried, {
+        const fit = () => applyHandoffBudget(carried, {
           session,
           targetWindowTokens: targetWindow,
           noteBody: noteText(segment) ?? '',
@@ -7313,20 +7323,18 @@ export function install(rt) {
           maxHistoryTokens: budget + LIST_TOKENS + TOOL_TRAIL_TOKENS,
           pinCurrentTurn: !hasRuntimeLostUnread,
         })
+        budgeted = fit()
+        // What is coming along may leave no room for messages the note has not seen.
+        if (job.restSeq !== undefined && !noteReaches(job.restSeq, budgeted)) {
+          await dropRestNote([segment], earlierNote)
+          budgeted = fit()
+        }
         // Keep the persisted fallback and rendered note text honest if concurrent
         // input or a model change tightened the final budget after the whole check.
         if (segment.fallback === 'whole' && budgeted.whole !== true) {
           segment.fallback = 'trimmed'
           await rt.save()
-          budgeted = applyHandoffBudget(carried, {
-            session,
-            targetWindowTokens: targetWindow,
-            noteBody: noteText(segment) ?? '',
-            carry: budgetCarry,
-            held,
-            maxHistoryTokens: budget + LIST_TOKENS + TOOL_TRAIL_TOKENS,
-            pinCurrentTurn: !hasRuntimeLostUnread,
-          })
+          budgeted = fit()
         }
         const text = handoffPackage({ room: effectiveRoom, self: bot === undefined, segment, lines: budgeted, number: number + 1, resume: handoffResume, overflow: job.overflow, cutoff: job.cutoff === true, runtimeLost: job.runtimeLost === true, toolHistoryRepair: job.toolHistoryRepair === true, failed: job.failed, bare: job.bare, folder, engine, preset: job.preset, rested: job.rested })
         freshParts.set(freshId, estimateTokens(text))
@@ -8371,6 +8379,7 @@ export function install(rt) {
   async function returnsWithNewWork(agent, payload) {
     const id = agent.id
     const hours = restHours()
+    if (!(hours > 0)) restUndecided.delete(id)
     if (payload.step !== 1 || !(hours > 0)) return false
     // After a greeting, the quiet before it still counts, not the seconds since the reply.
     const quietSince = restUndecided.get(id) ?? lastTurnEnd(agent)?.time ?? NaN
@@ -8378,8 +8387,9 @@ export function install(rt) {
     if (!restUndecided.has(id) && !(quietMs >= hours * 3_600_000)) return false
     if (rt.liveOf(id).carried === true || rt.taskOwners?.has(id) === true) return false
     const opened = (payload.messages ?? []).filter(message => isWakingSource(message?.source))
-    if (opened.length === 0 || !opened.every(message => asksAnew(id, message))) return false
+    if (opened.length === 0) return false
     restUndecided.delete(id)
+    if (!opened.every(message => asksAnew(id, message))) return false
     const { reasons } = activeWorkSignals(agent)
     if (reasons.length > 0 || isUnworkedHandoffPart(agent.session) || !(await restMakesRoom(agent.session)).pays) return false
     try {
@@ -8402,8 +8412,9 @@ export function install(rt) {
       })
       ctx.logger.info('ds-bot: %s came back after %d h with a message the steward calls %s', id, Math.round(quietMs / 3_600_000), action ?? 'nothing usable')
       if (action === 'unclear') restUndecided.set(id, quietSince)
-      // Work may have started here while the steward was reading.
-      return action === 'new' && payload.signal?.aborted !== true && activeWorkSignals(agent).reasons.length === 0
+      // Work may have started here while the steward was reading, or a switch may no longer
+      // be wanted or possible.
+      return action === 'new' && restHours() > 0 && !readOnly() && !isStalledSwitchingEntry(id) && payload.signal?.aborted !== true && activeWorkSignals(agent).reasons.length === 0
     } catch (error) {
       if (payload.signal?.aborted !== true) rt.warn('ds-bot: could not tell whether %s came back with something new; it goes on in the same part: %s', id, error)
       return false
@@ -8422,6 +8433,7 @@ export function install(rt) {
   // prefix cached, and kept for the day the user comes back with something else.
   function planRestNote(agent) {
     cancelRestNote(agent.id)
+    if (lastTurnEnd(agent)?.data?.reason?.kind === 'error') return
     // A local agent CLI can only write a note as a turn of its own conversation.
     if (!(restHours() > 0) || placeOf(agent.id)?.botId === undefined || rt.taskOwners?.has(agent.id) === true || localPart(agent.session)) return
     const controller = new AbortController()
@@ -8449,10 +8461,11 @@ export function install(rt) {
     // Half of what goes over, so that the message that ends the quiet still has room and
     // does not push out one the note has not seen.
     const kept = await rt.readRestNote?.(id)
+    if (signal.aborted || !inUse()) return
     if (kept !== undefined) {
       const { roomId, botId } = placeOf(id)
       const lines = await handoffLines(id, { budget: Math.floor(carried / 2), group: roomId !== undefined, number: partsOf(botId, roomId).length })
-      if (noteReaches(kept, lines)) return
+      if (noteReaches(kept.seq, lines)) return
     }
     if (signal.aborted) return
     const { seq } = session
@@ -8461,8 +8474,24 @@ export function install(rt) {
   }
 
   // A note written earlier in the part closes it only when every message after the note
-  // goes over word for word. The record tells, whatever was condensed in the meantime.
-  const noteReaches = (kept, carried) => carried.leftOut === undefined || carried.leftOut < kept.seq
+  // goes over word for word. The record tells, whatever was condensed in the meantime;
+  // `lines` may already be cut to the new part's budget.
+  const noteReaches = (seq, lines) => (lines.leftOut === undefined || lines.leftOut < seq)
+    && (lines.kept ?? []).every(line => line.seq < seq || lines.recent.includes(line.entry))
+
+  // The old part is closed by a note that turned out not to reach: the note of the part
+  // before it takes its place, as when none was written ahead.
+  async function dropRestNote(segments, { note, noteFrom }) {
+    const { sessionId } = segments[0]
+    const persisted = note !== undefined && await rt.writeSegmentNote?.(sessionId, note) === true
+    if (!persisted) await rt.deleteSegmentNotes?.([sessionId])
+    for (const segment of segments) {
+      delete segment.hasNote
+      delete segment.note
+      Object.assign(segment, { fallback: 'rested' }, note === undefined ? {} : { noteFrom, ...(persisted ? { hasNote: true } : { note }) })
+    }
+    await rt.save()
+  }
 
   ctx.effect?.(() => () => {
     for (const id of [...restNotes.keys()]) cancelRestNote(id)
@@ -11041,6 +11070,7 @@ export function install(rt) {
   // again later, so persisted context generation state and switch/backoff evidence stay.
   const releaseVolatilePartRuntime = (sessionId) => {
     if (typeof sessionId !== 'string' || sessionId === '') return undefined
+    cancelRestNote(sessionId)
     rt.forgetCacheAffinity?.(sessionId)
     inFlightRouteEpoch.delete(sessionId)
     handoffClaimedTargets.delete(sessionId)

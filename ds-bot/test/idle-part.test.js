@@ -40,7 +40,7 @@ const textOf = message => (message?.content ?? []).filter(block => block.type ==
 // `prefs.restHours` is a sliver of an hour here, so that the quiet is real but short.
 const SOON = 100 / 3_600_000
 
-async function boot(t, { prefs = { restHours: SOON }, noteDelay = 5, steward = () => 'new', note = () => NOTE, group = false, first = LONG, unreadable = false, config = {} } = {}) {
+async function boot(t, { prefs = { restHours: SOON }, noteDelay = 5, steward = () => 'new', note = () => NOTE, group = false, first = LONG, unreadable = false, window = 1_000_000, config = {} } = {}) {
   const home = mkdtempSync(join(tmpdir(), 'dsb-idle-part-'))
   const root = new Context()
   await mountAgentLoopTestDependencies(root)
@@ -52,7 +52,7 @@ async function boot(t, { prefs = { restHours: SOON }, noteDelay = 5, steward = (
   class Adapter extends LlmAdapter {
     providerInfo() { return { id: 'mock', name: 'mock' } }
     async listModels() { return [{ provider: 'mock', id: 'm', name: 'm', inputModalities: ['text'] }] }
-    async resolveModel(provider, id) { return { provider, id, name: id, inputModalities: ['text'], context: { contextWindow: 1_000_000 }, defaultMaxTokens: 8_000 } }
+    async resolveModel(provider, id) { return { provider, id, name: id, inputModalities: ['text'], context: { contextWindow: window }, defaultMaxTokens: 8_000 } }
     async *stream(req) {
       const sessionId = String(rt?.originalSessionId?.(req) ?? req.sessionId)
       const since = req.messages.findLastIndex(message => message.role === 'assistant') + 1
@@ -280,6 +280,107 @@ test('a note that no longer reaches the messages carried over is not used, and i
   const handoff = textOf(bot.agents.get('part-1').session.deriveMessages().find(message => message.source?.handoff === true))
   assert.doesNotMatch(handoff, /NOTE-MARK/, 'the old note would hide what was said after it')
   for (const name of ['Sales', 'Costs', 'Staffing', 'Travel']) assert.match(handoff, new RegExp(`${name} needs a closer look`))
+})
+
+// About 100,000 tokens, which leave no room for older messages in a window of 160,000.
+const PASTE = `Plan a trip to Kyoto. ${'Here is one more line of the guide book. '.repeat(10_000)}`
+for (const late of [false, true]) {
+  test(`a note is not used when the new input ${late ? 'that joins during the switch ' : ''}leaves no room for what came after it`, async (t) => {
+    let broken = false
+    const bot = await boot(t, { window: 160_000, note: () => (broken ? 'not a note' : NOTE) })
+    await bot.say('Write the quarterly report.')
+    await bot.noted()
+    broken = true
+    bot.rt.state.prefs.restHours = 8
+    await bot.say('Leave out the Berlin office.')
+    await pause(100)
+    bot.rt.state.prefs.restHours = SOON
+    if (late) {
+      const { createSession } = bot.rt
+      bot.rt.createSession = (...args) => {
+        bot.send(PASTE)
+        return createSession(...args)
+      }
+    }
+    await bot.say(late ? 'Something else.' : PASTE)
+    assert.equal(bot.current(), 'part-1')
+    const [segment] = bot.rt.botOf('m1').segments
+    assert.equal(segment.fallback, 'rested')
+    assert.equal(segment.hasNote, undefined)
+    const handoff = textOf(bot.agents.get('part-1').session.deriveMessages().find(message => message.source?.handoff === true))
+    assert.doesNotMatch(handoff, /NOTE-MARK/)
+    assert.deepEqual(readdirSync(join(bot.home, 'segment-notes')), [], 'the old part is not closed by a note that misses its end')
+  })
+}
+
+for (const reaches of [true, false]) {
+  test(`after a restart mid-switch, the package is ${reaches ? 'put together with the note' : 'not built on a note that misses the end'}`, async (t) => {
+    const bot = await boot(t, { prefs: { restHours: 8 } })
+    await bot.say('Write the quarterly report.')
+    await bot.noted()
+    const { rt, agents } = bot
+    const restSeq = reaches ? agents.get('m1').session.seq : 0
+    // What a switch leaves behind when the app stops before the package went out.
+    await agents.create({ sessionId: 'part-9', agentOptions: { provider: 'mock', model: 'm', maxTokens: 8_000 }, meta: { cwd: bot.home } })
+    await rt.writeSegmentNote('m1', NOTE)
+    Object.assign(rt.botOf('m1'), { sessionId: 'part-9', segments: [{ sessionId: 'm1', endedAt: Date.now(), hasNote: true }] })
+    rt.chatOwners.set('part-9', 'm1')
+    rt.chatOwners.delete('m1')
+    rt.pastOwners.set('m1', { botId: 'm1' })
+    rt.state.switching = { m1: { botId: 'm1', freshId: 'part-9', handoffPending: true, handoffMeta: { rested: true, restSeq } } }
+    await rt.save()
+    await rt.heldBack()
+    const { session, inbox } = agents.get('part-9')
+    const handoff = textOf([...inbox.nextTurn, ...inbox.nextStep, ...session.deriveMessages()].find(message => message.source?.handoff === true))
+    assert.match(handoff, /Write the quarterly report\./)
+    const [segment] = rt.botOf('m1').segments
+    if (reaches) {
+      assert.match(handoff, /NOTE-MARK/)
+      assert.equal(segment.fallback, undefined)
+    } else {
+      assert.doesNotMatch(handoff, /NOTE-MARK/)
+      assert.deepEqual([segment.fallback, segment.hasNote], ['rested', undefined])
+    }
+  })
+}
+
+test('no note is written for a turn that failed, or once the part is unloaded or the setting is off', async (t) => {
+  for (const [name, stop] of [
+    ['failed', bot => { const { session } = bot.agents.get('m1'); const { eventAt } = session; session.eventAt = seq => { const event = eventAt.call(session, seq); return event?.type === 'turn/end' ? { ...event, data: { ...event.data, reason: { kind: 'error' } } } : event } }],
+    ['unloaded', bot => bot.rt.releaseSession('m1', { reason: 'idle-unload', force: true })],
+    ['off', bot => { bot.rt.state.prefs.restHours = 0 }],
+  ]) {
+    await t.test(name, async (t) => {
+      const bot = await boot(t, { noteDelay: 150 })
+      if (name === 'failed') stop(bot)
+      await bot.say('Write the quarterly report.')
+      if (name !== 'failed') stop(bot)
+      await pause(400)
+      assert.equal(bot.count('note'), 0)
+    })
+  }
+})
+
+test('turned off while the steward reads, or turned off and on again, the part stays', async (t) => {
+  let off = true
+  const bot = await boot(t, { steward: (asked) => {
+    if (off) bot.rt.state.prefs.restHours = 0
+    return asked.includes('Morning') && !off ? 'unclear' : 'new'
+  } })
+  await bot.say('Write the quarterly report.')
+  await pause(150)
+  await bot.say('Plan a trip to Kyoto.')
+  assert.equal(bot.current(), 'm1')
+  off = false
+  bot.rt.state.prefs.restHours = SOON
+  await pause(150)
+  await bot.say('Morning')
+  bot.rt.state.prefs.restHours = 0
+  await bot.say('And a trip to Nara.')
+  bot.rt.state.prefs.restHours = 8
+  await bot.say('And a trip to Osaka.')
+  assert.equal(bot.current(), 'm1')
+  assert.equal(bot.count('steward'), 2, 'the greeting is long answered')
 })
 
 test('leaving a group takes the note kept ready along', async (t) => {
