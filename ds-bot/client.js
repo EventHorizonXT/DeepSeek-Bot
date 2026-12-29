@@ -55330,7 +55330,10 @@ var AGENT_LOGOS = {
   "grok-cli": {
     "kind": "path",
     "d": "M9.269 15.284L17.248 9.361C17.639 9.07 18.198 9.184 18.385 9.635C19.365 12.013 18.927 14.872 16.976 16.835C15.024 18.797 12.308 19.228 9.826 18.248L7.115 19.51C11.004 22.183 15.726 21.522 18.677 18.552C21.018 16.198 21.743 12.99 21.065 10.096L21.071 10.102C20.088 5.851 21.313 4.152 23.822 0.678C23.881 0.595 23.941 0.513 24 0.429L20.699 3.749V3.738L9.267 15.286Z M7.622 16.724C4.831 14.042 5.312 9.892 7.694 7.499C9.455 5.728 12.341 5.005 14.86 6.068L17.565 4.811C17.078 4.457 16.453 4.076 15.736 3.808C12.497 2.467 8.618 3.135 5.984 5.781C3.451 8.329 2.654 12.246 4.022 15.589C5.044 18.087 3.369 19.854 1.681 21.638C1.083 22.27 0.483 22.902 0 23.571L7.62 16.726Z",
-    "hex": "000000",
+    "hex": "FFFFFF",
+    "bg": "000000",
+    "darkHex": "000000",
+    "darkBg": "FFFFFF",
     "title": "Grok Build"
   },
   "minimax-code": {
@@ -55443,13 +55446,27 @@ function utf8ToBase64(text) {
   }
   return btoa(binary2);
 }
+function pathAvatarSvg(d, bg, fg) {
+  const svg3 = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="${bg}"/><g transform="translate(14 14) scale(1.5)"><path d="${d}" fill="#${fg}"/></g></svg>`;
+  return `data:image/svg+xml;base64,${utf8ToBase64(svg3)}`;
+}
 function agentAvatar(engine) {
   const logo = logoOf(engine);
   if (logo?.kind === "image") return { image: logo.src };
   const badge = badgeOf(engine);
   if (badge === void 0) return void 0;
+  if (logo?.kind === "path") {
+    const bg = logo.bg ? `#${logo.bg}` : INKS.black[1];
+    const image = pathAvatarSvg(logo.d, bg, logo.hex);
+    if (logo.darkBg || logo.darkHex) {
+      const darkBg = logo.darkBg ? `#${logo.darkBg}` : INKS.black[1];
+      const darkHex = logo.darkHex ?? logo.hex;
+      return { image, darkImage: pathAvatarSvg(logo.d, darkBg, darkHex) };
+    }
+    return { image };
+  }
   const [glyph, ink] = badge;
-  const mark2 = logo?.kind === "path" ? `<rect width="64" height="64" rx="16" fill="${INKS.black[1]}"/><g transform="translate(14 14) scale(1.5)"><path d="${logo.d}" fill="#${logo.hex}"/></g>` : `<rect width="64" height="64" rx="16" fill="${INKS[ink][0]}"/><text x="32" y="41" text-anchor="middle" font-size="26" font-weight="700" fill="${INKS.black[1]}" font-family="system-ui,sans-serif">${glyph}</text>`;
+  const mark2 = `<rect width="64" height="64" rx="16" fill="${INKS[ink][0]}"/><text x="32" y="41" text-anchor="middle" font-size="26" font-weight="700" fill="${INKS.black[1]}" font-family="system-ui,sans-serif">${glyph}</text>`;
   const svg3 = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">${mark2}</svg>`;
   return { image: `data:image/svg+xml;base64,${utf8ToBase64(svg3)}` };
 }
@@ -76174,8 +76191,16 @@ var shortVersion = (version2) => {
   return clean.replace(/\s*\([^)]*\)\s*$/u, "").replace(/^[a-z][\w-]*\s+(?=v?\d)/iu, "").trim();
 };
 function AgentLogo({ route, name = "", size = 28, className = "bt-cli-logo" }) {
-  const logo = agentAvatar(route)?.image;
-  if (logo) return (0, import_react52.createElement)("img", { className, src: logo, width: size, height: size, alt: "" });
+  const avatar = agentAvatar(route);
+  if (avatar?.image && avatar.darkImage) {
+    return (0, import_react52.createElement)(
+      import_react52.Fragment,
+      null,
+      (0, import_react52.createElement)("img", { className: `${className} bt-cli-only-light`, src: avatar.image, width: size, height: size, alt: "" }),
+      (0, import_react52.createElement)("img", { className: `${className} bt-cli-only-dark`, src: avatar.darkImage, width: size, height: size, alt: "" })
+    );
+  }
+  if (avatar?.image) return (0, import_react52.createElement)("img", { className, src: avatar.image, width: size, height: size, alt: "" });
   return (0, import_react52.createElement)(
     "span",
     { className: `${className} bt-cli-mono`, style: { width: size, height: size }, "aria-hidden": true },
@@ -76489,6 +76514,9 @@ var AGENT_CARDS_CSS = `
 .bt-cli-pick{display:flex;align-items:center;gap:10px;flex:1;min-width:0;min-height:42px;padding:2px 4px;border:0;border-radius:8px;background:none;color:var(--bt-ink);font:inherit;text-align:left;cursor:pointer}
 .bt-cli-pick:focus-visible{outline:2px solid var(--bt-accent);outline-offset:1px}
 .bt-cli-logo{flex:none;width:28px;height:28px;border-radius:8px;box-shadow:0 0 0 .5px var(--bt-line-2);object-fit:cover}
+.bt-cli-only-dark{display:none}
+body[data-ds-dark-theme] .bt-cli-only-light{display:none}
+body[data-ds-dark-theme] .bt-cli-only-dark{display:block}
 .bt-cli-mono{display:inline-flex;align-items:center;justify-content:center;background:var(--bt-hover);color:var(--bt-ink-2);font-size:11px;font-weight:600}
 .bt-cli-copy{display:flex;flex:1;flex-direction:column;min-width:0}
 .bt-cli-name{font-size:13px;line-height:18px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -83278,7 +83306,7 @@ function CliPanel({ connector, actions, run: run2, onCliConnect, readOnly, busy 
     );
   }
   if (readOnly) return null;
-  const canInstallManaged = Boolean(cli.command) && cli.installed === false || cli.socketIsolated === false;
+  const canInstallManaged = Boolean(cli.command) && cli.installed === false || cli.installed === true && cli.socketIsolated === false;
   const consoleUrl = connector.consoleUrl || X_CONSOLE_URL;
   const cliSummary = t("Auto-installs Grok Build and signs in with SpaceXSI");
   const cliHint = t("Uses your SpaceXSI plan — no X API credits required");

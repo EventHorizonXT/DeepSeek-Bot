@@ -110,16 +110,29 @@ function utf8ToBase64(text) {
   return btoa(binary)
 }
 
+function pathAvatarSvg(d, bg, fg) {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="${bg}"/><g transform="translate(14 14) scale(1.5)"><path d="${d}" fill="#${fg}"/></g></svg>`
+  return `data:image/svg+xml;base64,${utf8ToBase64(svg)}`
+}
+
 // A badge-style avatar image for a new abot: the monogram large on its ink.
 export function agentAvatar(engine) {
   const logo = logoOf(engine)
   if (logo?.kind === 'image') return { image: logo.src }
   const badge = badgeOf(engine)
   if (badge === undefined) return undefined
+  if (logo?.kind === 'path') {
+    const bg = logo.bg ? `#${logo.bg}` : INKS.black[1]
+    const image = pathAvatarSvg(logo.d, bg, logo.hex)
+    if (logo.darkBg || logo.darkHex) {
+      const darkBg = logo.darkBg ? `#${logo.darkBg}` : INKS.black[1]
+      const darkHex = logo.darkHex ?? logo.hex
+      return { image, darkImage: pathAvatarSvg(logo.d, darkBg, darkHex) }
+    }
+    return { image }
+  }
   const [glyph, ink] = badge
-  const mark = logo?.kind === 'path'
-    ? `<rect width="64" height="64" rx="16" fill="${INKS.black[1]}"/><g transform="translate(14 14) scale(1.5)"><path d="${logo.d}" fill="#${logo.hex}"/></g>`
-    : `<rect width="64" height="64" rx="16" fill="${INKS[ink][0]}"/><text x="32" y="41" text-anchor="middle" font-size="26" font-weight="700" fill="${INKS.black[1]}" font-family="system-ui,sans-serif">${glyph}</text>`
+  const mark = `<rect width="64" height="64" rx="16" fill="${INKS[ink][0]}"/><text x="32" y="41" text-anchor="middle" font-size="26" font-weight="700" fill="${INKS.black[1]}" font-family="system-ui,sans-serif">${glyph}</text>`
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">${mark}</svg>`
   return { image: `data:image/svg+xml;base64,${utf8ToBase64(svg)}` }
 }

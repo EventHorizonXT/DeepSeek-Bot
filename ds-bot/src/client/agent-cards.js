@@ -63,8 +63,13 @@ export const shortVersion = (version) => {
 }
 
 export function AgentLogo({ route, name = '', size = 28, className = 'bt-cli-logo' }) {
-  const logo = agentAvatar(route)?.image
-  if (logo) return h('img', { className, src: logo, width: size, height: size, alt: '' })
+  const avatar = agentAvatar(route)
+  if (avatar?.image && avatar.darkImage) {
+    return h(Fragment, null,
+      h('img', { className: `${className} bt-cli-only-light`, src: avatar.image, width: size, height: size, alt: '' }),
+      h('img', { className: `${className} bt-cli-only-dark`, src: avatar.darkImage, width: size, height: size, alt: '' }))
+  }
+  if (avatar?.image) return h('img', { className, src: avatar.image, width: size, height: size, alt: '' })
   return h('span', { className: `${className} bt-cli-mono`, style: { width: size, height: size }, 'aria-hidden': true },
     (name.trim() || '?').slice(0, 2).toUpperCase())
 }
@@ -325,6 +330,9 @@ export const AGENT_CARDS_CSS = `
 .bt-cli-pick{display:flex;align-items:center;gap:10px;flex:1;min-width:0;min-height:42px;padding:2px 4px;border:0;border-radius:8px;background:none;color:var(--bt-ink);font:inherit;text-align:left;cursor:pointer}
 .bt-cli-pick:focus-visible{outline:2px solid var(--bt-accent);outline-offset:1px}
 .bt-cli-logo{flex:none;width:28px;height:28px;border-radius:8px;box-shadow:0 0 0 .5px var(--bt-line-2);object-fit:cover}
+.bt-cli-only-dark{display:none}
+body[data-ds-dark-theme] .bt-cli-only-light{display:none}
+body[data-ds-dark-theme] .bt-cli-only-dark{display:block}
 .bt-cli-mono{display:inline-flex;align-items:center;justify-content:center;background:var(--bt-hover);color:var(--bt-ink-2);font-size:11px;font-weight:600}
 .bt-cli-copy{display:flex;flex:1;flex-direction:column;min-width:0}
 .bt-cli-name{font-size:13px;line-height:18px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
