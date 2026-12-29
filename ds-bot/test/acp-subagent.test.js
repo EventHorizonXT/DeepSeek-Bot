@@ -313,14 +313,14 @@ test('a Worker waiting on a request keeps saying so while its CLI thinks', () =>
     ctx: { on() {} }, state: { bots: [], rooms: [], exchangeTurns: {} }, groupOwners: new Map(),
     selfOf: () => undefined, botBySession: () => undefined, roomBySession: () => undefined,
     workerOwners: new Map([['ws', {}]]),
-    noteWorkerActivity: (id, doing, keepWaiting) => noted.push([id, doing?.waiting, keepWaiting]),
+    noteWorkerActivity: (id, doing, keepWaiting = false, step = undefined) => noted.push([doing?.waiting, keepWaiting, step]),
   }
   installTurns(rt)
   rt.noteLocalAgentEvent('ws', { type: 'status', text: 'Waiting on subagent', waiting: true })
   rt.noteLocalAgentEvent('ws', { type: 'activity', text: '▸ Run `npm test`' })
   rt.noteLocalAgentEvent('ws', { type: 'thought', text: 'Checking' })
   rt.noteLocalAgentEvent('ws', { type: 'idle' })
-  assert.deepEqual(noted, [['ws', true, undefined], ['ws', undefined, undefined], ['ws', undefined, true], ['ws', undefined, false]])
+  assert.deepEqual(noted, [[true, false, undefined], [undefined, false, 'Run `npm test`'], [undefined, true, undefined], [undefined, false, undefined]])
 })
 
 test('a Worker step hides a secret before it is cut short', () => {
