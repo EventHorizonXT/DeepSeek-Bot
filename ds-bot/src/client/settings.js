@@ -102,7 +102,7 @@ export function SettingsPages({ page, id, roster, actions: hostActions, useUpdat
   const [moreColorsToken, setMoreColorsToken] = useState(0)
   const [shortcutsResetToken, setShortcutsResetToken] = useState(0)
   const [settingFocusToken, setSettingFocusToken] = useState(0)
-  const [tourResetToken, setTourResetToken] = useState(0)
+  const [tourReset, setTourReset] = useState({ page: null, nonce: 0 })
   const [searchSpot, setSearchSpot] = useState(null)
   const highlightedRef = useRef({ el: null, pageKey: null, fadeTimer: 0, clearTimer: 0, stopTrack: null })
   const clearSearchHighlight = useCallback(() => {
@@ -169,7 +169,9 @@ export function SettingsPages({ page, id, roster, actions: hostActions, useUpdat
     closeActiveQuotaPopover()
     clearSearchHighlight()
     if (mode !== 'full') takeOverRef.current?.()
-    setTourResetToken(n => n + 1)
+    if (mode === 'plugins' || mode === 'im') {
+      setTourReset(prev => ({ page: mode, nonce: prev.nonce + 1 }))
+    }
     tourNonceRef.current += 1
     setTour({ mode, nonce: tourNonceRef.current })
   }, [clearSearchHighlight])
@@ -360,6 +362,14 @@ export function SettingsPages({ page, id, roster, actions: hostActions, useUpdat
     }
     if (section || depth > 0 || !mountedPages.includes(tour.mode)) dismissTour()
   }, [tour, section, depth, mountedPages, dismissTour])
+  // Scope local-subview resets strictly to the page targeted by an active guide so starting a
+  // sibling section guide (e.g. Phone/API or Connectors) never discards unsaved IM/Plugin drafts.
+  useEffect(() => {
+    if (tour?.mode !== 'full') return
+    if (shown === 'plugins' || shown === 'im') {
+      setTourReset(prev => ({ page: shown, nonce: prev.nonce + 1 }))
+    }
+  }, [tour, shown])
 
   // Opening a part scrolls to it, the first part to the top; a page's own data can still
   // arrive and move it, so the jump repeats once the page has settled unless the user
@@ -779,7 +789,7 @@ export function SettingsPages({ page, id, roster, actions: hostActions, useUpdat
   }))
 
   const env = {
-    roster, actions, run, dsh, useUpdate, close, deviceSaves, jump, pluginsView, connectorStateRef, startTour: () => startTour('full'), dismissTour, tourResetToken,
+    roster, actions, run, dsh, useUpdate, close, deviceSaves, jump, pluginsView, connectorStateRef, startTour: () => startTour('full'), dismissTour, tourReset,
     openAdvanced: advancedToken, openMoreColors: moreColorsToken, resetShortcuts: shortcutsResetToken,
     diagnostics: diagSubTarget, diagnosticsToken: diagOpenToken,
   }

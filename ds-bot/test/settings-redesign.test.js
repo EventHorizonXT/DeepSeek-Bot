@@ -1325,6 +1325,49 @@ test('SettingsTour keeps spotlight stable across stacked-domain mountedPages, di
     renderConnFallback()
     const connFallbackTree = renderConnFallback()
     assert.equal(findAll(connFallbackTree, n => n.props?.className === 'bt-tour-points').length, 0, 'fallback without points must not inherit primary step points')
+    // Modified / IME arrow keys on step dots must not advance tour steps.
+    const stepsGroup = findAll(connFallbackTree, n => n.props?.className === 'bt-tour-steps')[0]
+    let prevented = false
+    stepsGroup.props.onKeyDown({ key: 'ArrowRight', metaKey: true, preventDefault() { prevented = true }, stopPropagation() {} })
+    stepsGroup.props.onKeyDown({ key: 'ArrowRight', isComposing: true, preventDefault() { prevented = true }, stopPropagation() {} })
+    assert.equal(prevented, false, 'modified or IME arrow keys on .bt-tour-steps must pass through')
+    harness.unmount()
+
+    // 4a. Starting a sibling Phone guide on Connect must NOT erase an unsaved IM AddView form,
+    // whereas starting the IM guide resets ImPage back to im-platforms.
+    currentPage = 'im'
+    currentId = null
+    const imRoster = {
+      ...baseRoster,
+      im: { platforms: ['telegram'], connections: [] },
+      imStatus: {},
+    }
+    const drawIm = () => harness.render(harness.React.createElement(SettingsDialog, {
+      frameRef: { current: null }, page: currentPage, id: currentId, roster: imRoster, actions, useUpdate: sel => sel({}),
+    }))
+    let imTree = drawIm()
+    const tgBtn = findAll(imTree, n => n.type === 'button' && n.props?.className === 'bt-app-main')[0]
+    assert.ok(tgBtn, 'IM platform tile renders')
+    tgBtn.props.onClick()
+    imTree = drawIm()
+    assert.equal(findAll(imTree, n => n.props?.['data-tour'] === 'im-platforms').length, 0, 'ImPage entered AddView setup form')
+    // Switch to sibling Phone page and launch Phone guide -> ImPage AddView must stay open!
+    currentPage = 'phone'
+    drawIm()
+    imTree = drawIm()
+    findAll(imTree, n => n.type === 'button' && typeof n.props?.className === 'string' && n.props.className.includes('bt-tour-trigger'))[0].props.onClick()
+    imTree = drawIm()
+    imTree = drawIm()
+    assert.equal(findAll(imTree, n => String(n.props?.className ?? '').split(/\s+/).includes('bt-tour-layer'))[0].props['data-tour-mode'], 'phone')
+    assert.equal(findAll(imTree, n => n.props?.['data-tour'] === 'im-platforms').length, 0, 'starting sibling Phone guide must preserve unsaved IM setup form')
+    // Now start IM guide -> ImPage resets back to im-platforms so the spotlight has its target.
+    currentPage = 'im'
+    drawIm()
+    imTree = drawIm()
+    findAll(imTree, n => n.type === 'button' && typeof n.props?.className === 'string' && n.props.className.includes('bt-tour-trigger'))[0].props.onClick()
+    imTree = drawIm()
+    imTree = drawIm()
+    assert.equal(findAll(imTree, n => n.props?.['data-tour'] === 'im-platforms').length, 1, 'starting IM guide resets ImPage back to im-platforms')
     harness.unmount()
 
     // 4. GeneralPage puts data-tour="advanced" on the enclosing SetSection (not just toggle button) so

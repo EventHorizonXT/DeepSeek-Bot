@@ -97429,6 +97429,7 @@ function SettingsTour({ tour, currentPage, mountedPages = null, dialogRef, hasPr
           role: "group",
           "aria-label": t("Guide steps"),
           onKeyDown: (event) => {
+            if (event.defaultPrevented || isImeComposing(event) || event.metaKey || event.ctrlKey || event.altKey) return;
             let nextIdx = -1;
             if (event.key === "ArrowRight") nextIdx = Math.min(steps.length - 1, index + 1);
             else if (event.key === "ArrowLeft") nextIdx = Math.max(0, index - 1);
@@ -120325,12 +120326,12 @@ function settingsPage(page, id, env) {
         ownWindow: dsh?.ownWindow,
         openEnginePlugins: enginePlugins,
         onDismissTour: env.dismissTour,
-        tourResetToken: env.tourResetToken ?? 0,
+        tourResetToken: env.tourReset?.page === "plugins" ? env.tourReset.nonce : 0,
         windowPlugins: dsh?.ownWindow === true && hasSection(dsh, "plugins") ? dsh.renderSlot("settings.section", { close, onlyWindowPlugins: true }, { only: "plugins" }) : null,
         engineDiagnostics: hasSection(dsh, "engine-diagnostics") ? dsh.renderSlot("settings.section", { close, subTarget: env.diagnostics ?? null, openToken: env.diagnosticsToken ?? 0 }, { only: "engine-diagnostics" }) : null
       });
     case "im":
-      return (0, import_react119.createElement)(ImPage, { roster, actions, only: env.only, onDismissTour: env.dismissTour, tourResetToken: env.tourResetToken ?? 0 });
+      return (0, import_react119.createElement)(ImPage, { roster, actions, only: env.only, onDismissTour: env.dismissTour, tourResetToken: env.tourReset?.page === "im" ? env.tourReset.nonce : 0 });
     case "phone":
       return (0, import_react119.createElement)(PhonePage, { roster, actions, ...parts });
     case "api":
@@ -120631,7 +120632,7 @@ function SettingsPages({ page, id, roster, actions: hostActions, useUpdate, leav
   const [moreColorsToken, setMoreColorsToken] = (0, import_react121.useState)(0);
   const [shortcutsResetToken, setShortcutsResetToken] = (0, import_react121.useState)(0);
   const [settingFocusToken, setSettingFocusToken] = (0, import_react121.useState)(0);
-  const [tourResetToken, setTourResetToken] = (0, import_react121.useState)(0);
+  const [tourReset, setTourReset] = (0, import_react121.useState)({ page: null, nonce: 0 });
   const [searchSpot, setSearchSpot] = (0, import_react121.useState)(null);
   const highlightedRef = (0, import_react121.useRef)({ el: null, pageKey: null, fadeTimer: 0, clearTimer: 0, stopTrack: null });
   const clearSearchHighlight = (0, import_react121.useCallback)(() => {
@@ -120692,7 +120693,9 @@ function SettingsPages({ page, id, roster, actions: hostActions, useUpdate, leav
     closeActiveQuotaPopover();
     clearSearchHighlight();
     if (mode !== "full") takeOverRef.current?.();
-    setTourResetToken((n) => n + 1);
+    if (mode === "plugins" || mode === "im") {
+      setTourReset((prev) => ({ page: mode, nonce: prev.nonce + 1 }));
+    }
     tourNonceRef.current += 1;
     setTour({ mode, nonce: tourNonceRef.current });
   }, [clearSearchHighlight]);
@@ -120862,6 +120865,12 @@ function SettingsPages({ page, id, roster, actions: hostActions, useUpdate, leav
     }
     if (section || depth > 0 || !mountedPages.includes(tour.mode)) dismissTour();
   }, [tour, section, depth, mountedPages, dismissTour]);
+  (0, import_react121.useEffect)(() => {
+    if (tour?.mode !== "full") return;
+    if (shown === "plugins" || shown === "im") {
+      setTourReset((prev) => ({ page: shown, nonce: prev.nonce + 1 }));
+    }
+  }, [tour, shown]);
   const userScrolled = (0, import_react121.useRef)(false);
   const pendingAdvancedScroll = (0, import_react121.useRef)(false);
   const pendingSettingRef = (0, import_react121.useRef)(null);
@@ -121293,7 +121302,7 @@ function SettingsPages({ page, id, roster, actions: hostActions, useUpdate, leav
     connectorStateRef,
     startTour: () => startTour("full"),
     dismissTour,
-    tourResetToken,
+    tourReset,
     openAdvanced: advancedToken,
     openMoreColors: moreColorsToken,
     resetShortcuts: shortcutsResetToken,

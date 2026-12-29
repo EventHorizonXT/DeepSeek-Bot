@@ -1636,6 +1636,7 @@ export function SettingsTour({ tour, currentPage, mountedPages = null, dialogRef
     role: 'group',
     'aria-label': t('Guide steps'),
     onKeyDown: (event) => {
+      if (event.defaultPrevented || isImeComposing(event) || event.metaKey || event.ctrlKey || event.altKey) return
       let nextIdx = -1
       if (event.key === 'ArrowRight') nextIdx = Math.min(steps.length - 1, index + 1)
       else if (event.key === 'ArrowLeft') nextIdx = Math.max(0, index - 1)

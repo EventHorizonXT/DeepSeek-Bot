@@ -547,11 +547,11 @@ export function settingsPage(page, id, env) {
       ownWindow: dsh?.ownWindow,
       openEnginePlugins: enginePlugins,
       onDismissTour: env.dismissTour,
-      tourResetToken: env.tourResetToken ?? 0,
+      tourResetToken: env.tourReset?.page === 'plugins' ? env.tourReset.nonce : 0,
       windowPlugins: dsh?.ownWindow === true && hasSection(dsh, 'plugins') ? dsh.renderSlot('settings.section', { close, onlyWindowPlugins: true }, { only: 'plugins' }) : null,
       engineDiagnostics: hasSection(dsh, 'engine-diagnostics') ? dsh.renderSlot('settings.section', { close, subTarget: env.diagnostics ?? null, openToken: env.diagnosticsToken ?? 0 }, { only: 'engine-diagnostics' }) : null,
     })
-    case 'im': return h(ImPage, { roster, actions, only: env.only, onDismissTour: env.dismissTour, tourResetToken: env.tourResetToken ?? 0 })
+    case 'im': return h(ImPage, { roster, actions, only: env.only, onDismissTour: env.dismissTour, tourResetToken: env.tourReset?.page === 'im' ? env.tourReset.nonce : 0 })
     case 'phone': return h(PhonePage, { roster, actions, ...parts })
     case 'api': return h(ApiPage, { roster, actions, ...parts })
     case 'computer': return h(ComputerPage, { roster, actions, run, ...parts, Switch })
