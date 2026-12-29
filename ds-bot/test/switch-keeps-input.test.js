@@ -1180,3 +1180,148 @@ test('CLI thread bindings survive archive, deleteBot, deleteRoom, and background
     assert.deepEqual(host.state().localAgents.sessions[sid], { route: 'local-codex', threadId })
   }
 })
+
+for (const rejectLate of [false, true]) {
+  test(`messages arriving in old inbox during handoff are drained before maintenance exits (#4875, refused: ${rejectLate})`, async (t) => {
+    const late1 = said('late-1', 'sent during handoff package', 'ex-late-1')
+    const late2 = said('late-2', 'sent during late drain', 'ex-late-2')
+    let injectedLate1 = false
+    let injectedLate2 = false
+    let refuse = rejectLate
+    let host
+    host = await start({
+      services,
+      onFollowup(sid, message) {
+        if (sid === 'b') return
+        if (message.source?.handoff === true && !injectedLate1) {
+          injectedLate1 = true
+          host.agentOf('b').inbox.append('next-turn', late1)
+          return
+        }
+        if (text(message) === text(late1)) {
+          if (refuse) throw new Error('successor refused late drain')
+          if (!injectedLate2) {
+            injectedLate2 = true
+            host.agentOf('b').inbox.append('next-turn', late2)
+          }
+        }
+      },
+    })
+    t.after(host.stop)
+
+    const old = host.agentOf('b')
+    let inboxOnMaintenanceExit
+    const origRunMaintenance = old.runMaintenance.bind(old)
+    old.runMaintenance = async (fn) => {
+      try {
+        return await origRunMaintenance(fn)
+      } finally {
+        inboxOnMaintenanceExit = inboxTexts(old)
+      }
+    }
+
+    await moveWriter(host, [said('m1', 'trigger switch', 'ex-m1')])
+    await until(() => inboxOnMaintenanceExit !== undefined)
+
+    const successor = host.agentOf(host.rt.chatOf('b'))
+    const deliveredTexts = () => successor.calls
+      .filter(([kind, msg]) => kind === 'followup' && msg.source?.handoff !== true)
+      .map(([, msg]) => text(msg))
+
+    if (!rejectLate) {
+      await until(() => host.archived.some(([id]) => id === 'b') && !host.state().switching?.b)
+      assert.deepEqual(inboxOnMaintenanceExit, [], 'old inbox must be drained before runMaintenance releases')
+      assert.deepEqual(deliveredTexts(), ['trigger switch', 'sent during handoff package', 'sent during late drain'])
+      assert.deepEqual(inboxTexts(old), [])
+    } else {
+      await until(() => host.warnings.some(line => line.includes('did not move on to a fresh part')))
+      assert.equal(host.archived.some(([id]) => id === 'b'), false, 'old part must not archive while late input failed to forward')
+      assert.ok(host.state().switching?.b, 'switching marker must stay for heldBack retry')
+      assert.deepEqual(inboxTexts(old), ['sent during handoff package'], 'unremoved queued message must stay once without duplication')
+
+      refuse = false
+      await host.rt.heldBack()
+      assert.deepEqual(inboxTexts(old), [])
+      assert.equal(host.state().switching?.b, undefined)
+      assert.equal(host.archived.some(([id]) => id === 'b'), true)
+      assert.deepEqual(deliveredTexts(), ['trigger switch', 'sent during handoff package', 'sent during late drain'])
+    }
+  })
+}
+
+for (const failPastForward of [false, true]) {
+  test(`archive waits for in-flight pastOwners pre-step forwarding and defers on failure (#4875, fail: ${failPastForward})`, async (t) => {
+    const host = await start({ services })
+    t.after(host.stop)
+
+    const old = host.agentOf('b')
+    const late = said('post-maint', 'arrived right after maintenance', 'ex-post-maint')
+    let releaseForward
+    const forwardBlocked = new Promise(resolve => { releaseForward = resolve })
+    let forwardStarted
+    const forwardStartedP = new Promise(resolve => { forwardStarted = resolve })
+    let pastPreStepPromise
+    let refuseForward = failPastForward
+
+    const origResolveAgent = host.ctx.sessionController.resolveAgent
+    host.ctx.sessionController.resolveAgent = async (...args) => {
+      if (pastPreStepPromise !== undefined) {
+        forwardStarted()
+        await forwardBlocked
+        if (refuseForward) throw new Error('successor unavailable during pastOwners forward')
+      }
+      return origResolveAgent(...args)
+    }
+
+    let triggered = false
+    const origMoveSchedules = host.rt.moveSchedules
+    host.rt.moveSchedules = async (...args) => {
+      const res = await origMoveSchedules?.(...args)
+      if (!triggered) {
+        triggered = true
+        // Simulate a [SCHEDULE CHANGE] notice inserted during schedule migration plus
+        // an old-part turn claiming `late` into pastOwners pre-step right before archiveSession.
+        old.inbox.append('next-step', {
+          id: 'sched-notice',
+          role: 'user',
+          content: [{ type: 'text', text: '[SCHEDULE CHANGE]\ntask moved (not a delivery of the task and needs no action)' }],
+          source: { kind: 'schedule' },
+        })
+        pastPreStepPromise = host.preStep('b', [late])
+        await forwardStartedP
+      }
+      return res
+    }
+
+    await moveWriter(host, [said('m1', 'initial move', 'ex-init')])
+    await forwardStartedP
+    await settle()
+
+    assert.equal(host.archived.some(([id]) => id === 'b'), false, 'archiveSession must wait for in-flight pastOwners forward')
+
+    releaseForward()
+    assert.deepEqual(await pastPreStepPromise, { kind: 'enter', messages: [] })
+
+    const successor = host.agentOf(host.rt.chatOf('b'))
+    const lateDeliveries = () => successor.calls.filter(([kind, msg]) => kind === 'followup' && text(msg) === text(late))
+
+    if (!failPastForward) {
+      await until(() => host.archived.some(([id]) => id === 'b') && !host.state().switching?.b)
+      assert.equal(lateDeliveries().length, 1, 'late message forwarded before archival')
+    } else {
+      await until(() => host.warnings.some(line => line.includes('was not handed on')))
+      await settle()
+      assert.equal(host.archived.some(([id]) => id === 'b'), false, 'archiveSession must defer when pastOwners forward restores input')
+      assert.ok(host.state().switching?.b, 'switching marker must stay after pastOwners forward failure')
+      assert.equal(lateDeliveries().length, 0)
+      assert.deepEqual(inboxTexts(old).filter(line => !line.includes('[SCHEDULE CHANGE]')), ['arrived right after maintenance'])
+
+      refuseForward = false
+      pastPreStepPromise = undefined
+      await host.rt.heldBack()
+      assert.equal(host.state().switching?.b, undefined)
+      assert.equal(host.archived.some(([id]) => id === 'b'), true)
+      assert.equal(lateDeliveries().length, 1, 'heldBack retries and delivers restored late message once')
+    }
+  })
+}

@@ -4657,6 +4657,31 @@ export function install(rt) {
 
   const heldBackRuns = new Map()
   const activeHeldSources = new Set()
+  const activePastForwards = new Map()
+  const trackPastForward = (sessionId, promise) => {
+    let set = activePastForwards.get(sessionId)
+    if (set === undefined) {
+      set = new Set()
+      activePastForwards.set(sessionId, set)
+    }
+    set.add(promise)
+    return promise.finally(() => {
+      set.delete(promise)
+      if (set.size === 0) activePastForwards.delete(sessionId)
+    })
+  }
+  const waitForPastForwards = async (sessionId) => {
+    for (;;) {
+      const pending = activePastForwards.get(sessionId)
+      if (pending === undefined || pending.size === 0) return
+      await Promise.allSettled(pending)
+    }
+  }
+  const isForwardableInboxMessage = message => message?.source?.kind !== 'working-directory' && !isScheduleChangeNotice(message)
+  const pendingForwardableInbox = (agent) => {
+    if (!agent?.inbox) return []
+    return [...(agent.inbox.nextStep ?? []), ...(agent.inbox.nextTurn ?? [])].filter(isForwardableInboxMessage)
+  }
   async function hasHeldPartDelivery(target, work) {
     if (!work.activeDeliveryKey) return 'absent'
     const timeoutMs = Math.max(1, Number(rt.dispatchActivationTimeoutMs) || 30_000)
@@ -5481,6 +5506,28 @@ export function install(rt) {
           delete owner.toolHistoryRepair
           delete owner.toolHistoryMinReleaseTurn
         }
+        // Drain any messages that arrived in a live retiring part's inbox while
+        // `forward()` above was in flight before releasing the source locks.
+        for (const entry of ready) {
+          if (entry.agent === undefined) continue
+          const drainedHeldIds = new Set(entry.held.map(m => m?.id).filter(Boolean))
+          for (;;) {
+            const late = pendingForwardableInbox(entry.agent)
+              .filter(m => m?.id === undefined || !drainedHeldIds.has(m.id))
+            if (late.length === 0) break
+            const lateOrigins = new Map(late.map(m => [m, entry.sessionId]))
+            if (isToolHistoryRepair) registerToolHistoryRecoveryMessages(target, late)
+            await forward(entry.owner, late, target, { recordToolHistoryRecovery: isToolHistoryRepair, heldOrigins: lateOrigins })
+            if (late.some(msg => !isSilentRelay(msg) && isWakingSource(msg.source))) {
+              wokeSessions.add(target)
+            }
+            removeForMove(entry.agent, late)
+            for (const m of late) {
+              if (m?.id !== undefined) drainedHeldIds.add(m.id)
+            }
+            if (late.some(m => m?.id === undefined)) break
+          }
+        }
       } catch (error) {
         if (unloaded(error)) return { driftedKeys, driftedSameKey, wokeSessions }
         let anyUnstalled = false
@@ -5496,7 +5543,7 @@ export function install(rt) {
         for (const entry of locked) activeHeldSources.delete(entry.sessionId)
       }
 
-      for (const { sessionId, owner, sourceMissing, sourceArchived } of ready) {
+      for (const { sessionId, owner, agent, sourceMissing, sourceArchived } of ready) {
         try {
           // If the destination switched, started switching, or stalled on a same-part
           // switch while handoff/forward ran, defer silent-note/schedule migration and
@@ -5543,6 +5590,14 @@ export function install(rt) {
             stopActivity: true,
             resolveTarget: () => threadTargetOf(sessionId, owner),
           })
+          // Wait for any in-flight pastOwners pre-step forwarding on this retiring part
+          // and defer archival if late forwardable input arrived or was restored during
+          // schedule migration, so stopActivity never aborts and drops it.
+          await waitForPastForwards(sessionId)
+          if (pendingForwardableInbox(agent ?? rt.agentOf?.(sessionId)).length > 0) {
+            retryNeeded = true
+            continue
+          }
           // All handoffs, held inputs, silent notes, and schedules are now safely on `target`;
           // if only archival fails below, downgrade the marker to `archiveOnly` so it never
           // blocks coordination recovery or falsely reports a conversation rollover stall.
@@ -6099,22 +6154,27 @@ export function install(rt) {
         ...(job.botId !== undefined ? { botId: job.botId } : {}),
         ...(job.roomId !== undefined ? { roomId: job.roomId } : {}),
       })
-      await ctx.workspaceRegistry.archiveSession(agent.id, { stopActivity: true })
-        .then(() => {
-          finishMove?.()
-          rt.forgetLocalAgentSession?.(agent.id)
-          rt.releaseSession?.(agent.id, { reason: 'part-switched' })
-        })
-        .catch(error => {
-          if (isSessionArchiveTerminal(agent.id, error)) {
+      await waitForPastForwards(agent.id)
+      if (pendingForwardableInbox(agent).length > 0) {
+        job.kept = true
+      } else {
+        await ctx.workspaceRegistry.archiveSession(agent.id, { stopActivity: true })
+          .then(() => {
             finishMove?.()
             rt.forgetLocalAgentSession?.(agent.id)
             rt.releaseSession?.(agent.id, { reason: 'part-switched' })
-            return
-          }
-          job.kept = true
-          rt.warn('ds-bot: earlier part %s not archived: %s', agent.id, error)
-        })
+          })
+          .catch(error => {
+            if (isSessionArchiveTerminal(agent.id, error)) {
+              finishMove?.()
+              rt.forgetLocalAgentSession?.(agent.id)
+              rt.releaseSession?.(agent.id, { reason: 'part-switched' })
+              return
+            }
+            job.kept = true
+            rt.warn('ds-bot: earlier part %s not archived: %s', agent.id, error)
+          })
+      }
       // #732: the part switch itself succeeded once the fresh part exists and carries
       // the input — even when archiving the old part failed transiently (the kept-part
       // retry archives it later), which is exactly the degraded path where external
@@ -6951,17 +7011,31 @@ export function install(rt) {
       }
       throw error
     }
+    const drainedIds = new Set(held.map(m => m?.id).filter(Boolean))
     removeForMove(agent, held)
     job.carriedIds.clear()
-    // Input the old part claimed while the rest moved goes on after it.
-    for (let late = job.carry.splice(0); late.length > 0; late = job.carry.splice(0)) {
+    // Drain both job.carry and late messages that arrived in agent.inbox during the
+    // async handoff/forward window above before runMaintenance() releases the old part
+    // (otherwise the old driver can claim them right as archiveSession aborts it).
+    for (;;) {
+      const queued = [...agent.inbox.nextStep, ...agent.inbox.nextTurn].filter(m => m?.id === undefined || !drainedIds.has(m.id))
+      const queuedIds = new Set(queued.map(m => m?.id).filter(Boolean))
+      const carried = job.carry.splice(0).filter(m => m?.id === undefined || (!drainedIds.has(m.id) && !queuedIds.has(m.id)))
+      const late = [...carried, ...queued]
+      if (late.length === 0) break
       const lateTarget = threadTargetOf(agent.id, job)
       if (job.toolHistoryRepair === true) registerToolHistoryRecoveryMessages(lateTarget, late)
       await forward(job, late, lateTarget, { recordToolHistoryRecovery: job.toolHistoryRepair === true }).catch((error) => {
         job.kept = true
-        try { restore(agent, late) } catch {}
+        // `queued` stays in `agent.inbox` until forward succeeds; only restore `carried`.
+        try { restore(agent, carried) } catch {}
         throw error
       })
+      removeForMove(agent, queued)
+      for (const message of late) {
+        if (message?.id !== undefined) drainedIds.add(message.id)
+      }
+      if (queued.some(m => m?.id === undefined)) break
     }
     if (job.manualClean) {
       ctx.logger.info('ds-bot: %s%s started a clean part on request (part %d at %d tokens)%s', name, bot !== undefined && room !== undefined ? ` in ${room.name}` : '', number + 1, tokens ?? -1, folder === undefined ? '' : `; now works in ${folder}`)
@@ -7074,7 +7148,7 @@ export function install(rt) {
           }
         }
         let forwarded = 0
-        await forward(past, payload.messages, target, {
+        await trackPastForward(agent.id, forward(past, payload.messages, target, {
           recordToolHistoryRecovery: switchingRepair,
           onForwarded: count => { forwarded = count },
         }).catch(async error => {
@@ -7100,7 +7174,7 @@ export function install(rt) {
           } catch (saveError) {
             if (!unloaded(saveError)) rt.warn('ds-bot: saving the retry for part %s failed: %s', agent.id, saveError)
           }
-        })
+        }))
       }
       return takeOverStep(agent, payload)
     }
