@@ -925,7 +925,10 @@ export function PluginsPage({ roster, actions, Section, Row, only = null, initia
       .catch((failure) => {
         if (!aliveRef.current || seq !== seqRef.current) throw failure
         const handled = onError?.(failure) === true
-        if (!handled) setError(hostText(failure?.message ?? String(failure)))
+        if (!handled) {
+          onDismissTour?.()
+          setError(hostText(failure?.message ?? String(failure)))
+        }
         throw failure
       })
       .finally(() => {

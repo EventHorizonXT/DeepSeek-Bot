@@ -598,6 +598,16 @@ export function SettingsPages({ page, id, roster, actions: hostActions, useUpdat
     }
   }, [shown, pageKey, jump, settingFocusToken])
   useEffect(() => {
+    if (tourRef.current && !section && depth === 0 && (tourRef.current.mode === 'full' || mountedPages.includes(tourRef.current.mode))) {
+      // While a guided tour is active on this view, SettingsTour exclusively owns
+      // scrolling to the spotlighted control; skip part auto-anchoring so settle()
+      // never snaps scrollTop back to 0 right after a cross-page full-tour step lands.
+      userScrolled.current = true
+      anchored.current = null
+      heading.current = null
+      setSpied(shown)
+      return undefined
+    }
     userScrolled.current = false
     if (!parts) return undefined
     if (anchored.current === shown) { anchored.current = null; return undefined }

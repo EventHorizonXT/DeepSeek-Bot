@@ -1163,11 +1163,12 @@ export function computeCardLayout(spot, cardW, cardH) {
   }
 
   const maxLeft = Math.max(EDGE, dialogW - cardW - EDGE)
+  const visibleCardH = Math.min(cardH, Math.max(CARET_SAFE * 2, dialogH - 2 * EDGE))
   const maxTop = Math.max(EDGE, dialogH - cardH - EDGE)
   const spotCenterX = left + width / 2
   const spotCenterY = top + height / 2
   const caretXFor = cardLeft => Math.round(clamp(spotCenterX - cardLeft, CARET_SAFE, Math.max(CARET_SAFE, cardW - CARET_SAFE)))
-  const caretYFor = cardTop => Math.round(clamp(spotCenterY - cardTop, CARET_SAFE, Math.max(CARET_SAFE, cardH - CARET_SAFE)))
+  const caretYFor = cardTop => Math.round(clamp(spotCenterY - cardTop, CARET_SAFE, Math.max(CARET_SAFE, visibleCardH - CARET_SAFE)))
 
   const alignedLeft = () => {
     // Full-width top bars (e.g. search bar) center cleanly over the content pane so
@@ -1553,9 +1554,16 @@ export function SettingsTour({ tour, currentPage, mountedPages = null, dialogRef
     ? Math.round(activeSpot.dialogH - dockCardTop + GAP)
     : 0
   // Latch the bottom scroll reserve per (step, target, dialog size) so scrolling the lower
-  // rows above the docked coach card never drops paddingBottom back to 0 and bounces scrollTop.
-  const reserveKey = active && pageMounted && activeSpot
-    ? `${tourKey}:${index}:${resolvedStep?.step?.target ?? step?.target ?? ''}:${activeSpot.dialogW}x${activeSpot.dialogH}`
+  // rows above the docked coach card — or scrolling the spotlight transiently off-screen —
+  // never drops paddingBottom back to 0 mid-scroll and bounces scrollTop.
+  const lastDialogSizeRef = useRef('')
+  if (!active || !pageMounted) {
+    lastDialogSizeRef.current = ''
+  } else if (activeSpot) {
+    lastDialogSizeRef.current = `${activeSpot.dialogW}x${activeSpot.dialogH}`
+  }
+  const reserveKey = active && pageMounted && lastDialogSizeRef.current
+    ? `${tourKey}:${index}:${resolvedStep?.step?.target ?? step?.target ?? ''}:${lastDialogSizeRef.current}`
     : ''
   const reserveLatchRef = useRef({ key: '', value: 0 })
   if (reserveLatchRef.current.key !== reserveKey) {

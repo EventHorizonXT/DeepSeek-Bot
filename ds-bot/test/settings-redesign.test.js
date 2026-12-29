@@ -900,6 +900,10 @@ test('SettingsTour auto-runs once on first open, catches Escape before Settings,
     assert.equal(desktopTightClearance.side, 'bottom', 'desktop 180-219px clear space above spotlight stays unblocked instead of docking over controls')
     assert.equal(desktopTightClearance.style.maxHeight, 196)
     assert.equal(desktopTightClearance.style.top, 12)
+    // Short desktop side-caret clamps against visible clipped card height (dialogH - 2*EDGE), not unclamped cardH.
+    const shortSideLayout = computeCardLayout({ left: 20, top: 210, width: 180, height: 60, dialogW: 900, dialogH: 320 }, 416, 380)
+    assert.equal(shortSideLayout.side, 'left')
+    assert.ok(shortSideLayout.caretPos <= (320 - 24) - 28, `side caret (${shortSideLayout.caretPos}) must stay inside clipped 296px card height`)
 
     // Concentric top askBar inset keeps spotlight inside the 60px header bar (zero bleed into row 2).
     const mockDialog = { getBoundingClientRect: () => ({ left: 0, top: 0, right: 1100, bottom: 780, width: 1100, height: 780 }) }
@@ -1383,6 +1387,59 @@ test('SettingsTour keeps spotlight stable across stacked-domain mountedPages, di
     assert.equal(findAll(imTree, n => n.props?.['data-tour'] === 'im-platforms').length, 1, 'ImPage returned to im-platforms list')
     assert.equal(findAll(imTree, n => n.type === 'button' && typeof n.props?.className === 'string' && n.props.className.includes('bt-tour-trigger')).length, 1, 'header Guide button reappears after leaving IM subview')
     harness.unmount()
+
+    // 4b. Full-tour cross-page navigation onto a stacked multi-part domain (e.g. bots -> bot-list)
+    // must NOT schedule SettingsPages settle() scrollTo({ top: 0 }) over SettingsTour's target scroll.
+    const rafQueue = []
+    const origRaf = globalThis.requestAnimationFrame
+    const origCancelRaf = globalThis.cancelAnimationFrame
+    const origSetTimeout = globalThis.setTimeout
+    const origClearTimeout = globalThis.clearTimeout
+    globalThis.requestAnimationFrame = (cb) => { rafQueue.push(cb); return rafQueue.length }
+    globalThis.cancelAnimationFrame = () => {}
+    const timers = []
+    globalThis.setTimeout = (cb, ms) => { timers.push({ cb, ms }); return timers.length }
+    globalThis.clearTimeout = () => {}
+    try {
+      currentPage = 'about'
+      currentId = null
+      const scrollCalls = []
+      const fakeScrollBox = {
+        scrollTop: 180,
+        scrollTo: opts => scrollCalls.push(opts),
+        getBoundingClientRect: () => ({ top: 0, left: 0, right: 900, bottom: 700, width: 900, height: 700 }),
+        querySelector: () => null,
+        querySelectorAll: () => [],
+      }
+      const drawFullScroll = () => {
+        const rendered = draw()
+        const scrollNode = findAll(rendered, n => typeof n.props?.className === 'string' && n.props.className.includes('bt-settings-scroll'))[0]
+        if (scrollNode?.props?.ref && typeof scrollNode.props.ref === 'object') scrollNode.props.ref.current = fakeScrollBox
+        return rendered
+      }
+      let fullScrollTree = drawFullScroll()
+      findAll(fullScrollTree, n => n.type === 'button' && textOf(n).includes('Start'))[0].props.onClick()
+      drawFullScroll()
+      fullScrollTree = drawFullScroll()
+      const fullDots = findAll(fullScrollTree, n => n.type === 'button' && n.props?.className === 'bt-tour-dot')
+      scrollCalls.length = 0
+      rafQueue.length = 0
+      timers.length = 0
+      // Jump to step 3 (bots, a stacked multi-part domain).
+      fullDots[2].props.onClick()
+      drawFullScroll()
+      drawFullScroll()
+      while (rafQueue.length > 0) rafQueue.shift()()
+      for (const item of timers.filter(t => t.ms === 420)) item.cb()
+      assert.equal(currentPage, 'bots')
+      assert.equal(scrollCalls.length, 0, 'SettingsPages must not call scrollTo({ top: 0 }) while SettingsTour owns scrolling on cross-page full-tour navigation')
+    } finally {
+      globalThis.requestAnimationFrame = origRaf
+      globalThis.cancelAnimationFrame = origCancelRaf
+      globalThis.setTimeout = origSetTimeout
+      globalThis.clearTimeout = origClearTimeout
+      harness.unmount()
+    }
 
     // 4. GeneralPage puts data-tour="advanced" on the enclosing SetSection (not just toggle button) so
     // expanded Advanced controls stay inside the spotlight, and external tab switch dismisses tabbed section guides.

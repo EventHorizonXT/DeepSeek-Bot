@@ -96632,11 +96632,12 @@ function computeCardLayout(spot, cardW, cardH) {
     return { style: { left: 12, right: 12, bottom: 12, width: "auto", maxHeight: compactMaxH }, side: "dock", caretPos: null };
   }
   const maxLeft = Math.max(EDGE2, dialogW - cardW - EDGE2);
+  const visibleCardH = Math.min(cardH, Math.max(CARET_SAFE * 2, dialogH - 2 * EDGE2));
   const maxTop = Math.max(EDGE2, dialogH - cardH - EDGE2);
   const spotCenterX = left + width / 2;
   const spotCenterY = top + height / 2;
   const caretXFor = (cardLeft) => Math.round(clamp4(spotCenterX - cardLeft, CARET_SAFE, Math.max(CARET_SAFE, cardW - CARET_SAFE)));
-  const caretYFor = (cardTop) => Math.round(clamp4(spotCenterY - cardTop, CARET_SAFE, Math.max(CARET_SAFE, cardH - CARET_SAFE)));
+  const caretYFor = (cardTop) => Math.round(clamp4(spotCenterY - cardTop, CARET_SAFE, Math.max(CARET_SAFE, visibleCardH - CARET_SAFE)));
   const alignedLeft = () => {
     if (width > dialogW * 0.6 || width >= cardW) {
       return Math.round(clamp4(spotCenterX - cardW / 2, EDGE2, maxLeft));
@@ -96982,7 +96983,13 @@ function SettingsTour({ tour, currentPage, mountedPages = null, dialogRef, hasPr
   const dockCardTop = activeSpot && layout?.side === "dock" ? layout.style.top ?? activeSpot.dialogH - EDGE2 - effectiveCardH : null;
   const dockAtBottom = dockCardTop !== null && (layout.style.bottom !== void 0 || dockCardTop + effectiveCardH >= activeSpot.dialogH - EDGE2 - 2);
   const rawBottomReserve = active && activeSpot && dockAtBottom && activeSpot.top + activeSpot.height + GAP2 > dockCardTop ? Math.round(activeSpot.dialogH - dockCardTop + GAP2) : 0;
-  const reserveKey = active && pageMounted && activeSpot ? `${tourKey}:${index}:${resolvedStep?.step?.target ?? step?.target ?? ""}:${activeSpot.dialogW}x${activeSpot.dialogH}` : "";
+  const lastDialogSizeRef = (0, import_react84.useRef)("");
+  if (!active || !pageMounted) {
+    lastDialogSizeRef.current = "";
+  } else if (activeSpot) {
+    lastDialogSizeRef.current = `${activeSpot.dialogW}x${activeSpot.dialogH}`;
+  }
+  const reserveKey = active && pageMounted && lastDialogSizeRef.current ? `${tourKey}:${index}:${resolvedStep?.step?.target ?? step?.target ?? ""}:${lastDialogSizeRef.current}` : "";
   const reserveLatchRef = (0, import_react84.useRef)({ key: "", value: 0 });
   if (reserveLatchRef.current.key !== reserveKey) {
     reserveLatchRef.current = { key: reserveKey, value: rawBottomReserve };
@@ -108064,7 +108071,10 @@ function PluginsPage({ roster, actions, Section: Section2, Row: Row4, only = nul
     }).catch((failure) => {
       if (!aliveRef.current || seq !== seqRef.current) throw failure;
       const handled = onError?.(failure) === true;
-      if (!handled) setError(hostText(failure?.message ?? String(failure)));
+      if (!handled) {
+        onDismissTour?.();
+        setError(hostText(failure?.message ?? String(failure)));
+      }
       throw failure;
     }).finally(() => {
       if (aliveRef.current && busySeq === busySeqRef.current) setBusyId(null);
@@ -120725,6 +120735,13 @@ function SettingsPages({ page, id, roster, actions: hostActions, useUpdate, leav
     };
   }, [shown, pageKey, jump, settingFocusToken]);
   (0, import_react121.useEffect)(() => {
+    if (tourRef.current && !section && depth === 0 && (tourRef.current.mode === "full" || mountedPages.includes(tourRef.current.mode))) {
+      userScrolled.current = true;
+      anchored.current = null;
+      heading.current = null;
+      setSpied(shown);
+      return void 0;
+    }
     userScrolled.current = false;
     if (!parts) return void 0;
     if (anchored.current === shown) {

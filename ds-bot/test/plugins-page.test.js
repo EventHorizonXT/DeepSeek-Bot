@@ -1831,3 +1831,25 @@ test('PluginsPage clears yellow approval banner on failed Approve & install and 
   assert.equal(findAll(tree, n => n.props?.className === 'bt-plg-banner' && n.props['data-tone'] === 'error').length, 0)
   assert.equal(findAll(tree, n => n.type === 'input' && n.props['aria-label'] === 'Package or repository')[0].props.value, 'pkg-b')
 })
+
+test('PluginsPage dismisses active SettingsTour when an action fails with an error banner', async () => {
+  let dismissed = 0
+  const { draw } = mountPluginsPage({
+    onDismissTour: () => { dismissed += 1 },
+    actions: {
+      pluginsToggle: () => Promise.reject(new Error('Permission denied')),
+    },
+  })
+  draw()
+  await flush()
+  let tree = draw()
+  const notesTile = findAll(tree, n => n.props?.className === 'bt-plg-tile' && textOf(n).includes('Notes MCP'))[0]
+  assert.ok(notesTile, 'installed general plugin tile renders')
+  const toggleBtn = findAll(notesTile, n => n.type === 'button' && n.props?.role === 'switch')[0]
+  assert.ok(toggleBtn, 'plugin toggle switch renders')
+  toggleBtn.props.onClick()
+  await flush()
+  tree = draw()
+  assert.equal(dismissed, 1, 'failed plugin action dismisses active tour so error banner controls are interactive')
+  assert.equal(findAll(tree, n => n.props?.className === 'bt-plg-banner' && n.props['data-tone'] === 'error').length, 1)
+})

@@ -486,6 +486,21 @@ test('Settings guide handles phone ov-list fallback, breakpoint inert resync, an
         })
         assert.equal(scrollCheck.afterPad, scrollCheck.beforePad, 'scrolling past bottom of spotlight must keep bottomReserve paddingBottom latched without bouncing')
         assert.ok(scrollCheck.rowBottom <= scrollCheck.cardTop + 1, 'last row remains cleanly above docked card after full scroll')
+        // Scrolling even further so the spotlighted section exits the top of the viewport (activeSpot === null)
+        // must STILL keep bottomReserve latched instead of collapsing paddingBottom mid-scroll.
+        const offscreenCheck = await phone.evaluate(async () => {
+          const box = document.querySelector('.bt-settings-scroll')
+          const spacer = document.createElement('div')
+          spacer.style.height = '1200px'
+          box.appendChild(spacer)
+          const beforePad = parseFloat(getComputedStyle(box).paddingBottom)
+          box.scrollTop = box.scrollHeight
+          await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))
+          const afterPad = parseFloat(getComputedStyle(box).paddingBottom)
+          spacer.remove()
+          return { beforePad, afterPad }
+        })
+        assert.equal(offscreenCheck.afterPad, offscreenCheck.beforePad, 'scrolling spotlight completely offscreen must keep bottomReserve latched')
         await phone.locator('#ov-about-row').click({ timeout: 2500 })
         assert.equal(await phone.locator('#opened-page').textContent(), 'about ds bot')
       } finally { await phone.close() }
