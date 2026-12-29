@@ -14,13 +14,14 @@ export const MAX_LOG_SEGMENT_BYTES = 80
 const HASHED_SEGMENT_PREFIX_CHARS = 32
 
 // Keep path segments within POSIX NAME_MAX (255 bytes) with headroom for ".log"
-// and Windows MAX_PATH, hashing the raw value so distinct long or non-ASCII IDs
-// never collide after character sanitization.
+// and Windows MAX_PATH, hashing the raw value whenever it exceeds the byte bound
+// or contains non-ASCII characters so distinct long or non-ASCII IDs never collide
+// after character sanitization.
 export function sanitizeLogSegment(value, fallback = 'default') {
   const raw = String(value ?? '')
   const clean = raw.replace(/[^a-zA-Z0-9._-]/g, '_')
   if (/^\.*$/.test(clean)) return fallback
-  if (clean.length <= MAX_LOG_SEGMENT_BYTES && Buffer.byteLength(raw, 'utf8') <= MAX_LOG_SEGMENT_BYTES) {
+  if (Buffer.byteLength(raw, 'utf8') === raw.length && clean.length <= MAX_LOG_SEGMENT_BYTES) {
     return clean
   }
   const prefix = clean.slice(0, HASHED_SEGMENT_PREFIX_CHARS).replace(/^\.+/, '')

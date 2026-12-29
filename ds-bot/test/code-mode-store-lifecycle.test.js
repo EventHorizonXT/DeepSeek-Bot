@@ -233,14 +233,27 @@ test('script-logs directories are cleaned on permanent session release (not idle
   //    staying protected while live and getting deleted on permanent session release (#4884).
   const longSessionId = `session-${'z'.repeat(300)}`
   const longLogSeg = sanitizeLogSegment(longSessionId, 'session')
-  rt.state.bots.m1.tasks = [{ id: 't-long', sessionId: longSessionId, status: 'done' }]
+  const legacySessionId = `session-${'y'.repeat(100)}`
+  const legacyHashedSeg = sanitizeLogSegment(legacySessionId, 'session')
+  rt.state.bots.m1.tasks = [
+    { id: 't-long', sessionId: longSessionId, status: 'done' },
+    { id: 't-legacy', sessionId: legacySessionId, status: 'done' },
+  ]
   const longLedger = new ScriptOutputLedger({ logDir: logRoot, sessionId: longSessionId, callId: `call_${'c'.repeat(400)}` })
   longLedger.writeLogSection('result', 'ok')
+  // Pre-upgrade 81..255-byte session log dir stays retained while live and is cleaned on permanent release.
+  seedLog(legacySessionId)
+  seedLog(legacyHashedSeg)
   assert.equal(existsSync(join(logRoot, longLogSeg)), true)
   await rt.save()
   assert.equal(existsSync(join(logRoot, longLogSeg)), true, 'active long sessionId script-logs must survive prune')
+  assert.equal(existsSync(join(logRoot, legacySessionId)), true, 'pre-upgrade 81..255-byte sessionId script-logs must survive prune while live')
+  assert.equal(existsSync(join(logRoot, legacyHashedSeg)), true, 'hashed 81..255-byte sessionId script-logs must survive prune while live')
   rt.releaseSession(longSessionId, { reason: 'task-archived', force: true })
   assert.equal(existsSync(join(logRoot, longLogSeg)), false, 'permanent release must delete hashed long sessionId script-logs')
+  rt.releaseSession(legacySessionId, { reason: 'task-archived', force: true })
+  assert.equal(existsSync(join(logRoot, legacySessionId)), false, 'permanent release must delete pre-upgrade 81..255-byte script-logs')
+  assert.equal(existsSync(join(logRoot, legacyHashedSeg)), false, 'permanent release must delete hashed 81..255-byte script-logs')
 })
 
 test('read-only hosts and lost-lease hosts never delete script-logs directories', async (t) => {

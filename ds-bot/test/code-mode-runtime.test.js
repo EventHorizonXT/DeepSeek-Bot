@@ -923,6 +923,10 @@ test('output: sanitizeLogSegment and ScriptOutputLedger bound long and non-ASCII
     const ids = [
       `${longPrefix}1`,
       `${longPrefix}2`,
+      '甲',
+      '乙',
+      '甲'.repeat(26),
+      '乙'.repeat(26),
       '甲'.repeat(120),
       '乙'.repeat(120),
       `${'.'.repeat(100)}a`,
