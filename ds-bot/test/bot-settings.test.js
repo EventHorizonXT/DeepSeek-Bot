@@ -550,10 +550,11 @@ test('host state view exposes codeModeAvailable based on whether rt.codeModeFor 
     body: JSON.stringify({ endpoint: 'state', payload: {} }),
   }))).json()
 
-  // Without installBotCodeMode (e.g. DSH 0.3/0.4 plugin mode lacking executor API), codeModeAvailable is false.
+  // Without installBotCodeMode (e.g. DSH 0.3/0.4 plugin mode lacking executor API), codeModeAvailable and codeModeDefault are false.
   const withoutCodeMode = await fetchState()
   assert.equal(withoutCodeMode.ok, true, JSON.stringify(withoutCodeMode))
   assert.equal(withoutCodeMode.value.codeModeAvailable, false)
+  assert.equal(withoutCodeMode.value.codeModeDefault, false)
 
   // Once Code Mode installs rt.codeModeFor, state view reports codeModeAvailable: true and codeModeDefault.
   rt.codeModeFor = () => 'on'

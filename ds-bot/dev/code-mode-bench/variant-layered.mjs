@@ -4,7 +4,6 @@
 import {
   CONTROL_PLANE_TOOLS,
   SessionCatalogLock,
-  buildSoftDirectCallNudge,
   classifyToolTier,
   computeCatalogPrefixHash,
 } from '../../src/host/code-mode/catalog-lock.js'
@@ -303,10 +302,10 @@ export function createLayeredCodeModeVariant(options = {}) {
       const dotPath = dotPathForTool(name)
       return {
         tier,
-        allowed: true,
-        softFallback: true,
+        allowed: false,
+        softFallback: false,
         dotPath,
-        nudge: buildSoftDirectCallNudge(name, dotPath),
+        nudge: null,
       }
     },
   }
