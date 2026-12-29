@@ -99,6 +99,9 @@ test('the memory review writes entries in the language of the user\'s lines', ()
   assert.equal(writtenIn(['把「감사」翻译成中文'], ZH), ZH)
   assert.equal(writtenIn(['「감사합니다」を日本語に訳して'], JA), JA)
   assert.equal(writtenIn(['이 문서를 漢字 없이 다시 정리해 주세요'], 'English'), 'Korean (한국어)')
+  const KO = 'Korean (한국어)'
+  for (const line of ['大韓民國憲法全文 요약해 줘', '「となりのトトロの感想文」 번역해 줘']) assert.equal(writtenIn([line], KO), KO, line)
+  assert.equal(writtenIn(['把「감사」翻译成中文'], KO), ZH)
   // One symbol does not turn English prose into another language; Cyrillic prose still falls back.
   for (const ui of [JA, ZH]) assert.equal(writtenIn(['Always use θ for angles in my notes.'], ui), 'English')
   assert.equal(writtenIn(['Запусти npm run build в ds-bot'], 'x'), 'x')

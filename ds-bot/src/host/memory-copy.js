@@ -154,13 +154,16 @@ export function writtenIn(texts, fallback) {
   const other = (text.match(OTHER_SCRIPT_LETTER_RE) ?? []).length
   if (han + kana + hangul + latin + other === 0) return fallback
   const simplified = (text.match(SIMPLIFIED_ONLY_RE) ?? []).length
-  // Simplified text that only quotes a kana or two is not Japanese.
-  if (kana > simplified && (kana * 4 >= han || fallback === 'Japanese (日本語)') && (kana + han) * 3 >= latin + other && kana + han >= hangul) {
-    return 'Japanese (日本語)'
-  }
-  // Korean only when Hangul outweighs the rest: a quoted word does not change the language.
-  if (hangul > han + kana && (hangul + han) * 3 >= latin + other) {
+  // Korean when Hangul outweighs the rest: a quoted word does not change the language.
+  // Under a Korean interface a third is enough, as Hanja terms and quoted titles add up.
+  const cjk = han + kana
+  if ((hangul > cjk || (fallback === 'Korean (한국어)' && simplified === 0 && hangul * 3 >= cjk))
+    && hangul > 0 && (hangul + han) * 3 >= latin + other) {
     return 'Korean (한국어)'
+  }
+  // Simplified text that only quotes a kana or two is not Japanese.
+  if (kana > simplified && (kana * 4 >= han || fallback === 'Japanese (日本語)') && (kana + han) * 3 >= latin + other) {
+    return 'Japanese (日本語)'
   }
   if (han > 0 && han * 3 >= latin + other) {
     return simplified === 0 && CJK_HAN_FALLBACKS.has(fallback) ? fallback : 'Chinese (简体中文)'
