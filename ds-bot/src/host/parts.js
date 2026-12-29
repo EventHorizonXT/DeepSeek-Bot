@@ -5043,19 +5043,28 @@ export function install(rt) {
             }
           } else {
             await waitForPastForwards(sessionId)
-            if (
-              owner.contentBlocked !== true
-              && owner.sourceCorrupt !== true
-              && pendingForwardableInbox(ctx.get?.('agents')?.get?.(sessionId)).length > 0
-            ) {
-              delete owner.archiveOnly
-              if (retryStalled && isSwitchingStalled(owner)) {
-                delete owner.stalled
-                switchFailures.delete(sessionId)
+            if (owner.contentBlocked !== true && owner.sourceCorrupt !== true) {
+              const liveAgent = ctx.get?.('agents')?.get?.(sessionId)
+              let hasPending = pendingForwardableInbox(liveAgent).length > 0
+              if (!hasPending && liveAgent === undefined && typeof rt.readSessionInbox === 'function') {
+                const coldInbox = await rt.readSessionInbox(sessionId, { allowHydration: false })
+                const coldItems = [
+                  ...(Array.isArray(coldInbox?.nextStep) ? coldInbox.nextStep : []),
+                  ...(Array.isArray(coldInbox?.nextTurn) ? coldInbox.nextTurn : []),
+                ]
+                hasPending = coldItems.some(isForwardableInboxMessage)
               }
-              retryNeeded = true
-              await rt.save().catch(() => {})
-              continue
+              if (hasPending) {
+                delete owner.archiveOnly
+                delete owner.stalled
+                delete owner.stalledAt
+                delete owner.attempts
+                owner.since = Date.now()
+                switchFailures.delete(sessionId)
+                retryNeeded = true
+                await rt.save().catch(() => {})
+                continue
+              }
             }
             try {
               await ctx.workspaceRegistry.archiveSession(sessionId, { stopActivity: true })
@@ -5531,9 +5540,13 @@ export function install(rt) {
         for (const entry of ready) {
           if (entry.agent === undefined) continue
           const drainedHeldIds = new Set(entry.held.map(m => m?.id).filter(Boolean))
+          const drainedHeldRefs = new Set(entry.held)
+          if (entry.held.some(m => m?.id === undefined && isForwardableInboxMessage(m) && pendingForwardableInbox(entry.agent).includes(m))) {
+            throw new Error(`Retiring part ${entry.sessionId} still holds an unremovable id-less inbox message`)
+          }
           for (;;) {
             const late = pendingForwardableInbox(entry.agent)
-              .filter(m => m?.id === undefined || !drainedHeldIds.has(m.id))
+              .filter(m => !drainedHeldRefs.has(m) && (m?.id === undefined || !drainedHeldIds.has(m.id)))
             if (late.length === 0) break
             const liveTarget = threadTargetOf(entry.sessionId, entry.owner)
             if (switches.has(target) || liveTarget !== target || (!retryStalled && isSamePartStalledSwitch(liveTarget))) {
@@ -5549,24 +5562,15 @@ export function install(rt) {
             }
             removeForMove(entry.agent, late)
             for (const m of late) {
+              drainedHeldRefs.add(m)
               if (m?.id !== undefined) drainedHeldIds.add(m.id)
             }
-            if (late.some(m => m?.id === undefined)) {
-              if (pendingForwardableInbox(entry.agent).some(m => m?.id === undefined)) {
-                throw new Error(`Retiring part ${entry.sessionId} still holds an unremovable id-less inbox message`)
-              }
-              break
+            const remainingAfterLate = pendingForwardableInbox(entry.agent)
+            if (late.some(m => m?.id === undefined && remainingAfterLate.includes(m))) {
+              throw new Error(`Retiring part ${entry.sessionId} still holds an unremovable id-less inbox message`)
             }
           }
           if (lateDrainDeferred) break
-        }
-        // Clear toolHistoryRepair markers only after both the initial batch and any
-        // late-arriving messages have been durably forwarded to `target`.
-        if (!lateDrainDeferred) {
-          for (const { owner } of ready) {
-            delete owner.toolHistoryRepair
-            delete owner.toolHistoryMinReleaseTurn
-          }
         }
       } catch (error) {
         if (unloaded(error)) return { driftedKeys, driftedSameKey, wokeSessions }
@@ -5657,6 +5661,11 @@ export function install(rt) {
               continue
             }
           }
+          // Clear toolHistoryRepair markers only once this entry has zero pending inbox
+          // items and is ready to archive, so a restart before deferred late-input retry
+          // never loses tool-history recovery metadata.
+          delete owner.toolHistoryRepair
+          delete owner.toolHistoryMinReleaseTurn
           // All handoffs, held inputs, silent notes, and schedules are now safely on `target`;
           // if only archival fails below, downgrade the marker to `archiveOnly` so it never
           // blocks coordination recovery or falsely reports a conversation rollover stall.
@@ -6185,18 +6194,15 @@ export function install(rt) {
       }
     }
     if (job.moved && job.kept !== true) {
-      if (state.switching[agent.id] !== undefined) {
-        delete state.switching[agent.id].toolHistoryRepair
-        delete state.switching[agent.id].toolHistoryMinReleaseTurn
-      }
       rt.renewMemory(agent.id)
-      // #732: register the outgoing part's owner before schedule migration / archival so
-      // any late message arriving during moveSchedules routes via pastOwners instead of
-      // falling through without an owner.
-      rt.pastOwners?.set?.(agent.id, {
+      const pastOwnerMeta = {
         ...(job.botId !== undefined ? { botId: job.botId } : {}),
         ...(job.roomId !== undefined ? { roomId: job.roomId } : {}),
-      })
+      }
+      // Register before close/moveSchedules so late pre-step input routes via pastOwners,
+      // and re-apply before archiveSession so any intervening rt.save() -> indexSessions()
+      // cannot clear it (#732).
+      rt.pastOwners?.set?.(agent.id, pastOwnerMeta)
       await rt.closeLocalAgentSession?.(agent.id)?.catch(error => rt.warn('ds-bot: the local agent of earlier part %s did not stop: %s', agent.id, error))
       let finishMove
       try {
@@ -6211,10 +6217,15 @@ export function install(rt) {
         }
         throw error
       }
+      rt.pastOwners?.set?.(agent.id, pastOwnerMeta)
       await waitForPastForwards(agent.id)
-      if (job.contentBlocked !== true && pendingForwardableInbox(agent).length > 0) {
+      if (job.kept === true || (job.contentBlocked !== true && pendingForwardableInbox(agent).length > 0)) {
         job.kept = true
       } else {
+        if (state.switching[agent.id] !== undefined) {
+          delete state.switching[agent.id].toolHistoryRepair
+          delete state.switching[agent.id].toolHistoryMinReleaseTurn
+        }
         await ctx.workspaceRegistry.archiveSession(agent.id, { stopActivity: true })
           .then(() => {
             finishMove?.()
@@ -7073,18 +7084,24 @@ export function install(rt) {
       throw error
     }
     const drainedIds = new Set(held.map(m => m?.id).filter(Boolean))
+    const drainedRefs = new Set(held)
     removeForMove(agent, held)
     job.carriedIds.clear()
+    if (held.some(m => m?.id === undefined && isForwardableInboxMessage(m) && pendingForwardableInbox(agent).includes(m))) {
+      job.kept = true
+    }
     // Drain both job.carry and late messages that arrived in agent.inbox during the
     // async handoff/forward window above before runMaintenance() releases the old part
     // (otherwise the old driver can claim them right as archiveSession aborts it).
     for (;;) {
-      const rawQueued = [...agent.inbox.nextStep, ...agent.inbox.nextTurn].filter(m => m?.id === undefined || !drainedIds.has(m.id))
+      const rawQueued = [...agent.inbox.nextStep, ...agent.inbox.nextTurn]
+        .filter(m => !drainedRefs.has(m) && (m?.id === undefined || !drainedIds.has(m.id)))
       const skippedQueued = rawQueued.filter(m => !isForwardableInboxMessage(m))
       if (skippedQueued.length > 0) removeForMove(agent, skippedQueued)
       const queued = rawQueued.filter(isForwardableInboxMessage)
       const queuedIds = new Set(queued.map(m => m?.id).filter(Boolean))
-      const carried = job.carry.splice(0).filter(m => m?.id === undefined || (!drainedIds.has(m.id) && !queuedIds.has(m.id)))
+      const carried = job.carry.splice(0)
+        .filter(m => !drainedRefs.has(m) && (m?.id === undefined || (!drainedIds.has(m.id) && !queuedIds.has(m.id))))
       const late = [...carried, ...queued]
       if (late.length === 0) break
       const lateTarget = threadTargetOf(agent.id, job)
@@ -7097,12 +7114,12 @@ export function install(rt) {
       })
       removeForMove(agent, queued)
       for (const message of late) {
+        drainedRefs.add(message)
         if (message?.id !== undefined) drainedIds.add(message.id)
       }
-      if (queued.some(m => m?.id === undefined)) {
-        if (pendingForwardableInbox(agent).some(m => m?.id === undefined)) {
-          job.kept = true
-        }
+      const remainingAfterLate = pendingForwardableInbox(agent)
+      if (queued.some(m => m?.id === undefined && remainingAfterLate.includes(m))) {
+        job.kept = true
         break
       }
     }
@@ -7238,12 +7255,28 @@ export function install(rt) {
             }).catch(async error => {
               restore(agent, payload.messages.slice(forwarded))
               const job = switches.get(agent.id)
-              if (job !== undefined) job.kept = true
+              if (job !== undefined) {
+                job.kept = true
+                job.contentBlocked = false
+              }
               state.switching[agent.id] ??= { ...past, since: Date.now() }
               const sw = state.switching[agent.id]
+              const resetBudget = sw.archiveOnly === true
+                || sw.orphanOnly === true
+                || sw.stalled === true
+                || sw.contentBlocked === true
               delete sw.archiveOnly
               delete sw.orphanOnly
-              if (!Number.isFinite(sw.since)) sw.since = Date.now()
+              delete sw.contentBlocked
+              if (resetBudget) {
+                delete sw.stalled
+                delete sw.stalledAt
+                delete sw.attempts
+                sw.since = Date.now()
+                switchFailures.delete(agent.id)
+              } else if (!Number.isFinite(sw.since)) {
+                sw.since = Date.now()
+              }
               if (!unloaded(error)) {
                 sw.lastError = formatSwitchError(error)
                 if (typeof error?.code === 'string' && error.code !== '') sw.lastErrorCode = error.code

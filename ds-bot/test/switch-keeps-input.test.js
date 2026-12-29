@@ -1452,3 +1452,115 @@ test('archiveOnly cleanup in heldBack waits for pastOwners forward and recovers 
     .map(([, msg]) => text(msg))
   assert.deepEqual(delivered, ['initial move', 'queued while archiveOnly', 'restored during archiveOnly'])
 })
+
+test('archiveOnly waits concurrently for in-flight pastOwners forward and un-stalls silent archiveOnly stall on forward failure (#4875)', async (t) => {
+  const host = await start({ services })
+  t.after(host.stop)
+
+  const old = host.agentOf('b')
+  const origGet = host.ctx.get
+  host.ctx.get = name => (name === 'agents' ? { get: id => (id === 'b' ? old : undefined) } : origGet(name))
+
+  let failArchive = true
+  const origArchive = host.ctx.workspaceRegistry.archiveSession
+  host.ctx.workspaceRegistry.archiveSession = async (id, opts) => {
+    if (id === 'b' && failArchive) throw new Error('persistent archive failure')
+    return origArchive(id, opts)
+  }
+
+  await moveWriter(host, [said('m1', 'initial move', 'ex-st-init')])
+  await until(() => host.warnings.some(line => line.includes('not archived')))
+  // Exhaust archiveOnly retries until the cleanup-only entry stalls silently.
+  for (let i = 0; i < 6 && host.state().switching?.b?.stalled !== true; i += 1) {
+    await host.rt.heldBack()
+  }
+  assert.equal(host.state().switching?.b?.archiveOnly, true)
+  assert.equal(host.state().switching?.b?.stalled, true)
+
+  // Start a pastOwners forward that blocks and then fails; concurrently run heldBack({ retryStalled: true }).
+  const late = said('st-late', 'arrived after silent archiveOnly stall', 'ex-st-late')
+  let forwardStarted
+  const forwardStartedP = new Promise(resolve => { forwardStarted = resolve })
+  let releaseForward
+  const forwardBlocked = new Promise(resolve => { releaseForward = resolve })
+  let refuseResolve = true
+  const origResolveAgent = host.ctx.sessionController.resolveAgent
+  host.ctx.sessionController.resolveAgent = async (...args) => {
+    if (refuseResolve) {
+      forwardStarted()
+      await forwardBlocked
+      throw new Error('temporary forward outage')
+    }
+    return origResolveAgent(...args)
+  }
+
+  failArchive = false
+  const preStepP = host.preStep('b', [late])
+  await forwardStartedP
+  const heldBackP = host.rt.heldBack({ retryStalled: true })
+  await settle()
+  assert.equal(host.archived.some(([id]) => id === 'b'), false, 'archiveOnly cleanup must wait for concurrent in-flight pastOwners forward')
+
+  releaseForward()
+  await preStepP
+  await heldBackP
+  assert.equal(host.archived.some(([id]) => id === 'b'), false, 'must defer archival after forward failure restores late input')
+  assert.equal(host.state().switching?.b?.archiveOnly, undefined)
+  assert.equal(host.state().switching?.b?.stalled, undefined, 'restoring late input onto a stalled archiveOnly entry must un-stall it')
+
+  // Default background heldBack() (retryStalled: false) must now pick up and deliver the restored message.
+  refuseResolve = false
+  await host.rt.heldBack()
+  assert.equal(host.state().switching?.b, undefined)
+  assert.equal(host.archived.some(([id]) => id === 'b'), true)
+  const successor = host.agentOf(host.rt.chatOf('b'))
+  const delivered = successor.calls.filter(([kind, msg]) => kind === 'followup' && text(msg) === text(late))
+  assert.equal(delivered.length, 1, 'un-stalled late message must reach successor on default heldBack()')
+})
+
+test('contentBlocked switch preserves post-switch user message if pastOwners forward fails during moveSchedules (#4875)', async (t) => {
+  const host = await start({ services })
+  t.after(host.stop)
+
+  const old = host.agentOf('b')
+  old.inbox.append('next-turn', said('blk-pre', 'blocked prompt', 'ex-blk-pre'))
+  host.rt.botOf('b').failures = { b: { code: 'INPUT_CONTENT_BLOCKED' } }
+
+  const postMsg = said('blk-post', 'fresh clean message after block', 'ex-blk-post')
+  let refuseResolve = false
+  const origResolveAgent = host.ctx.sessionController.resolveAgent
+  host.ctx.sessionController.resolveAgent = async (...args) => {
+    if (refuseResolve) throw new Error('temporary successor error')
+    return origResolveAgent(...args)
+  }
+
+  let triggered = false
+  const origMoveSchedules = host.rt.moveSchedules
+  host.rt.moveSchedules = async (...args) => {
+    const res = await origMoveSchedules?.(...args)
+    if (!triggered) {
+      triggered = true
+      refuseResolve = true
+      await host.preStep('b', [postMsg])
+    }
+    return res
+  }
+
+  await host.rt.recoverNewPart('b', 'b')
+  await until(() => host.warnings.some(line => line.includes('was not handed on')))
+  await settle()
+
+  assert.equal(host.archived.some(([id]) => id === 'b'), false, 'runSwitch must not archive when post-switch pastOwners forward failed')
+  assert.equal(host.state().switching?.b?.contentBlocked, undefined, 'restoring post-switch message must clear contentBlocked')
+  assert.deepEqual(inboxTexts(old), ['fresh clean message after block'])
+
+  refuseResolve = false
+  await host.rt.heldBack()
+  assert.equal(host.state().switching?.b, undefined)
+  assert.equal(host.archived.some(([id]) => id === 'b'), true)
+  const successor = host.agentOf(host.rt.chatOf('b'))
+  const delivered = successor.calls
+    .filter(([kind, msg]) => kind === 'followup' && msg.source?.handoff !== true)
+    .map(([, msg]) => text(msg))
+  assert.deepEqual(delivered, ['fresh clean message after block'])
+})
