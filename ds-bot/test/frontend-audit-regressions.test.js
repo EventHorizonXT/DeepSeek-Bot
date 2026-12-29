@@ -1133,13 +1133,14 @@ test('BotPanel and PanelStrip unify workspace tabs with Details/Side chat, keep 
       useComputer: sel => sel({}),
     }
 
-    // 1. DSH plugin mode (workspace omitted): zero workspace DOM, no strip when no tabs/sides/task.
+    // 1. DSH plugin mode (workspace omitted): zero workspace DOM; the strip is there from the start, so opening the first tab moves nothing.
     let tree = harness.render(harness.React.createElement(BotPanel, {
       ...baseProps,
       roster: { ...roster, sideChats: {} },
       pane: { id: 'b1', view: 'details', renaming: false, tab: null, side: null },
     }))
-    assert.equal(findAll(tree, n => n.props?.className === 'bt-ptabs').length, 0)
+    assert.equal(findAll(tree, n => n.props?.className === 'bt-ptabs').length, 1)
+    assert.equal(findAll(tree, n => n.props?.role === 'tab' && String(n.props.className).startsWith('bt-ptab')).length, 1)
     assert.equal(findAll(tree, n => String(n.props?.className ?? '').includes('bt-panel-workspace')).length, 0)
     assert.equal(tree.props['data-view'], 'details')
     assert.equal(tree.props.style['--bt-panel-w'], '320px')
@@ -1171,6 +1172,8 @@ test('BotPanel and PanelStrip unify workspace tabs with Details/Side chat, keep 
     const termWrap = findAll(tree, n => n.props?.['data-ws-tab'] === 'terminal')[0]
     findAll(termWrap, n => n.props?.role === 'tab')[0].props.onAuxClick({ button: 1, preventDefault() {} })
     assert.deepEqual(closedTabs, ['files', 'terminal'])
+    // Terminal was in front: Details, the tab used before it, is shown as it closes.
+    assert.deepEqual(viewsSet.splice(0), ['details'])
 
     // 3. Switching to Details keeps workspace mounted with hidden=true and visible=false!
     tree = harness.render(harness.React.createElement(BotPanel, {

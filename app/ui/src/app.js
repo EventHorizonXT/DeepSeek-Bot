@@ -7,7 +7,7 @@ import { ConnectionIslandPod, HeaderPill } from '../../../ds-bot/src/client/head
 import { hasActiveTodos, TodoIslandPod } from '../../../ds-bot/src/client/todo-island.js'
 import { DynamicIsland } from '../../../ds-bot/src/client/ui/island.js'
 import { t } from '../../../ds-bot/src/client/i18n.js'
-import { SidebarIcon } from '../../../ds-bot/src/client/icons.js'
+import { RightPanelIcon, SidebarIcon } from '../../../ds-bot/src/client/icons.js'
 import { inkText, paintCss } from '../../../ds-bot/src/shared/inks.js'
 import { PendingLearning } from '../../../ds-bot/src/client/learning-card.js'
 import { lookOf } from '../../../ds-bot/src/client/mark.js'
@@ -563,6 +563,7 @@ export function App({ initialTeam } = {}) {
   useCloseLayer(() => closeDrawer({ restoreFocus: true }), drawerOpen, { priority: ESCAPE_PRIORITY.DRAWER })
   useCloseLayer(closeSidebarPanel, sidebarPanelOpen, { priority: ESCAPE_PRIORITY.DRAWER })
   const closeActiveTerminalRef = useRef(null)
+  const closeActivePanelTabRef = useRef(null)
   const teamSidebarActions = useMemo(() => ({
     ...actions,
     toggleSidebar: undefined,
@@ -718,7 +719,7 @@ export function App({ initialTeam } = {}) {
       return
     }
     if (hit === 'right-panel') {
-      if (uiSnap.details) actions.closePanel()
+      if (uiSnap.details && mode === 'agent') actions.closePanel()
       else actions.toggleRightPanel?.()
       return
     }
@@ -844,6 +845,7 @@ export function App({ initialTeam } = {}) {
       actions,
       closeTopOverlay: closeTopCloseLayer,
       closeActiveTerminal: () => closeActiveTerminalRef.current?.(),
+      closeActivePanelTab: () => closeActivePanelTabRef.current?.(),
       isRecording: isShortcutRecording,
     })
   }, [team, actions])
@@ -1138,8 +1140,7 @@ export function App({ initialTeam } = {}) {
     preload: preloadWorkspacePaneBody,
     onSelect: tabId => actions.setRightPanelTab(tabId),
     onCloseTab: tabId => actions.closeWorkspaceTab(tabId),
-    onCloseOtherTabs: tabId => actions.closeOtherWorkspaceTabs(tabId),
-    onCloseTabsToRight: tabId => actions.closeWorkspaceTabsToRight(tabId),
+    closeActiveRef: closeActivePanelTabRef,
     render: (_activeTabId, visible) => h(Contain, { onError: closeWorkspace },
       h(Suspense, { fallback: null },
         h(LazyWorkspacePaneBody, {
@@ -1291,6 +1292,10 @@ export function App({ initialTeam } = {}) {
       onControlsUpdated: updateSessionControls,
       classic: Boolean(shownAgent) && !sidebarPanelOpen,
     }) : null,
+    chat && !sidebarPanelOpen ? h('button', {
+      type: 'button', className: 'bt-icon-btn dsb-panel-open', 'aria-label': t('Toggle right panel'), title: t('Toggle right panel'),
+      onClick: () => actions.toggleRightPanel(),
+    }, h(RightPanelIcon)) : null,
     isNarrow && !drawerOpen ? h('button', {
       ref: mobileMenuRef,
       type: 'button', className: 'dsb-mobile-menu', 'aria-label': t('Expand sidebar'), 'aria-expanded': false,

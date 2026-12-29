@@ -841,8 +841,6 @@ test('PanelStrip uses tab.title ?? tab.label tooltip, supports tab context menu 
   const h = createHarness()
   const { PanelStrip, BrowserView } = h.exports
   const closed = []
-  const closedOthers = []
-  const closedRight = []
 
   const wsTabs = [
     { id: 'preview:a', label: 'a.js', title: 'src/a.js', closable: true },
@@ -860,8 +858,6 @@ test('PanelStrip uses tab.title ?? tab.label tooltip, supports tab context menu 
       active: 'preview:a',
       onSelect() {},
       onCloseTab: key => closed.push(key),
-      onCloseOtherTabs: key => closedOthers.push(key),
-      onCloseTabsToRight: key => closedRight.push(key),
     },
     useBrowserPages: sel => sel({}),
     actions: { canOpenTerminal: () => false, canOpenFiles: () => false },
@@ -880,13 +876,13 @@ test('PanelStrip uses tab.title ?? tab.label tooltip, supports tab context menu 
   const items = allNodes(tree, n => n.type === 'button' && n.props?.role === 'menuitem')
   assert.deepEqual(items.map(i => textOf(i).trim()), ['Close', 'Close Others', 'Close to Right'])
   items[1].props.onClick()
-  assert.deepEqual(closedOthers, ['preview:a'])
+  assert.deepEqual(closed.splice(0), ['preview:b', 'preview:c'])
 
-  // Reopen context menu on preview:a and trigger Close to Right.
-  tabEls[1].props.onContextMenu({ preventDefault() {}, stopPropagation() {}, clientX: 120, clientY: 36 })
+  // Reopen context menu on preview:b and trigger Close to Right.
+  tabEls[2].props.onContextMenu({ preventDefault() {}, stopPropagation() {}, clientX: 120, clientY: 36 })
   tree = inst.render()
   allNodes(tree, n => n.type === 'button' && n.props?.role === 'menuitem')[2].props.onClick()
-  assert.deepEqual(closedRight, ['preview:a'])
+  assert.deepEqual(closed, ['preview:c'])
   inst.unmount()
 
   // BrowserView toolbar exposes Open in system browser for http/https URLs.
@@ -916,4 +912,30 @@ test('PanelStrip uses tab.title ?? tab.label tooltip, supports tab context menu 
   openSysBtn.props.onClick()
   assert.deepEqual(openedExternal, ['https://example.com/docs'])
   bInst.unmount()
+})
+
+test('closing the shown tab goes back to the one used before it, for every kind of tab', () => {
+  const h = createHarness()
+  const { PanelStrip } = h.exports
+  const did = []
+  const state = { view: 'workspace', side: null, ws: 'files', sides: [{ id: 's1' }] }
+  const closeActiveRef = { current: null }
+  const props = () => ({
+    bot: { id: 'mru', name: 'Bot' }, subject: 'mru', view: state.view, side: state.side, sides: state.sides, ids: [], active: null,
+    workspace: {
+      tabs: [{ id: 'files', label: 'Files' }, { id: 'terminal', label: 'Terminal' }], active: state.ws, closeActiveRef,
+      onSelect: (id) => { did.push(`select ${id}`); state.ws = id }, onCloseTab: id => did.push(`close ${id}`),
+    },
+    useBrowserPages: sel => sel({}),
+    onView: (view) => { did.push(`view ${view}`); state.view = view },
+    actions: { openSideChat: (_, id) => { state.view = 'side'; state.side = id }, closeSideChat: id => did.push(`close ${id}`), closePanel() {} },
+  })
+  const inst = h.mount(PanelStrip, props())
+  inst.render()
+  state.view = 'side'; state.side = 's1'
+  Object.assign(inst.props, props())
+  inst.render()
+  assert.equal(closeActiveRef.current(), true)
+  assert.deepEqual(did, ['view workspace', 'select files', 'close s1'])
+  inst.unmount()
 })

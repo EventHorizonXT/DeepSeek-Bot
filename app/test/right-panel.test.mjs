@@ -705,12 +705,17 @@ test('Unified right sidebar coexists across Details, Side chat, Files, Preview, 
     snap = probe.render().props
     assert.equal(snap.details, 'b1')
     assert.equal(snap.view, 'workspace')
-    assert.deepEqual(plain(snap.rightPanel.tabs), [appPreviewId])
+    assert.deepEqual(plain(snap.rightPanel.tabs), ['files', appPreviewId], 'the closed panel kept its Files tab')
     team.actions.closeWorkspaceTab(appPreviewId)
-    assert.equal(probe.render().props.details, null, 'closing the only preview restores the collapsed panel')
+    assert.equal(probe.render().props.details, null, 'closing the preview restores the collapsed panel')
     assert.equal(probe.render().props.rightPanel, null)
     assert.equal(team.snapshots.ui().panelYield, false)
     assert.equal(team.snapshots.shown(), 'b1')
+
+    // From here the closed panel holds nothing.
+    team.actions.openFiles()
+    team.actions.closeWorkspaceTab('files')
+    team.actions.closePanel()
 
     team.actions.openFile('src/app.js')
     team.actions.openFile('README.md')
@@ -782,9 +787,10 @@ test('Unified right sidebar coexists across Details, Side chat, Files, Preview, 
     assert.equal(probe.render().props.details, null, 'the preview opened from collapsed still restores collapse when closed last')
     assert.equal(probe.render().props.rightPanel, null)
 
-    // Toggle closes unified panel when viewing workspace, and opens Files otherwise.
+    // Toggle opens the panel (on Details when it held nothing) and closes it from any view.
     team.actions.toggleRightPanel()
-    assert.equal(probe.render().props.view, 'workspace')
+    assert.equal(probe.render().props.details, 'b1')
+    assert.equal(probe.render().props.view, 'details')
     team.actions.toggleRightPanel()
     assert.equal(probe.render().props.details, null)
     assert.equal(probe.render().props.rightPanel, null)
@@ -4419,7 +4425,7 @@ test('Per-session right panel preview tabs persist across Bot switches and reloa
   team.actions.openSession('b1')
   const probe = mount(() => ({
     type: 'probe',
-    props: team.hooks.useUi(s => ({ details: s.details, view: s.view, rightPanel: s.rightPanel })),
+    props: team.hooks.useUi(s => ({ details: s.details, view: s.view, rightPanel: s.rightPanel, panelYield: s.panelYield })),
   }), {})
   try {
     team.actions.openFiles()
@@ -4441,13 +4447,54 @@ test('Per-session right panel preview tabs persist across Bot switches and reloa
     assert.equal(probe.render().props.rightPanel.tab, tabC)
     assert.ok(storageMap.get('dsb.workspace.tabs.v1')?.includes('src/a.js'))
 
-    // Close to Right from tabA removes tabB and tabC, keeping files and tabA.
-    team.actions.closeWorkspaceTabsToRight(tabA)
-    assert.deepEqual(plain(probe.render().props.rightPanel.tabs), ['files', tabA])
+    // Closing the panel puts it away: the same tabs come back, with the same one in front,
+    // whichever opener brings it back.
+    team.actions.setRightPanelTab(tabB)
+    team.actions.toggleRightPanel()
+    assert.equal(probe.render().props.details, null)
+    team.actions.toggleRightPanel()
+    assert.equal(probe.render().props.view, 'workspace')
+    assert.equal(probe.render().props.rightPanel.tab, tabB)
+    assert.deepEqual(plain(probe.render().props.rightPanel.tabs), ['files', tabA, tabB, tabC])
+    team.actions.closeOverlay()
+    team.actions.toggleDetails('b1')
+    assert.equal(probe.render().props.view, 'details')
+    assert.deepEqual(plain(probe.render().props.rightPanel.tabs), ['files', tabA, tabB, tabC])
 
-    // Close Others on tabA keeps only tabA.
-    team.actions.closeOtherWorkspaceTabs(tabA)
-    assert.deepEqual(plain(probe.render().props.rightPanel.tabs), [tabA])
+    // A file opened over the closed panel closes it again and leaves its tabs alone.
+    team.actions.closePanel()
+    team.actions.openFile('src/peek.js')
+    const peek = probe.render().props.rightPanel.tab
+    assert.deepEqual(plain(probe.render().props.rightPanel.tabs), ['files', tabA, tabB, tabC, peek])
+    team.actions.closeWorkspaceTab(peek)
+    assert.equal(probe.render().props.details, null)
+    team.actions.toggleRightPanel()
+    assert.deepEqual(plain(probe.render().props.rightPanel.tabs), ['files', tabA, tabB, tabC])
+
+    // A window too narrow for the open panel folds it away: the toggle brings it back, then closes it.
+    // The mounted shell drops the yield while the panel fits.
+    team.actions.setPanelYield(false)
+    sandbox.window.innerWidth = 390
+    try {
+      assert.equal(probe.render().props.details, 'b1')
+      team.actions.toggleRightPanel()
+      assert.equal(probe.render().props.details, 'b1')
+      assert.equal(probe.render().props.panelYield, true)
+      assert.deepEqual(plain(probe.render().props.rightPanel.tabs), ['files', tabA, tabB, tabC])
+      team.actions.toggleRightPanel()
+      assert.equal(probe.render().props.details, null)
+    } finally {
+      sandbox.window.innerWidth = 1280
+      team.actions.toggleRightPanel()
+    }
+
+    // Once another tab was opened after it, it closes like any other tab.
+    team.actions.closePanel()
+    team.actions.openFile('src/peek.js')
+    team.actions.openFiles()
+    team.actions.setRightPanelTab(peek)
+    team.actions.closeWorkspaceTab(peek)
+    assert.equal(probe.render().props.details, 'b1')
   } finally {
     probe.unmount()
   }

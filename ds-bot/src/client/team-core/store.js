@@ -104,6 +104,32 @@ export function createTeamStore({
     messageJump: null,
     ...(extraUi ?? {}),
   })
+  // What the right panel held when it closed, per Bot, group or session. Every way of
+  // closing and opening it goes through `ui.set`, so none of them can lose the tabs:
+  // whichever opener brings the panel back, its workspace tabs come back with it.
+  const closedPanels = new Map()
+  const panelOwner = (id) => {
+    const snap = roster.getSnapshot()
+    return snap.byId?.[id]?.id ?? snap.roomsById?.[id]?.id ?? id
+  }
+  {
+    const set = ui.set
+    ui.set = next => set((state) => {
+      const to = typeof next === 'function' ? next(state) : next
+      if (state.details && !to.details) {
+        const { view, side, fileTab, rightPanel } = state
+        closedPanels.set(panelOwner(state.details), { view, side, fileTab, rightPanel })
+      } else if (!state.details && to.details) {
+        const owner = panelOwner(to.details)
+        const held = closedPanels.get(owner)?.rightPanel
+        closedPanels.delete(owner)
+        if (held && !to.rightPanel) return { ...to, rightPanel: held }
+      }
+      return to
+    })
+  }
+  const closedPanel = id => closedPanels.get(panelOwner(id))
+  const keepClosedPanel = (id, rightPanel) => closedPanels.set(panelOwner(id), { ...closedPanel(id), rightPanel })
   {
     let last = ui.getSnapshot().fileTabs
     ui.subscribe(() => {
@@ -257,6 +283,8 @@ export function createTeamStore({
     savedPrefs,
     roster,
     ui,
+    closedPanel,
+    keepClosedPanel,
     activity,
     work,
     computer,
