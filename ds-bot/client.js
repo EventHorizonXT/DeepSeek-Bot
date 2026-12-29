@@ -96974,7 +96974,7 @@ function computeCardLayout(spot, cardW, cardH) {
   }
   const spaceBelow = dialogH - EDGE2 - (bottom + GAP2);
   const spaceAbove = top - GAP2 - EDGE2;
-  const MIN_CONSTRAINED_H = 220;
+  const MIN_CONSTRAINED_H = 180;
   if (spaceBelow >= spaceAbove && spaceBelow >= MIN_CONSTRAINED_H) {
     const cardLeft = alignedLeft();
     const cardTop = Math.round(bottom + GAP2);

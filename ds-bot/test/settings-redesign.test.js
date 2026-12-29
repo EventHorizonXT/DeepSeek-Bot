@@ -895,6 +895,10 @@ test('SettingsTour auto-runs once on first open, catches Escape before Settings,
     const desktopShortFallback = computeCardLayout({ left: 214, top: 60, width: 860, height: 420, dialogW: 1100, dialogH: 520 }, 416, 360)
     assert.equal(desktopShortFallback.side, 'dock')
     assert.equal(desktopShortFallback.style.maxHeight, 496, 'short desktop dock fallback bounds maxHeight inside dialog')
+    const desktopTightClearance = computeCardLayout({ left: 200, top: 220, width: 680, height: 270, dialogW: 900, dialogH: 520 }, 416, 270)
+    assert.equal(desktopTightClearance.side, 'bottom', 'desktop 180-219px clear space above spotlight stays unblocked instead of docking over controls')
+    assert.equal(desktopTightClearance.style.maxHeight, 196)
+    assert.equal(desktopTightClearance.style.top, 12)
 
     // Concentric top askBar inset keeps spotlight inside the 60px header bar (zero bleed into row 2).
     const mockDialog = { getBoundingClientRect: () => ({ left: 0, top: 0, right: 1100, bottom: 780, width: 1100, height: 780 }) }

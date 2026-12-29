@@ -1188,7 +1188,7 @@ export function computeCardLayout(spot, cardW, cardH) {
   // side offers more room (with bounded maxHeight) so the card never covers the spotlight.
   const spaceBelow = dialogH - EDGE - (bottom + GAP)
   const spaceAbove = top - GAP - EDGE
-  const MIN_CONSTRAINED_H = 220
+  const MIN_CONSTRAINED_H = 180
   if (spaceBelow >= spaceAbove && spaceBelow >= MIN_CONSTRAINED_H) {
     const cardLeft = alignedLeft()
     const cardTop = Math.round(bottom + GAP)
