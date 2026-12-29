@@ -127,12 +127,12 @@ test('runner validates handles, dates, limits, models, commands, queries, and po
   assert.equal(validateCommandPath('/usr/local/bin/grok'), '/usr/local/bin/grok')
   assert.equal(validateCommandPath('~/bin/grok'), '~/bin/grok')
   assert.equal(validateCommandPath('C:\\tools\\grok.exe'), 'C:\\tools\\grok.exe')
-  assert.throws(() => validateCommandPath('./grok'), /Invalid Grok CLI path/)
-  assert.throws(() => validateCommandPath('../bin/grok'), /Invalid Grok CLI path/)
-  assert.throws(() => validateCommandPath('/usr/bin/../grok'), /Invalid Grok CLI path/)
-  assert.throws(() => validateCommandPath('~other/grok'), /Invalid Grok CLI path/)
-  assert.throws(() => validateCommandPath('-grok'), /Invalid Grok CLI path/)
-  assert.throws(() => validateCommandPath('/usr/bin/grok\t--bad'), /Invalid Grok CLI path/)
+  assert.throws(() => validateCommandPath('./grok'), /Invalid Grok Build path/)
+  assert.throws(() => validateCommandPath('../bin/grok'), /Invalid Grok Build path/)
+  assert.throws(() => validateCommandPath('/usr/bin/../grok'), /Invalid Grok Build path/)
+  assert.throws(() => validateCommandPath('~other/grok'), /Invalid Grok Build path/)
+  assert.throws(() => validateCommandPath('-grok'), /Invalid Grok Build path/)
+  assert.throws(() => validateCommandPath('/usr/bin/grok\t--bad'), /Invalid Grok Build path/)
 
   // Strict URL validation & canonical URL reconstruction (no host spoof, no newline/prompt injection).
   const byId = normalizePostTarget('123456789012345')
@@ -648,7 +648,7 @@ test('X connector lifecycle: connect, request_connector settle hint, query tools
   const xRow1 = connected.value.connectors.find(c => c.id === 'x')
   assert.equal(xRow1.state, 'ready')
   assert.equal(xRow1.tools, 3)
-  assert.equal(xRow1.account, 'Grok CLI 1.0.106')
+  assert.equal(xRow1.account, 'Grok Build 1.0.106')
   assert.ok(deliveries.some(d => d.toId === 'm1' && /x_search_posts, x_get_user, x_get_thread/.test(d.text) && !/mcp__x__/.test(d.text)))
 
   const searchTool = toolOf('x_search_posts')
@@ -910,6 +910,48 @@ test('installGrokCli downloads, falls back CDN + gzip, verifies binary, installs
   assert.ok(seenUrls.includes('https://x.ai/cli/stable'))
   assert.ok(seenUrls.includes('https://storage.googleapis.com/grok-build-public-artifacts/cli/stable'))
 
+  // Managed installDir keeps the X connector binary completely isolated from ~/.grok/bin
+  // so installing the X connector never exposes Grok Build in local-agents discovery.
+  const managedDir = mkdtempSync(join(tmpdir(), 'dsb-grok-managed-'))
+  t.after(() => { rmSync(managedDir, { recursive: true, force: true, maxRetries: 5 }) })
+  const isolatedHome = mkdtempSync(join(tmpdir(), 'dsb-grok-home-clean-'))
+  t.after(() => { rmSync(isolatedHome, { recursive: true, force: true, maxRetries: 5 }) })
+  const managed = await installGrokCli({
+    platform: 'darwin',
+    arch: 'arm64',
+    home: isolatedHome,
+    installDir: managedDir,
+    fetchImpl,
+    probeVersionFn: async () => ({ ok: true, version: '1.0.106' }),
+  })
+  assert.equal(managed.executable, join(managedDir, 'bin', 'grok'))
+  assert.equal(existsSync(join(isolatedHome, '.grok')), false, 'managed installDir must never touch ~/.grok')
+
+  // probeGrokCli prefers the connector-managed binary over PATH when no explicit command is set,
+  // and still falls back to PATH when the managed binary does not exist.
+  const managedBinDir = join(managedDir, 'bin')
+  const managedBinPath = join(managedBinDir, 'grok')
+  const probedManaged = await probeGrokCli({
+    managedBinDir,
+    grokHome: managedDir,
+    platform: 'darwin',
+    find: (target) => (target === managedBinPath ? managedBinPath : '/usr/local/bin/grok'),
+    versionProbe: async () => ({ ok: true, version: '1.0.106' }),
+    signInProbe: async () => null,
+  })
+  assert.equal(probedManaged.installed, true)
+  assert.equal(probedManaged.executable, managedBinPath)
+  const probedFallback = await probeGrokCli({
+    managedBinDir: join(isolatedHome, 'missing', 'bin'),
+    grokHome: managedDir,
+    platform: 'darwin',
+    find: (target) => (target === 'grok' ? '/usr/local/bin/grok' : undefined),
+    versionProbe: async () => ({ ok: true, version: '1.0.106' }),
+    signInProbe: async () => null,
+  })
+  assert.equal(probedFallback.installed, true)
+  assert.equal(probedFallback.executable, '/usr/local/bin/grok')
+
   // Redirect to a disallowed host is rejected before following.
   await assert.rejects(
     () => installGrokCli({
@@ -1027,22 +1069,28 @@ test('startGrokLogin parses device code output, completes on exit 0, supports ca
   assert.equal(spawned, false)
 })
 
-test('X connector auto-installs Grok CLI on Connect, streams progress, transitions into device sign-in, and finishes ready', async (t) => {
+test('X connector auto-installs Grok Build on Connect into connector-managed cli dir, streams progress, transitions into device sign-in, and finishes ready', async (t) => {
   let installed = false
   let signedIn = false
   let releaseInstall
   let resolveLoginDone
+  let seenInstallDir
+  const seenManagedBinDirs = []
   const deliveries = []
   const { ctx, home, rt } = setup({
-    probe: async () => (installed
-      ? { installed: true, executable: '/opt/mock/.grok/bin/grok', version: '1.0.106', signedIn }
-      : { installed: false, executable: null, version: null, signedIn: false, error: 'Grok CLI (grok) was not found on PATH.' }),
-    install: async ({ onProgress }) => {
+    probe: async ({ managedBinDir }) => {
+      seenManagedBinDirs.push(managedBinDir)
+      return (installed
+        ? { installed: true, executable: join(managedBinDir, 'grok'), version: '1.0.106', signedIn }
+        : { installed: false, executable: null, version: null, signedIn: false, error: 'Grok Build (grok) was not found on PATH.' })
+    },
+    install: async ({ installDir, onProgress }) => {
+      seenInstallDir = installDir
       onProgress?.({ phase: 'downloading', version: '1.0.106', downloadedBytes: 25, totalBytes: 100, percent: 25 })
       await new Promise((resolve) => { releaseInstall = resolve })
       onProgress?.({ phase: 'verifying', version: '1.0.106', downloadedBytes: 100, totalBytes: 100, percent: 100 })
       installed = true
-      return { executable: '/opt/mock/.grok/bin/grok', version: '1.0.106' }
+      return { executable: join(installDir, 'bin', 'grok'), version: '1.0.106' }
     },
     login: async () => ({
       verificationUri: 'https://accounts.x.ai/oauth2/device',
@@ -1063,6 +1111,8 @@ test('X connector auto-installs Grok CLI on Connect, streams progress, transitio
   // 1. Clicking Connect starts automatic download immediately without erroring out to a website.
   const started = await call(ctx, 'connector-connect', { id: 'x' })
   assert.equal(started.ok, true)
+  assert.equal(seenInstallDir, join(home, 'connectors', 'x', 'cli'))
+  assert.ok(seenManagedBinDirs.every(dir => dir === join(home, 'connectors', 'x', 'cli', 'bin')))
   const installingRow = started.value.connectors.find(c => c.id === 'x')
   assert.equal(installingRow.state, 'connecting')
   assert.equal(installingRow.cli.setup?.phase, 'downloading')
@@ -1088,7 +1138,7 @@ test('X connector auto-installs Grok CLI on Connect, streams progress, transitio
   const readyRow = readyState.value.connectors.connectors.find(c => c.id === 'x')
   assert.equal(readyRow.state, 'ready')
   assert.equal(readyRow.tools, 3)
-  assert.equal(readyRow.account, 'Grok CLI 1.0.106')
+  assert.equal(readyRow.account, 'Grok Build 1.0.106')
   assert.ok(toolOf('x_search_posts'))
   assert.ok(deliveries.some(d => d.toId === 'm1' && /x_search_posts/.test(d.text)))
 })
