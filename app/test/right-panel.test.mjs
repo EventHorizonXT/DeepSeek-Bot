@@ -6326,6 +6326,22 @@ test('peek collapse clears across session switches and persists restored from.ta
     assert.deepEqual(plain(probe.render().props.rightPanel.collapsedPreviewTabs), [], 'manual close/reopen clears collapsedPreviewTabs')
     team.actions.closeWorkspaceTab(soloTab2)
     assert.equal(probe.render().props.details, 'b2', 'closing preview after manual reopen keeps panel open on Details')
+
+    // 6. Opening Files after peeking a file clears peek so opening a second preview does NOT re-arm peek
+    // or collapse the panel while Files is still open.
+    team.actions.closePanel()
+    team.actions.openFile('peek1.md')
+    const peek1 = probe.render().props.rightPanel.tab
+    team.actions.openFiles()
+    assert.equal(probe.render().props.rightPanel.peek, null)
+    team.actions.setRightPanelTab(peek1)
+    team.actions.openFile('peek2.md')
+    const peek2 = probe.render().props.rightPanel.tab
+    assert.equal(probe.render().props.rightPanel.peek, null, 'opening a second preview after Files must not re-arm peek')
+    team.actions.closeWorkspaceTab(peek2)
+    team.actions.closeWorkspaceTab(peek1)
+    assert.equal(probe.render().props.details, 'b2', 'panel must stay open because Files is still open')
+    assert.deepEqual(plain(probe.render().props.rightPanel.tabs), ['files'])
   } finally {
     probe.unmount()
     sandbox.__testCall = prevCall

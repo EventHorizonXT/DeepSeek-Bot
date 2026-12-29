@@ -142036,7 +142036,20 @@ function PanelStrip({ bot, roomSubject, subject, workers = [], worker = null, br
   };
   const last = (0, import_react165.useRef)({ owner, key: activeKey, listed: activeTab !== void 0, prevKeys: tabs.map((tab) => tab.key) });
   (0, import_react165.useLayoutEffect)(() => {
-    if (leaving) return;
+    const pruneClosed = (dropAll = false) => {
+      const liveClosing = closing.current.get(owner);
+      if (!liveClosing) return;
+      for (const key of liveClosing) {
+        if (!dropAll && tabs.some((tab) => tab.key === key)) continue;
+        liveClosing.delete(key);
+        forgetTab(owner, key);
+      }
+      if (liveClosing.size === 0) closing.current.delete(owner);
+    };
+    if (leaving) {
+      pruneClosed(true);
+      return;
+    }
     const before = last.current;
     const currentKeys = tabs.map((tab) => tab.key);
     const ownerClosing = closing.current.get(owner);
@@ -142062,15 +142075,7 @@ function PanelStrip({ bot, roomSubject, subject, workers = [], worker = null, br
     last.current = { owner, key: activeKey, listed: activeTab !== void 0, prevKeys: currentKeys };
     if (!redirected && !promoted && isShown && trailOf(owner).at(-1) !== activeKey) noteUsed(owner, activeKey);
     if (!promoted && order !== orderOf(owner)) saveOrder(owner, order);
-    const liveClosing = closing.current.get(owner);
-    if (liveClosing) {
-      for (const key of liveClosing) {
-        if (tabs.some((tab) => tab.key === key)) continue;
-        liveClosing.delete(key);
-        forgetTab(owner, key);
-      }
-      if (liveClosing.size === 0) closing.current.delete(owner);
-    }
+    pruneClosed(false);
   });
   const closeActive = (0, import_react165.useRef)(null);
   closeActive.current = (expectedKey) => {
@@ -143199,12 +143204,14 @@ function BotPanel({ pane, leaving, covered, room: room2, overlay, roster, action
     if (canBrowse && browserOwner) actions.browserEnsure(browserOwner);
   }, [browserOwner, canBrowse]);
   (0, import_react165.useEffect)(() => {
+    if (stripRedirected.current) return;
     if (view === "browser" && (active === null || !tabState.ids.includes(active))) {
       if (workspace !== void 0 && hasWs) actions.setPanelView("workspace");
       else if (hasSubjectDetails) actions.setPanelView("details");
+      else if (pinnedApps.length > 0) actions.setPanelView(pinnedApps[0].id);
       else actions.closePanel?.();
     }
-  }, [view, active, tabState.ids.length, workspace, hasWs, hasSubjectDetails]);
+  }, [view, active, tabState.ids.length, workspace, hasWs, hasSubjectDetails, pinnedApps]);
   (0, import_react165.useEffect)(() => {
     if (!stripRedirected.current && pane.view === "side" && sideChat === void 0) actions.setPanelView("details");
   }, [pane.view, sideChat]);
@@ -143226,17 +143233,18 @@ function BotPanel({ pane, leaving, covered, room: room2, overlay, roster, action
     if (!stripRedirected.current && isFileApp(pane.view) && fileTab === void 0) actions.setPanelView("details");
   }, [pane.view, fileTab]);
   (0, import_react165.useEffect)(() => {
-    if (leaving) return;
+    if (leaving || stripRedirected.current) return;
     const hasBrowser = canBrowse && (pane.view === "browser" || tabState.ids.length > 0);
-    if (workspace !== void 0 && !hasSubjectDetails && !hasWs && !hasBrowser && customSideApp === void 0) {
+    if (workspace !== void 0 && !hasSubjectDetails && !hasWs && !hasBrowser && customSideApp === void 0 && pinnedApps.length === 0) {
       actions.closePanel?.();
       return;
     }
     if (pane.view !== "workspace" || hasWs) return;
     if (canBrowse && tabState.ids.length > 0) actions.setPanelView("browser");
     else if (hasSubjectDetails) actions.setPanelView("details");
+    else if (pinnedApps.length > 0) actions.setPanelView(pinnedApps[0].id);
     else actions.closePanel?.();
-  }, [leaving, workspace, pane.view, hasWs, hasSubjectDetails, canBrowse, tabState.ids.length, customSideApp]);
+  }, [leaving, workspace, pane.view, hasWs, hasSubjectDetails, canBrowse, tabState.ids.length, customSideApp, pinnedApps]);
   (0, import_react165.useEffect)(() => {
     if (view !== "browser" || leaving) void actions.browserShow?.(null);
   }, [view, leaving]);

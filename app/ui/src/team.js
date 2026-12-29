@@ -704,7 +704,12 @@ export function createTeam({ onPluginsChange } = {}) {
       const details = state.details ?? fallbackId
       // Opened over a closed panel: closing it closes the panel again, and the tabs the
       // panel held stay for the next time it opens, on the page it was left on.
-      const peek = isPreviewTabId(tabId) && (inheritsCollapse || prev.peek === tabId) ? tabId : null
+      // Once another workspace tab (e.g. Files/Terminal) clears `prev.peek`, opening a new
+      // preview must not re-arm `peek` and collapse the panel while that tab is still open.
+      const peek = isPreviewTabId(tabId)
+        && ((state.details === null && isNewTab) || prev.peek === tabId || (prev.peek !== null && inheritsCollapse))
+        ? tabId
+        : null
       const peekFrom = peek && closed ? { view: closed.view, side: closed.side, worker: closed.worker, fileTab: closed.fileTab, tab: closed.rightPanel?.tab } : (peek ? prev.peekFrom : null)
       const nextRightPanel = {
         ...nextPanel, collapsedPreviewTabs, peek, peekFrom,

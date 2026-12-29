@@ -195,7 +195,20 @@ export function PanelStrip({ bot, roomSubject, subject, workers = [], worker = n
   // initiated by `closeTab`/`closeTabs` are recognized as intentional rather than external.
   const last = useRef({ owner, key: activeKey, listed: activeTab !== undefined, prevKeys: tabs.map(tab => tab.key) })
   useLayoutEffect(() => {
-    if (leaving) return
+    const pruneClosed = (dropAll = false) => {
+      const liveClosing = closing.current.get(owner)
+      if (!liveClosing) return
+      for (const key of liveClosing) {
+        if (!dropAll && tabs.some(tab => tab.key === key)) continue
+        liveClosing.delete(key)
+        forgetTab(owner, key)
+      }
+      if (liveClosing.size === 0) closing.current.delete(owner)
+    }
+    if (leaving) {
+      pruneClosed(true)
+      return
+    }
     const before = last.current
     const currentKeys = tabs.map(tab => tab.key)
     const ownerClosing = closing.current.get(owner)
@@ -223,15 +236,7 @@ export function PanelStrip({ bot, roomSubject, subject, workers = [], worker = n
     last.current = { owner, key: activeKey, listed: activeTab !== undefined, prevKeys: currentKeys }
     if (!redirected && !promoted && isShown && trailOf(owner).at(-1) !== activeKey) noteUsed(owner, activeKey)
     if (!promoted && order !== orderOf(owner)) saveOrder(owner, order)
-    const liveClosing = closing.current.get(owner)
-    if (liveClosing) {
-      for (const key of liveClosing) {
-        if (tabs.some(tab => tab.key === key)) continue
-        liveClosing.delete(key)
-        forgetTab(owner, key)
-      }
-      if (liveClosing.size === 0) closing.current.delete(owner)
-    }
+    pruneClosed(false)
   })
   const closeActive = useRef(null)
   closeActive.current = (expectedKey) => {
@@ -1256,12 +1261,14 @@ export function BotPanel({ pane, leaving, covered, room, overlay, roster, action
   useEffect(() => { if (canBrowse && browserOwner) actions.browserEnsure(browserOwner) }, [browserOwner, canBrowse])
   // With the last tab closed the browser view folds back into workspace (if open), details, or closes.
   useEffect(() => {
+    if (stripRedirected.current) return
     if (view === 'browser' && (active === null || !tabState.ids.includes(active))) {
       if (workspace !== undefined && hasWs) actions.setPanelView('workspace')
       else if (hasSubjectDetails) actions.setPanelView('details')
+      else if (pinnedApps.length > 0) actions.setPanelView(pinnedApps[0].id)
       else actions.closePanel?.()
     }
-  }, [view, active, tabState.ids.length, workspace, hasWs, hasSubjectDetails])
+  }, [view, active, tabState.ids.length, workspace, hasWs, hasSubjectDetails, pinnedApps])
   // A side chat closed here or in another window folds back into details too.
   useEffect(() => {
     if (!stripRedirected.current && pane.view === 'side' && sideChat === undefined) actions.setPanelView('details')
@@ -1289,17 +1296,18 @@ export function BotPanel({ pane, leaving, covered, room, overlay, roster, action
   // In standalone desktop mode, close the panel if subject details, workspace tabs, and
   // browser tabs are all gone, or fold workspace back to details/browser when workspace tabs clear.
   useEffect(() => {
-    if (leaving) return
+    if (leaving || stripRedirected.current) return
     const hasBrowser = canBrowse && (pane.view === 'browser' || tabState.ids.length > 0)
-    if (workspace !== undefined && !hasSubjectDetails && !hasWs && !hasBrowser && customSideApp === undefined) {
+    if (workspace !== undefined && !hasSubjectDetails && !hasWs && !hasBrowser && customSideApp === undefined && pinnedApps.length === 0) {
       actions.closePanel?.()
       return
     }
     if (pane.view !== 'workspace' || hasWs) return
     if (canBrowse && tabState.ids.length > 0) actions.setPanelView('browser')
     else if (hasSubjectDetails) actions.setPanelView('details')
+    else if (pinnedApps.length > 0) actions.setPanelView(pinnedApps[0].id)
     else actions.closePanel?.()
-  }, [leaving, workspace, pane.view, hasWs, hasSubjectDetails, canBrowse, tabState.ids.length, customSideApp])
+  }, [leaving, workspace, pane.view, hasWs, hasSubjectDetails, canBrowse, tabState.ids.length, customSideApp, pinnedApps])
   // The guest leaves the screen while the details view is up, and on close.
   useEffect(() => {
     if (view !== 'browser' || leaving) void actions.browserShow?.(null)
