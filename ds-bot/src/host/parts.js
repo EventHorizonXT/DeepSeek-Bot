@@ -4658,29 +4658,24 @@ export function install(rt) {
   const heldBackRuns = new Map()
   const activeHeldSources = new Set()
   const activePastForwards = new Map()
+  const hasActivePastForwards = (sessionId) => (activePastForwards.get(sessionId)?.size ?? 0) > 0
   const beginPastForward = (sessionId) => {
-    let release
-    const promise = new Promise(resolve => { release = resolve })
+    const token = Symbol('pastForward')
     let set = activePastForwards.get(sessionId)
     if (set === undefined) {
       set = new Set()
       activePastForwards.set(sessionId, set)
     }
-    set.add(promise)
+    set.add(token)
     let done = false
     return () => {
       if (done) return
       done = true
-      set.delete(promise)
-      if (set.size === 0) activePastForwards.delete(sessionId)
-      release()
-    }
-  }
-  const waitForPastForwards = async (sessionId) => {
-    for (;;) {
-      const pending = activePastForwards.get(sessionId)
-      if (pending === undefined || pending.size === 0) return
-      await Promise.allSettled(pending)
+      set.delete(token)
+      if (set.size === 0) {
+        activePastForwards.delete(sessionId)
+        if (state.switching?.[sessionId] !== undefined) scheduleHeldBackRetry()
+      }
     }
   }
   const isForwardableInboxMessage = message => message?.source?.kind !== 'working-directory' && !isScheduleChangeNotice(message)
@@ -4717,7 +4712,7 @@ export function install(rt) {
     }
     let unknown = false
     for (const [sid, owner] of Object.entries(state.switching ?? {})) {
-      if (sid === target || owner.missing || owner.contentBlocked || isCleanupOnlySwitching(owner) || threadTargetOf(sid, owner) !== target) continue
+      if (sid === target || owner.missing || (owner.contentBlocked === true && owner.blockedDrained !== true) || isCleanupOnlySwitching(owner) || threadTargetOf(sid, owner) !== target) continue
       if (owner.handoffPending === true) {
         const meta = owner.handoffMeta
         if (matchesSource(meta?.info)) return 'found'
@@ -5042,9 +5037,15 @@ export function install(rt) {
               await rt.save().catch(() => {})
             }
           } else {
-            const skipArchiveOnlyInbox = owner.sourceCorrupt === true
+            const hasLiveCleanupTarget = typeof cleanupTarget === 'string' && cleanupTarget !== '' && cleanupTarget !== sessionId
+            const skipArchiveOnlyInbox = !hasLiveCleanupTarget
+              || owner.missing === true
+              || owner.sourceCorrupt === true
               || (owner.contentBlocked === true && owner.blockedDrained !== true)
-            await waitForPastForwards(sessionId)
+            if (hasActivePastForwards(sessionId)) {
+              retryNeeded = true
+              continue
+            }
             if (!skipArchiveOnlyInbox) {
               const liveAgent = ctx.get?.('agents')?.get?.(sessionId)
               let hasPending = pendingForwardableInbox(liveAgent).length > 0
@@ -5052,6 +5053,7 @@ export function install(rt) {
                 const timeoutMs = Math.max(1, Number(rt.dispatchActivationTimeoutMs) || 30_000)
                 let timer
                 let coldInbox
+                let coldTerminal = false
                 try {
                   coldInbox = await Promise.race([
                     rt.readSessionInbox(sessionId, { allowHydration: false }),
@@ -5062,28 +5064,66 @@ export function install(rt) {
                       )), timeoutMs)
                     }),
                   ])
+                } catch (coldError) {
+                  if (isSessionArchiveTerminal(sessionId, coldError)) {
+                    coldTerminal = true
+                  } else {
+                    throw coldError
+                  }
                 } finally {
                   if (timer !== undefined) clearTimeout(timer)
                 }
-                if (coldInbox === undefined || (coldInbox.live !== true && coldInbox.inboxPresent !== true)) {
-                  throw new Error(`Retiring part ${sessionId} cold inbox could not be verified before archival`)
+                if (!coldTerminal) {
+                  if (coldInbox !== undefined && (coldInbox.live === true || coldInbox.inboxPresent === true)) {
+                    const coldItems = [
+                      ...(Array.isArray(coldInbox.nextStep) ? coldInbox.nextStep : []),
+                      ...(Array.isArray(coldInbox.nextTurn) ? coldInbox.nextTurn : []),
+                    ]
+                    hasPending = coldItems.some(isForwardableInboxMessage)
+                  } else if (!isSessionAlreadyArchived(sessionId)) {
+                    let confirmedMissing = false
+                    if (coldInbox === undefined) {
+                      const persistence = ctx.get?.('sessionPersistence')
+                      const query = ctx.get?.('sessionQuery')
+                      if (typeof persistence?.stat === 'function') {
+                        try {
+                          const st = await persistence.stat(sessionId)
+                          if (st === undefined || st === null) confirmedMissing = true
+                        } catch (statErr) {
+                          if (isMissingStatError(statErr) || statErr?.name === 'SessionPersistenceNotFoundError') {
+                            confirmedMissing = true
+                          }
+                        }
+                      } else if (typeof query?.observeSession === 'function') {
+                        try {
+                          const obs = await query.observeSession(sessionId, { projectionMode: 'none' })
+                          try { obs?.[Symbol.dispose]?.() } catch {}
+                        } catch (obsErr) {
+                          if (isSessionArchiveTerminal(sessionId, obsErr)) confirmedMissing = true
+                        }
+                      } else if (typeof ctx.workspaceRegistry?.sessionIds?.has === 'function') {
+                        if (!ctx.workspaceRegistry.sessionIds.has(sessionId)) confirmedMissing = true
+                      } else {
+                        confirmedMissing = true
+                      }
+                    }
+                    if (!confirmedMissing) {
+                      throw new Error(`Retiring part ${sessionId} cold inbox could not be verified before archival`)
+                    }
+                  }
                 }
-                const coldItems = [
-                  ...(Array.isArray(coldInbox.nextStep) ? coldInbox.nextStep : []),
-                  ...(Array.isArray(coldInbox.nextTurn) ? coldInbox.nextTurn : []),
-                ]
-                hasPending = coldItems.some(isForwardableInboxMessage)
               }
-              // Re-wait for any pastOwners pre-step forward that started while the cold
+              // Re-check for any pastOwners pre-step forward that started while the cold
               // inbox check above was suspended, then check live inbox synchronously with
               // zero awaits before archiveSession.
-              while ((activePastForwards.get(sessionId)?.size ?? 0) > 0) {
-                await waitForPastForwards(sessionId)
+              if (hasActivePastForwards(sessionId)) {
+                retryNeeded = true
+                continue
               }
               if (!hasPending) {
                 hasPending = pendingForwardableInbox(ctx.get?.('agents')?.get?.(sessionId)).length > 0
               }
-              if (hasPending) {
+              if (hasPending && hasLiveCleanupTarget) {
                 delete owner.archiveOnly
                 delete owner.contentBlocked
                 delete owner.stalled
@@ -5661,6 +5701,10 @@ export function install(rt) {
             await rt.save()
             continue
           }
+          if (hasActivePastForwards(sessionId)) {
+            retryNeeded = true
+            continue
+          }
           if (owner.contentBlocked !== true) await rt.moveSilentNotes?.(sessionId, target, { awaitFlush: true, rethrow: true })
           // An interrupted switch may not have finished moving the tasks over; stop
           // the earlier part only after they sit on the part that replaced it.
@@ -5669,10 +5713,13 @@ export function install(rt) {
             stopActivity: true,
             resolveTarget: () => threadTargetOf(sessionId, owner),
           })
-          // Wait for any in-flight pastOwners pre-step forwarding on this retiring part
-          // and defer archival if late forwardable input arrived or was restored during
-          // schedule migration, so stopActivity never aborts and drops it.
-          await waitForPastForwards(sessionId)
+          // Defer archival without blocking if a pastOwners pre-step forward is still
+          // in flight or late forwardable input arrived/was restored during schedule
+          // migration, so stopActivity never aborts and drops it.
+          if (hasActivePastForwards(sessionId)) {
+            retryNeeded = true
+            continue
+          }
           if (owner.sourceCorrupt !== true && (owner.contentBlocked !== true || owner.blockedDrained === true)) {
             const remainingInbox = pendingForwardableInbox(agent ?? ctx.get?.('agents')?.get?.(sessionId))
             if (remainingInbox.length > 0) {
@@ -6254,11 +6301,10 @@ export function install(rt) {
         throw error
       }
       rt.pastOwners?.set?.(agent.id, pastOwnerMeta)
-      await waitForPastForwards(agent.id)
       const postSwitchInbox = (job.contentBlocked !== true || job.blockedDrained === true)
         ? pendingForwardableInbox(agent).filter(m => !(job.blockedInboxRefs?.has(m)))
         : []
-      if (job.kept === true || postSwitchInbox.length > 0) {
+      if (job.kept === true || hasActivePastForwards(agent.id) || postSwitchInbox.length > 0) {
         job.kept = true
         if (postSwitchInbox.length > 0 && state.switching[agent.id]?.contentBlocked === true) {
           delete state.switching[agent.id].contentBlocked
@@ -7021,11 +7067,13 @@ export function install(rt) {
       job.carriedIds.clear()
       const remainingNow = pendingForwardableInbox(agent)
       job.blockedInboxRefs = new Set(blockedInbox.filter(m => m?.id === undefined && remainingNow.includes(m)))
-      job.blockedDrained = true
       try { await ctx.sessions.flush(agent.session) } catch {}
-      if (state.switching[agent.id] !== undefined) {
-        state.switching[agent.id].blockedDrained = true
-        await rt.save().catch(() => {})
+      if (job.blockedInboxRefs.size === 0) {
+        job.blockedDrained = true
+        if (state.switching[agent.id] !== undefined) {
+          state.switching[agent.id].blockedDrained = true
+          await rt.save().catch(() => {})
+        }
       }
       ctx.logger.info('ds-bot: %s started a clean part after a provider content block', name)
       return

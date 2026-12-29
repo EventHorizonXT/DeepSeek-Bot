@@ -1600,3 +1600,149 @@ test('contentBlocked switch preserves unclaimed fresh inbox message arriving dur
     .map(([, msg]) => text(msg))
   assert.deepEqual(delivered, ['fresh unclaimed after block'])
 })
+
+test('heldBack late-drain loop forwards messages arriving while forward() is in flight and isolates unremovable id-less late messages (#4875)', async (t) => {
+  const host = await start({ services })
+  t.after(host.stop)
+
+  const old = host.agentOf('b')
+  old.inbox.append('next-turn', said('hb-init', 'initial held message', 'ex-hb-init'))
+
+  // Fail flush during initial switch so old stays live in state.switching.b for heldBack().
+  const origFlush = host.ctx.sessions.flush
+  let failFlush = true
+  host.ctx.sessions.flush = async (...args) => {
+    if (failFlush) throw new Error('temporary flush outage')
+    return origFlush(...args)
+  }
+  await host.rt.recoverNewPart('b', 'b', { manual: true })
+  await settle()
+  failFlush = false
+  const successor = host.agentOf(host.rt.chatOf('b'))
+
+  // Inject a late forwardable message into old.inbox while heldBack()'s forward() is in flight.
+  let injected = false
+  const origFollowup = successor.followup.bind(successor)
+  successor.followup = (...args) => {
+    const res = origFollowup(...args)
+    if (!injected) {
+      injected = true
+      old.inbox.append('next-turn', said('hb-late-inflight', 'arrived during heldBack forward', 'ex-hb-late'))
+    }
+    return res
+  }
+
+  const callsBeforeHeldBack = successor.calls.length
+  await host.rt.heldBack()
+  assert.equal(host.state().switching?.b, undefined, 'heldBack late-drain must complete and clear switching without ReferenceError')
+  assert.equal(host.archived.some(([id]) => id === 'b'), true)
+  const delivered = successor.calls
+    .slice(callsBeforeHeldBack)
+    .filter(([kind, msg]) => kind === 'followup' && msg.source?.handoff !== true)
+    .map(([, msg]) => text(msg))
+  assert.deepEqual(delivered, ['initial held message', 'arrived during heldBack forward'])
+})
+
+test('archiveOnly cleans up missing sessions, externally deleted sessions, and entries whose owner target is gone (#4875)', async (t) => {
+  const host = await start({ services })
+  t.after(host.stop)
+
+  // 1. owner.missing === true must bypass cold inbox read and clean up via archiveSession + isSessionArchiveTerminal.
+  let statCalls = 0
+  const missingErr = Object.assign(new Error('Session not found'), { code: 'SESSION_QUERY_SESSION_NOT_FOUND' })
+  const origGet = host.ctx.get
+  host.ctx.get = (name) => {
+    if (name === 'sessionPersistence') {
+      return {
+        stat: async (sid) => {
+          statCalls += 1
+          if (sid === 'gone-deleted-sid') throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' })
+          if (sid === 'still-on-disk-sid') return { header: { id: sid } }
+          throw missingErr
+        },
+      }
+    }
+    if (name === 'sessionQuery') {
+      return {
+        observeSession: async () => { throw missingErr },
+      }
+    }
+    return origGet(name)
+  }
+  const origArchive = host.ctx.workspaceRegistry.archiveSession
+  host.ctx.workspaceRegistry.archiveSession = async (sid, opts) => {
+    if (sid === 'missing-group-sid' || sid === 'gone-deleted-sid') throw missingErr
+    return origArchive(sid, opts)
+  }
+
+  const liveTarget = host.rt.chatOf('b')
+  host.rt.state.switching['missing-group-sid'] = { botId: 'b', archiveOnly: true, missing: true, next: liveTarget, since: Date.now() }
+  host.rt.state.switching['gone-deleted-sid'] = { botId: 'b', archiveOnly: true, next: liveTarget, since: Date.now() }
+  host.rt.state.switching['orphan-owner-gone'] = { botId: 'deleted-bot', archiveOnly: true, since: Date.now() }
+  host.rt.state.switching['still-on-disk-sid'] = { botId: 'b', archiveOnly: true, next: liveTarget, since: Date.now() }
+  host.agentOf('orphan-owner-gone').inbox.append('next-turn', said('og-1', 'orphan message with no live target', 'ex-og-1'))
+
+  await host.rt.heldBack()
+  assert.equal(host.state().switching?.['missing-group-sid'], undefined, 'owner.missing archiveOnly must reach terminal cleanup')
+  assert.equal(host.state().switching?.['gone-deleted-sid'], undefined, 'externally deleted archiveOnly session must reach terminal cleanup')
+  assert.equal(host.state().switching?.['orphan-owner-gone'], undefined, 'archiveOnly with no live cleanupTarget must archive directly instead of stranding')
+  assert.equal(host.archived.some(([id]) => id === 'orphan-owner-gone'), true)
+  assert.ok(statCalls >= 2, 'cold inbox check must inspect persistence.stat for unreadable cold sessions')
+  assert.ok(host.state().switching?.['still-on-disk-sid'] !== undefined, 'existing on-disk session with unreadable cold inbox must still fail closed')
+  assert.equal(host.archived.some(([id]) => id === 'still-on-disk-sid'), false)
+})
+
+test('contentBlocked does not persist blockedDrained when an unremovable id-less blocked message remains, and hasHeldPartDelivery honors blockedDrained (#4875)', async (t) => {
+  const host = await start({ services })
+  t.after(host.stop)
+
+  const old = host.agentOf('b')
+  const origRemove = old.inbox.remove.bind(old.inbox)
+  old.inbox.remove = (id) => (id === undefined ? false : origRemove(id))
+  const idlessBlocked = { content: [{ type: 'text', text: 'blocked idless prompt' }], source: { kind: 'user' } }
+  old.inbox.append('next-turn', idlessBlocked)
+  host.rt.botOf('b').failures = { b: { code: 'INPUT_CONTENT_BLOCKED' } }
+
+  let failArchive = true
+  const origArchive = host.ctx.workspaceRegistry.archiveSession
+  host.ctx.workspaceRegistry.archiveSession = async (id, opts) => {
+    if (failArchive && id === 'b') throw new Error('transient archive fail')
+    return origArchive(id, opts)
+  }
+
+  await host.rt.recoverNewPart('b', 'b')
+  await settle()
+
+  assert.equal(host.state().switching?.b?.contentBlocked, true)
+  assert.equal(host.state().switching?.b?.blockedDrained, undefined, 'must not persist blockedDrained=true while unremovable id-less blocked message remains')
+  const target = host.rt.chatOf('b')
+  assert.equal(await host.rt.hasHeldPartDelivery(target, { claimToken: 'c1', activeDeliveryKey: 'k1' }), 'absent')
+
+  // Subsequent heldBack() retry must archive cleanly without forwarding the blocked id-less prompt onto the clean part.
+  failArchive = false
+  await host.rt.heldBack()
+  assert.equal(host.state().switching?.b, undefined)
+  assert.equal(host.archived.some(([id]) => id === 'b'), true)
+  const successor = host.agentOf(target)
+  const delivered = successor.calls
+    .filter(([kind, msg]) => kind === 'followup' && msg.source?.handoff !== true)
+    .map(([, msg]) => text(msg))
+  assert.deepEqual(delivered, [], 'blocked id-less prompt must never leak onto the clean successor part')
+
+  // Contrast: when contentBlocked && blockedDrained === true, hasHeldPartDelivery inspects the retiring part.
+  const draining = host.agentOf('retiring-drained')
+  draining.inbox.append('next-turn', {
+    id: 'coord-drained-1',
+    content: [{ type: 'text', text: 'post-drain coord work' }],
+    source: { kind: 'bot', coordClaimToken: 'tok-drained', idempotencyKey: 'key-drained' },
+  })
+  host.rt.state.switching['retiring-drained'] = {
+    botId: 'b',
+    next: target,
+    contentBlocked: true,
+    blockedDrained: true,
+    since: Date.now(),
+  }
+  const heldStatus = await host.rt.hasHeldPartDelivery(target, { claimToken: 'tok-drained', activeDeliveryKey: 'key-drained' })
+  assert.equal(heldStatus, 'found', 'hasHeldPartDelivery must inspect contentBlocked parts once blockedDrained is true')
+})
