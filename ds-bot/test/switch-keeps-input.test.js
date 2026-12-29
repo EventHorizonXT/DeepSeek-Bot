@@ -1564,3 +1564,39 @@ test('contentBlocked switch preserves post-switch user message if pastOwners for
     .map(([, msg]) => text(msg))
   assert.deepEqual(delivered, ['fresh clean message after block'])
 })
+
+test('contentBlocked switch preserves unclaimed fresh inbox message arriving during moveSchedules (#4875)', async (t) => {
+  const host = await start({ services })
+  t.after(host.stop)
+
+  const old = host.agentOf('b')
+  old.inbox.append('next-turn', said('blk-pre-2', 'old blocked prompt', 'ex-blk-pre-2'))
+  host.rt.botOf('b').failures = { b: { code: 'INPUT_CONTENT_BLOCKED' } }
+
+  let triggered = false
+  const origMoveSchedules = host.rt.moveSchedules
+  host.rt.moveSchedules = async (...args) => {
+    const res = await origMoveSchedules?.(...args)
+    if (!triggered) {
+      triggered = true
+      // Fresh message arrives in old inbox during moveSchedules before pre-step claims it.
+      old.inbox.append('next-turn', said('blk-post-unclaimed', 'fresh unclaimed after block', 'ex-blk-post-unclaimed'))
+    }
+    return res
+  }
+
+  await host.rt.recoverNewPart('b', 'b')
+  await settle()
+
+  assert.equal(host.archived.some(([id]) => id === 'b'), false, 'must defer archival when fresh post-block message sits unclaimed in old inbox')
+  assert.deepEqual(inboxTexts(old), ['fresh unclaimed after block'])
+
+  await host.rt.heldBack()
+  assert.equal(host.state().switching?.b, undefined)
+  assert.equal(host.archived.some(([id]) => id === 'b'), true)
+  const successor = host.agentOf(host.rt.chatOf('b'))
+  const delivered = successor.calls
+    .filter(([kind, msg]) => kind === 'followup' && msg.source?.handoff !== true)
+    .map(([, msg]) => text(msg))
+  assert.deepEqual(delivered, ['fresh unclaimed after block'])
+})
