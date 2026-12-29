@@ -1415,18 +1415,13 @@ test('archiveOnly cleanup in heldBack waits for pastOwners forward and recovers 
   assert.equal(host.archived.some(([id]) => id === 'b'), false)
 
   // 1. Defensive archiveOnly check in heldBack: if a message sits in old.inbox while
-  // archiveOnly=true, heldBack must clear archiveOnly and defer archival instead of dropping it.
+  // archiveOnly=true, heldBack must clear archiveOnly and forward it immediately in the
+  // same run (without waiting on the 5s-300s backoff timer).
   const late1 = said('ao-late-1', 'queued while archiveOnly', 'ex-ao-late-1')
   old.inbox.append('next-turn', late1)
-  failArchive = false
   await host.rt.heldBack()
-  assert.equal(host.state().switching?.b?.archiveOnly, undefined, 'heldBack must clear archiveOnly when live inbox has pending input')
-  assert.equal(host.archived.some(([id]) => id === 'b'), false, 'heldBack must defer archival instead of dropping late input')
-
-  // Next heldBack delivers late1; fail archival once more so archiveOnly=true is set again.
-  failArchive = true
-  await host.rt.heldBack()
-  assert.equal(host.state().switching?.b?.archiveOnly, true)
+  assert.equal(host.state().switching?.b?.archiveOnly, true, 'after delivering late1, transient archive failure re-marks archiveOnly')
+  assert.equal(host.archived.some(([id]) => id === 'b'), false, 'heldBack must defer archival while archive fails')
   assert.deepEqual(inboxTexts(old), [])
 
   // 2. pastOwners pre-step forward failure while archiveOnly=true restores input and clears archiveOnly.
@@ -1586,14 +1581,8 @@ test('contentBlocked switch preserves unclaimed fresh inbox message arriving dur
   }
 
   await host.rt.recoverNewPart('b', 'b')
-  await settle()
+  await until(() => host.archived.some(([id]) => id === 'b') && !host.state().switching?.b)
 
-  assert.equal(host.archived.some(([id]) => id === 'b'), false, 'must defer archival when fresh post-block message sits unclaimed in old inbox')
-  assert.deepEqual(inboxTexts(old), ['fresh unclaimed after block'])
-
-  await host.rt.heldBack()
-  assert.equal(host.state().switching?.b, undefined)
-  assert.equal(host.archived.some(([id]) => id === 'b'), true)
   const successor = host.agentOf(host.rt.chatOf('b'))
   const delivered = successor.calls
     .filter(([kind, msg]) => kind === 'followup' && msg.source?.handoff !== true)
@@ -1641,6 +1630,28 @@ test('heldBack late-drain loop forwards messages arriving while forward() is in 
     .filter(([kind, msg]) => kind === 'followup' && msg.source?.handoff !== true)
     .map(([, msg]) => text(msg))
   assert.deepEqual(delivered, ['initial held message', 'arrived during heldBack forward'])
+
+  // Subcase 2: unremovable id-less late message arriving during heldBack forward is isolated per entry
+  // without crashing or dropping archival of healthy sibling entries.
+  const idlessSrc = host.agentOf('idless-late-src')
+  const origRemove = idlessSrc.inbox.remove.bind(idlessSrc.inbox)
+  idlessSrc.inbox.remove = (id) => (id === undefined ? false : origRemove(id))
+  idlessSrc.inbox.append('next-turn', said('idless-seed', 'seed before idless late', 'ex-idless-seed'))
+  const currentTarget = host.rt.chatOf('b')
+  host.rt.state.switching['idless-late-src'] = { botId: 'b', next: currentTarget, since: Date.now() }
+  let injectedIdless = false
+  const origFollowup2 = successor.followup.bind(successor)
+  successor.followup = (...args) => {
+    const res = origFollowup2(...args)
+    if (!injectedIdless) {
+      injectedIdless = true
+      idlessSrc.inbox.append('next-turn', { content: [{ type: 'text', text: 'unremovable idless late' }], source: { kind: 'user' } })
+    }
+    return res
+  }
+  await host.rt.heldBack()
+  assert.equal(host.archived.some(([id]) => id === 'idless-late-src'), false, 'must block archival when unremovable id-less late message remains')
+  assert.ok(host.state().switching?.['idless-late-src'] !== undefined, 'failed id-less entry stays in state.switching for retry/stall tracking')
 })
 
 test('archiveOnly cleans up missing sessions, externally deleted sessions, and entries whose owner target is gone (#4875)', async (t) => {
@@ -1745,4 +1756,36 @@ test('contentBlocked does not persist blockedDrained when an unremovable id-less
   }
   const heldStatus = await host.rt.hasHeldPartDelivery(target, { claimToken: 'tok-drained', activeDeliveryKey: 'key-drained' })
   assert.equal(heldStatus, 'found', 'hasHeldPartDelivery must inspect contentBlocked parts once blockedDrained is true')
+  assert.equal(host.rt.hasHeldPartSwitchingSource(target), true, 'hasHeldPartSwitchingSource must also honor blockedDrained')
+})
+
+test('contentBlocked with unremovable id-less blocked message still preserves and forwards fresh clean message arriving during moveSchedules (#4875)', async (t) => {
+  const host = await start({ services })
+  t.after(host.stop)
+
+  const old = host.agentOf('b')
+  const origRemove = old.inbox.remove.bind(old.inbox)
+  old.inbox.remove = (id) => (id === undefined ? false : origRemove(id))
+  old.inbox.append('next-turn', { content: [{ type: 'text', text: 'blocked idless prompt' }], source: { kind: 'user' } })
+  host.rt.botOf('b').failures = { b: { code: 'INPUT_CONTENT_BLOCKED' } }
+
+  let injected = false
+  const origMoveSchedules = host.rt.moveSchedules
+  host.rt.moveSchedules = async (...args) => {
+    const res = await origMoveSchedules?.(...args)
+    if (!injected) {
+      injected = true
+      old.inbox.append('next-turn', said('clean-after-idless', 'fresh clean message after idless block', 'ex-clean-after-idless'))
+    }
+    return res
+  }
+
+  await host.rt.recoverNewPart('b', 'b')
+  await until(() => host.archived.some(([id]) => id === 'b') && !host.state().switching?.b)
+
+  const successor = host.agentOf(host.rt.chatOf('b'))
+  const delivered = successor.calls
+    .filter(([kind, msg]) => kind === 'followup' && msg.source?.handoff !== true)
+    .map(([, msg]) => text(msg))
+  assert.deepEqual(delivered, ['fresh clean message after idless block'], 'fresh clean message must forward while unremovable blocked id-less prompt never leaks')
 })

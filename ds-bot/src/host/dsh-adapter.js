@@ -729,7 +729,7 @@ export function install(rt) {
     if (!switching || typeof switching !== 'object') return false
     const targetSet = new Set(targets)
     for (const [sid, owner] of Object.entries(switching)) {
-      if (owner == null || owner.missing || owner.contentBlocked || owner.archiveOnly === true || owner.orphanOnly === true) continue
+      if (owner == null || owner.missing || (owner.contentBlocked === true && owner.blockedDrained !== true) || owner.archiveOnly === true || owner.orphanOnly === true) continue
       const dest = owner.roomId !== undefined && owner.botId !== undefined
         ? rt.roomOf?.(owner.roomId)?.sessions?.[owner.botId]
         : (owner.next ?? (owner.botId !== undefined ? rt.chatOf?.(owner.botId) : undefined))
