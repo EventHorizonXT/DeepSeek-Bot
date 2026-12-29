@@ -73,6 +73,9 @@ export function createTeamStore({
     task: null,
     fileTabs: readFileTabs(storage),
     fileTab: null,
+    // The Worker Sessions open as panel tabs, by subject, and the one on show.
+    workerTabs: {},
+    worker: null,
     draft: null,
     taskDeck: null,
     newChat: null,
@@ -112,26 +115,29 @@ export function createTeamStore({
     const snap = roster.getSnapshot()
     return snap.byId?.[id]?.id ?? snap.roomsById?.[id]?.id ?? id
   }
+  const stripPeek = panel => (panel && (panel.peek != null || panel.peekFrom != null) ? { ...panel, peek: null, peekFrom: null } : panel)
   {
     const set = ui.set
     ui.set = next => set((state) => {
       const to = typeof next === 'function' ? next(state) : next
       if (state.details && !to.details) {
-        const { view, side, fileTab, rightPanel } = state
-        closedPanels.set(panelOwner(state.details), { view, side, fileTab, rightPanel })
+        const { view, side, worker, fileTab, rightPanel } = state
+        closedPanels.set(panelOwner(state.details), { view, side, worker, fileTab, rightPanel: stripPeek(rightPanel) })
       } else if (!state.details && to.details) {
         const owner = panelOwner(to.details)
-        const held = closedPanels.get(owner)?.rightPanel
+        const held = stripPeek(closedPanels.get(owner)?.rightPanel)
         closedPanels.delete(owner)
         if (held && !to.rightPanel) return { ...to, rightPanel: held }
+      } else if (state.details && to.details && panelOwner(state.details) !== panelOwner(to.details)) {
+        closedPanels.delete(panelOwner(to.details))
       }
       return to
     })
   }
   const closedPanel = id => closedPanels.get(panelOwner(id))
   const keepClosedPanel = (id, rightPanel, from) => {
-    const { view, side, fileTab } = from ?? closedPanel(id) ?? {}
-    closedPanels.set(panelOwner(id), { view, side, fileTab, rightPanel })
+    const { view, side, worker, fileTab } = from ?? closedPanel(id) ?? {}
+    closedPanels.set(panelOwner(id), { view, side, worker, fileTab, rightPanel: stripPeek(rightPanel) })
   }
   {
     let last = ui.getSnapshot().fileTabs

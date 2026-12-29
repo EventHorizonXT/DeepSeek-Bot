@@ -427,7 +427,7 @@ export function createTeam({ onPluginsChange } = {}) {
   // chats, and tasks inside one shared `BotPanel` strip.
   const WORKSPACE_TABS_STORAGE_KEY = 'dsb.workspace.tabs.v1'
   const MAX_SAVED_WORKSPACE_SESSIONS = 30
-  const EMPTY_RIGHT_PANEL = { tabs: [], tab: 'files', previews: {}, collapsedPreviewTabs: [], file: null, fileLine: null, fileEndLine: null, fileSessionId: null, fileBotId: null, fileRoot: null, fileResolvedRoot: null, fileFallback: null, revealDir: null, revealNonce: 0, changes: null, terminalNonce: 0 }
+  const EMPTY_RIGHT_PANEL = { tabs: [], tab: 'files', previews: {}, collapsedPreviewTabs: [], peek: null, peekFrom: null, file: null, fileLine: null, fileEndLine: null, fileSessionId: null, fileBotId: null, fileRoot: null, fileResolvedRoot: null, fileFallback: null, revealDir: null, revealNonce: 0, changes: null, terminalNonce: 0 }
   const isPreviewTabId = id => id === 'preview' || (typeof id === 'string' && id.startsWith('preview:'))
   const loadSavedWorkspaceMap = () => {
     const out = new Map()
@@ -548,6 +548,8 @@ export function createTeam({ onPluginsChange } = {}) {
       tab: activeTab,
       previews: restoredPreviews,
       collapsedPreviewTabs: [],
+      peek: null,
+      peekFrom: null,
       revealDir: null,
       changes: null,
     })
@@ -661,6 +663,8 @@ export function createTeam({ onPluginsChange } = {}) {
       || prev.fileResolvedRoot !== null
       || prev.revealDir !== null
       || prev.changes !== null
+      || prev.peek !== null
+      || prev.peekFrom !== null
     if (!changed) return prev
     return {
       ...normalized,
@@ -668,6 +672,8 @@ export function createTeam({ onPluginsChange } = {}) {
       tab: nextTab,
       previews: {},
       collapsedPreviewTabs: [],
+      peek: null,
+      peekFrom: null,
       file: null,
       fileLine: null,
       fileEndLine: null,
@@ -699,8 +705,12 @@ export function createTeam({ onPluginsChange } = {}) {
       // Opened over a closed panel: closing it closes the panel again, and the tabs the
       // panel held stay for the next time it opens, on the page it was left on.
       const peek = isPreviewTabId(tabId) && (inheritsCollapse || prev.peek === tabId) ? tabId : null
-      const peekFrom = peek && closed ? { view: closed.view, side: closed.side, fileTab: closed.fileTab, tab: closed.rightPanel?.tab } : prev.peekFrom
-      const nextRightPanel = { ...nextPanel, collapsedPreviewTabs, peek, peekFrom }
+      const peekFrom = peek && closed ? { view: closed.view, side: closed.side, worker: closed.worker, fileTab: closed.fileTab, tab: closed.rightPanel?.tab } : (peek ? prev.peekFrom : null)
+      const nextRightPanel = {
+        ...nextPanel, collapsedPreviewTabs, peek, peekFrom,
+        // Closing it goes back to the Worker Session it was opened from.
+        ...(state.view === 'worker' ? { openedFrom: { ...prev.openedFrom, [tabId]: state.worker } } : {}),
+      }
       saveSessionWorkspace(shown.getSnapshot() ?? fallbackSubject, nextRightPanel)
       return {
         ...state,
@@ -1072,6 +1082,10 @@ export function createTeam({ onPluginsChange } = {}) {
           const remaining = prev.tabs.filter(id => id !== targetId)
           const nextPreviews = { ...prev.previews }
           if (isPreviewTabId(targetId)) delete nextPreviews[targetId]
+          const { [targetId]: from, ...openedFrom } = prev.openedFrom ?? {}
+          const owner = snap.byId?.[state.details]?.id ?? snap.roomsById?.[state.details]?.id
+          const back = state.view === 'workspace' && prev.tab === targetId && (state.workerTabs?.[owner] ?? []).some(tab => tab.id === from)
+            ? { view: 'worker', worker: from } : null
           if (remaining.length > 0) {
             const peeked = prev.peek === targetId ? remaining.findLast(id => prev.collapsedPreviewTabs.includes(id)) ?? null : null
             const nextRightPanel = syncActivePreviewFields({
@@ -1080,23 +1094,29 @@ export function createTeam({ onPluginsChange } = {}) {
               tab: prev.tab === targetId ? peeked ?? remaining[remaining.length - 1] : prev.tab,
               peek: prev.peek === targetId ? peeked : prev.peek,
               previews: nextPreviews,
+              openedFrom,
               collapsedPreviewTabs: prev.collapsedPreviewTabs.filter(id => id !== targetId),
               ...(targetId === 'changes' ? { changes: null } : {}),
               ...(targetId === 'terminal' ? { terminalNonce: 0 } : {}),
             })
-            saveSessionWorkspace(shown.getSnapshot(), nextRightPanel)
             if (prev.peek === targetId && peeked === null && state.view === 'workspace' && prev.tab === targetId) {
               const from = prev.peekFrom ?? {}
-              const panel = remaining.includes(from.tab) ? syncActivePreviewFields({ ...nextRightPanel, tab: from.tab }) : nextRightPanel
+              const panel = remaining.includes(from.tab)
+                ? syncActivePreviewFields({ ...nextRightPanel, tab: from.tab, peek: null, peekFrom: null })
+                : { ...nextRightPanel, peek: null, peekFrom: null }
+              saveSessionWorkspace(shown.getSnapshot(), panel)
               held = { id: state.details, panel, from }
               return { ...state, ...CLOSED_PANEL }
             }
+            saveSessionWorkspace(shown.getSnapshot(), nextRightPanel)
             return {
               ...state,
               rightPanel: nextRightPanel,
+              ...back,
             }
           }
           saveSessionWorkspace(shown.getSnapshot(), null)
+          if (back) return { ...state, rightPanel: null, ...back }
           if (state.view !== 'workspace') return { ...state, rightPanel: null }
           const subjectId = state.details
           const bot = subjectId ? snap.byId?.[subjectId] : undefined

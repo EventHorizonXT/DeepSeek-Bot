@@ -15,6 +15,8 @@ import { DetailsDrawer } from './details-drawer.js'
 import { Favicon, GlobeIcon, PanelMenu, PlusTabIcon, menuItemFor, sideAppMenuItems } from './browser-menu.js'
 export { Favicon, GlobeIcon, PanelMenu, PlusTabIcon, menuItemFor, sideAppMenuItems }
 import { SideChatView } from './side-chat.js'
+import { WorkerMark, WorkerPane } from './worker-view.js'
+import { approvalOf, canStartWorker, workerState } from './worker-model.js'
 import { sideChatsOf, stripMenuKeys } from './side-model.js'
 import { RightPanelIcon } from './icons.js'
 import { usePanelTabDrag } from './panel-tab-drag.js'
@@ -140,17 +142,17 @@ function moveCapsule(capsule, from, to, glide) {
   })
 }
 
-export function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active, sides, side, workspace, files = [], fileKey = null, customApp = undefined, pinnedApps = [], onCloseSideApp = null, hasSubjectDetails = true, canBrowse, reading, leaving = false, onView, actions, useBrowserPages }) {
+export function PanelStrip({ bot, roomSubject, subject, workers = [], worker = null, browserOwner, view, ids, active, sides, side, workspace, files = [], fileKey = null, customApp = undefined, pinnedApps = [], onCloseSideApp = null, hasSubjectDetails = true, canBrowse, canWorker, reading, leaving = false, onView, actions, useBrowserPages }) {
   const browserId = browserOwner ?? bot?.id ?? subject
   useSyncExternalStore(subscribeSideApps, sideAppsVersion, sideAppsVersion)
   const pages = useBrowserPages(map => map)
   const owner = bot?.id ?? roomSubject?.id ?? subject
   const apps = customApp && !pinnedApps.some(app => app.id === customApp.id) ? [...pinnedApps, customApp] : pinnedApps
-  const listed = listPanelTabs({ ids, pages, browserId, sides, workspace, files, apps, subject, view, onView, onCloseSideApp, actions })
+  const listed = listPanelTabs({ ids, pages, browserId, sides, workers, workspace, files, apps, subject, view, onView, onCloseSideApp, actions })
   const [, redraw] = useState(0)
   const order = mergeOrder(orderOf(owner), listed.map(tab => tab.key))
   const tabs = arrange(listed, order)
-  const activeKey = activeTabKey({ view, active, side, workspace, fileKey })
+  const activeKey = activeTabKey({ view, active, side, worker, workspace, fileKey })
   const activeTab = tabs.find(tab => tab.key === activeKey)
   const [tabMenu, setTabMenu] = useState(null)
   const tabMenuRef = useRef(null)
@@ -162,16 +164,13 @@ export function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids,
   const watcher = useRef(null)
   const observed = useRef(new Set())
   // A closed tab leaves the order once it is really gone: some closes wait for the host.
-  const closing = useRef(new Set())
-  useLayoutEffect(() => {
-    if (leaving) return
-    if (order !== orderOf(owner)) saveOrder(owner, order)
-    for (const key of closing.current) {
-      if (tabs.some(tab => tab.key === key)) continue
-      closing.current.delete(key)
-      forgetTab(owner, key)
-    }
-  })
+  // Scoped per owner so switching sessions mid-close never prunes the new owner's tabs.
+  const closing = useRef(new Map())
+  const markClosing = (tabOwner, key) => {
+    let set = closing.current.get(tabOwner)
+    if (!set) { set = new Set(); closing.current.set(tabOwner, set) }
+    set.add(key)
+  }
 
   const show = (key) => {
     if (key === DETAILS_KEY) onView('details')
@@ -185,29 +184,45 @@ export function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids,
       const next = tabAfterClose(tabs, trailOf(owner), tab.key, hasSubjectDetails)
       if (next !== null) show(next)
     }
-    closing.current.add(tab.key)
+    markClosing(owner, tab.key)
     tab.close()
   }
   const closeTabs = (keep, targets) => {
     if (targets.some(tab => tab.key === activeKey)) keep.select()
-    for (const tab of targets) { closing.current.add(tab.key); tab.close() }
+    for (const tab of targets) { markClosing(owner, tab.key); tab.close() }
   }
-  // A tab that went away on its own (closed in another window, a plugin removed) leads to
-  // the tab used before it as well.
-  const last = useRef({ owner, key: activeKey, listed: activeTab !== undefined })
+  // Check externally-vanished tabs BEFORE pruning `closing`, so synchronous closes
+  // initiated by `closeTab`/`closeTabs` are recognized as intentional rather than external.
+  const last = useRef({ owner, key: activeKey, listed: activeTab !== undefined, prevKeys: tabs.map(tab => tab.key) })
   useLayoutEffect(() => {
     if (leaving) return
     const before = last.current
+    const currentKeys = tabs.map(tab => tab.key)
+    const ownerClosing = closing.current.get(owner)
     const isShown = activeKey === DETAILS_KEY ? hasSubjectDetails : activeTab !== undefined
-    const gone = before.owner === owner && before.listed && before.key !== activeKey && !tabs.some(tab => tab.key === before.key)
-    last.current = { owner, key: activeKey, listed: activeTab !== undefined }
-    if (gone && !closing.current.has(before.key)) {
-      const next = tabAfterClose(tabs, trailOf(owner), before.key, hasSubjectDetails)
-      closing.current.add(before.key)
-      if (next !== null && next !== activeKey) { show(next); return }
+    const gone = before.owner === owner && before.listed && !tabs.some(tab => tab.key === before.key)
+    let redirected = false
+    if (gone && !ownerClosing?.has(before.key)) {
+      const next = tabAfterClose(tabs, trailOf(owner), before.key, hasSubjectDetails, before.prevKeys)
+      markClosing(owner, before.key)
+      if (next !== null && next !== activeKey) {
+        show(next)
+        redirected = true
+      }
     }
-    if (isShown) noteUsed(owner, activeKey)
-  }, [owner, activeKey, activeTab !== undefined, leaving])
+    last.current = { owner, key: activeKey, listed: activeTab !== undefined, prevKeys: currentKeys }
+    if (!redirected && isShown && trailOf(owner).at(-1) !== activeKey) noteUsed(owner, activeKey)
+    if (order !== orderOf(owner)) saveOrder(owner, order)
+    const liveClosing = closing.current.get(owner)
+    if (liveClosing) {
+      for (const key of liveClosing) {
+        if (tabs.some(tab => tab.key === key)) continue
+        liveClosing.delete(key)
+        forgetTab(owner, key)
+      }
+      if (liveClosing.size === 0) closing.current.delete(owner)
+    }
+  })
   const closeActive = useRef(null)
   closeActive.current = () => { if (!activeTab?.closable) return false; closeTab(activeTab); return true }
   useLayoutEffect(() => {
@@ -363,6 +378,7 @@ export function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids,
   const baseItems = stripMenuKeys({
     canBrowse,
     canSide: Boolean(bot),
+    canWorker,
     canTerminal: actions.canOpenTerminal?.() === true,
     canFiles: actions.canOpenFiles?.() === true,
     canStart: actions.canOpenRightStart?.() === true,
@@ -401,7 +417,9 @@ export function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids,
           },
             tab.favicon !== undefined
               ? h(Favicon, { src: tab.favicon, className: 'bt-ptab-fav' })
-              : tab.icon ? h('span', { className: 'bt-ptab-globe', 'aria-hidden': true }, h(tab.icon)) : null,
+              : 'workerTone' in tab
+                ? h(WorkerMark, { tone: tab.workerTone })
+                : tab.icon ? h('span', { className: 'bt-ptab-globe', 'aria-hidden': true }, h(tab.icon)) : null,
             h('span', { className: 'bt-ptab-title' }, tab.label)),
           tab.closable
             ? h('button', { type: 'button', className: 'bt-ptab-x', 'aria-label': tab.closeLabel, title: tab.closeLabel, onClick: () => closeTab(tab) }, '×')
@@ -1076,7 +1094,7 @@ export function BrowserView({ bot, ownerId, sessionId, tabId, leaving, landed, a
  * `id` is the Session id the panel follows and `side` the open chat's id. Without the
  * Desktop bridge the browser view never shows; side chats need no bridge.
  */
-export function BotPanel({ pane, leaving, covered, room, overlay, roster, actions, useSessions, useSessionStatus, useActivity, useWork, useBrowserTabs, useBrowserPages, useBrowserHolds, useComputer, workspace, fileTabs = [] }) {
+export function BotPanel({ pane, leaving, covered, room, overlay, roster, actions, useSessions, useSessionStatus, useActivity, useWork, useBrowserTabs, useBrowserPages, useBrowserHolds, useComputer, workspace, fileTabs = [], workerTabs = [] }) {
   useSyncExternalStore(subscribeSideApps, sideAppsVersion, sideAppsVersion)
   const bot = roster.byId[pane.id]
   const roomSubject = roster.roomsById?.[pane.id]
@@ -1095,22 +1113,32 @@ export function BotPanel({ pane, leaving, covered, room, overlay, roster, action
     ? registeredView
     : undefined
   const [openAppIds, setOpenAppIds] = useState(() => (customSideApp ? [customSideApp.id] : []))
+  const [closingAppIds, setClosingAppIds] = useState([])
   useEffect(() => {
-    if (!customSideApp) return
+    if (!customSideApp || closingAppIds.includes(customSideApp.id)) return
     setOpenAppIds(prev => (prev.includes(customSideApp.id) ? prev : [...prev, customSideApp.id]))
-  }, [customSideApp?.id])
+  }, [customSideApp?.id, closingAppIds])
   const pinnedApps = openAppIds
     .map(id => getSideApp(id))
     .filter(app => app && (app.source === 'plugin' || app.menu === true) && !app.files && typeof app.render === 'function' && isSideAppAvailable(app, { hasSubjectDetails }))
+  // Defer fallback until after commit so PanelStrip's synchronous show(next)/keep.select()
+  // updates pane.view first and is never clobbered by a stale render-time view closure.
   const closeSideApp = (appId) => {
     setOpenAppIds(prev => prev.filter(id => id !== appId))
-    if (view === appId) {
-      if (hasSubjectDetails) switchView('details')
-      else if (hasWs) switchView('workspace')
-      else actions.closePanel?.()
-    }
+    setClosingAppIds(prev => (prev.includes(appId) ? prev : [...prev, appId]))
   }
+  const approvals = useWork?.(work => work?.approvals)
+  // Rows the roster no longer lists, and the older pages of the list, kept while the panel is up.
+  const [workerRows, setWorkerRows] = useState({})
+  const [workerPages, setWorkerPages] = useState({})
+  const workerOwner = bot ?? roomSubject
+  // A deleted Bot or group leaves its tabs behind while the panel closes.
+  const workers = (workerOwner ? workerTabs : []).map((tab) => {
+    const row = workerOwner.workers?.find(entry => entry.id === tab.id) ?? workerRows[tab.id]
+    return { id: tab.id, title: row?.title ?? tab.title, tone: row && workerState(row, approvalOf(approvals, row)).tone, row }
+  })
   const view = pane.view === 'browser' && canBrowse ? 'browser'
+    : pane.view === 'worker' && workers.some(tab => tab.id === pane.worker) ? 'worker'
     : pane.view === 'side' && sideChat !== undefined ? 'side'
       : fileTab !== undefined ? fileTab.app
         : customSideApp !== undefined ? customSideApp.id
@@ -1214,6 +1242,22 @@ export function BotPanel({ pane, leaving, covered, room, overlay, roster, action
   useEffect(() => {
     if (pane.view === 'side' && sideChat === undefined) actions.setPanelView('details')
   }, [pane.view, sideChat])
+  useEffect(() => {
+    if (pane.view === 'worker' && view !== 'worker') actions.setPanelView('details')
+  }, [pane.view, view])
+  // Fall back only if a closed side app is still the live pane view after commit
+  // (e.g. closing the sole remaining tab in Classic Agent mode).
+  useEffect(() => {
+    if (closingAppIds.length === 0) return
+    setClosingAppIds([])
+    if (!closingAppIds.includes(pane.view)) return
+    const otherPinned = pinnedApps.find(app => !closingAppIds.includes(app.id))
+    if (hasSubjectDetails) actions.setPanelView('details')
+    else if (hasWs) actions.setPanelView('workspace')
+    else if (canBrowse && tabState.ids.length > 0) actions.setPanelView('browser')
+    else if (otherPinned) actions.setPanelView(otherPinned.id)
+    else actions.closePanel?.()
+  }, [closingAppIds, pane.view, pinnedApps, hasSubjectDetails, hasWs, canBrowse, tabState.ids.length])
   // A file tab closed in another window, or one the panel never knew, folds back too.
   useEffect(() => {
     if (isFileApp(pane.view) && fileTab === undefined) actions.setPanelView('details')
@@ -1299,6 +1343,7 @@ export function BotPanel({ pane, leaving, covered, room, overlay, roster, action
     for (const name of ['openSideChat', 'newSideChat']) {
       if (actions[name]) next[name] = (...args) => { if (viewRef.current !== 'side') beginSwitchRef.current('side'); return actions[name](...args) }
     }
+    next.openWorker = (...args) => { if (viewRef.current !== 'worker') beginSwitchRef.current('worker'); return actions.openWorker(...args) }
     for (const name of ['openFiles', 'openFile', 'openChanges', 'newTerminal']) {
       if (actions[name]) next[name] = (...args) => { if (viewRef.current !== 'workspace') beginSwitchRef.current('workspace'); return actions[name](...args) }
     }
@@ -1377,6 +1422,7 @@ export function BotPanel({ pane, leaving, covered, room, overlay, roster, action
     : null
   const viewLabel = view === 'browser' ? (bot ? t("{name}'s browser", { name: bot.name }) : t('Browser'))
     : view === 'side' ? t('Side chat')
+      : view === 'worker' ? workers.find(tab => tab.id === pane.worker).title
       : fileTab ? activeFileLabel
         : customSideApp ? customAppLabel
           : view === 'workspace' ? (activeWsTab?.label || t('Workspace'))
@@ -1396,15 +1442,24 @@ export function BotPanel({ pane, leaving, covered, room, overlay, roster, action
     // pages underneath (the chat, the guest) see no pointer.
     dragging ? createPortal(h('div', { className: 'bt-drag-shield', 'aria-hidden': true }), document.body) : null,
     h(PanelStrip, {
-      bot, roomSubject, subject: pane.id, browserOwner, view, ids: tabState.ids, active, sides: sideChats, side: pane.side,
+      bot, roomSubject, subject: pane.id, workers, worker: pane.worker, browserOwner, view, ids: tabState.ids, active, sides: sideChats, side: pane.side,
       workspace, files: fileTabs, fileKey: fileTab?.key ?? null, customApp: customSideApp, pinnedApps, onCloseSideApp: closeSideApp, hasSubjectDetails: hasSubjectDetails || workspace === undefined,
-      canBrowse, reading, leaving, onView: switchView, actions: panelActions, useBrowserPages,
+      canBrowse, canWorker: canStartWorker(bot, roster), reading, leaving, onView: switchView, actions: panelActions, useBrowserPages,
     }),
     hasWs
       ? h('div', { key: 'workspace', className: 'bt-panel-view bt-panel-workspace', hidden: view !== 'workspace' },
           workspace.render(workspace.active, view === 'workspace'))
       : null,
-    view === 'workspace'
+    // Mounted while the tab is open: a file opened from it leaves its place and draft alone.
+    workers.map((tab) => {
+      const shown = view === 'worker' && tab.id === pane.worker
+      return h('div', { key: `worker:${subjectId}:${tab.id}`, className: 'bt-panel-view', hidden: !shown },
+        h(WorkerPane, {
+          tab, owner: workerOwner, roster, actions: panelActions, useWork, visible: shown,
+          onRow: row => setWorkerRows(rows => ({ ...rows, [row.id]: row })), onBack: () => { beginSwitch('details'); actions.closeWorker(pane.id, tab.id) },
+        }))
+    }),
+    view === 'worker' ? null : view === 'workspace'
       ? (!hasWs ? h('div', { key: 'workspace-empty', className: 'bt-panel-view bt-panel-workspace' }) : null)
       : view === 'browser' && browserOwner
         ? h(BrowserView, { key: `browser:${active}`, bot, ownerId: browserOwner, sessionId: pane.id, tabId: active, leaving, landed: landed && !settling, actions, useBrowserPages, hold, browserSlot: roster.plugins?.slots?.browser })
@@ -1418,6 +1473,7 @@ export function BotPanel({ pane, leaving, covered, room, overlay, roster, action
                 ? h('div', { key: `details:${subjectId}:${pane.renaming ? 'rename' : ''}:${pane.tab ?? ''}`, className: 'bt-panel-view' },
                     h(DetailsDrawer, {
                       sessionId: pane.id, startRenaming: pane.renaming, startTab: pane.tab, hasStrip: true,
+                      workerPages: [workerPages[subjectId], page => setWorkerPages(pages => ({ ...pages, [subjectId]: page }))],
                       extraMenuItems: workspace?.menuItems, onSelectSideApp: switchView,
                       roster, actions: panelActions, useSessions, useSessionStatus, useActivity, useWork, useBrowserTabs, useBrowserPages, useBrowserHolds, useComputer,
                     }))

@@ -102,7 +102,7 @@ export function usePanelTabDrag({ box, capsule, spot, order, activeKey, onMove }
       }
       place()
     }
-    const stop = () => {
+    const stop = (moved = false) => {
       live.current = null
       cancelAnimationFrame(frame)
       window.removeEventListener('pointermove', onPointerMove)
@@ -113,11 +113,17 @@ export function usePanelTabDrag({ box, capsule, spot, order, activeKey, onMove }
       const origin = row.getBoundingClientRect().left - row.scrollLeft + row.clientLeft
       const seen = new Map(items.map(item => [item.key, item.node.getBoundingClientRect().left - origin]))
       const active = items.find(item => item.key === now.current.activeKey)
-      if (active && spot.current && capsule.current) {
-        const by = seen.get(active.key) - active.left
-        spot.current = { ...spot.current, left: spot.current.left + by, right: spot.current.right - by }
+      const activeBy = active ? seen.get(active.key) - active.left : 0
+      if (moved && active && spot.current && capsule.current) {
+        spot.current = { ...spot.current, left: spot.current.left + activeBy, right: spot.current.right - activeBy }
       }
-      if (capsule.current) { capsule.current.style.translate = ''; capsule.current.style.transition = '' }
+      if (capsule.current) {
+        capsule.current.style.translate = ''
+        capsule.current.style.transition = ''
+        if (!moved && Math.abs(activeBy) > 0.5 && !reducedMotion()) {
+          glideHome(capsule.current, activeBy, SPRING_LIST, x => ({ translate: `${x}px` }), { track: TRACK })
+        }
+      }
       delete row.dataset.dragging
       for (const item of items) { delete item.node.dataset.dragged; item.node.style.translate = '' }
       landing.current = seen
@@ -127,7 +133,7 @@ export function usePanelTabDrag({ box, capsule, spot, order, activeKey, onMove }
       window.addEventListener('click', swallow, { capture: true, once: true })
       setTimeout(() => window.removeEventListener('click', swallow, true), 0)
     }
-    const drop = (to) => { const dragged = items !== null; stop(); if (dragged) now.current.onMove(key, to) }
+    const drop = (to) => { const dragged = items !== null; const moved = dragged && to !== key; stop(moved); if (dragged) now.current.onMove(key, to) }
     const onUp = (up) => { if (up.pointerId === pointer) drop(target) }
     const onCancel = (cancel) => { if (cancel.pointerId === pointer) drop(key) }
     live.current?.stop()

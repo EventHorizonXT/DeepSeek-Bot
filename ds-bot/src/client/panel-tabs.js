@@ -37,6 +37,11 @@ const KINDS = {
     select: () => actions.openSideChat(subject, chat.id),
     close: () => { void actions.closeSideChat(chat.id) },
   })),
+  worker: ({ workers = [], subject, actions }) => workers.map(tab => ({
+    key: `worker:${tab.id}`, attr: ['data-worker', tab.id], label: tab.title, title: tab.title, workerTone: tab.tone,
+    select: () => actions.openWorker(subject, tab),
+    close: () => actions.closeWorker(subject, tab.id),
+  })),
   workspace: ({ workspace, view, onView }) => (workspace?.tabs ?? []).map(tab => ({
     key: `ws:${tab.id}`, attr: ['data-ws-tab', tab.id], label: tab.label, title: tab.title, icon: tab.icon, closable: tab.closable !== false, collapses: tab.collapses === true,
     select: () => { if (view !== 'workspace') onView('workspace'); workspace.onSelect?.(tab.id) },
@@ -62,10 +67,11 @@ export const listPanelTabs = source => Object.values(KINDS).flatMap(list => list
   .map(tab => ({ closable: true, collapses: false, bulk: true, closeLabel: t('Close tab'), ...tab, title: tab.title ?? tab.label }))
 
 /** The key of the tab the panel shows, `details` for the Bot's own page. */
-export function activeTabKey({ view, active, side, workspace, fileKey }) {
+export function activeTabKey({ view, active, side, worker, workspace, fileKey }) {
   if (view === 'details') return DETAILS_KEY
   if (view === 'browser') return `browser:${active}`
   if (view === 'side') return `side:${side}`
+  if (view === 'worker') return `worker:${worker}`
   if (view === 'workspace') return `ws:${workspace?.active}`
   return isFileApp(view) ? `file:${fileKey}` : `app:${view}`
 }
@@ -92,14 +98,26 @@ export function moveKey(order, key, target) {
 }
 
 /** Where closing `key` leads: the open tab used last before it, else its neighbour. */
-export function tabAfterClose(tabs, trail, key, hasDetails = true) {
+export function tabAfterClose(tabs, trail, key, hasDetails = true, prevKeys = null) {
   const open = new Set(tabs.map(tab => tab.key))
   if (hasDetails) open.add(DETAILS_KEY)
   open.delete(key)
   const used = trail.findLast(item => open.has(item))
   if (used !== undefined) return used
   const index = tabs.findIndex(tab => tab.key === key)
-  return tabs[index + 1]?.key ?? tabs[index - 1]?.key ?? (hasDetails ? DETAILS_KEY : null)
+  if (index >= 0) return tabs[index + 1]?.key ?? tabs[index - 1]?.key ?? (hasDetails ? DETAILS_KEY : null)
+  if (Array.isArray(prevKeys)) {
+    const prevIndex = prevKeys.indexOf(key)
+    if (prevIndex >= 0) {
+      for (let i = prevIndex + 1; i < prevKeys.length; i += 1) {
+        if (open.has(prevKeys[i])) return prevKeys[i]
+      }
+      for (let i = prevIndex - 1; i >= 0; i -= 1) {
+        if (open.has(prevKeys[i])) return prevKeys[i]
+      }
+    }
+  }
+  return tabs[0]?.key ?? (hasDetails ? DETAILS_KEY : null)
 }
 
 // Per Bot, group or session: the tab order (kept across restarts) and the trail of tabs
