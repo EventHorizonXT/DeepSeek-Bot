@@ -23,7 +23,7 @@ export const RELEASE_NOTES = [
             "id": "settings-layout",
             "title": "全新设置页",
             "preview": "settings-layout",
-            "summary": "输入想改的内容，确认后生效。",
+            "summary": "默认完整展示，顶部可直接输入改动，也可切为简洁输入条。",
             "platforms": [
               "desktop",
               "plugin"
@@ -34,13 +34,13 @@ export const RELEASE_NOTES = [
               "options": [
                 {
                   "value": "legacy",
-                  "label": "保留旧版",
-                  "statusLabel": "已保留旧版"
+                  "label": "完整设置页",
+                  "statusLabel": "当前完整页"
                 },
                 {
                   "value": "intent",
-                  "label": "默认用新版",
-                  "statusLabel": "已启用新版"
+                  "label": "简洁输入条",
+                  "statusLabel": "当前输入条"
                 }
               ]
             }
@@ -108,7 +108,7 @@ export const RELEASE_NOTES = [
             "id": "settings-layout",
             "title": "Redesigned settings",
             "preview": "settings-layout",
-            "summary": "Type what you want to change or open the full settings page.",
+            "summary": "Full settings open by default with a top input bar, or switch to the compact bar.",
             "platforms": [
               "desktop",
               "plugin"
@@ -119,13 +119,13 @@ export const RELEASE_NOTES = [
               "options": [
                 {
                   "value": "legacy",
-                  "label": "Keep classic",
-                  "statusLabel": "Classic active"
+                  "label": "Full settings",
+                  "statusLabel": "Full view active"
                 },
                 {
                   "value": "intent",
-                  "label": "Use new by default",
-                  "statusLabel": "New active"
+                  "label": "Compact bar",
+                  "statusLabel": "Compact bar active"
                 }
               ]
             }
