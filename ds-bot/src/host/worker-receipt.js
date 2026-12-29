@@ -13,6 +13,20 @@ const callIdOf = ({ data }) => data?.subCallId ?? data?.message?.toolCallId ?? d
 // A script's nested call carries its arguments as an object, a model's own call as JSON.
 export const argsText = args => (typeof args === 'string' ? args : JSON.stringify(args ?? {}))
 
+// A local agent CLI runs its tools inside one model call. Its steps are lines of
+// the reasoning, and a step that fails is named again.
+const CLI_STEP = '▸ '
+const CLI_FAILED = ' — failed'
+export function addCliStep(steps, raw, redact = value => value) {
+  const line = String(raw ?? '').replace(/^\s*▸\s*/, '').replaceAll('`', '').replace(/\s+/g, ' ').trim()
+  const ok = !line.endsWith(CLI_FAILED)
+  const note = redact(ok ? line : line.slice(0, -CLI_FAILED.length)).slice(0, 120)
+  if (!note) return
+  const started = ok ? undefined : steps.findLast(step => step.note === note && step.ok)
+  if (started) started.ok = false
+  else steps.push({ role: 'tool', text: note, note, ok })
+}
+
 // Keep the large transcript in DSH. Only an explicit inspection by the user reads it.
 // A step names what it did (`describe`), never its raw arguments, output or reasoning.
 export function workerHistory(events, redact, describe = () => ({})) {
@@ -35,8 +49,21 @@ export function workerHistory(events, redact, describe = () => ({})) {
       const line = calls.get(callIdOf(e))
       if (line) line.ok = succeeded(e)
     } else if (e.type === 'assistant/message') {
-      const text = stripReasoning(textOf(e.data?.message?.content)).trim()
-      if (text) lines.push({ role: 'answer', text: redact(text), ...at })
+      let said = []
+      const say = () => {
+        const text = stripReasoning(textOf(said)).trim()
+        said = []
+        if (text) lines.push({ role: 'answer', text: redact(text), ...at })
+      }
+      for (const block of e.data?.message?.content ?? []) {
+        if (block?.type !== 'reasoning') { said.push(block); continue }
+        const steps = []
+        for (const line of String(block.text ?? '').split('\n')) if (line.startsWith(CLI_STEP)) addCliStep(steps, line, redact)
+        if (!steps.length) continue
+        say()
+        lines.push(...steps.map(step => ({ ...step, ...at })))
+      }
+      say()
     }
   }
   return lines.filter(line => !wrappers.has(line) || line.ok === false)
@@ -74,6 +101,13 @@ export function workerJobOutcome(turn, events) {
   if (failed) return { status: 'failed', errors: failed, summary: 'A background command failed or was interrupted.' }
 }
 
+// A CLI says what it is about to do in the same message as its conclusion, which follows its last step.
+const closingText = (content) => {
+  const blocks = Array.isArray(content) ? content : []
+  const last = blocks.findLastIndex(block => block?.type === 'reasoning' && String(block.text ?? '').split('\n').some(line => line.startsWith(CLI_STEP)))
+  return textOf(blocks.slice(last + 1)) || textOf(blocks)
+}
+
 // The host observes execution. Conclusions, checks and artifact references
 // belong to the Worker, not to an interpretation of its tool arguments.
 export function workerReceipt(turn, candidate, redact, { answerOnly, job } = {}) {
@@ -88,7 +122,7 @@ export function workerReceipt(turn, candidate, redact, { answerOnly, job } = {})
     if (end?.kind === 'error') return { status: 'failed', summary: clean(end.error?.code) || 'Worker failed' }
     return { status: 'needs_verification', summary: 'Execution interrupted. Check for partial changes before continuing.' }
   }
-  const final = clean(textOf(turn.findLast(e => e.type === 'assistant/message' && !replaced(e))?.data?.message?.content))
+  const final = clean(closingText(turn.findLast(e => e.type === 'assistant/message' && !replaced(e))?.data?.message?.content))
   const summary = clean(candidate?.summary) || final
   const calls = new Map()
   const results = []

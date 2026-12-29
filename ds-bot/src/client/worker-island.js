@@ -21,7 +21,7 @@ export function WorkerIslandPod({ bot, roster, actions, useWork, open, onToggle,
   const list = groupWorkers(pending, approvals).flatMap(group => group.workers)
   const [first] = list
   const { label, tone } = workerState(first, approvalOf(approvals, first))
-  const show = worker => { onClose?.(); actions.showDetails(bot.sessionId ?? bot.id, `workers:${worker.id}`) }
+  const show = worker => { onClose?.(); actions.openWorker(bot.sessionId ?? bot.id, worker) }
   const several = list.length > 1
   const text = `${first.title} · ${tone === 'live' ? `${workPhrase(doing?.[first.id])}…` : t(label)}`
   return h(IslandPod, {

@@ -374,6 +374,27 @@ test('a Worker result wakes the Bot to report unless the dispatch asked for a ca
   }
 })
 
+test('the user starts a Worker on any model: once per request, with a card and without waking the Bot', async () => {
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'dsb-worker-user-'))
+  const db = openCoordinationDb({ home: dir.path })
+  try {
+    const rt = runtime(new Context(), db)
+    const row = rt.startUserWorker('b', { goal: ' Fix login\nKeep the API ', model: 'other/model' }, 'k')
+    assert.equal(rt.startUserWorker('b', { goal: 'Fix login', model: 'other/model' }, 'k').id, row.id)
+    assert.deepEqual([row.title, row.model, row.delivery, row.parentSessionId], ['Fix login', 'other/model', 'direct', 'dm'])
+    assert.throws(() => rt.startUserWorker('b', { goal: ' ' }, 'k2'), /needs a goal/)
+    assert.throws(() => rt.startUserWorker('nobody', { goal: 'x' }, 'k3'), /Unknown Bot/)
+    const settle = () => {
+      const w = db.workers.get(row.id)
+      const running = db.workers.change(w, [w.status], { sessionId: 'ws', status: 'running' })
+      return db.workers.settle(running, done, () => {})
+    }
+    settle()
+    db.workers.amend(db.workers.get(row.id), 'And the docs', 'k4', undefined, 1)
+    assert.equal(db.workers.get(row.id).delivery, 'direct', 'a follow-up keeps its result card')
+  } finally { db.close() }
+})
+
 test('a follow-up on settled private work reports back; answers, silent work and groups keep their delivery', () => {
   const db = openCoordinationDb({ path: ':memory:' })
   try {

@@ -1,11 +1,16 @@
 // The panel's list of a chat's Worker Sessions, and one Worker's own view: what it was
 // asked, what it did, what it returned, and the field that continues it.
 import { createElement as h, Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ArrowUpIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon, CloseIcon } from './icons.js'
+import { ArrowUpIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon } from './icons.js'
 import { Elapsed, Shimmer, workPhrase } from './cells.js'
 import { MarkdownText } from './dsh-primitives.js'
 import { ApprovalCard } from './member-status.js'
-import { workerModelLabel } from './work-mode.js'
+import { executorOptions, workerModelLabel } from './work-mode.js'
+import { useLocalAgents } from './agent-cards.js'
+import { SelectMenu } from './select-menu.js'
+import { keepDraftText, readDraftText } from './draft-keep.js'
+import { newSendRequestId } from './send-request.js'
+import { NEW_WORKER } from './side-model.js'
 import { elapsedLabel, relativeShort } from './text.js'
 import { hostText, mdLabels, t } from './i18n.js'
 import { isImeComposing, sendsOnEnter, submitModeForKey } from './enter-key.js'
@@ -136,7 +141,7 @@ function Steps({ steps }) {
 }
 
 // Reads the record again as the run moves on: a finished step, a new revision, a result.
-function useHistory(worker, progress, actions) {
+function useHistory(worker, progress, actions, visible) {
   const [state, setState] = useState({})
   const reads = useRef({ at: 0, last: 0, shown: 0 }).current
   useEffect(() => {
@@ -145,6 +150,7 @@ function useHistory(worker, progress, actions) {
   }, [])
   // A fixed pace, not a debounce: a Worker that never pauses still shows its steps.
   useEffect(() => {
+    if (!visible) return
     reads.timer ??= setTimeout(() => {
       reads.timer = undefined
       reads.at = Date.now()
@@ -158,7 +164,7 @@ function useHistory(worker, progress, actions) {
         .then(lines => show({ lines }))
         .catch(error => show(prev => ({ ...prev, error: hostText(error.message) })))
     }, Math.max(0, reads.at + 400 - Date.now()))
-  }, [worker.id, worker.updatedAt, progress])
+  }, [worker.id, worker.updatedAt, progress, visible])
   return state
 }
 
@@ -171,50 +177,121 @@ function Result({ worker, bot, sessionId, actions }) {
     verification ? h('div', { className: 'bt-wk-note' }, h('span', { className: 'bt-wk-by' }, t('Worker reported')), verification) : null)
 }
 
-function Continue({ worker, roster, actions }) {
-  const [draft, setDraft] = useState('')
+function MessageField({ label, name = label, draft, setDraft, send, busy, error, prefs, autoFocus }) {
   const field = useRef(null)
-  const { busy, error, run } = useCardAction(
-    () => actions.sendWorker(worker.botId, worker.id, draft.trim(), worker.revision, worker.roomId),
-    { onSuccess: () => setDraft('') },
-  )
   useLayoutEffect(() => {
     const node = field.current
     if (!node?.style) return
     node.style.height = 'auto'
     if (node.scrollHeight > 0) node.style.height = `${Math.min(node.scrollHeight, 160)}px`
   }, [draft])
-  const send = () => { if (draft.trim()) void run() }
-  const label = asksUser(worker) ? t('Reply') : t('Follow-up message')
-  return h('form', { className: 'bt-side-form', onSubmit: (event) => { event.preventDefault(); send() } },
+  const submit = () => { if (draft.trim()) void send() }
+  return h('form', { className: 'bt-side-form', onSubmit: (event) => { event.preventDefault(); submit() } },
     h('textarea', {
-      ref: field, className: 'bt-side-input', rows: 1, value: draft, disabled: busy, placeholder: label, 'aria-label': `${label}: ${worker.title}`,
+      ref: field, className: 'bt-side-input', rows: 1, value: draft, disabled: busy, autoFocus, placeholder: label, 'aria-label': name,
       onChange: event => setDraft(event.target.value),
       onKeyDown: (event) => {
         if (event.key !== 'Enter' || isImeComposing(event)) return
         const modEnter = (event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey
         const plainEnter = !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey
-        if (!submitModeForKey({ running: false, enterToSend: sendsOnEnter(roster.prefs), plainEnter, modEnter })) return
+        if (!submitModeForKey({ running: false, enterToSend: sendsOnEnter(prefs), plainEnter, modEnter })) return
         event.preventDefault()
-        send()
+        submit()
       },
     }),
     h('button', { type: 'submit', className: 'bt-side-send', 'aria-label': t('Send message'), disabled: busy || !draft.trim() }, h(ArrowUpIcon)),
     error ? h('p', { className: 'bt-side-fail', role: 'alert' }, error) : null)
 }
 
-export function WorkerDetail({ worker, owner, roster, actions, useWork = NO_HOOK, move, windowDrag, onBack, onClose }) {
+function Continue({ worker, roster, actions }) {
+  const [draft, setDraft] = useState('')
+  const { busy, error, run } = useCardAction(
+    () => actions.sendWorker(worker.botId, worker.id, draft.trim(), worker.revision, worker.roomId),
+    { onSuccess: () => setDraft('') },
+  )
+  const label = asksUser(worker) ? t('Reply') : t('Follow-up message')
+  return h(MessageField, { label, name: `${label}: ${worker.title}`, draft, setDraft, send: run, busy, error, prefs: roster.prefs })
+}
+
+const PROFILE = 'profile:'
+
+/** The user's own order: what to do and who does it. The tab then becomes that Worker. */
+function NewWorker({ tab, bot, roster, actions, onBack }) {
+  const draftKey = `worker:${bot.id}`
+  const [draft, setText] = useState(() => readDraftText(draftKey))
+  const setDraft = (text) => {
+    setText(text)
+    keepDraftText({ chatId: draftKey, part: draftKey, text })
+  }
+  const [executor, setExecutor] = useState('')
+  const localAgents = useLocalAgents(true)
+  const { defaultModel, profiles = [] } = roster.prefs?.workerConfig ?? {}
+  const usual = workerModelLabel(bot.workerModel ?? defaultModel ?? bot.model ?? bot.appliedModel, roster)
+  const [, ...models] = executorOptions(roster, localAgents)
+  const options = [
+    { value: '', label: [t('Default'), usual].filter(Boolean).join(' · ') },
+    ...(profiles.length ? [{ group: t('Worker profiles'), options: profiles.map(({ id, name }) => ({ value: PROFILE + id, label: name })) }] : []),
+    ...models,
+  ]
+  // A repeat after a lost answer must find the Worker it already started.
+  const request = useRef({})
+  const { busy, error, run } = useCardAction(async () => {
+    const goal = draft.trim()
+    const order = JSON.stringify([goal, executor])
+    if (request.current.order !== order) request.current = { order, id: newSendRequestId() }
+    await actions.startWorker(bot.sessionId ?? bot.id, bot.id, {
+      goal, requestId: request.current.id,
+      ...(executor.startsWith(PROFILE) ? { profile: executor.slice(PROFILE.length) } : executor ? { model: executor } : {}),
+    })
+    keepDraftText({ chatId: draftKey, part: draftKey, text: '' })
+  })
+  return h(Fragment, null, h(PaneHead, { title: tab.title, onBack }),
+    h('div', { className: 'bt-wk-meta' },
+      h('span', { className: 'bt-wk-line' }, t('Worker model')),
+      h('span', { className: 'bt-wk-pick' }, h(SelectMenu, { label: t('Worker model'), value: executor, options, disabled: busy, onChange: setExecutor }))),
+    h('div', { className: 'bt-drawer-body' }),
+    h(MessageField, { label: t('What should be done?'), draft, setDraft, send: run, busy, error, prefs: roster.prefs, autoFocus: true }))
+}
+
+const PaneHead = ({ title, onBack, children }) => h('div', { className: 'bt-subhead' },
+  h('button', { type: 'button', className: 'bt-icon-btn', 'aria-label': t('Back to details'), onClick: onBack }, h(ChevronLeftIcon)),
+  h('span', { className: 'bt-subhead-title bt-wk-title', title }, title),
+  children)
+
+/** A panel tab's Worker. Newer ones can push it off the roster's page: it is then read by its ID. */
+export function WorkerPane(props) {
+  return props.tab.id === NEW_WORKER ? h(NewWorker, { ...props, bot: props.owner }) : h(OpenWorker, props)
+}
+
+function OpenWorker({ tab, owner, roster, actions, useWork, visible, onRow, onBack }) {
+  const listed = owner?.workers?.find(worker => worker.id === tab.id)
+  const [error, setError] = useState()
+  useEffect(() => { if (listed) onRow(listed) }, [listed])
+  useEffect(() => {
+    if (listed) return
+    let live = true
+    actions.workerPage(owner.members ? undefined : owner.id, owner.members ? owner.id : undefined, undefined, tab.id)
+      .then(([row]) => { if (live) onRow(row) })
+      .catch((failure) => { if (live) setError(hostText(failure.message)) })
+    return () => { live = false }
+  }, [!listed])
+  if (tab.row) return h(WorkerDetail, { worker: tab.row, owner, roster, actions, useWork, visible, onBack })
+  return h(Fragment, null, h(PaneHead, { title: tab.title, onBack }),
+    error ? h('div', { className: 'bt-drawer-body bt-wk-body' }, h('div', { role: 'alert', className: 'bt-side-fail' }, error)) : null)
+}
+
+export function WorkerDetail({ worker, owner, roster, actions, useWork = NO_HOOK, visible = true, onBack }) {
   const doing = useWork(work => work?.workers?.[worker.id])
   const approval = useWork(work => approvalOf(work?.approvals, worker))
   const bot = roster.byId[worker.botId] ?? owner
   const { label, tone } = workerState(worker, approval)
   const pending = isWorkerPending(worker)
-  const { lines, error } = useHistory(worker, JSON.stringify(doing ?? null), actions)
+  const { lines, error } = useHistory(worker, JSON.stringify(doing ?? null), actions, visible)
   const body = useRef(null)
   const pinned = useRef(true)
   useLayoutEffect(() => {
     if (body.current && pinned.current) body.current.scrollTop = body.current.scrollHeight
-  }, [lines, worker.updatedAt, doing, approval])
+  }, [lines, worker.updatedAt, doing, approval, visible])
   const profile = roster.prefs?.workerConfig?.profiles?.find(entry => entry.id === worker.profile)?.name
   const time = pending
     ? tone === 'live' && Number.isFinite(worker.startedAt) ? h(Elapsed, { at: worker.startedAt }) : null
@@ -224,18 +301,14 @@ export function WorkerDetail({ worker, owner, roster, actions, useWork = NO_HOOK
   const settled = tone === 'live' && lines ? endedSteps(lines) : lines
   const story = worker.report && settled?.at(-1)?.role === 'answer' && worker.report.summary?.includes(settled.at(-1).text) ? settled.slice(0, -1) : settled
   return h(Fragment, null,
-    h('div', { className: 'bt-subhead', 'data-move': move, 'data-window-drag': windowDrag },
-      h('button', { type: 'button', className: 'bt-icon-btn', 'aria-label': t('Back to details'), onClick: onBack }, h(ChevronLeftIcon)),
-      h('span', { className: 'bt-subhead-title bt-wk-title', title: worker.title }, worker.title),
-      pending && !roster.readOnly ? h(StopWorker, { worker, actions }) : null,
-      onClose ? h('button', { type: 'button', className: 'bt-icon-btn', 'aria-label': t('Close details'), onClick: onClose }, h(CloseIcon)) : null),
-    h('div', { className: 'bt-wk-meta', 'data-move': move },
+    h(PaneHead, { title: worker.title, onBack }, pending && !roster.readOnly ? h(StopWorker, { worker, actions }) : null),
+    h('div', { className: 'bt-wk-meta' },
       h(WorkerMark, { tone }),
       h('span', { className: 'bt-wk-line bt-wk-state', 'data-tone': tone, role: 'status' }, t(label)),
       time ? h('span', { className: 'bt-wk-time' }, time) : null,
       h('span', { className: 'bt-wk-model', title: worker.model }, [owner?.members ? bot?.name : null, profile, worker.model && workerModelLabel(worker.model, roster)].filter(Boolean).join(' · '))),
     h('div', {
-      ref: body, className: 'bt-drawer-body bt-wk-body', 'data-move': move, 'data-worker-detail': worker.id,
+      ref: body, className: 'bt-drawer-body bt-wk-body', 'data-worker-detail': worker.id,
       onScroll: ({ currentTarget: node }) => { pinned.current = node.scrollHeight - node.scrollTop - node.clientHeight < 24 },
     },
     error ? h('div', { role: 'alert', className: 'bt-side-fail' }, error) : null,
@@ -267,7 +340,7 @@ export const WORKER_CSS = `
 .bt-wk-text{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
 .bt-wk-head{display:flex;align-items:baseline;gap:8px;min-width:0}
 .bt-wk-title{flex:1;min-width:0;font-size:13px;line-height:18px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.bt-subhead-title.bt-wk-title{font-size:15px;line-height:24px;font-weight:600}
+.bt-subhead-title.bt-wk-title{text-wrap:nowrap;font-size:15px;line-height:24px;font-weight:600}
 .bt-wk-time{flex:none;font-size:12px;line-height:16px;color:var(--bt-ink-3);font-variant-numeric:tabular-nums;white-space:nowrap}
 .bt-wk-line{min-width:0;font-size:12px;line-height:16px;color:var(--bt-ink-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .bt-wk-state:is([data-tone=ask],[data-tone=warn]){color:var(--bt-warn)}
@@ -276,6 +349,7 @@ export const WORKER_CSS = `
 .bt-wk-meta{flex:none;display:flex;align-items:center;gap:6px;min-width:0;padding:0 16px 10px 18px;border-bottom:.5px solid var(--bt-line)}
 .bt-wk-meta .bt-wk-line{flex:none}
 .bt-wk-model{flex:1;min-width:0;margin-left:8px;text-align:right;font-size:12px;line-height:16px;color:var(--bt-ink-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bt-wk-pick{margin-left:auto;min-width:0}
 .bt-wk-body{gap:14px;padding:16px}
 .bt-wk-body>*{flex:none;min-width:0}
 :is(.bt-wk-body,.bt-wk-card) .bt-md>:first-child{margin-top:0}

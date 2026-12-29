@@ -1,7 +1,7 @@
 // What a Worker Session is at, for every surface that shows one: the island pod, the
 // panel list, its own view and the cards in the chat.
 import { FAILURE_SHORT_LABELS } from '../shared/failure-reason.js'
-import { t } from './i18n.js'
+import { hostText, t } from './i18n.js'
 import { isWorkerPending, isWorkerWaiting } from './transcript-compaction.js'
 
 const STATES = {
@@ -23,8 +23,13 @@ export function workerState(worker, approval) {
 /** What the run returned. A run that broke off carries a failure code instead. */
 export function workerSummary({ status, report }) {
   const label = status === 'failed' && Object.hasOwn(FAILURE_SHORT_LABELS, report?.summary) ? FAILURE_SHORT_LABELS[report.summary] : undefined
-  return label ? t(label) : report?.summary
+  if (label) return t(label)
+  // DS Bot itself closes these two, with a fixed line.
+  return report && ['stopped', 'needs_verification'].includes(status) ? hostText(report.summary) : report?.summary
 }
+
+/** Whether the user can start one themself: a group's Workers belong to its Bots. */
+export const canStartWorker = (bot, roster) => bot?.workMode === 'router' && !roster.readOnly
 
 export const asksUser = worker => isWorkerWaiting(worker) && worker.report?.askRouter !== true
 

@@ -22,7 +22,8 @@ import { TaskBoard } from './task-board.js'
 import { GroupDelegations } from './group-delegations.js'
 import { BotConnectors } from './connectors.js'
 import { ComputerView } from './computer.js'
-import { WorkerDetail, WorkerInspectorView } from './worker-view.js'
+import { WorkerInspectorView } from './worker-view.js'
+import { canStartWorker } from './worker-model.js'
 import { useEscape } from './overlay-hooks.js'
 import { Switch } from './ui/controls.js'
 import { t } from './i18n.js'
@@ -263,43 +264,21 @@ function GroupOverview({ room, roster, actions, usage, useWork, useComputer, ope
   ]
 }
 
-export function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, extraMenuItems = [], onSelectSideApp = null, roster, actions, useSessions, useSessionStatus, useActivity, useWork, useBrowserTabs, useBrowserPages, useBrowserHolds, useComputer }) {
+export function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, extraMenuItems = [], onSelectSideApp = null, workerPages, roster, actions, useSessions, useSessionStatus, useActivity, useWork, useBrowserTabs, useBrowserPages, useBrowserHolds, useComputer }) {
   useSyncExternalStore(subscribeSideApps, sideAppsVersion, sideAppsVersion)
   const owner = roster.byId[sessionId]
   const part = owner ? currentPart(owner) : sessionId
   const isMainBot = isMainOf(roster, owner?.id)
   const room = roster.roomsById[sessionId]
   const hasWorkersTab = Boolean(owner?.workMode === 'router' || (owner ?? room)?.workers?.length)
-  // `workers:<id>` opens one Worker Session.
-  const startWorker = startTab?.startsWith('workers:') ? startTab.slice('workers:'.length) : undefined
   const [tab, setTab] = useState(
-    (startTab === 'workers' || startWorker) && hasWorkersTab ? 'workers'
+    startTab === 'workers' && hasWorkersTab ? 'workers'
       : startTab === 'computer' && owner && roster.computer?.enabled === true ? 'computer'
       : startTab === 'browser' && owner ? 'browser'
       : 'details',
   )
   // The info pane swaps its overview for the Bot or group settings view in place.
-  const [view, setView] = useState(startTab === 'settings' && (owner || room) ? 'settings' : startWorker ? 'worker' : 'overview')
-  // An older one, opened from the list, is not among the latest the roster carries.
-  const [openedWorker, setOpenedWorker] = useState(() => (startWorker ? { id: startWorker } : undefined))
-  const workerPages = useState()
-  const openedId = openedWorker?.id
-  // One on show stays, with its draft, when newer ones push it off that page.
-  const seenWorker = useRef(openedWorker)
-  const shownWorker = [(owner ?? room)?.workers?.find(entry => entry.id === openedId), seenWorker.current, openedWorker]
-    .find(entry => entry?.title && entry.id === openedId)
-  seenWorker.current = shownWorker
-  const listed = (owner ?? room)?.workers?.some(entry => entry.id === openedId) === true
-  useEffect(() => {
-    if (view !== 'worker' || !openedId || listed) return
-    let live = true
-    Promise.resolve(actions.workerPage(room ? undefined : owner?.id, room?.id, undefined, openedId)).then(([row]) => {
-      if (!live) return
-      seenWorker.current = undefined
-      setOpenedWorker(row)
-    }).catch(error => live && actions.reportError?.(error, 'worker'))
-    return () => { live = false }
-  }, [view, openedId, listed])
+  const [view, setView] = useState(startTab === 'settings' && (owner || room) ? 'settings' : 'overview')
   const [editing, setEditing] = useState(Boolean(startRenaming && (roster.byId[sessionId] || roster.roomsById[sessionId])))
   const [draftName, setDraftName] = useState(roster.byId[sessionId]?.name ?? (roster.roomsById[sessionId]?.named ? roster.roomsById[sessionId].name : ''))
   const cancellingRename = useRef(false)
@@ -355,19 +334,13 @@ export function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, ex
         bot ? h(BotSettingsForm, { key: bot.id, bot, roster, actions, run, drawer: true }) : h(GroupSettingsForm, { room, roster, actions, run, onDeleted: close })),
     ]
   }
-  if ((bot || room) && view === 'worker' && shownWorker) {
-    return h(WorkerDetail, {
-      key: `worker:${shownWorker.id}`, worker: shownWorker, owner: bot ?? room, roster, actions, useWork, move, windowDrag: !hasStrip || undefined,
-      // Back to the list by the same way in, so the same card can open it again.
-      onBack: () => (shownWorker.id === startWorker ? actions.showDetails(sessionId, 'workers') : setView('overview')), onClose: hasStrip ? undefined : close,
-    })
-  }
   // The `+` button opens Browser, a new side chat, and workspace tabs; it hides
   // when none of them applies.
   const baseMore = drawerMenuKeys({
     bot: bot !== undefined,
     room: room !== undefined,
     canBrowse: bot !== undefined && roster.browser === true && actions.openBrowser !== undefined,
+    canWorker: canStartWorker(bot, roster),
     canTerminal: actions.canOpenTerminal?.() === true,
     canFiles: actions.canOpenFiles?.() === true,
     canStart: actions.canOpenRightStart?.() === true,
@@ -465,7 +438,7 @@ export function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, ex
         h(ScheduleSummary, { key: 'routines', bot, actions }),
       ] : null,
       activeTab === 'workers' ? h(WorkerInspectorView, {
-        bot: bot ?? room, roster, actions, useWork, pages: workerPages, onOpen: (worker) => { setOpenedWorker(worker); setView('worker') },
+        bot: bot ?? room, roster, actions, useWork, pages: workerPages, onOpen: worker => actions.openWorker(sessionId, worker),
       }) : null,
       bot && activeTab === 'browser' ? h(BrowserCards, { bot, sessionId, roster, actions, useBrowserTabs, useBrowserPages }) : null)]
 }

@@ -1,4 +1,4 @@
-import { createElement as h, useState } from 'react'
+import { createElement as h, Fragment, useState } from 'react'
 import { mdLabels, t } from './i18n.js'
 import { ChevronRightIcon } from './icons.js'
 import { MarkdownText } from './dsh-primitives.js'
@@ -7,13 +7,14 @@ import { DeepView } from './ui/deep-view.js'
 import { DeepViewActions, DeepViewFields, useCardAction } from './ui/deep-view-blocks.js'
 import { asksUser, workerState, workerSummary } from './worker-model.js'
 import { WorkerFiles } from './worker-view.js'
+import { WorkSource } from './work-source.js'
 export { WorkerIslandPod } from './worker-island.js'
 export { WorkerDetail, WorkerInspectorView } from './worker-view.js'
 
-const detailsAction = (worker, sessionId, actions) => (typeof actions.showDetails === 'function'
+const detailsAction = (worker, sessionId, actions) => (typeof actions.openWorker === 'function'
   ? h('button', {
       type: 'button', className: 'bt-icon-btn bt-wk-open', 'aria-label': `${t('View details')}: ${worker.title}`, title: t('View details'),
-      onClick: () => actions.showDetails(sessionId, `workers:${worker.id}`),
+      onClick: () => actions.openWorker(sessionId, worker),
     }, h(ChevronRightIcon))
   : null)
 
@@ -28,8 +29,10 @@ function WorkerReply({ botId, worker, actions, readOnly, sessionId }) {
   const { summary, gap } = worker.report
   return h('div', { className: 'bt-q-inline' },
     h(DeepView, {
-      title: summary, detail: [worker.title, gap, worker.pending ? `${t('Queued')} · ${worker.pending}` : null].filter(Boolean).join(' · '), busy, error,
-      headerAction: detailsAction(worker, sessionId, actions),
+      title: summary, busy, error,
+      detail: h(Fragment, null,
+        h(WorkSource, { title: worker.title, onOpen: actions.openWorker && (() => actions.openWorker(sessionId, worker)) }),
+        [gap, worker.pending ? `${t('Queued')} · ${worker.pending}` : null].filter(Boolean).join(' · ')),
       dataAttrs: { 'data-worker-question': worker.id },
       footer: h(DeepViewActions, { actions: [
         { variant: 'primary', label: t('Send'), disabled: readOnly || busy || !text.trim(), onClick: submit },

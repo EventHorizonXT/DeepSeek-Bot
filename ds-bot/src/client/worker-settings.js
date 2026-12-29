@@ -1,57 +1,11 @@
 import { createElement as h, useMemo, useState } from 'react'
 import { SelectMenu } from './select-menu.js'
-import { workerModelLabel } from './work-mode.js'
+import { executorOptions, workerModelLabel } from './work-mode.js'
 import { AddRow, SettingRow, SettingSection } from './ui/controls.js'
 import { useLocalAgents } from './agent-cards.js'
-import { isLocalRoute } from '../shared/agent-routes.js'
 import { t } from './i18n.js'
 
 const PROFILE_ID_RE = /^[a-z0-9][a-z0-9_-]{0,31}$/
-
-function executorOptions(roster, localAgents, extraRefs = []) {
-  const seen = new Set()
-  const dshOptions = []
-  for (const entry of roster?.models ?? []) {
-    if (!entry?.ref || isLocalRoute(entry.ref) || seen.has(entry.ref)) continue
-    seen.add(entry.ref)
-    dshOptions.push({
-      value: entry.ref,
-      label: entry.name ? `${entry.name} (${entry.providerName || entry.provider || 'DSH'})` : entry.ref,
-    })
-  }
-  const localOptions = []
-  for (const agent of localAgents?.agents ?? []) {
-    if (!agent?.route) continue
-    const ref = `${agent.route}/default`
-    if (seen.has(ref)) continue
-    seen.add(ref)
-    localOptions.push({
-      value: ref,
-      label: `${agent.name || agent.route} (${t('Local agent')})`,
-    })
-  }
-  for (const entry of roster?.models ?? []) {
-    if (!entry?.ref || !isLocalRoute(entry.ref) || seen.has(entry.ref)) continue
-    seen.add(entry.ref)
-    localOptions.push({
-      value: entry.ref,
-      label: entry.name ? `${entry.name} (${t('Local agent')})` : entry.ref,
-    })
-  }
-  const customOptions = []
-  for (const ref of extraRefs) {
-    if (typeof ref !== 'string' || ref === '' || seen.has(ref)) continue
-    seen.add(ref)
-    customOptions.push({ value: ref, label: ref })
-  }
-  const groups = [
-    { value: '', label: t('Same model as Bot') },
-  ]
-  if (dshOptions.length > 0) groups.push({ label: t('DS Bot models'), options: dshOptions })
-  if (localOptions.length > 0) groups.push({ label: t('Local agents'), options: localOptions })
-  if (customOptions.length > 0) groups.push({ label: t('Saved'), options: customOptions })
-  return groups
-}
 
 export function WorkerRoutingSection({ roster, actions, run, readOnly = false }) {
   const cfg = roster?.prefs?.workerConfig ?? {}

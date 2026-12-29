@@ -79,3 +79,25 @@ test('teamActions task deck, right-panel read-only task viewer, stopTask, sendTa
     ['bot-task-read', { botId: 'a', taskId: 'k_1', steps: true }],
   ])
 })
+
+test('Worker Sessions are panel tabs of their own Bot or group', () => {
+  const ui = fakeSource({ details: null, view: 'details', workerTabs: {}, worker: null })
+  const roster = fakeSource({ byId: { a: { id: 'a' }, 'a-part': { id: 'a' }, b: { id: 'b' } }, roomsById: {}, sideChats: {} })
+  const source = () => fakeSource({})
+  const actions = teamActions({ call: async () => ({}), after: p => p, partFor: id => id, roster, ui, live: source(), cards: source(), heldCards: source(), turnClock: source() })
+  const at = () => { const { view, worker, tab } = ui.getSnapshot(); return { view, worker, tab } }
+
+  actions.openWorker('a', { id: 'w1', title: 'One' })
+  actions.openWorker('a-part', { id: 'w2', title: 'Two' })
+  actions.openWorker('a', { id: 'w1', title: 'One' })
+  assert.deepEqual(ui.getSnapshot().workerTabs, { a: [{ id: 'w1', title: 'One' }, { id: 'w2', title: 'Two' }] })
+  assert.equal(panelHasStrip(false, 0, 0, false, 0, 0, 2), true)
+
+  actions.closeWorker('a', 'w2')
+  assert.deepEqual(at(), { view: 'worker', worker: 'w1', tab: null })
+  actions.followPanel('b')
+  assert.equal(at().view, 'details')
+  actions.openWorker('a', { id: 'w1', title: 'One' })
+  actions.closeWorker('a', 'w1')
+  assert.deepEqual(at(), { view: 'details', worker: null, tab: 'workers' })
+})

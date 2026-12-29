@@ -5,13 +5,14 @@ import { fileURLToPath } from 'node:url'
 import { build } from 'esbuild'
 import { createElement as h } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { ensureLocale, installLocale } from '../src/client/i18n.js'
 import { workerLive } from '../src/host/worker-live.js'
-import { workerHistory } from '../src/host/worker-receipt.js'
+import { workerHistory, workerReceipt } from '../src/host/worker-receipt.js'
 import { FAILURE_SHORT_LABELS } from '../src/shared/failure-reason.js'
 import { endedSteps, groupSteps, groupWorkers, reportFiles, workerState, workerSummary } from '../src/client/worker-model.js'
 
 const { outputFiles } = await build({
-  stdin: { contents: "export * from './src/client/worker-result.js'; export { WorkerFiles } from './src/client/worker-view.js'; export { WorkMode } from './src/client/work-mode.js'; export { WorkerRoutingSection } from './src/client/worker-settings.js'", resolveDir: fileURLToPath(new URL('..', import.meta.url)) },
+  stdin: { contents: "export * from './src/client/worker-result.js'; export { WorkerFiles, WorkerPane } from './src/client/worker-view.js'; export { WorkMode } from './src/client/work-mode.js'; export { WorkerRoutingSection } from './src/client/worker-settings.js'", resolveDir: fileURLToPath(new URL('..', import.meta.url)) },
   bundle: true, write: false, format: 'cjs', platform: 'browser', jsx: 'automatic', logLevel: 'silent',
   external: ['react', 'react-dom', 'react/jsx-runtime', '@deepseek-ai/*'],
 })
@@ -19,13 +20,13 @@ const load = createRequire(import.meta.url)
 const host = new Proxy({}, { get: (_, name) => (name === '__esModule' ? true : name === 'MarkdownText' ? ({ text }) => text : () => null) })
 const client = { exports: {} }
 new Function('require', 'module', 'exports', outputFiles[0].text)(id => (id.startsWith('@deepseek-ai/') ? host : load(id)), client, client.exports)
-const { WorkMode, WorkerDetail, WorkerFiles, WorkerInspectorView, WorkerIslandPod, WorkerQuestionTail, WorkerRoutingSection, WorkerTurnTail } = client.exports
+const { WorkMode, WorkerDetail, WorkerPane, WorkerFiles, WorkerInspectorView, WorkerIslandPod, WorkerQuestionTail, WorkerRoutingSection, WorkerTurnTail } = client.exports
 
 const render = (type, props) => renderToStaticMarkup(h(type, props))
 const row = patch => ({ id: 'w', botId: 'b', title: 'Draft', status: 'running', model: 'p/m', revision: 1, updatedAt: 1, pending: 0, ...patch })
 const settled = (id, status, report = {}) => row({ id, title: id, status, finishedAt: 5, report: { summary: `${id} summary`, ...report } })
 const owner = { id: 'b', name: 'Ada', sessionId: 'dm', workMode: 'router' }
-const actions = { showDetails() {}, stopWorker: async () => {}, sendWorker: async () => {}, inspectWorker: async () => [] }
+const actions = { openWorker() {}, stopWorker: async () => {}, sendWorker: async () => {}, inspectWorker: async () => [] }
 const rosterOf = bot => ({ byId: { b: bot, dm: bot }, roomsById: {}, models: [], prefs: {} })
 const workOf = work => select => select(work)
 const island = (workers, work = {}, open = false) => {
@@ -42,6 +43,19 @@ test('the island shows only work under way and leads with what needs the user', 
   assert.match(several, /ask · Waiting for your answer/)
   assert.match(several, /aria-expanded="true"/)
   assert.ok(several.indexOf('data-worker-id="ask"') < several.indexOf('data-worker-id="w"'))
+})
+
+test('a line DS Bot itself wrote about a run is translated, what the run wrote is not', async (t) => {
+  const text = 'Stopped. Earlier changes were not undone.'
+  await ensureLocale('zh')
+  const dicts = new Map()
+  t.after(installLocale({
+    getLocale: () => ({ active: 'zh', locales: [{ id: 'zh', label: '中文' }] }), subscribe: () => () => {}, addLanguage: () => () => {},
+    register: (ns, locale, dict) => { for (const [id, words] of dict ? [[locale, dict]] : Object.entries(locale)) dicts.set(`${ns}:${id}`, words); return () => {} },
+    bind: ns => key => dicts.get(`${ns}:zh`)?.[key] ?? key,
+  }))
+  assert.match(workerSummary(settled('w', 'stopped', { summary: text })), /已停止/)
+  assert.equal(workerSummary(settled('w', 'completed', { summary: text })), text)
 })
 
 test('a Worker that waits for an approval never reads as working', () => {
@@ -78,6 +92,7 @@ test('cards title a question with the question and mark only abnormal results', 
   const ctx = { sessionId: 'dm', botId: 'b', actions, use: { roster: select => select(rosterOf(bot)) } }
   const question = render(WorkerQuestionTail, { ctx })
   assert.match(question, /bt-q-title[^>]*>(?:<[^>]+>)*ask summary/)
+  assert.match(question, /<button[^>]*bt-from[^>]*><span[^>]*>From “ask”/)
   const results = render(WorkerTurnTail, { sessionId: 'dm', turn: { turn: 2 }, useRoster: select => select(rosterOf(bot)), actions })
   assert.equal(results.match(/data-worker-result=/g).length, 2)
   assert.equal(results.match(/bt-q-badge/g).length, 1)
@@ -193,4 +208,37 @@ test('the Bot form names a default model that is gone, and a CLI by its own name
   const form = defaultModel => render(WorkMode, { mode: 'router', roster: { ...rosterOf(owner), prefs: { workerConfig: { defaultModel } } }, actions, change() {} })
   assert.match(form('gone/old-model'), /old-model/)
   assert.doesNotMatch(form('local-claude-code/default'), />(?:CLI default|default)</)
+})
+
+test('a CLI Worker records its steps, live ones included, and marks a failed one once', () => {
+  const at = { time: 5 }
+  const said = (...content) => ({ type: 'assistant/message', data: { message: { content } }, ...at })
+  const lines = workerHistory([said(
+    { type: 'text', text: 'Looking.' },
+    { type: 'reasoning', text: 'Hmm\n▸ Read `a.js`\n▸ npm test SECRET\n▸ npm test SECRET — failed\n' },
+    { type: 'text', text: 'Done.' },
+  )], text => text.replace('SECRET', '•••'))
+  const end = { type: 'turn/end', data: { reason: { kind: 'completed' } } }
+  assert.equal(workerReceipt([said({ type: 'text', text: 'Looking.' }, { type: 'reasoning', text: '▸ npm test\n' }, { type: 'text', text: 'Done.' }), end], undefined, text => text).summary, 'Done.')
+  assert.deepEqual(lines.map(line => [line.role, line.text, line.ok]), [
+    ['answer', 'Looking.', undefined], ['tool', 'Read a.js', true], ['tool', 'npm test •••', false], ['answer', 'Done.', undefined],
+  ])
+  const w = { id: 'w', runId: 'r' }
+  const live = workerLive({ describe: () => ({}), changed() {} })
+  live.local(w, { note: 'Read a.js' }, false, 'Read `a.js`')
+  live.local(w, { note: 'npm test' }, false, 'npm test')
+  assert.deepEqual(live.steps(w).map(step => step.ok), [true, undefined], 'the step under way is the live line')
+  live.local(w, undefined)
+  assert.deepEqual(live.steps(w).map(step => step.ok), [true, true])
+  live.event(w, said({ type: 'text', text: 'Done.' }))
+  assert.deepEqual(live.steps(w), [], 'the record has them now')
+})
+
+test('a new Worker tab takes the order and offers the usual executor, profiles and models', () => {
+  const bot = { ...owner, workerModel: 'p/m' }
+  const roster = { ...rosterOf(bot), models: [{ ref: 'p/m', name: 'Usual', provider: 'p' }], prefs: { workerConfig: { profiles: [{ id: 'coding', name: 'Coding', model: 'p/m' }] } } }
+  const html = render(WorkerPane, { tab: { id: 'new', title: 'New Worker Session' }, owner: bot, roster, actions, visible: true, onRow() {}, onBack() {} })
+  assert.match(html, /New Worker Session/)
+  assert.match(html, /Default · Usual/)
+  assert.match(html, /placeholder="What should be done\?"/)
 })

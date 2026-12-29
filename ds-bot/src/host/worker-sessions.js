@@ -85,7 +85,8 @@ export function install(rt) {
     ? rt.redactGroupVaultScope(w, value) : rt.redactSecrets?.(value) ?? value
   let disposed = false
   const describe = (w, entry) => rt.doingOf?.(entry, undefined, value => redact(w, value)) ?? {}
-  const live = workerLive({ describe, changed: () => rt.bumpLive?.('work') })
+  // A Worker's own Session never reaches the feed, so its steps push the view themselves.
+  const live = workerLive({ describe, changed: () => (rt.notifyLive ?? rt.bumpLive)?.('work') })
 
   function remember(w) {
     // The first visible turn is provisional until DSH has classified it.
@@ -215,7 +216,7 @@ export function install(rt) {
     }
     const instruction = w.report.askRouter ? 'A Worker needs your decision. Answer via worker_send with expected_revision from this request, only from the authorized brief or known facts. If the revision changed, discard this decision. If unclear, ask the user. Do not grant permissions or send secrets.'
       : wake ? 'Synthesize one concise answer for the user from these Worker receipts. Preserve uncertainty. Do not dispatch more work.'
-      : w.delivery === 'silent' ? 'Silent Worker receipt. No response requested.' : 'Worker result already shown to the user.'
+      : w.delivery === 'silent' ? 'Silent Worker receipt. No response requested.' : `${w.fromUser ? 'The user started this Worker directly. ' : ''}Worker result already shown to the user.`
     db.receiveMessage({
       workId: work.workId, kind: wake ? 'result' : 'note', wake, dedupKey: key, dshIdempotencyKey: key,
       payload: {
@@ -641,6 +642,7 @@ export function install(rt) {
       const scope = { ...w, sessionId: sid }
       lines.push(...workerHistory(evidence.events, text => redact(scope, text), call => describe(scope, { calls: new Map([['', call]]) })))
     }
+    if (activeWorker(w)) lines.push(...live.steps(w))
     for (const edit of w.unapplied ?? []) lines.push({ role: 'unapplied', text: redact(w, edit) })
     return lines
   }
@@ -770,6 +772,25 @@ export function install(rt) {
     }
     return { worker_id: worker.id, ...briefOf(worker) }
   }
+  /** The user's own order, from the panel: any configured model, and a result card in the chat. */
+  function startUserWorker(botId, { goal, model, profile }, key) {
+    const bot = rt.botOf(botId)
+    if (!bot || retiringOwner(botId)) throw new Error('Unknown Bot')
+    requireRouter(botId)
+    if (typeof goal !== 'string' || !goal.trim()) throw new Error('A Worker needs a goal')
+    const parentSessionId = rt.chatOf(botId)
+    const { worker, created } = journal().accept({
+      botId, ...workerRoute(model ? { ...bot, workerModel: model } : bot, rt.state?.prefs?.workerConfig, { profile }),
+      answerOnly: false, fromUser: true, delivery: 'direct', parentSessionId, parentTurn: rt.latestTurnOf?.(parentSessionId),
+      title: redact({ botId }, goal.trim()).split('\n')[0].slice(0, 120),
+      workDir: rt.workDirOf({ botId }) ?? rt.teamFolder(), input: [goal.trim()], attachments: [],
+    }, key)
+    if (created) {
+      changed(worker)
+      schedule()
+    }
+    return publicRow(worker)
+  }
   function tool(name, description, parameters, run) {
     rt.teamTools.push(defineTool({
       name, description, parameters, output,
@@ -887,15 +908,15 @@ export function install(rt) {
     }
     return view
   }
-  function noteWorkerActivity(sessionId, doing, keepWaiting) {
+  function noteWorkerActivity(sessionId, doing, keepWaiting, step) {
     const w = workerOf(sessionId)
-    if (w?.status === 'running') live.local(w, doing, keepWaiting)
+    if (w?.status === 'running') live.local(w, doing, keepWaiting, step)
   }
   Object.assign(rt, {
     workerWorkView, noteWorkerActivity,
     redactWorkerText: (sessionId, text) => redact(workerOf(sessionId), text),
     isRouterPrimarySession: router, workerToolAllowed: allowed, recoverWorkers,
-    stopWorker, stopRoomWorkers, sendWorker, retireWorkers, inspectWorker,
+    startUserWorker, stopWorker, stopRoomWorkers, sendWorker, retireWorkers, inspectWorker,
     publicWorkersOf, publicWorkerOf,
   })
 }

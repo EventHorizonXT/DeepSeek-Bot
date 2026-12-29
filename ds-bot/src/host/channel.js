@@ -1039,6 +1039,13 @@ export function install(rt) {
         return rt.inspectWorker(body.botId, body.workerId, body.roomId)
       },
     },
+    'worker-start': {
+      handler: async ({ body }) => {
+        await rt.load()
+        const key = body.requestId && JSON.stringify(['user-start', body.botId, body.requestId])
+        return rt.startUserWorker(body.botId, body, key)
+      },
+    },
     'worker-send': {
       handler: async ({ body }) => {
         await rt.load()

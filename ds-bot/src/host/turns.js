@@ -3011,8 +3011,9 @@ export function install(rt) {
       if (event?.type === 'idle' || event?.type === 'thought') rt.noteWorkerActivity?.(id, undefined, event.type === 'thought')
       else if ((event?.type === 'activity' || event?.type === 'status') && event.team !== true) {
         const text = String(event.text ?? '').replace(/^\s*▸\s*/, '').trim()
-        const doing = event.team !== false && localTeamCall(text) ? undefined : localActivityOf(rt.redactWorkerText?.(id, text) ?? text)
-        if (doing !== undefined) rt.noteWorkerActivity?.(id, event.waiting === true ? { ...doing, waiting: true } : doing)
+        const shown = event.team !== false && localTeamCall(text) ? '' : rt.redactWorkerText?.(id, text) ?? text
+        const doing = localActivityOf(shown)
+        if (doing !== undefined) rt.noteWorkerActivity?.(id, event.waiting === true ? { ...doing, waiting: true } : doing, false, event.type === 'activity' ? shown : undefined)
       }
       return
     }
