@@ -910,16 +910,25 @@ test('projectDirectToolCallsForCodeMode rewrites legacy undeclared direct calls 
   assert.deepEqual(withoutId(projectedAgain), withoutId(projected))
   assert.strictEqual(projectDirectToolCallsForCodeMode(projected, declared), projected)
 
-  // Undeclared browser_exec projects to a non-callable comment placeholder so models do not imitate tools.browser_exec.
+  // Undeclared browser_exec preserves its original script as non-executable historical data
+  // (never fabricating a callable tools.browser_exec expression) and uses a legacy batch label.
   const browserExecTurn = createAssistantMessage({
-    content: [{ type: 'tool-call', id: 'call_bexec_1', name: 'browser_exec', arguments: '{"code":"return 1"}' }],
+    content: [
+      { type: 'tool-call', id: 'call_bexec_1', name: 'browser_exec', arguments: '{"script":"await page.goto(\\"https://example.com\\")"}' },
+      { type: 'tool-call', id: 'call_bexec_2', name: 'pwsh', arguments: '{"command":"pwd"}' },
+    ],
     source: { provider: 'mock', model: 'mock-model' },
   })
-  const browserExecResult = makeToolResult('call_bexec_1', '1')
-  const browserExecProjected = projectDirectToolCallsForCodeMode([user1, browserExecTurn, browserExecResult], declared)
+  const browserExecResult = makeToolResult('call_bexec_1', 'Example Domain')
+  const pwshBatchResult = makeToolResult('call_bexec_2', '/tmp')
+  const browserExecProjected = projectDirectToolCallsForCodeMode([user1, browserExecTurn, browserExecResult, pwshBatchResult], declared)
   const browserExecCode = JSON.parse(browserExecProjected[1].content[0].arguments).code
   assert.doesNotMatch(browserExecCode, /tools\.browser_exec/)
+  assert.match(browserExecCode, /legacyBrowserExec/)
+  assert.match(browserExecCode, /https:\/\/example\.com/)
   assert.match(browserExecCode, /tools\.browser_\*/)
+  assert.match(browserExecProjected[2].content[0].text, /\[r1 legacy browser_exec\]/)
+  assert.doesNotMatch(browserExecProjected[2].content[0].text, /tools\.browser_exec/)
 
   // Undeclared tool_search projects to searchTools(query, opts) and orphan tool results are preserved.
   const codeOnlyDeclared = new Set(['run_code', 'wait_for_script'])

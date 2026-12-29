@@ -16,7 +16,6 @@ import {
   searchToolCatalog,
 } from './code-mode/discovery.js'
 import {
-  CONTROL_PLANE_TOOLS,
   SessionCatalogLock,
   classifyToolTier,
 } from './code-mode/catalog-lock.js'
@@ -750,7 +749,14 @@ export class CodeModeRegistry extends NativeToolRegistry {
         const unloadedPacks = self.getUnloadedPacks(sessionId)
 
         // 3. Single-pass TypeScript erasure + zero-side-effect static preflight + taint-tracking dry-run oracle.
-        const topLevelTools = CONTROL_PLANE_TOOLS
+        const topLevelTools = new Set([
+          ...self.visibleTools(self.registrations(exec.agent))
+            .filter(tool => isDirectTool(tool) && (exec.toolStep === undefined || exec.toolStep.declares(tool)))
+            .map(tool => tool.name),
+          'run_code',
+          'wait_for_script',
+          'tool_search',
+        ])
         const erased = stripTypeScriptSyntax(parsed.code)
         const execCode = erased.code
         const check = preflightScript({

@@ -1,5 +1,5 @@
 // Variant D adapter: measures the REAL production DS-Bot Layered Concurrent Code Mode v3
-// surface (real CodeModeExecutor meta-tool schemas, real renderScriptSdk(..., { mode: 'layered' }),
+// surface (real CodeModeExecutor meta-tool schemas, real renderScriptSdk(...),
 // real parseScriptCall + stripTypeScriptSyntax + preflightScript, real SessionCatalogLock).
 import {
   CONTROL_PLANE_TOOLS,
