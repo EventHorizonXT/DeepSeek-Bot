@@ -378,9 +378,12 @@ function PlatformTile({ platform, count, onOpen, disabled = false, hint = null }
 }
 
 // `only`: one platform by itself, for the Settings input.
-export function ImPage({ roster, actions, only = null, onDismissTour = null }) {
+export function ImPage({ roster, actions, only = null, onDismissTour = null, tourResetToken = 0 }) {
   const readOnly = Boolean(roster?.readOnly)
   const [view, setView] = useState(null)
+  useEffect(() => {
+    if (tourResetToken > 0) setView(null)
+  }, [tourResetToken])
   const openView = (next) => {
     if (next) onDismissTour?.()
     setView(next)

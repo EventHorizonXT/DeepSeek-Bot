@@ -96025,17 +96025,6 @@ var SECTION_TOURS = {
       ]
     },
     {
-      target: "locations",
-      icon: "general",
-      badge: "General",
-      title: "Locations",
-      cue: "Control the default workspace folder your Bots work in and where DS Bot stores local data.",
-      points: [
-        "Click the Team workspace menu to switch the shared default folder for new Bots and group chats.",
-        "Check Data location below to view or relocate your local DS Bot data directory."
-      ]
-    },
-    {
       target: "general-basics",
       icon: "general",
       badge: "General",
@@ -96044,6 +96033,17 @@ var SECTION_TOURS = {
       points: [
         "Choose whether Enter sends messages and whether sending during a run queues or steers the Bot.",
         'Toggle "Always open full settings" to open full pages directly or start from the compact command bar.'
+      ]
+    },
+    {
+      target: "locations",
+      icon: "general",
+      badge: "General",
+      title: "Locations",
+      cue: "Control the default workspace folder your Bots work in and where DS Bot stores local data.",
+      points: [
+        "Click the Team workspace menu to switch the shared default folder for new Bots and group chats.",
+        "Check Data location below to view or relocate your local DS Bot data directory."
       ]
     },
     {
@@ -96847,7 +96847,13 @@ var MERGED_FALLBACKS = /* @__PURE__ */ new WeakMap();
 function mergedFallbackStep(step) {
   let merged = MERGED_FALLBACKS.get(step);
   if (!merged) {
-    merged = { ...step, ...step.fallback };
+    merged = {
+      ...step,
+      points: void 0,
+      examples: void 0,
+      tip: void 0,
+      ...step.fallback
+    };
     MERGED_FALLBACKS.set(step, merged);
   }
   return merged;
@@ -97210,7 +97216,7 @@ function SettingsTour({ tour, currentPage, mountedPages = null, dialogRef, hasPr
       doc.removeEventListener("keydown", onTab, true);
       restore();
     };
-  }, [active2, tourKey, step, pageMounted, currentPage, dialogRef]);
+  }, [active2, tourKey, step, pageMounted, currentPage, resolvedStep?.step?.target, dialogRef]);
   (0, import_react84.useEffect)(() => {
     if (!active2 || typeof window === "undefined") return void 0;
     const onKeyDown = (event) => {
@@ -97309,7 +97315,9 @@ function SettingsTour({ tour, currentPage, mountedPages = null, dialogRef, hasPr
   }, [active2, step, pageMounted, currentPage, dialogRef, tourKey, index]);
   const layout = computeCardLayout(activeSpot, cardSize.width, cardSize.height);
   const effectiveCardH = layout?.style?.maxHeight ? Math.min(cardSize.height, layout.style.maxHeight) : cardSize.height;
-  const bottomReserve = active2 && activeSpot && layout?.side === "dock" && layout.style.bottom !== void 0 && activeSpot.top + activeSpot.height + GAP2 > activeSpot.dialogH - EDGE2 - effectiveCardH ? Math.round(effectiveCardH + EDGE2 + GAP2) : 0;
+  const dockCardTop = activeSpot && layout?.side === "dock" ? layout.style.top ?? activeSpot.dialogH - EDGE2 - effectiveCardH : null;
+  const dockAtBottom = dockCardTop !== null && (layout.style.bottom !== void 0 || dockCardTop + effectiveCardH >= activeSpot.dialogH - EDGE2 - 2);
+  const bottomReserve = active2 && activeSpot && dockAtBottom && activeSpot.top + activeSpot.height + GAP2 > dockCardTop ? Math.round(activeSpot.dialogH - dockCardTop + GAP2) : 0;
   (0, import_react84.useLayoutEffect)(() => {
     if (!active2 || !pageMounted || bottomReserve <= 0) return void 0;
     const dialogEl = dialogRef?.current ?? layerRef.current?.closest?.(".bt-settings");
@@ -97319,13 +97327,14 @@ function SettingsTour({ tour, currentPage, mountedPages = null, dialogRef, hasPr
     const prevPad = scrollBox.style.paddingBottom;
     const prevScrollPad = scrollBox.style.scrollPaddingBottom;
     const basePad = parseFloat(scrollBox.ownerDocument?.defaultView?.getComputedStyle?.(scrollBox)?.paddingBottom ?? "0") || 0;
+    const scrollPad = scrollBox.clientHeight > 48 ? Math.min(bottomReserve, scrollBox.clientHeight - 48) : bottomReserve;
     scrollBox.style.paddingBottom = `${Math.round(basePad + bottomReserve)}px`;
-    scrollBox.style.scrollPaddingBottom = `${bottomReserve}px`;
+    scrollBox.style.scrollPaddingBottom = `${Math.round(scrollPad)}px`;
     return () => {
       scrollBox.style.paddingBottom = prevPad;
       scrollBox.style.scrollPaddingBottom = prevScrollPad;
     };
-  }, [active2, pageMounted, bottomReserve, step, dialogRef]);
+  }, [active2, pageMounted, bottomReserve, step, resolvedStep?.step?.target, dialogRef]);
   if (!active2 || !step) return null;
   const stepKey2 = `${tourKey}:${index}`;
   const shownStep = resolvedStep?.key === stepKey2 ? resolvedStep.step : step;
@@ -105036,9 +105045,12 @@ function PlatformTile({ platform, count, onOpen, disabled = false, hint = null }
     (0, import_react97.createElement)("button", { type: "button", className: "bt-app-btn", disabled, onClick: onOpen }, t("Connect"))
   );
 }
-function ImPage({ roster, actions, only = null, onDismissTour = null }) {
+function ImPage({ roster, actions, only = null, onDismissTour = null, tourResetToken = 0 }) {
   const readOnly = Boolean(roster?.readOnly);
   const [view, setView] = (0, import_react97.useState)(null);
+  (0, import_react97.useEffect)(() => {
+    if (tourResetToken > 0) setView(null);
+  }, [tourResetToken]);
   const openView = (next) => {
     if (next) onDismissTour?.();
     setView(next);
@@ -108218,12 +108230,15 @@ function InstalledSummary({ plugins, count, onClick }) {
     (0, import_react104.createElement)(ChevronRightIcon)
   );
 }
-function PluginsPage({ roster, actions, Section: Section2, Row: Row4, only = null, initialFilter = null, openEnginePlugins = null, windowPlugins = null, engineDiagnostics = null, ownWindow = Boolean(globalThis.dsBotApp), viewCache, onDismissTour = null }) {
+function PluginsPage({ roster, actions, Section: Section2, Row: Row4, only = null, initialFilter = null, openEnginePlugins = null, windowPlugins = null, engineDiagnostics = null, ownWindow = Boolean(globalThis.dsBotApp), viewCache, onDismissTour = null, tourResetToken = 0 }) {
   const [view, setView] = (0, import_react104.useState)(() => viewCache?.current ?? null);
   const [loading, setLoading] = (0, import_react104.useState)(view === null);
   const [error, setError] = (0, import_react104.useState)("");
   const [pendingApproval, setPendingApproval] = (0, import_react104.useState)(null);
   const [subview, setSubview] = (0, import_react104.useState)(null);
+  (0, import_react104.useEffect)(() => {
+    if (tourResetToken > 0) setSubview(null);
+  }, [tourResetToken]);
   const openSubview = (0, import_react104.useCallback)((next) => {
     if (next) onDismissTour?.();
     setSubview(next);
@@ -120310,11 +120325,12 @@ function settingsPage(page, id, env) {
         ownWindow: dsh?.ownWindow,
         openEnginePlugins: enginePlugins,
         onDismissTour: env.dismissTour,
+        tourResetToken: env.tourResetToken ?? 0,
         windowPlugins: dsh?.ownWindow === true && hasSection(dsh, "plugins") ? dsh.renderSlot("settings.section", { close, onlyWindowPlugins: true }, { only: "plugins" }) : null,
         engineDiagnostics: hasSection(dsh, "engine-diagnostics") ? dsh.renderSlot("settings.section", { close, subTarget: env.diagnostics ?? null, openToken: env.diagnosticsToken ?? 0 }, { only: "engine-diagnostics" }) : null
       });
     case "im":
-      return (0, import_react119.createElement)(ImPage, { roster, actions, only: env.only, onDismissTour: env.dismissTour });
+      return (0, import_react119.createElement)(ImPage, { roster, actions, only: env.only, onDismissTour: env.dismissTour, tourResetToken: env.tourResetToken ?? 0 });
     case "phone":
       return (0, import_react119.createElement)(PhonePage, { roster, actions, ...parts });
     case "api":
@@ -120615,6 +120631,7 @@ function SettingsPages({ page, id, roster, actions: hostActions, useUpdate, leav
   const [moreColorsToken, setMoreColorsToken] = (0, import_react121.useState)(0);
   const [shortcutsResetToken, setShortcutsResetToken] = (0, import_react121.useState)(0);
   const [settingFocusToken, setSettingFocusToken] = (0, import_react121.useState)(0);
+  const [tourResetToken, setTourResetToken] = (0, import_react121.useState)(0);
   const [searchSpot, setSearchSpot] = (0, import_react121.useState)(null);
   const highlightedRef = (0, import_react121.useRef)({ el: null, pageKey: null, fadeTimer: 0, clearTimer: 0, stopTrack: null });
   const clearSearchHighlight = (0, import_react121.useCallback)(() => {
@@ -120675,6 +120692,7 @@ function SettingsPages({ page, id, roster, actions: hostActions, useUpdate, leav
     closeActiveQuotaPopover();
     clearSearchHighlight();
     if (mode !== "full") takeOverRef.current?.();
+    setTourResetToken((n) => n + 1);
     tourNonceRef.current += 1;
     setTour({ mode, nonce: tourNonceRef.current });
   }, [clearSearchHighlight]);
@@ -121275,6 +121293,7 @@ function SettingsPages({ page, id, roster, actions: hostActions, useUpdate, leav
     connectorStateRef,
     startTour: () => startTour("full"),
     dismissTour,
+    tourResetToken,
     openAdvanced: advancedToken,
     openMoreColors: moreColorsToken,
     resetShortcuts: shortcutsResetToken,

@@ -1047,7 +1047,7 @@ test('SettingsTour replays from step 0 without unmounting, ends when the input i
     assert.equal(findAll(tree, n => String(n.props?.className ?? '').split(/\s+/).includes('bt-tour-layer'))[0].props['data-tour-step'], 'default-model')
     findAll(tree, n => n.type === 'button' && n.props?.className === 'bt-send bt-soft-sm')[0].props.onClick()
     tree = draw()
-    assert.equal(findAll(tree, n => String(n.props?.className ?? '').split(/\s+/).includes('bt-tour-layer'))[0].props['data-tour-step'], 'locations')
+    assert.equal(findAll(tree, n => String(n.props?.className ?? '').split(/\s+/).includes('bt-tour-layer'))[0].props['data-tour-step'], 'general-basics')
     findAll(tree, n => n.type === 'button' && n.props?.className === 'bt-tour-skip')[0].props.onClick()
     tree = draw()
     assert.equal(findAll(tree, n => String(n.props?.className ?? '').split(/\s+/).includes('bt-tour-layer')).length, 0)
@@ -1196,7 +1196,7 @@ test('SettingsTour scrolls off-screen targets into view before clipping, tracks 
 
       for (const fn of Array.from(listeners)) fn({ key: 'ArrowRight', preventDefault() {} })
       tree = renderTour()
-      assert.equal(findAll(tree, n => String(n.props?.className ?? '').split(/\s+/).includes('bt-tour-layer'))[0].props['data-tour-step'], 'locations')
+      assert.equal(findAll(tree, n => String(n.props?.className ?? '').split(/\s+/).includes('bt-tour-layer'))[0].props['data-tour-step'], 'general-basics')
       harness.unmount()
     } finally {
       globalThis.MutationObserver = prevMO
@@ -1294,13 +1294,37 @@ test('SettingsTour keeps spotlight stable across stacked-domain mountedPages, di
     stackedTree = renderStacked('schedules', ['bots', 'groups', 'schedules'], { mode: 'full', nonce: 1 })
     assert.equal(findAll(stackedTree, n => n.props?.className === 'bt-tour-spot').length, 1, 'spotlight stays active while step.page remains in mountedPages')
 
-    // 3. Account section tour falls back to account-dsh when CloudAccountPage is absent.
+    // 3. Account section tour falls back to account-dsh when CloudAccountPage is absent,
+    // and fallbacks that omit points do NOT leak primary step points.
     let acctTree = renderStacked('account', ['account'], { mode: 'account', nonce: 2 })
     acctTree = renderStacked('account', ['account'], { mode: 'account', nonce: 2 })
     const acctLayer = findAll(acctTree, n => String(n.props?.className ?? '').split(/\s+/).includes('bt-tour-layer'))[0]
     assert.equal(acctLayer.props['data-tour-step'], 'account-dsh')
     assert.equal(acctLayer.props['aria-label'], 'Engine account')
     assert.equal(findAll(acctTree, n => n.props?.className === 'bt-tour-spot').length, 1)
+    const connCustomEl = {
+      getBoundingClientRect: () => ({ left: 820, top: 120, right: 940, bottom: 152, width: 120, height: 32 }),
+      closest: () => null,
+      scrollIntoView() {},
+    }
+    const connDialogEl = {
+      getBoundingClientRect: () => ({ left: 0, top: 0, right: 1100, bottom: 780, width: 1100, height: 780 }),
+      querySelector: sel => (sel === '[data-tour="conn-custom"]' ? connCustomEl : null),
+      addEventListener() {},
+      removeEventListener() {},
+    }
+    const renderConnFallback = () => harness.render(harness.React.createElement(SettingsTour, {
+      tour: { mode: 'connectors', nonce: 3 },
+      currentPage: 'connectors',
+      mountedPages: ['connectors'],
+      dialogRef: { current: connDialogEl },
+      hasProviders: true,
+      onNavigate() {},
+      onDismiss() {},
+    }))
+    renderConnFallback()
+    const connFallbackTree = renderConnFallback()
+    assert.equal(findAll(connFallbackTree, n => n.props?.className === 'bt-tour-points').length, 0, 'fallback without points must not inherit primary step points')
     harness.unmount()
 
     // 4. GeneralPage puts data-tour="advanced" on the enclosing SetSection (not just toggle button) so

@@ -122,9 +122,10 @@ const fixture = await build({
                   h('button', { id: 'start-overview', type: 'button', onClick: () => setTour({ mode: 'overview', nonce: 1 }) }, 'Start overview guide'),
                   h('button', { id: 'start-general', type: 'button', onClick: () => setTour({ mode: 'general', nonce: 2 }) }, 'Start general guide')),
                 h('div', { 'data-tour': 'ov-team', style: { height: 60 } }, 'Team'),
-                // Hidden at phone width (<=768px) just like real .bt-ov-tiles; visible .bt-ov-list replaces it.
-                h('section', { className: 'bt-ov-tiles', 'data-tour': 'ov-tiles', style: { display: 'none' } }, 'Desktop tiles'),
-                h('nav', { className: 'bt-ov-list', 'data-tour': 'ov-list', style: { display: 'flex', flexDirection: 'column', gap: 8 } },
+                // Responsive breakpoint matching real OverviewPage: desktop shows ov-tiles, <=768px shows ov-list.
+                h('section', { className: 'bt-ov-tiles', 'data-tour': 'ov-tiles' },
+                  h('button', { id: 'ov-tile-btn', type: 'button', style: { height: 48 }, onClick: () => { setOpenedPage('tile'); setTour(null) } }, 'Desktop tiles')),
+                h('nav', { className: 'bt-ov-list', 'data-tour': 'ov-list' },
                   ['Account', 'General', 'Appearance', 'Models', 'Team', 'Extensions', 'Connect', 'Tools', 'Usage', 'About DS Bot'].map(label => h('button', {
                     key: label,
                     id: label === 'Models' ? 'ov-models-row' : label === 'About DS Bot' ? 'ov-about-row' : undefined,
@@ -201,6 +202,7 @@ test('Settings guide allows saving through owned model and workspace popups', as
             await choose('Beta', 'default-model')
             assert.equal(JSON.parse(await page.locator('#prefs').textContent()).defaultBotModel, 'official/beta')
             assert.deepEqual(JSON.parse(await page.locator('#writes').textContent()), [{ defaultBotModel: 'official/beta' }])
+            await page.getByRole('button', { name: 'Next', exact: true }).click()
             await page.getByRole('button', { name: 'Next', exact: true }).click()
             await page.locator('.bt-tour-layer[data-tour-step="locations"] .bt-tour-spot').waitFor()
             await open('locations')
@@ -437,64 +439,82 @@ test('Settings guide renders structured details, directional caret, and clickabl
   } finally { await browser.close() }
 })
 
-test('Settings guide falls back to ov-list at phone width and scrolls offscreen expanded controls into view on Tab', async () => {
+test('Settings guide handles phone ov-list fallback, breakpoint inert resync, and scroll-reveal on Tab', async (t) => {
   const browser = await launchBrowser()
+  const respCss = '.bt-ov-list{display:none}@media (max-width:768px){.bt-ov-tiles{display:none}.bt-ov-list{display:flex;flex-direction:column;gap:8px}}'
   try {
-    // 1. Short phone screen (390x600): Overview step 3 falls back from hidden ov-tiles to ov-list,
-    // reserves bottom scroll space for the docked card, and keeps the last row (About DS Bot)
-    // reachable, visible above the guide card, and tappable.
-    const phone = await browser.newPage({ viewport: { width: 390, height: 600 } })
-    try {
-      await phone.setContent(`<style>${botOwnCss(UI_CSS + SHELL_CSS)} *{animation:none!important;transition:none!important}</style><div id="root" data-fixture="scroll-phone"></div>`)
-      await phone.addScriptTag({ content: fixture.outputFiles[0].text })
-      await phone.locator('#start-overview').click()
-      await phone.locator('.bt-tour-layer[data-tour-step="search"] .bt-tour-spot').waitFor()
-      await phone.locator('.bt-tour-dot').nth(2).click()
-      await phone.locator('.bt-tour-layer[data-tour-step="ov-list"] .bt-tour-spot').waitFor()
-      // Tab until #ov-about-row receives focus; scroll-padding-bottom keeps it uncovered above .bt-tour-card.
-      let reachedAbout = false
-      for (let i = 0; i < 20; i += 1) {
-        await phone.keyboard.press('Tab')
-        if (await phone.locator('#ov-about-row').evaluate(el => document.activeElement === el)) {
-          reachedAbout = true
-          break
+    await t.test('phone 390x600 ov-list fallback reserves bottom scroll clearance for last row', async () => {
+      const phone = await browser.newPage({ viewport: { width: 390, height: 600 } })
+      try {
+        await phone.setContent(`<style>${botOwnCss(UI_CSS + SHELL_CSS)} ${respCss} *{animation:none!important;transition:none!important}</style><div id="root" data-fixture="scroll-phone"></div>`)
+        await phone.addScriptTag({ content: fixture.outputFiles[0].text })
+        await phone.locator('#start-overview').click()
+        await phone.locator('.bt-tour-layer[data-tour-step="search"] .bt-tour-spot').waitFor()
+        await phone.locator('.bt-tour-dot').nth(2).click()
+        await phone.locator('.bt-tour-layer[data-tour-step="ov-list"] .bt-tour-spot').waitFor()
+        let reachedAbout = false
+        for (let i = 0; i < 20; i += 1) {
+          await phone.keyboard.press('Tab')
+          if (await phone.locator('#ov-about-row').evaluate(el => document.activeElement === el)) {
+            reachedAbout = true
+            break
+          }
         }
-      }
-      assert.equal(reachedAbout, true, 'Tab must reach last Settings row (About DS Bot)')
-      const phoneVis = await phone.evaluate(() => {
-        const row = document.getElementById('ov-about-row').getBoundingClientRect()
-        const card = document.querySelector('.bt-tour-card').getBoundingClientRect()
-        return { rowTop: row.top, rowBottom: row.bottom, cardTop: card.top }
-      })
-      assert.ok(phoneVis.rowBottom <= phoneVis.cardTop + 1, `Last row (${JSON.stringify(phoneVis)}) must clear bottom-docked guide card`)
-      await phone.locator('#ov-about-row').click({ timeout: 2500 })
-      assert.equal(await phone.locator('#opened-page').textContent(), 'about ds bot')
-    } finally { await phone.close() }
+        assert.equal(reachedAbout, true, 'Tab must reach last Settings row (About DS Bot)')
+        const phoneVis = await phone.evaluate(() => {
+          const row = document.getElementById('ov-about-row').getBoundingClientRect()
+          const card = document.querySelector('.bt-tour-card').getBoundingClientRect()
+          return { rowTop: row.top, rowBottom: row.bottom, cardTop: card.top }
+        })
+        assert.ok(phoneVis.rowBottom <= phoneVis.cardTop + 1, `Last row (${JSON.stringify(phoneVis)}) must clear bottom-docked guide card`)
+        await phone.locator('#ov-about-row').click({ timeout: 2500 })
+        assert.equal(await phone.locator('#opened-page').textContent(), 'about ds bot')
+      } finally { await phone.close() }
+    })
 
-    // 2. Short desktop viewport (800x420): expanding Advanced and pressing Tab scrolls offscreen control into view before focusing.
-    const shortDesk = await browser.newPage({ viewport: { width: 800, height: 420 } })
-    try {
-      await shortDesk.setContent(`<style>${botOwnCss(UI_CSS + SHELL_CSS)} *{animation:none!important;transition:none!important}</style><div id="root" data-fixture="scroll-phone"></div>`)
-      await shortDesk.addScriptTag({ content: fixture.outputFiles[0].text })
-      await shortDesk.locator('#start-general').click()
-      await shortDesk.locator('.bt-tour-dot').nth(3).click()
-      await shortDesk.locator('.bt-tour-layer[data-tour-step="advanced"] .bt-tour-spot').waitFor()
-      await shortDesk.locator('#adv-toggle').focus()
-      await shortDesk.keyboard.press('Enter')
-      await shortDesk.locator('#adv-memory').waitFor()
-      await shortDesk.keyboard.press('Tab')
-      const state = await shortDesk.evaluate(() => {
-        const el = document.getElementById('adv-memory')
-        const scroll = document.querySelector('.bt-settings-scroll')
-        const er = el.getBoundingClientRect()
-        const sr = scroll.getBoundingClientRect()
-        return {
-          focused: document.activeElement === el,
-          visible: er.top >= sr.top - 1 && er.bottom <= sr.bottom + 1,
-        }
-      })
-      assert.equal(state.focused, true, 'Tab moves focus to expanded Advanced switch')
-      assert.equal(state.visible, true, 'Tab reveals offscreen expanded Advanced switch inside .bt-settings-scroll')
-    } finally { await shortDesk.close() }
+    await t.test('resizing across 768px resyncs inert lock from ov-tiles to ov-list', async () => {
+      const page = await browser.newPage({ viewport: { width: 900, height: 700 } })
+      try {
+        await page.setContent(`<style>${botOwnCss(UI_CSS + SHELL_CSS)} ${respCss} *{animation:none!important;transition:none!important}</style><div id="root" data-fixture="scroll-phone"></div>`)
+        await page.addScriptTag({ content: fixture.outputFiles[0].text })
+        await page.locator('#start-overview').click()
+        await page.locator('.bt-tour-dot').nth(2).click()
+        await page.locator('.bt-tour-layer[data-tour-step="ov-tiles"] .bt-tour-spot').waitFor()
+        assert.equal(await page.locator('#ov-models-row').evaluate(el => Boolean(el.closest('[inert]'))), true, 'hidden ov-list starts inert on desktop')
+        // Resize across 768px breakpoint into narrow desktop (700px) -> spotlight switches to ov-list and releases inert!
+        await page.setViewportSize({ width: 700, height: 700 })
+        await page.locator('.bt-tour-layer[data-tour-step="ov-list"] .bt-tour-spot').waitFor()
+        assert.equal(await page.locator('#ov-models-row').evaluate(el => Boolean(el.closest('[inert]'))), false, 'newly spotlighted ov-list must release inert after resize')
+        await page.locator('#ov-models-row').click({ timeout: 2500 })
+        assert.equal(await page.locator('#opened-page').textContent(), 'models')
+      } finally { await page.close() }
+    })
+
+    await t.test('short desktop viewport reveals expanded Advanced switch on Tab and reserves dock clearance', async () => {
+      const shortDesk = await browser.newPage({ viewport: { width: 800, height: 420 } })
+      try {
+        await shortDesk.setContent(`<style>${botOwnCss(UI_CSS + SHELL_CSS)} ${respCss} *{animation:none!important;transition:none!important}</style><div id="root" data-fixture="scroll-phone"></div>`)
+        await shortDesk.addScriptTag({ content: fixture.outputFiles[0].text })
+        await shortDesk.locator('#start-general').click()
+        await shortDesk.locator('.bt-tour-dot').nth(3).click()
+        await shortDesk.locator('.bt-tour-layer[data-tour-step="advanced"] .bt-tour-spot').waitFor()
+        await shortDesk.locator('#adv-toggle').focus()
+        await shortDesk.keyboard.press('Enter')
+        await shortDesk.locator('#adv-memory').waitFor()
+        await shortDesk.keyboard.press('Tab')
+        const state = await shortDesk.evaluate(() => {
+          const el = document.getElementById('adv-memory')
+          const scroll = document.querySelector('.bt-settings-scroll')
+          const er = el.getBoundingClientRect()
+          const sr = scroll.getBoundingClientRect()
+          return {
+            focused: document.activeElement === el,
+            visible: er.top >= sr.top - 1 && er.bottom <= sr.bottom + 1,
+          }
+        })
+        assert.equal(state.focused, true, 'Tab moves focus to expanded Advanced switch')
+        assert.equal(state.visible, true, 'Tab reveals offscreen expanded Advanced switch inside .bt-settings-scroll')
+      } finally { await shortDesk.close() }
+    })
   } finally { await browser.close() }
 })

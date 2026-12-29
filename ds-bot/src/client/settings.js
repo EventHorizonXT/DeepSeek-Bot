@@ -102,6 +102,7 @@ export function SettingsPages({ page, id, roster, actions: hostActions, useUpdat
   const [moreColorsToken, setMoreColorsToken] = useState(0)
   const [shortcutsResetToken, setShortcutsResetToken] = useState(0)
   const [settingFocusToken, setSettingFocusToken] = useState(0)
+  const [tourResetToken, setTourResetToken] = useState(0)
   const [searchSpot, setSearchSpot] = useState(null)
   const highlightedRef = useRef({ el: null, pageKey: null, fadeTimer: 0, clearTimer: 0, stopTrack: null })
   const clearSearchHighlight = useCallback(() => {
@@ -168,6 +169,7 @@ export function SettingsPages({ page, id, roster, actions: hostActions, useUpdat
     closeActiveQuotaPopover()
     clearSearchHighlight()
     if (mode !== 'full') takeOverRef.current?.()
+    setTourResetToken(n => n + 1)
     tourNonceRef.current += 1
     setTour({ mode, nonce: tourNonceRef.current })
   }, [clearSearchHighlight])
@@ -777,7 +779,7 @@ export function SettingsPages({ page, id, roster, actions: hostActions, useUpdat
   }))
 
   const env = {
-    roster, actions, run, dsh, useUpdate, close, deviceSaves, jump, pluginsView, connectorStateRef, startTour: () => startTour('full'), dismissTour,
+    roster, actions, run, dsh, useUpdate, close, deviceSaves, jump, pluginsView, connectorStateRef, startTour: () => startTour('full'), dismissTour, tourResetToken,
     openAdvanced: advancedToken, openMoreColors: moreColorsToken, resetShortcuts: shortcutsResetToken,
     diagnostics: diagSubTarget, diagnosticsToken: diagOpenToken,
   }

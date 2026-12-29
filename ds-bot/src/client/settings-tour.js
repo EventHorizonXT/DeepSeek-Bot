@@ -160,17 +160,6 @@ const SECTION_TOURS = {
       ],
     },
     {
-      target: 'locations',
-      icon: 'general',
-      badge: 'General',
-      title: 'Locations',
-      cue: 'Control the default workspace folder your Bots work in and where DS Bot stores local data.',
-      points: [
-        'Click the Team workspace menu to switch the shared default folder for new Bots and group chats.',
-        'Check Data location below to view or relocate your local DS Bot data directory.',
-      ],
-    },
-    {
       target: 'general-basics',
       icon: 'general',
       badge: 'General',
@@ -179,6 +168,17 @@ const SECTION_TOURS = {
       points: [
         'Choose whether Enter sends messages and whether sending during a run queues or steers the Bot.',
         'Toggle "Always open full settings" to open full pages directly or start from the compact command bar.',
+      ],
+    },
+    {
+      target: 'locations',
+      icon: 'general',
+      badge: 'General',
+      title: 'Locations',
+      cue: 'Control the default workspace folder your Bots work in and where DS Bot stores local data.',
+      points: [
+        'Click the Team workspace menu to switch the shared default folder for new Bots and group chats.',
+        'Check Data location below to view or relocate your local DS Bot data directory.',
       ],
     },
     {
@@ -1004,7 +1004,13 @@ const MERGED_FALLBACKS = new WeakMap()
 function mergedFallbackStep(step) {
   let merged = MERGED_FALLBACKS.get(step)
   if (!merged) {
-    merged = { ...step, ...step.fallback }
+    merged = {
+      ...step,
+      points: undefined,
+      examples: undefined,
+      tip: undefined,
+      ...step.fallback,
+    }
     MERGED_FALLBACKS.set(step, merged)
   }
   return merged
@@ -1432,7 +1438,7 @@ export function SettingsTour({ tour, currentPage, mountedPages = null, dialogRef
       doc.removeEventListener('keydown', onTab, true)
       restore()
     }
-  }, [active, tourKey, step, pageMounted, currentPage, dialogRef])
+  }, [active, tourKey, step, pageMounted, currentPage, resolvedStep?.step?.target, dialogRef])
 
   useEffect(() => {
     if (!active || typeof window === 'undefined') return undefined
@@ -1524,14 +1530,19 @@ export function SettingsTour({ tour, currentPage, mountedPages = null, dialogRef
 
   const layout = computeCardLayout(activeSpot, cardSize.width, cardSize.height)
   const effectiveCardH = layout?.style?.maxHeight ? Math.min(cardSize.height, layout.style.maxHeight) : cardSize.height
-  const bottomReserve = active && activeSpot && layout?.side === 'dock' && layout.style.bottom !== undefined
-    && activeSpot.top + activeSpot.height + GAP > activeSpot.dialogH - EDGE - effectiveCardH
-    ? Math.round(effectiveCardH + EDGE + GAP)
+  const dockCardTop = activeSpot && layout?.side === 'dock'
+    ? (layout.style.top ?? (activeSpot.dialogH - EDGE - effectiveCardH))
+    : null
+  const dockAtBottom = dockCardTop !== null
+    && (layout.style.bottom !== undefined || dockCardTop + effectiveCardH >= activeSpot.dialogH - EDGE - 2)
+  const bottomReserve = active && activeSpot && dockAtBottom
+    && activeSpot.top + activeSpot.height + GAP > dockCardTop
+    ? Math.round(activeSpot.dialogH - dockCardTop + GAP)
     : 0
 
-  // When a bottom-docked coach card overlaps a tall spotlight inside `.bt-settings-scroll`
-  // (e.g. phone Overview list or IM platforms), reserve bottom scroll padding so lower rows
-  // can scroll cleanly above the card and Tab focus-reveal respects the unobstructed height.
+  // When a bottom-docked coach card (mobile or short desktop fallback) overlaps a tall
+  // spotlight inside `.bt-settings-scroll`, reserve bottom scroll padding so lower rows can
+  // scroll cleanly above the card and Tab focus-reveal respects the unobstructed height.
   useLayoutEffect(() => {
     if (!active || !pageMounted || bottomReserve <= 0) return undefined
     const dialogEl = dialogRef?.current ?? layerRef.current?.closest?.('.bt-settings')
@@ -1541,13 +1552,14 @@ export function SettingsTour({ tour, currentPage, mountedPages = null, dialogRef
     const prevPad = scrollBox.style.paddingBottom
     const prevScrollPad = scrollBox.style.scrollPaddingBottom
     const basePad = parseFloat(scrollBox.ownerDocument?.defaultView?.getComputedStyle?.(scrollBox)?.paddingBottom ?? '0') || 0
+    const scrollPad = scrollBox.clientHeight > 48 ? Math.min(bottomReserve, scrollBox.clientHeight - 48) : bottomReserve
     scrollBox.style.paddingBottom = `${Math.round(basePad + bottomReserve)}px`
-    scrollBox.style.scrollPaddingBottom = `${bottomReserve}px`
+    scrollBox.style.scrollPaddingBottom = `${Math.round(scrollPad)}px`
     return () => {
       scrollBox.style.paddingBottom = prevPad
       scrollBox.style.scrollPaddingBottom = prevScrollPad
     }
-  }, [active, pageMounted, bottomReserve, step, dialogRef])
+  }, [active, pageMounted, bottomReserve, step, resolvedStep?.step?.target, dialogRef])
 
   if (!active || !step) return null
 

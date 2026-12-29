@@ -823,12 +823,15 @@ function InstalledSummary({ plugins, count, onClick }) {
 }
 
 // `only`: one plugin by itself, for the Settings input.
-export function PluginsPage({ roster, actions, Section, Row, only = null, initialFilter = null, openEnginePlugins = null, windowPlugins = null, engineDiagnostics = null, ownWindow = Boolean(globalThis.dsBotApp), viewCache, onDismissTour = null }) {
+export function PluginsPage({ roster, actions, Section, Row, only = null, initialFilter = null, openEnginePlugins = null, windowPlugins = null, engineDiagnostics = null, ownWindow = Boolean(globalThis.dsBotApp), viewCache, onDismissTour = null, tourResetToken = 0 }) {
   const [view, setView] = useState(() => viewCache?.current ?? null)
   const [loading, setLoading] = useState(view === null)
   const [error, setError] = useState('')
   const [pendingApproval, setPendingApproval] = useState(null)
   const [subview, setSubview] = useState(null) // null | 'add' | 'installed' | { plugin: id }
+  useEffect(() => {
+    if (tourResetToken > 0) setSubview(null)
+  }, [tourResetToken])
   const openSubview = useCallback((next) => {
     if (next) onDismissTour?.()
     setSubview(next)
