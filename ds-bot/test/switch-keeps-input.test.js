@@ -1546,11 +1546,19 @@ test('contentBlocked switch preserves post-switch user message if pastOwners for
   await settle()
 
   assert.equal(host.archived.some(([id]) => id === 'b'), false, 'runSwitch must not archive when post-switch pastOwners forward failed')
-  assert.equal(host.state().switching?.b?.contentBlocked, undefined, 'restoring post-switch message must clear contentBlocked')
+  assert.equal(host.state().switching?.b?.contentBlocked, true, 'must keep contentBlocked marker so moveSilentNotes stays disabled on clean part')
+  assert.equal(host.state().switching?.b?.blockedDrained, true, 'blockedDrained stays true so restored clean message can forward')
   assert.deepEqual(inboxTexts(old), ['fresh clean message after block'])
 
+  let movedSilentNotes = false
+  const origMoveSilentNotes = host.rt.moveSilentNotes
+  host.rt.moveSilentNotes = async (...args) => {
+    movedSilentNotes = true
+    return origMoveSilentNotes?.(...args)
+  }
   refuseResolve = false
   await host.rt.heldBack()
+  assert.equal(movedSilentNotes, false, 'contentBlocked clean part must never run moveSilentNotes during late-input recovery')
   assert.equal(host.state().switching?.b, undefined)
   assert.equal(host.archived.some(([id]) => id === 'b'), true)
   const successor = host.agentOf(host.rt.chatOf('b'))
@@ -1764,6 +1772,9 @@ test('contentBlocked with unremovable id-less blocked message still preserves an
   t.after(host.stop)
 
   const old = host.agentOf('b')
+  const origGet = host.ctx.get
+  const liveAgents = new Map([['b', old]])
+  host.ctx.get = name => (name === 'agents' ? liveAgents : origGet(name))
   const origRemove = old.inbox.remove.bind(old.inbox)
   old.inbox.remove = (id) => (id === undefined ? false : origRemove(id))
   old.inbox.append('next-turn', { content: [{ type: 'text', text: 'blocked idless prompt' }], source: { kind: 'user' } })
@@ -1788,4 +1799,74 @@ test('contentBlocked with unremovable id-less blocked message still preserves an
     .filter(([kind, msg]) => kind === 'followup' && msg.source?.handoff !== true)
     .map(([, msg]) => text(msg))
   assert.deepEqual(delivered, ['fresh clean message after idless block'], 'fresh clean message must forward while unremovable blocked id-less prompt never leaks')
+})
+
+test('pastOwners pre-step filters blockedIdlessRefs and drops undrained contentBlocked messages; cold/rehydrated agent stays quarantined (#4875)', async (t) => {
+  const host = await start({ services })
+  t.after(host.stop)
+
+  const old = host.agentOf('b')
+  const origGet = host.ctx.get
+  const liveAgents = new Map([['b', old]])
+  host.ctx.get = name => (name === 'agents' ? liveAgents : origGet(name))
+  const origRemove = old.inbox.remove.bind(old.inbox)
+  old.inbox.remove = (id) => (id === undefined ? false : origRemove(id))
+  const idlessBlocked = { content: [{ type: 'text', text: 'blocked idless via prestep' }], source: { kind: 'user' } }
+  old.inbox.append('next-turn', idlessBlocked)
+  host.rt.botOf('b').failures = { b: { code: 'INPUT_CONTENT_BLOCKED' } }
+
+  let failArchive = true
+  const origArchive = host.ctx.workspaceRegistry.archiveSession
+  host.ctx.workspaceRegistry.archiveSession = async (id, opts) => {
+    if (failArchive && id === 'b') throw new Error('hold archive for prestep test')
+    return origArchive(id, opts)
+  }
+
+  await host.rt.recoverNewPart('b', 'b')
+  await settle()
+  const successor = host.agentOf(host.rt.chatOf('b'))
+
+  // 1. Live agent receives both the unremovable blocked id-less ref and a fresh clean message in pre-step:
+  // only the clean message may forward; blocked id-less ref must be filtered out.
+  const cleanLate = said('clean-prestep-1', 'clean prompt alongside blocked ref', 'ex-clean-prestep-1')
+  await host.preStep('b', [idlessBlocked, cleanLate])
+  const deliveredAfterPreStep = successor.calls
+    .filter(([kind, msg]) => kind === 'followup' && msg.source?.handoff !== true)
+    .map(([, msg]) => text(msg))
+  assert.deepEqual(deliveredAfterPreStep, ['clean prompt alongside blocked ref'], 'pre-step must filter blockedIdlessRefs and only forward clean messages')
+
+  // 2. Undrained contentBlocked retiring session (neither blockedDrained nor same live agent):
+  // pre-step must drop messages without forwarding to successor.
+  const undrainedSid = 'undrained-blocked-old'
+  host.rt.state.switching[undrainedSid] = { botId: 'b', next: successor.id, contentBlocked: true, since: Date.now() }
+  host.rt.pastOwners.set(undrainedSid, { botId: 'b' })
+  await host.preStep(undrainedSid, [said('ub-1', 'must not forward undrained blocked', 'ex-ub-1')])
+  const deliveredAfterUndrained = successor.calls
+    .filter(([kind, msg]) => kind === 'followup' && msg.source?.handoff !== true)
+    .map(([, msg]) => text(msg))
+  assert.deepEqual(deliveredAfterUndrained, ['clean prompt alongside blocked ref'], 'undrained contentBlocked pre-step must never forward')
+
+  // 3. Evict live agent 'b' so it becomes cold/rehydrated with a cloned deserialized message object:
+  // isContentBlockedUndrained must quarantine it on heldBack() instead of leaking into successor.
+  liveAgents.delete('b')
+  const origReadInbox = host.rt.readSessionInbox
+  host.rt.readSessionInbox = async (sid, opts) => {
+    if (sid === 'b') {
+      return {
+        live: false,
+        inboxPresent: true,
+        nextStep: [],
+        nextTurn: [{ content: [{ type: 'text', text: 'blocked idless via prestep' }], source: { kind: 'user' } }],
+      }
+    }
+    return origReadInbox?.(sid, opts)
+  }
+  failArchive = false
+  await host.rt.heldBack()
+  assert.equal(host.state().switching?.b, undefined)
+  assert.equal(host.archived.some(([id]) => id === 'b'), true)
+  const deliveredFinal = successor.calls
+    .filter(([kind, msg]) => kind === 'followup' && msg.source?.handoff !== true)
+    .map(([, msg]) => text(msg))
+  assert.deepEqual(deliveredFinal, ['clean prompt alongside blocked ref'], 'rehydrated/cold blocked id-less prompt must never leak into clean part')
 })
