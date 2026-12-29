@@ -40,7 +40,7 @@ const textOf = message => (message?.content ?? []).filter(block => block.type ==
 // `prefs.restHours` is a sliver of an hour here, so that the quiet is real but short.
 const SOON = 100 / 3_600_000
 
-async function boot(t, { prefs = { restHours: SOON }, noteDelay = 5, steward = () => 'new', note = () => NOTE, group = false, first = LONG, unreadable = false } = {}) {
+async function boot(t, { prefs = { restHours: SOON }, noteDelay = 5, steward = () => 'new', note = () => NOTE, group = false, first = LONG, unreadable = false, config = {} } = {}) {
   const home = mkdtempSync(join(tmpdir(), 'dsb-idle-part-'))
   const root = new Context()
   await mountAgentLoopTestDependencies(root)
@@ -99,7 +99,7 @@ async function boot(t, { prefs = { restHours: SOON }, noteDelay = 5, steward = (
     exchanges: [], exchangeTurns: {}, questions: {},
   }))
   const warnings = []
-  rt = createRuntime(root, { home, checkRatio: 0.8, restNoteDelayMs: noteDelay })
+  rt = createRuntime(root, { home, checkRatio: 0.8, restNoteDelayMs: noteDelay, ...config })
   rt.warn = (...args) => warnings.push(format(...args))
   await rt.load()
   await agents.create({ sessionId: firstId, agentOptions: { provider: 'mock', model: 'm', maxTokens: 8_000 }, meta: { cwd: home } })
@@ -261,6 +261,49 @@ test('a message stops the note being written, and a note that still covers the p
   assert.equal(bot.count('note'), 2, 'what came after the note goes over word for word')
 })
 
+test('a note that no longer reaches the messages carried over is not used, and is written again', async (t) => {
+  // Each message is about 900 tokens, and 2,000 go over word for word.
+  const matter = name => `${name} ${'needs a closer look at the figures. '.repeat(100)}`
+  let broken = false
+  const bot = await boot(t, { config: { handoffRecentTokens: 2_000 }, note: () => (broken ? 'not a note' : NOTE) })
+  await bot.say('Write the quarterly report.')
+  await bot.noted()
+  broken = true
+  bot.rt.state.prefs.restHours = 8
+  const before = bot.count('note')
+  for (const name of ['Sales', 'Costs', 'Staffing', 'Travel']) await bot.say(matter(name))
+  await waitFor(() => bot.count('note') > before, 'a new note is tried')
+  await pause(100)
+  bot.rt.state.prefs.restHours = SOON
+  await bot.say('Plan a trip to Kyoto.')
+  assert.equal(bot.current(), 'part-1')
+  const handoff = textOf(bot.agents.get('part-1').session.deriveMessages().find(message => message.source?.handoff === true))
+  assert.doesNotMatch(handoff, /NOTE-MARK/, 'the old note would hide what was said after it')
+  for (const name of ['Sales', 'Costs', 'Staffing', 'Travel']) assert.match(handoff, new RegExp(`${name} needs a closer look`))
+})
+
+test('leaving a group takes the note kept ready along', async (t) => {
+  const bot = await boot(t, { group: true })
+  await bot.say('Write the quarterly report.', { kind: SOURCE_KIND, form: 'relay', role: 'room', roomId: 'r1', exchangeId: 'e1', userOriginated: true })
+  await bot.noted()
+  await bot.rt.dropGroupSession(bot.rt.roomOf('r1'), 'm1')
+  assert.deepEqual(readdirSync(join(bot.home, 'segment-notes')), [])
+})
+
+test('after a greeting, the quiet before it is the one that counts', async (t) => {
+  const bot = await boot(t, { prefs: {}, steward: asked => (asked.endsWith('Morning') ? 'unclear' : 'new') })
+  await bot.say('Write the quarterly report.')
+  await bot.noted()
+  const now = Date.now
+  t.after(() => { Date.now = now })
+  Date.now = () => now() + 10 * 3_600_000
+  await bot.say('Morning')
+  await bot.say('Plan a trip to Kyoto.')
+  assert.equal(bot.current(), 'part-1')
+  const asked = bot.calls.filter(call => call.kind === 'steward').map(call => /Quiet for: about (\d+) hours/.exec(call.asked)[1])
+  assert.deepEqual(asked, ['10', '10'])
+})
+
 test('in a group, a member coming back to something new moves on by itself', async (t) => {
   const bot = await boot(t, { group: true })
   const ask = exchangeId => ({ kind: SOURCE_KIND, form: 'relay', role: 'room', roomId: 'r1', exchangeId, userOriginated: true })
@@ -286,6 +329,20 @@ test('a part on a local agent CLI asks its CLI, and writes no note as a turn of 
   assert.equal(bot.current(), 'part-1')
   assert.equal(asked.length, 1)
   assert.match(asked[0].prompt, /Plan a trip to Kyoto\./)
+})
+
+test('a local agent CLI that has not said how full it is keeps its part', async (t) => {
+  const bot = await boot(t)
+  await bot.say('Write the quarterly report.')
+  bot.rt.contextRuntime.isLocal = session => session.id === 'm1'
+  const { measure } = bot.rt.contextRuntime
+  bot.rt.contextRuntime.measure = (session, options) => (session.id === 'm1' ? { kind: 'cli', isLocal: true, workingTokens: undefined } : measure(session, options))
+  let asked = 0
+  bot.rt.localAgentAsk = async () => { asked += 1; return '{"action":"new"}' }
+  await pause(150)
+  await bot.say('Plan a trip to Kyoto.')
+  assert.equal(bot.current(), 'm1')
+  assert.equal(asked, 0, 'nothing is known to be saved')
 })
 
 test('the question shows both sides of the quiet, and only the offered answers count', () => {

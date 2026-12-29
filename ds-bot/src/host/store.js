@@ -385,9 +385,7 @@ export function install(rt, { shutdownDrainTimeoutMs: explicitDrainTimeoutMs } =
   const writeRestNote = (sessionId, { seq, note }) => (sessionIdOf(sessionId) === undefined
     ? Promise.resolve(false)
     : writeSegmentNote(restNoteId(sessionId), `seq ${seq}\n${note}`))
-  const deleteRestNote = sessionId => (sessionIdOf(sessionId) === undefined
-    ? Promise.resolve()
-    : deleteSegmentNotes([restNoteId(sessionId)]))
+  const deleteRestNote = sessionIds => deleteSegmentNotes([sessionIds].flat().map(sessionIdOf).filter(Boolean).map(restNoteId))
 
   // Migrates inline `segment.note` bodies out of `state.json` into `<home>/segment-notes/`.
   // Fail-closed: if a disk write fails, the inline note stays intact on the segment.
@@ -2182,7 +2180,7 @@ export function install(rt, { shutdownDrainTimeoutMs: explicitDrainTimeoutMs } =
       sessionForgottenRegistry.emit(segId, { roomId: room.id, botId, segment: true })
       void ctx.workspaceRegistry.archiveSession(segId, { stopActivity: true }).catch(() => {})
     }
-    const notesDeleted = segIds.length > 0 ? deleteSegmentNotes(segIds) : Promise.resolve()
+    const notesDeleted = Promise.all([deleteSegmentNotes(segIds), deleteRestNote(sessionIds)]).then(() => {})
     if (room.segments !== undefined) delete room.segments[botId]
     if (room.cleanFloor !== undefined) delete room.cleanFloor[botId]
     if (room.cleanFloorGaps !== undefined) {
@@ -2230,6 +2228,7 @@ export function install(rt, { shutdownDrainTimeoutMs: explicitDrainTimeoutMs } =
     }
     const bot = botOf(botId)
     if (bot?.blocked?.roomId === room.id && bot.blocked.sessionId === sessionId) delete bot.blocked
+    void deleteRestNote(sessionId)
     groupOwners.delete(sessionId)
     bumpOwnershipRevision()
     roomMemberAfterDropRegistry.emit(event)

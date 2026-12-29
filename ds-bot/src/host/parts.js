@@ -1706,11 +1706,15 @@ export function install(rt) {
     let listed = 0
     let unlisted = 0
     let complete = true
+    // The newest message that does not go over word for word; a note must reach past it.
+    let leftOut
+    let oldest
     const read = {}
     const stamp = line => (group ? `[${clock(line.time)}]` : `[part ${number} #${line.seq} · ${clock(line.time)}]`)
     const recentClipHint = line => (group ? 'the full text is in the saved record' : `read_own_chat around "part ${number} #${line.seq}" shows all of it`)
     try {
       for await (const line of partLines(sessionId, AbortSignal.timeout(HANDOFF_READ_MS), { group, pages: HISTORY_SCAN_PAGES, read })) {
+        oldest = line.seq
         if (activeTurn && initiating === undefined) {
           if (line.who === 'you') {
             const text = packClipHeadTail(line.text, RECENT_LINE_MAX, recentClipHint(line))
@@ -1721,6 +1725,7 @@ export function install(rt) {
               used += cost
             } else {
               full = true
+              leftOut ??= line.seq
             }
             continue
           }
@@ -1747,6 +1752,7 @@ export function install(rt) {
               used += cost
             } else {
               full = true
+              leftOut ??= line.seq
             }
             continue
           }
@@ -1769,6 +1775,7 @@ export function install(rt) {
           }
           full = true
         }
+        leftOut ??= line.seq
         if (group) break
         if (line.who === 'you') continue
         const text = clip(line.text, LIST_LINE_MAX, `read_own_chat around "part ${number} #${line.seq}" shows all of it`)
@@ -1789,6 +1796,8 @@ export function install(rt) {
     const tools = await recentToolActivity(sessionId, { maxTokens: Math.min(TOOL_TRAIL_TOKENS, Math.max(0, Math.floor(budget / 4))) })
     // `whole`: every message of the part is in `recent` without clipping or drops.
     complete &&= read.complete === true
+    // What was not read is older than the oldest message that was.
+    if (!complete) leftOut ??= (oldest ?? Infinity) - 1
     const trailingChrono = trailing.reverse()
     const olderChrono = olderRecent.reverse()
     const recent = initiating !== undefined ? [...olderChrono, initiating, ...trailingChrono] : [...olderChrono, ...trailingChrono]
@@ -1797,6 +1806,7 @@ export function install(rt) {
     const afterCurrentTurn = initiating !== undefined ? trailingChrono : []
     return {
       recent,
+      leftOut,
       earlier: earlier.reverse(),
       tools,
       unlisted,
@@ -6741,7 +6751,8 @@ export function install(rt) {
       // The user is waiting and the prefix is long cold: only a note written beforehand
       // is used. Without one, the messages themselves go over.
       const ready = await rt.readRestNote?.(agent.id)
-      if (ready !== undefined) written = { note: ready.note }
+      carried ??= await readLines()
+      if (ready !== undefined && noteReaches(ready, carried)) written = { note: ready.note }
     } else if (tryToolRepairNote || (!job.bare && !job.preset && !job.engine && !job.overflow && job.cutoff !== true && job.runtimeLost !== true && job.failed === undefined && !whole && bot !== undefined)) {
       try {
         const timeoutMs = tryToolRepairNote ? TOOL_REPAIR_NOTE_TIMEOUT_MS : NOTE_TIMEOUT_MS
@@ -8332,7 +8343,8 @@ export function install(rt) {
   // nothing to do with it. Time only raises the question; the message decides.
   const restHours = () => restHoursOf(state.prefs)
   // Parts that came back with a message that did not say yet what it is about.
-  const restUndecided = new Set()
+  /** @type {Map<string, number>} the part, and when it had gone quiet */
+  const restUndecided = new Map()
   /** @type {Map<string, { controller: AbortController, timer: ReturnType<typeof setTimeout> }>} */
   const restNotes = new Map()
 
@@ -8341,8 +8353,10 @@ export function install(rt) {
     const lines = await contextLines(session).catch(() => undefined)
     const carried = Math.min(RECENT_TOKENS, Math.floor((lines?.check ?? 4 * RECENT_TOKENS) / 4))
     // What a CLI holds of its part, which is less than the record once it has condensed.
+    // While the CLI has not said how much that is, nothing is known to be saved.
+    const held = localPart(session) ? sizeOf(session) : undefined
     const history = localPart(session)
-      ? Math.min(sizeOf(session) ?? Infinity, tokensOf(session) ?? 0)
+      ? (held === undefined ? 0 : Math.min(held, tokensOf(session) ?? 0))
       : replaceableTokens(session, session.deriveMessages(), measureOf(session))
     return { carried, pays: history > 2 * (carried + LIST_TOKENS + TOOL_TRAIL_TOKENS) }
   }
@@ -8358,7 +8372,9 @@ export function install(rt) {
     const id = agent.id
     const hours = restHours()
     if (payload.step !== 1 || !(hours > 0)) return false
-    const quietMs = Date.now() - (lastTurnEnd(agent)?.time ?? NaN)
+    // After a greeting, the quiet before it still counts, not the seconds since the reply.
+    const quietSince = restUndecided.get(id) ?? lastTurnEnd(agent)?.time ?? NaN
+    const quietMs = Date.now() - quietSince
     if (!restUndecided.has(id) && !(quietMs >= hours * 3_600_000)) return false
     if (rt.liveOf(id).carried === true || rt.taskOwners?.has(id) === true) return false
     const opened = (payload.messages ?? []).filter(message => isWakingSource(message?.source))
@@ -8385,7 +8401,7 @@ export function install(rt) {
         signal: AbortSignal.any([AbortSignal.timeout(RETURN_TIMEOUT_MS), ...(payload.signal === undefined ? [] : [payload.signal])]),
       })
       ctx.logger.info('ds-bot: %s came back after %d h with a message the steward calls %s', id, Math.round(quietMs / 3_600_000), action ?? 'nothing usable')
-      if (action === 'unclear') restUndecided.add(id)
+      if (action === 'unclear') restUndecided.set(id, quietSince)
       // Work may have started here while the steward was reading.
       return action === 'new' && payload.signal?.aborted !== true && activeWorkSignals(agent).reasons.length === 0
     } catch (error) {
@@ -8430,20 +8446,23 @@ export function install(rt) {
     if (!(rt.prefixTracker?.isSessionPrefixWarm ?? isSessionPrefixWarm)(session)) return
     const { carried, pays } = await restMakesRoom(session)
     if (!pays) return
-    // A kept note stays good for as long as everything after it goes over word for word.
+    // Half of what goes over, so that the message that ends the quiet still has room and
+    // does not push out one the note has not seen.
     const kept = await rt.readRestNote?.(id)
-    if (kept !== undefined && tokensSince(session, kept.seq) <= carried) return
+    if (kept !== undefined) {
+      const { roomId, botId } = placeOf(id)
+      const lines = await handoffLines(id, { budget: Math.floor(carried / 2), group: roomId !== undefined, number: partsOf(botId, roomId).length })
+      if (noteReaches(kept, lines)) return
+    }
     if (signal.aborted) return
     const { seq } = session
     const { note } = await writeNote(agent, AbortSignal.any([signal, AbortSignal.timeout(NOTE_TIMEOUT_MS)]), { rested: true })
-    if (inUse()) await rt.writeRestNote?.(id, { seq, note })
+    if (!signal.aborted && restHours() > 0 && !readOnly() && inUse()) await rt.writeRestNote?.(id, { seq, note })
   }
 
-  const tokensSince = (session, seq) => {
-    const nodes = measureOf(session)?.nodes
-    if (nodes === undefined) return session.seq > seq ? Infinity : 0
-    return nodes.reduce((total, node) => total + (node.seq >= seq ? node.tokens : 0), 0)
-  }
+  // A note written earlier in the part closes it only when every message after the note
+  // goes over word for word. The record tells, whatever was condensed in the meantime.
+  const noteReaches = (kept, carried) => carried.leftOut === undefined || carried.leftOut < kept.seq
 
   ctx.effect?.(() => () => {
     for (const id of [...restNotes.keys()]) cancelRestNote(id)
