@@ -7435,7 +7435,7 @@ export function install(rt) {
       ctx.logger.info('ds-bot: %s%s started a clean part on request (part %d at %d tokens)%s', name, bot !== undefined && room !== undefined ? ` in ${room.name}` : '', number + 1, tokens ?? -1, folder === undefined ? '' : `; now works in ${folder}`)
     } else {
       ctx.logger.info('ds-bot: %s%s moved on to part %d at %d tokens (check line %d, hard line %d); %s; %d latest and %d earlier messages carried%s', name, bot !== undefined && room !== undefined ? ` in ${room.name}` : '', number + 1, tokens ?? -1, lines?.check ?? -1, lines?.hard ?? -1,
-        written !== undefined ? `note written in ${written.attempts} attempt(s)` : `note put together by DS Bot (${segment.fallback}${noteBody !== undefined ? `, carries part ${noted.noteFrom}'s` : ', nothing to carry'})`,
+        segment.fallback === undefined && written !== undefined ? (job.rested ? 'note written ahead' : `note written in ${written.attempts} attempt(s)`) : `note put together by DS Bot (${segment.fallback}${noteBody !== undefined ? `, carries part ${noted.noteFrom}'s` : ', nothing to carry'})`,
         budgeted.recent.length, budgeted.earlier.length, folder === undefined ? '' : `; now works in ${folder}`)
     }
   }
@@ -8411,10 +8411,11 @@ export function install(rt) {
         signal: AbortSignal.any([AbortSignal.timeout(RETURN_TIMEOUT_MS), ...(payload.signal === undefined ? [] : [payload.signal])]),
       })
       ctx.logger.info('ds-bot: %s came back after %d h with a message the steward calls %s', id, Math.round(quietMs / 3_600_000), action ?? 'nothing usable')
-      if (action === 'unclear') restUndecided.set(id, quietSince)
       // Work may have started here while the steward was reading, or a switch may no longer
       // be wanted or possible.
-      return action === 'new' && restHours() > 0 && !readOnly() && !isStalledSwitchingEntry(id) && payload.signal?.aborted !== true && activeWorkSignals(agent).reasons.length === 0
+      if (!(restHours() > 0) || readOnly() || isStalledSwitchingEntry(id) || payload.signal?.aborted === true || activeWorkSignals(agent).reasons.length > 0) return false
+      if (action === 'unclear') restUndecided.set(id, quietSince)
+      return action === 'new'
     } catch (error) {
       if (payload.signal?.aborted !== true) rt.warn('ds-bot: could not tell whether %s came back with something new; it goes on in the same part: %s', id, error)
       return false
@@ -8454,7 +8455,7 @@ export function install(rt) {
       const place = placeOf(id)
       return place !== undefined && currentOf(place) === id && !switches.has(id)
     }
-    if (readOnly() || !(restHours() > 0) || !inUse() || !isAgentIdle(agent) || isUnworkedHandoffPart(session) || activeWorkSignals(agent).hasLiveActivity) return
+    if (readOnly() || !(restHours() > 0) || !inUse() || !isAgentIdle(agent) || isUnworkedHandoffPart(session) || activeWorkSignals(agent).hasLiveActivity || checking.has(id) || condensing.has(id)) return
     if (!(rt.prefixTracker?.isSessionPrefixWarm ?? isSessionPrefixWarm)(session)) return
     const { carried, pays } = await restMakesRoom(session)
     if (!pays) return
