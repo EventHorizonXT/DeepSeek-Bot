@@ -4668,10 +4668,14 @@ export function install(rt) {
   const kickHeldBackForSession = (sessionId, { retryStalled = false } = {}) => {
     if (retryStalled) noteDeferredPastForward(sessionId, { retryStalled: true })
     queueMicrotask(() => {
-      if (heldBackInactive() || switches.has(sessionId) || hasActivePastForwards(sessionId)) return
+      if (heldBackInactive() || switches.has(sessionId)) return
       const sw = state.switching?.[sessionId]
       if (sw === undefined) {
         deferredPastForwardRetries.delete(sessionId)
+        return
+      }
+      if (hasActivePastForwards(sessionId)) {
+        noteDeferredPastForward(sessionId, { retryStalled })
         return
       }
       const deferred = deferredPastForwardRetries.get(sessionId)
@@ -5644,7 +5648,7 @@ export function install(rt) {
         }
         // Drain any messages that arrived in a live retiring part's inbox while
         // `forward()` above was in flight before releasing the source locks.
-        let lateDrainDeferred = false
+        let targetLateDrainBlocked = false
         for (const entry of ready) {
           if (entry.agent === undefined) continue
           const drainedHeldIds = new Set(entry.held.map(m => m?.id).filter(Boolean))
@@ -5661,16 +5665,19 @@ export function install(rt) {
           }
           if (hadUnremovableIdless) {
             idlessEntryFailures.set(entry.sessionId, new Error(`Retiring part ${entry.sessionId} still holds an unremovable id-less inbox message`))
-            continue
           }
           for (;;) {
             const late = pendingForwardableInbox(entry.agent)
               .filter(m => !drainedHeldRefs.has(m) && !forwardedIdlessRefs.has(m) && (m?.id === undefined || !drainedHeldIds.has(m.id)))
             if (late.length === 0) break
             const liveTarget = threadTargetOf(entry.sessionId, entry.owner)
-            if (switches.has(target) || liveTarget !== target || (!retryStalled && isSamePartStalledSwitch(liveTarget))) {
-              lateDrainDeferred = true
-              if (switches.has(target) || liveTarget !== target) retryNeeded = true
+            if (switches.has(target) || (!retryStalled && isSamePartStalledSwitch(target))) {
+              targetLateDrainBlocked = true
+              if (switches.has(target)) retryNeeded = true
+              break
+            }
+            if (liveTarget !== target || (!retryStalled && isSamePartStalledSwitch(liveTarget))) {
+              if (liveTarget !== target) retryNeeded = true
               break
             }
             const lateOrigins = new Map(late.map(m => [m, entry.sessionId]))
@@ -5692,7 +5699,7 @@ export function install(rt) {
               break
             }
           }
-          if (lateDrainDeferred) break
+          if (targetLateDrainBlocked) break
         }
       } catch (error) {
         if (unloaded(error)) return { driftedKeys, driftedSameKey, wokeSessions }
@@ -6038,15 +6045,13 @@ export function install(rt) {
             }
             if (job.handoffCleared === true || savedMeta) await rt.save().catch(() => {})
             if (job.schedulePending !== true && job.unloaded !== true) {
+              scheduleHeldBackRetry()
               if ((job.keptForPastForward === true || job.keptForPostSwitchInbox === true) && job.error === undefined && state.switching[agent.id] !== undefined) {
                 if (hasActivePastForwards(agent.id)) {
                   noteDeferredPastForward(agent.id)
-                  scheduleHeldBackRetry()
                 } else {
                   kickHeldBackForSession(agent.id)
                 }
-              } else {
-                scheduleHeldBackRetry()
               }
             }
           }

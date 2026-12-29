@@ -1671,3 +1671,67 @@ test('archiveOnly cleans up missing sessions, externally deleted sessions, and e
   assert.ok(host.state().switching?.['live-no-agent-sid'] !== undefined, 'live non-agent snapshot lacking inboxPresent must fail closed before archival')
   assert.equal(host.archived.some(([id]) => id === 'live-no-agent-sid'), false)
 })
+
+test('kickHeldBackForSession records deferred pastForward retry when agent/pre-step starts before its microtask (#4875)', async (t) => {
+  const host = await start({ services })
+  t.after(host.stop)
+
+  const old = host.agentOf('b')
+  const late = said('micro-race-1', 'claimed before kick microtask fires', 'ex-micro-race-1')
+  let guardEntered
+  const guardEnteredP = new Promise(resolve => { guardEntered = resolve })
+  let releaseGuard
+  const guardBlocked = new Promise(resolve => { releaseGuard = resolve })
+  let preStepPromise
+
+  host.rt.guardTaskInputPreStep = async (payload) => {
+    if (payload.agent?.id === 'b' && payload.messages?.some(m => m.id === late.id)) {
+      guardEntered()
+      await guardBlocked
+    }
+    return undefined
+  }
+
+  // Queue `late` into old.inbox during moveSchedules (so runSwitch sets keptForPostSwitchInbox=true
+  // while hasActivePastForwards('b') is still false). Then in forgetSessionTurn — which runs
+  // synchronously right AFTER startSwitch.finally() calls kickHeldBackForSession('b') and BEFORE
+  // kickHeldBackForSession's microtask executes — start agent/pre-step so beginPastForward('b')
+  // races ahead of the microtask.
+  let triggered = false
+  const origMoveSchedules = host.rt.moveSchedules
+  host.rt.moveSchedules = async (...args) => {
+    const res = await origMoveSchedules?.(...args)
+    if (!triggered) {
+      triggered = true
+      old.inbox.append('next-turn', late)
+    }
+    return res
+  }
+  let firedRace = false
+  const origForgetSessionTurn = host.rt.forgetSessionTurn
+  host.rt.forgetSessionTurn = (sid, ...rest) => {
+    const out = origForgetSessionTurn?.(sid, ...rest)
+    if (sid === 'b' && triggered && !firedRace) {
+      firedRace = true
+      old.inbox.remove(late.id)
+      preStepPromise = host.preStep('b', [late])
+    }
+    return out
+  }
+
+  await moveWriter(host, [said('m1', 'move before microtask race', 'ex-micro-init')])
+  await guardEnteredP
+  await settle()
+
+  assert.equal(host.archived.some(([id]) => id === 'b'), false, 'archiveSession must wait while agent/pre-step holds active pastForward')
+
+  releaseGuard()
+  assert.deepEqual(await preStepPromise, { kind: 'enter', messages: [] })
+  // Must finish promptly via releasePastForward -> kickHeldBackForSession microtask
+  // (well under the 5000ms heldRetryTimer backoff).
+  await until(() => host.archived.some(([id]) => id === 'b') && !host.state().switching?.b, 1500)
+
+  const successor = host.agentOf(host.rt.chatOf('b'))
+  const delivered = successor.calls.filter(([kind, msg]) => kind === 'followup' && text(msg) === text(late))
+  assert.equal(delivered.length, 1, 'late message must reach successor and retiring part must archive without stranding')
+})
