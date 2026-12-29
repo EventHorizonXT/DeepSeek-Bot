@@ -6215,3 +6215,81 @@ test('R4 P1: string-form openFile stamps active Bot sessionId/botId and Workspac
     sandbox.__testCall = prevCall
   }
 })
+
+test('peek collapse clears across session switches and persists restored from.tab before closing', async () => {
+  const prevCall = sandbox.__testCall
+  storageMap.clear()
+  sandbox.__testCall = async (endpoint) => {
+    if (endpoint === 'state') {
+      return {
+        revision: 1,
+        modelsKey: 'm1',
+        mainBotId: 'b1',
+        bots: [
+          { id: 'b1', name: 'Alpha', sessions: ['b1'], workDir: '/repo/a' },
+          { id: 'b2', name: 'Beta', sessions: ['b2'], workDir: '/repo/b' },
+        ],
+        rooms: [],
+      }
+    }
+    return {}
+  }
+  const team = createTeam()
+  const probe = mount(() => ({
+    type: 'probe',
+    props: team.hooks.useUi(s => ({ details: s.details, view: s.view, rightPanel: s.rightPanel })),
+  }), {})
+  try {
+    await team.actions.refreshLocale()
+    team.actions.openSession('b1')
+
+    // 1. Open Files + two previews on b1, select the first preview, then close the panel.
+    team.actions.openFiles()
+    team.actions.openFile('README.md')
+    const readmePreviewId = probe.render().props.rightPanel.tab
+    team.actions.openFile('docs/guide.md')
+    const guidePreviewId = probe.render().props.rightPanel.tab
+    team.actions.setRightPanelTab(readmePreviewId)
+    team.actions.closePanel()
+    assert.equal(probe.render().props.details, null)
+
+    // 2. Peek a third file over b1's closed panel, then close that peeked preview tab:
+    // panel collapses and localStorage persists restored `from.tab` (readmePreviewId), not last tab (guidePreviewId).
+    team.actions.openFile('src/app.js')
+    const appPreviewId = probe.render().props.rightPanel.tab
+    assert.equal(probe.render().props.rightPanel.peek, appPreviewId)
+    team.actions.closeWorkspaceTab(appPreviewId)
+    assert.equal(probe.render().props.details, null, 'closing peeked file collapses panel back')
+    const savedAfterCollapse = JSON.parse(storageMap.get('dsb.workspace.tabs.v1') || '{}')
+    assert.equal(savedAfterCollapse.b1?.tab, readmePreviewId, 'peek collapse must persist restored from.tab to localStorage')
+    assert.deepEqual(savedAfterCollapse.b1?.tabs, [readmePreviewId, guidePreviewId])
+
+    // Reloading a fresh team instance and switching into b1 with the panel open restores readmePreviewId.
+    const reloaded = createTeam()
+    const reloadedProbe = mount(() => ({
+      type: 'probe',
+      props: reloaded.hooks.useUi(s => ({ details: s.details, view: s.view, rightPanel: s.rightPanel })),
+    }), {})
+    try {
+      await reloaded.actions.refreshLocale()
+      reloaded.actions.openSession('b2')
+      reloaded.actions.openFiles()
+      reloaded.actions.openSession('b1')
+      assert.equal(reloadedProbe.render().props.rightPanel?.tab, readmePreviewId)
+    } finally {
+      reloadedProbe.unmount()
+    }
+
+    // 3. Peek state on b1 must NEVER leak into b2 after switching sessions.
+    team.actions.openSession('b1')
+    team.actions.openFile('src/app.js')
+    assert.equal(probe.render().props.rightPanel.peek, appPreviewId)
+    team.actions.openSession('b2')
+    const b2Snap = probe.render().props
+    assert.equal(b2Snap.rightPanel?.peek ?? null, null, 'switching sessions must clear b1 peek')
+    assert.equal(b2Snap.rightPanel?.peekFrom ?? null, null, 'switching sessions must clear b1 peekFrom')
+  } finally {
+    probe.unmount()
+    sandbox.__testCall = prevCall
+  }
+})

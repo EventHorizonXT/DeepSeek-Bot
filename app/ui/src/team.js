@@ -1088,11 +1088,13 @@ export function createTeam({ onPluginsChange } = {}) {
             ? { view: 'worker', worker: from } : null
           if (remaining.length > 0) {
             const peeked = prev.peek === targetId ? remaining.findLast(id => prev.collapsedPreviewTabs.includes(id)) ?? null : null
+            const nextPeek = prev.peek === targetId ? peeked : prev.peek
             const nextRightPanel = syncActivePreviewFields({
               ...prev,
               tabs: remaining,
               tab: prev.tab === targetId ? peeked ?? remaining[remaining.length - 1] : prev.tab,
-              peek: prev.peek === targetId ? peeked : prev.peek,
+              peek: nextPeek,
+              peekFrom: nextPeek ? prev.peekFrom : null,
               previews: nextPreviews,
               openedFrom,
               collapsedPreviewTabs: prev.collapsedPreviewTabs.filter(id => id !== targetId),
