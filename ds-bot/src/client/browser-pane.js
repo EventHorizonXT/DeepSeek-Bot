@@ -1238,10 +1238,12 @@ export function BotPanel({ pane, leaving, covered, room, overlay, roster, action
     const timer = setTimeout(() => setSettling(false), SPRING_SLIDE.duration + 40)
     return () => clearTimeout(timer)
   }, [settling, view])
+  // A panel called back while it leaves is on its way again: the page waits for it to land.
   useEffect(() => {
+    if (leaving) { setLanded(false); return undefined }
     const timer = setTimeout(() => setLanded(true), 360)
     return () => clearTimeout(timer)
-  }, [])
+  }, [leaving])
 
   // A Bot's (or Classic session's) browser strip restores as soon as the panel opens for it.
   useEffect(() => { if (canBrowse && browserOwner) actions.browserEnsure(browserOwner) }, [browserOwner, canBrowse])
@@ -1436,7 +1438,7 @@ export function BotPanel({ pane, leaving, covered, room, overlay, roster, action
     'aria-label': viewLabel,
     'data-leaving': leaving || undefined, 'aria-hidden': leaving || covered || undefined, 'data-settling': settling || undefined,
     'data-instant': instant || undefined, 'data-dragging': dragging || undefined, 'data-overlay': overlay || undefined, style: { '--bt-panel-w': `${panelWidth}px` },
-    onTransitionEnd: (event) => { if (event.target === event.currentTarget && event.propertyName === 'transform') setLanded(true) },
+    onTransitionEnd: (event) => { if (!leaving && event.target === event.currentTarget && event.propertyName === 'transform') setLanded(true) },
   },
     leaving || overlay ? null : h('div', { className: 'bt-panel-grip', role: 'separator', 'aria-orientation': 'vertical', 'aria-label': t('Resize panel'), onPointerDown: startResize }),
     // Over the whole window while dragging: the cursor stays a resize cursor and the

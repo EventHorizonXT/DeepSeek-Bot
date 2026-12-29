@@ -93827,6 +93827,7 @@ var RETURN_CSS = `
 .bt-return{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:36px;padding:0 14px;border:0;border-radius:999px;background:var(--bt-return-fill);color:inherit;font:inherit;font-size:14px;line-height:20px;cursor:pointer;transition:background-color .12s ease,var(--bt-tap-scale-transition)}
 .bt-return:hover{background:var(--bt-return-fill-hover)}
 .bt-return:active{scale:var(--bt-press)}
+@media (prefers-reduced-motion:reduce){.bt-return{transition:none}}
 .bt-return .bt-mark{display:inline-flex;flex:none;line-height:0}
 .bt-return .bt-mark svg{width:100%;height:100%;overflow:visible}
 .bt-return-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -142874,9 +142875,13 @@ function BotPanel({ pane, leaving, covered, room: room2, overlay, roster, action
     return () => clearTimeout(timer3);
   }, [settling, view]);
   (0, import_react161.useEffect)(() => {
+    if (leaving) {
+      setLanded(false);
+      return void 0;
+    }
     const timer3 = setTimeout(() => setLanded(true), 360);
     return () => clearTimeout(timer3);
-  }, []);
+  }, [leaving]);
   (0, import_react161.useEffect)(() => {
     if (canBrowse && browserOwner) actions.browserEnsure(browserOwner);
   }, [browserOwner, canBrowse]);
@@ -143072,7 +143077,7 @@ function BotPanel({ pane, leaving, covered, room: room2, overlay, roster, action
       "data-overlay": overlay || void 0,
       style: { "--bt-panel-w": `${panelWidth}px` },
       onTransitionEnd: (event) => {
-        if (event.target === event.currentTarget && event.propertyName === "transform") setLanded(true);
+        if (!leaving && event.target === event.currentTarget && event.propertyName === "transform") setLanded(true);
       }
     },
     leaving || overlay ? null : (0, import_react161.createElement)("div", { className: "bt-panel-grip", role: "separator", "aria-orientation": "vertical", "aria-label": t("Resize panel"), onPointerDown: startResize }),

@@ -454,3 +454,9 @@ test('the side panel slides on the same spring as the conversation margin and ca
   assert.match(css, /@starting-style\{\.bt-panel\{transform:translateX\(100%\)\}\}/)
   assert.doesNotMatch(css, /\.bt-panel\{[^\n]*animation:/)
 })
+
+test('a panel called back while leaving lands again before the browser page is placed', () => {
+  const source = readFileSync(new URL('../src/client/browser-pane.js', import.meta.url), 'utf8')
+  assert.match(source, /if \(leaving\) \{ setLanded\(false\); return undefined \}/)
+  assert.match(source, /if \(!leaving && event\.target === event\.currentTarget && event\.propertyName === 'transform'\) setLanded\(true\)/)
+})
