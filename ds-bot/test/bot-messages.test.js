@@ -2210,3 +2210,38 @@ test('stale activeWorkClaims on stopping foreground recovers via reconcileSchedu
   assert.equal(recAborted.action, 'yielded')
   assert.equal(db.getWork(fgA.workId).status, 'idle', 'aborted+consumed foreground with no remaining unread input must yield to idle, not queue')
 })
+
+test('running foreground with activeDeliveryKey verifies via D2 even when live agent is mounted and newer unread input exists (#4867)', async (t) => {
+  const { ctx, rt, agentOf, tool, stop } = await start(team())
+  t.after(stop)
+  const db = rt.coordDb
+
+  // Mount idle live agent on Writer ('b') and stub D2 to report the old delivery completed & consumed.
+  agentOf('b')
+  const d2Queries = []
+  ctx.sessionController.deliveryStatus = async (req) => {
+    d2Queries.push(req)
+    return { status: 'completed', consumed: true, turn: 1, assistantText: 'already answered seq 1' }
+  }
+
+  db.createWork({ workId: 'fg:b', botId: 'b', kind: 'foreground', sessionId: 'b' })
+  db.receiveMessage({
+    workId: 'fg:b',
+    kind: 'request',
+    senderBotId: 'a',
+    dedupKey: 'already-done-seq1-4867',
+    wake: true,
+    payload: { role: 'request', fromId: 'a', fromName: 'Chief', audience: 'user', text: 'OLD_ALREADY_COMPLETED_SEQ1' },
+  })
+  const c1 = db.claimReady({ workId: 'fg:b' })
+  const { deliveryKey } = db.beginDeliveryAttempt({ workId: 'fg:b', claimToken: c1.claimToken, throughSeq: c1.claimedInboxSeq, sessionId: 'b' })
+
+  // A brand-new user delegation inserts seq=2 > claimedInboxSeq while liveAgent is idle.
+  // Recovery MUST verify `deliveryKey` via D2 so seq=1 is acknowledged and NEVER replayed!
+  await tool('delegate_work', { to: 'Writer', goal: 'FRESH_SEQ2_DELEGATION', deliver_to: 'user' }, 'a')
+  await settled(() => agentOf('b').calls.length >= 1)
+  assert.equal(d2Queries.some(q => q.idempotencyKey === deliveryKey), true, 'must verify activeDeliveryKey via D2 before requeuing')
+  const delivered = textOf(agentOf('b').calls[0][1].content)
+  assert.match(delivered, /FRESH_SEQ2_DELEGATION/)
+  assert.doesNotMatch(delivered, /OLD_ALREADY_COMPLETED_SEQ1/, 'already-completed seq=1 must NOT be replayed')
+})

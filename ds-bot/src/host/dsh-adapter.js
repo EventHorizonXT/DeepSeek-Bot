@@ -7873,7 +7873,10 @@ export function install(rt) {
     const targetSidForArchive = (typeof resolvedDestSid === 'string' && resolvedDestSid !== '')
       ? resolvedDestSid
       : ((typeof roomDestSid === 'string' && roomDestSid !== '') ? roomDestSid : (claimSid ?? work.sessionId))
-    if (work.kind === 'foreground' && !hasActiveKey && hasActiveTurn) {
+    const canVerifyForegroundDelivery = work.kind === 'foreground'
+      && (hasActiveKey || hasActiveTurn)
+      && deliveryQueryCandidatesForWork(work, claimSid).some(sid => hasDeliveryStatusBackend(sid))
+    if ((work.kind === 'foreground' && !hasActiveKey && hasActiveTurn) || canVerifyForegroundDelivery) {
       return { requeued: false, reason: 'delivery_unverified' }
     }
     if (hasActiveKey && (!hasLiveAgentEvidence || hasUnownedParkedInLiveInbox || isSessionKnownArchived(targetSidForArchive) || hasPendingHeldPartForTargets(heldPartTargetsForWork(work, claimSid)))) {
@@ -7907,7 +7910,10 @@ export function install(rt) {
   // cleanly, release claims, emit `workSettled`, and wake parent Bots (#2947, #3783).
   const recoverStrandedRunningWorkAsync = async (workId, { reason = 'stranded_running_requeue', kick = false, allowStopping = false } = {}) => {
     let syncRes = recoverStrandedRunningWork(workId, { reason })
-    if (syncRes?.requeued === true) return syncRes
+    if (syncRes?.requeued === true) {
+      if (kick) kickSchedulerSafe({ workId })
+      return syncRes
+    }
     if (allowStopping && syncRes?.reason === 'not_running') {
       const fgSync = recoverStrandedForegroundWork(workId, { reason, allowStopping: true })
       if (fgSync?.recovered === true) {
@@ -10665,8 +10671,8 @@ export function install(rt) {
         // Any non-coordDb turn (e.g. a user turn) ending frees the session for queued works.
         if (event.type !== 'turn/failed' || !BLOCKING_CODES.has(event.failure?.code)) {
           const ownBotId = rt.chatOwners?.get?.(sessionId)
-          const recoverAndKick = () => {
-            if (disposed || rt.readOnly?.() !== undefined) return
+          const recoverForeground = () => {
+            if (disposed || rt.readOnly?.() !== undefined) return false
             if (ownBotId !== undefined && !rt.taskOwners?.has?.(sessionId)) {
               try {
                 const latestDb = typeof rt.existingCoordDb === 'function' ? rt.existingCoordDb() : rt.coordDb
@@ -10675,14 +10681,14 @@ export function install(rt) {
                   const hasActiveKey = typeof fg.activeDeliveryKey === 'string' && fg.activeDeliveryKey !== ''
                   const hasActiveTurn = Number.isInteger(fg.activeTurn)
                   if (!hasActiveKey && !hasActiveTurn) {
-                    recoverStrandedForegroundWork(fg.workId, { reason: 'user_turn_end', allowStopping: fg.status === 'stopping' })
-                  } else {
-                    void recoverStrandedRunningWorkAsync(fg.workId, {
-                      reason: 'user_turn_end',
-                      kick: true,
-                      allowStopping: fg.status === 'stopping',
-                    }).catch(() => {})
+                    const rec = recoverStrandedForegroundWork(fg.workId, { reason: 'user_turn_end', allowStopping: fg.status === 'stopping' })
+                    return rec?.action === 'requeue'
                   }
+                  void recoverStrandedRunningWorkAsync(fg.workId, {
+                    reason: 'user_turn_end',
+                    kick: true,
+                    allowStopping: fg.status === 'stopping',
+                  }).catch(() => {})
                 }
               } catch (error) {
                 if (!isWriteLeaseLossError(error)) {
@@ -10690,15 +10696,19 @@ export function install(rt) {
                 }
               }
             }
-            kickSchedulerSafe()
+            return false
           }
           queueMicrotask(() => {
             const liveAgent = serviceOf(ctx, 'agents')?.get?.(sessionId)
             if (liveAgent?.status === 'running' && typeof liveAgent.whenIdle === 'function') {
-              void Promise.resolve(liveAgent.whenIdle()).catch(() => {}).then(recoverAndKick)
+              kickSchedulerSafe()
+              void Promise.resolve(liveAgent.whenIdle()).catch(() => {}).then(() => {
+                if (recoverForeground()) kickSchedulerSafe()
+              })
               return
             }
-            recoverAndKick()
+            recoverForeground()
+            kickSchedulerSafe()
           })
         }
         return
