@@ -196,3 +196,38 @@ test('restart keeps live legacy-format question waits while cancelling a truly o
   assert.equal(restored.getWork(legacyQuestionFg).status, 'waiting')
   assert.equal(restored.getWork(legacyViewFg).status, 'waiting')
 })
+
+test('a failing post-switch foreground reconcile does not fail the committed new-part (#4836)', async (t) => {
+  const { host, bot, db } = await setup(t)
+  const fg = wedgedForeground(db, bot)
+  const original = db.unstarveWaitingWork
+  let calls = 0
+  db.unstarveWaitingWork = () => {
+    calls += 1
+    throw new Error('SQLITE_BUSY: database is locked')
+  }
+  try {
+    const moved = await newPart(host, bot)
+    assert.equal(moved.ok, true, moved.error?.message)
+    assert.notEqual(moved.value.sessionId, bot.sessionId)
+    assert.equal(calls, 1, 'the recovery was attempted')
+    assert.equal(db.getWork(fg).status, 'waiting', 'the failed recovery leaves the foreground work untouched')
+  } finally {
+    db.unstarveWaitingWork = original
+  }
+})
+
+test('manual new-part keeps a wedged 1:1 foreground work waiting while it has a live dispatched session (#4836)', async (t) => {
+  const { host, bot, db } = await setup(t)
+  const fg = wedgedForeground(db, bot)
+  const original = host.rt.hasDispatchedSessions
+  host.rt.hasDispatchedSessions = (sessionId, workId) => workId === fg
+  try {
+    const moved = await newPart(host, bot)
+    assert.equal(moved.ok, true, moved.error?.message)
+    assert.notEqual(moved.value.sessionId, bot.sessionId)
+    assert.equal(db.getWork(fg).status, 'waiting', 'a live dispatched session must keep the foreground work waiting')
+  } finally {
+    host.rt.hasDispatchedSessions = original
+  }
+})

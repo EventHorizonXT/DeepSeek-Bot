@@ -10601,7 +10601,7 @@ export function install(rt) {
     if (place.roomId !== undefined) {
       await rt.reconcileWedgedRoomWorks?.(place.roomId, bot.id)?.catch?.(() => {})
     } else {
-      await reconcileWedgedForegroundWork(bot.id)
+      await reconcileWedgedForegroundWork(bot.id).catch(error => rt.warn('ds-bot: reconciling wedged foreground work for %s after a part switch failed: %s', bot.id, error?.message ?? error))
     }
     if (hadStalledSwitch) rt.reconcileScheduler?.({ reason: 'part_switched' })
     const nextId = place.roomId === undefined ? (threadCurrentOfPart(bot, targetId) ?? rt.chatOf(bot.id)) : rt.roomOf(place.roomId)?.sessions?.[bot.id]
@@ -10618,10 +10618,11 @@ export function install(rt) {
     if (work === undefined || !isWedgedWaitingWork(work, existingDb)) return 0
     const cardSessions = [work.sessionId, rt.chatOf?.(botId)].filter(sessionId => typeof sessionId === 'string' && sessionId !== '')
     const hasPendingCard = table => cardSessions.some(sessionId => (typeof rt.own === 'function' ? rt.own(table, sessionId) : table?.[sessionId]) !== undefined)
-    if (hasPendingCard(state.questions) || hasPendingCard(state.views)
-      || (rt.runningJobs?.(work.sessionId)?.length ?? 0) > 0
-      || rt.hasSubagents?.(work.sessionId) === true
-      || rt.waitsForApproval?.(work.sessionId) === true) return 0
+    const hasLiveActivity = cardSessions.some(sessionId => (rt.runningJobs?.(sessionId)?.length ?? 0) > 0
+      || rt.hasSubagents?.(sessionId) === true
+      || rt.waitsForApproval?.(sessionId) === true)
+    if (hasPendingCard(state.questions) || hasPendingCard(state.views) || hasLiveActivity
+      || rt.hasDispatchedSessions?.(work.sessionId, work.workId) === true) return 0
     if (typeof existingDb.unstarveWaitingWork !== 'function') return 0
     existingDb.unstarveWaitingWork(work.workId, { reason: 'wedged_foreground_recovered' })
     return 1
