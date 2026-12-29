@@ -1282,8 +1282,8 @@ export function install(rt, host) {
     const { state: s, error } = currentState()
     const mode = modeOf()
     const cli = lastProbe === null
-      ? { installed: null, version: null, signedIn: null }
-      : { installed: lastProbe.installed, version: lastProbe.version, signedIn: lastProbe.signedIn }
+      ? { installed: null, version: null, signedIn: null, socketIsolated: null }
+      : { installed: lastProbe.installed, version: lastProbe.version, signedIn: lastProbe.signedIn, socketIsolated: lastProbe.socketIsolated ?? null }
     const account = s !== 'ready'
       ? null
       : mode === 'oauth'
@@ -1865,11 +1865,14 @@ export function install(rt, host) {
     const probe = applyRevokedAuthGuard(rawProbe)
     const shouldWriteProbeOnFailure = !wasEnabled || nextCommand === prevCommand
 
-    // A Grok CLI that cannot isolate its leader socket is never signed in for
-    // the connector, whatever its credential file says: connecting through the
+    // A Grok Build binary that cannot isolate its leader socket is never signed in
+    // for the connector, whatever its credential file says: connecting through the
     // shared ~/.grok/leader.sock would interleave with the personal CLI. Fail
-    // closed with an actionable error instead of installing or signing in.
-    if (probe.installed && probe.socketIsolated === false) {
+    // closed for external/custom CLIs unless the user explicitly requests a
+    // managed install, or the stale binary is our own managed copy (in which case
+    // falling through below downloads a fresh managed copy to overwrite it).
+    const canReplaceStaleManaged = wantsManagedInstall || probe.managed === true
+    if (probe.installed && probe.socketIsolated === false && !canReplaceStaleManaged) {
       if (shouldWriteProbeOnFailure) {
         lastProbe = { ...probe, command: nextCommand, checkedAt: Date.now() }
         syncTools()
@@ -1878,12 +1881,12 @@ export function install(rt, host) {
       throw new Error(socketIsolationErrorMessage(probe.version))
     }
 
-    if (probe.installed && probe.signedIn) {
+    if (probe.installed && probe.socketIsolated !== false && probe.signedIn) {
       await finishConnected({ probe, settings, nextCommand, myLifecycle })
       return
     }
 
-    if (probe.installed && !probe.signedIn) {
+    if (probe.installed && probe.socketIsolated !== false && !probe.signedIn) {
       if (shouldWriteProbeOnFailure) {
         lastProbe = { ...probe, command: nextCommand, checkedAt: Date.now() }
         syncTools()

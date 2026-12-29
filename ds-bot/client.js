@@ -83278,7 +83278,7 @@ function CliPanel({ connector, actions, run: run2, onCliConnect, readOnly, busy 
     );
   }
   if (readOnly) return null;
-  const canInstallManaged = Boolean(cli.command) && cli.installed === false;
+  const canInstallManaged = Boolean(cli.command) && cli.installed === false || cli.socketIsolated === false;
   const consoleUrl = connector.consoleUrl || X_CONSOLE_URL;
   const cliSummary = t("Auto-installs Grok Build and signs in with SpaceXSI");
   const cliHint = t("Uses your SpaceXSI plan — no X API credits required");

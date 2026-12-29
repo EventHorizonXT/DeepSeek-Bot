@@ -458,14 +458,14 @@ export function startGrokLogin({
   secureSocketDir = ensureSecureSocketDir,
 } = {}) {
   if (!executable) {
-    return Promise.reject(new Error('Grok CLI is not installed.'))
+    return Promise.reject(new Error('Grok Build is not installed.'))
   }
   if (typeof grokHome !== 'string' || grokHome.trim() === '') {
     // Refuse loudly rather than silently sign the personal ~/.grok in.
     return Promise.reject(new Error('The X connector requires its own dedicated GROK_HOME.'))
   }
   if (signal?.aborted) {
-    return Promise.reject(Object.assign(new Error('Grok CLI sign-in was canceled.'), { code: 'x/aborted' }))
+    return Promise.reject(Object.assign(new Error('Grok Build sign-in was canceled.'), { code: 'x/aborted' }))
   }
   // A sign-in written through the shared ~/.grok/leader.sock would interleave
   // with the personal CLI's leader: the connector binds its own isolated
@@ -506,7 +506,7 @@ export function startGrokLogin({
       killLoginChild(child, platform, spawnImpl)
       if (!resolved) {
         resolved = true
-        rejectReady(Object.assign(new Error('Grok CLI sign-in was canceled.'), { code: 'x/aborted' }))
+        rejectReady(Object.assign(new Error('Grok Build sign-in was canceled.'), { code: 'x/aborted' }))
       }
       finishDone({ ok: false, canceled: true, code: null, stderr: '' })
     }

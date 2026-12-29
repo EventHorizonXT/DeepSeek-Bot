@@ -952,6 +952,33 @@ test('installGrokCli downloads, falls back CDN + gzip, verifies binary, installs
   assert.equal(probedFallback.installed, true)
   assert.equal(probedFallback.executable, '/usr/local/bin/grok')
 
+  // A stale managed binary (< MIN_GROK_SOCKET_VERSION) never shadows a newer PATH binary.
+  const probedPathBeatsStaleManaged = await probeGrokCli({
+    managedBinDir,
+    grokHome: managedDir,
+    platform: 'darwin',
+    find: (target) => (target === managedBinPath ? managedBinPath : '/usr/local/bin/grok'),
+    versionProbe: async (exe) => (exe === managedBinPath ? { ok: true, version: '1.0.90' } : { ok: true, version: '1.0.106' }),
+    signInProbe: async () => null,
+  })
+  assert.equal(probedPathBeatsStaleManaged.installed, true)
+  assert.equal(probedPathBeatsStaleManaged.executable, '/usr/local/bin/grok')
+  assert.equal(probedPathBeatsStaleManaged.socketIsolated, true)
+
+  // When only a stale managed binary exists, probe flags managed:true so connect() can overwrite it.
+  const probedStaleManagedOnly = await probeGrokCli({
+    managedBinDir,
+    grokHome: managedDir,
+    platform: 'darwin',
+    find: (target) => (target === managedBinPath ? managedBinPath : undefined),
+    versionProbe: async () => ({ ok: true, version: '1.0.90' }),
+    signInProbe: async () => null,
+  })
+  assert.equal(probedStaleManagedOnly.installed, true)
+  assert.equal(probedStaleManagedOnly.executable, managedBinPath)
+  assert.equal(probedStaleManagedOnly.socketIsolated, false)
+  assert.equal(probedStaleManagedOnly.managed, true)
+
   // Redirect to a disallowed host is rejected before following.
   await assert.rejects(
     () => installGrokCli({
@@ -1523,6 +1550,33 @@ test('X connector Grok CLI socket isolation gate: old or unknown CLI versions fa
     assert.equal(installStarted, false)
     const row = res.value?.connectors?.find?.(c => c.id === 'x') ?? (await call(ctx, 'state')).value.connectors.connectors.find(c => c.id === 'x')
     assert.notEqual(row.state, 'ready')
+    assert.equal(row.cli.socketIsolated, false)
+  }
+
+  // Explicit managed install (`install: true`) or a stale connector-managed binary (`managed: true`)
+  // can recover by overwriting the managed directory with a fresh Grok Build release.
+  for (const scenario of [{ managed: false, install: true }, { managed: true, install: false }]) {
+    let upgraded = false
+    let installCalls = 0
+    const { ctx, home } = setup({
+      probe: async ({ managedBinDir }) => (upgraded
+        ? { installed: true, executable: join(managedBinDir, 'grok'), version: '1.0.106', signedIn: true, socketIsolated: true, managed: true }
+        : { installed: true, executable: scenario.managed ? join(managedBinDir, 'grok') : '/usr/local/bin/grok', version: '1.0.90', signedIn: true, socketIsolated: false, ...(scenario.managed ? { managed: true } : {}) }),
+      install: async ({ installDir }) => {
+        installCalls += 1
+        upgraded = true
+        return { executable: join(installDir, 'bin', 'grok'), version: '1.0.106' }
+      },
+    })
+    t.after(async () => { await ctx.dispose(); rmSync(home, { recursive: true, force: true, maxRetries: 5 }) })
+
+    const res = await call(ctx, 'connector-connect', { id: 'x', mode: 'cli', ...(scenario.install ? { install: true } : {}) })
+    assert.equal(res.ok, true)
+    await new Promise(r => setTimeout(r, 30))
+    assert.equal(installCalls, 1)
+    const after = (await call(ctx, 'state')).value.connectors.connectors.find(c => c.id === 'x')
+    assert.equal(after.state, 'ready')
+    assert.equal(after.cli.socketIsolated, true)
   }
 
   // Even when state was force-connected, queries through a socketIsolated: false
