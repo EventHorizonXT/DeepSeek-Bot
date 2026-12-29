@@ -14,6 +14,7 @@ import {
   ownerOfSession as resolveSessionOwner,
   pruneRemovedChatDrafts,
   sectionFoldWrites,
+  seenKeyOf,
   startComputerBridge,
 } from './team-core/index.js'
 import { themeCss, shellTokens, surfaceColors, registry, registerShape, registerTheme, allThemes, themesOf, layoutOf, effectsOf, widthOf, flatWidthOf } from './themes.js'
@@ -872,6 +873,10 @@ export function apply(ctx) {
         } catch (error) {
           a.reportError(error, 'right-sidebar')
         }
+      },
+      showsFilesOf: (sessionId) => {
+        const current = roster.getSnapshot()
+        return seenKeyOf(current, mainView()) === seenKeyOf(current, sessionId)
       },
       canOpenFiles: () => ctx.get('sidebarRight') !== undefined && ctx.get('sidebarRightTabs')?.get('files') !== undefined,
       openFiles: (a) => {

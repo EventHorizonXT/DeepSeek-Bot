@@ -48704,6 +48704,16 @@ var SETTINGS_PANEL_IDS = /* @__PURE__ */ new Set([
   "privacy",
   "feedback"
 ]);
+function changedFileTargets(changes) {
+  const files = Array.isArray(changes?.files) ? changes.files.filter((file) => file !== null && typeof file === "object") : [];
+  const targetOf = (file) => typeof file.rawPath === "string" && file.rawPath !== "" ? file.rawPath : file.path;
+  const asked = typeof changes?.initialPath === "string" ? changes.initialPath : "";
+  if (asked !== "") {
+    const row = files.find((file) => file.rawPath === asked) ?? files.find((file) => file.path === asked);
+    return [row === void 0 ? asked : targetOf(row)];
+  }
+  return [...new Set(files.map(targetOf).filter((path2) => typeof path2 === "string" && path2 !== ""))];
+}
 function assembleTeamActions({
   call: call2,
   after,
@@ -48736,6 +48746,28 @@ function assembleTeamActions({
   });
   const storeActions = createStoreActions({ store, clearPanelYieldOnToggle });
   const actions = {};
+  let changesOpenSeq = 0;
+  const openChangedFile = async (changes, current2) => {
+    const targets = changedFileTargets(changes);
+    if (typeof actions.openFile !== "function") {
+      if (targets.length > 0 && actions.canOpenFiles() && host.showsFilesOf?.(changes.sessionId) === true) actions.openFiles();
+      else actions.notice(t("These changes are no longer available"));
+      return;
+    }
+    for (const path2 of targets) {
+      let missing = false;
+      try {
+        missing = (await call2("workspace-read", { sessionId: changes.sessionId, path: path2, byteLimit: 1 }))?.kind === "dir";
+      } catch (error) {
+        missing = error?.code === "bot/not-found" || error?.code === "bot/refused" || error?.code === "bot/invalid";
+      }
+      if (!current2()) return;
+      if (missing) continue;
+      actions.openFile({ path: path2, sessionId: changes.sessionId });
+      return;
+    }
+    actions.notice(t(targets.length > 0 ? "Could not open this file" : "These changes are no longer available"));
+  };
   const sharedActions = {
     ...baseActions,
     ...storeActions,
@@ -48777,17 +48809,20 @@ function assembleTeamActions({
       }])
     ) : {},
     openChanges: async (changes) => {
-      if (changes === null || typeof changes !== "object" || typeof changes.sessionId !== "string" || !Number.isInteger(changes.seq) || host.requireChangesTurn === true && !Number.isInteger(changes.turn)) return;
+      if (changes === null || typeof changes !== "object" || typeof changes.sessionId !== "string" || !Number.isInteger(changes.seq)) return;
+      const seq = ++changesOpenSeq;
       let available = false;
       try {
         available = await call2("changes-check", { sessionId: changes.sessionId, seq: changes.seq }) === true;
       } catch {
         available = false;
       }
+      if (seq !== changesOpenSeq) return;
       if (!available) {
-        actions.notice(t("These changes are no longer available"));
+        await openChangedFile(changes, () => seq === changesOpenSeq);
         return;
       }
+      if (host.requireChangesTurn === true && !Number.isInteger(changes.turn)) return;
       await host.openChanges?.(changes, actions);
     },
     steerQueued: async (sessionId) => {
@@ -146790,6 +146825,10 @@ ${rules.join("\n")}` : rules.join("\n");
         } catch (error) {
           a.reportError(error, "right-sidebar");
         }
+      },
+      showsFilesOf: (sessionId) => {
+        const current2 = roster.getSnapshot();
+        return seenKeyOf(current2, mainView()) === seenKeyOf(current2, sessionId);
       },
       canOpenFiles: () => ctx.get("sidebarRight") !== void 0 && ctx.get("sidebarRightTabs")?.get("files") !== void 0,
       openFiles: (a) => {
