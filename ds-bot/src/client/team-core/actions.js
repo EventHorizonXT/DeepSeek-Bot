@@ -1820,6 +1820,8 @@ export function assembleTeamActions({
     },
     setSurface: (mode) => {
       browserCtrl.cancelPendingOpen?.()
+      changesOpenSeq += 1
+      host.cancelChanges?.()
       return host.setSurface?.(mode, { actions })
     },
 

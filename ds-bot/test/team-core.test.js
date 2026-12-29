@@ -668,12 +668,13 @@ test('a later change click wins over one still looking for its file', async () =
 })
 
 test('moving to another chat ends a change click that is still looking', async () => {
-  for (const code of [undefined, 'bot/not-found']) {
+  for (const [code, leave] of [[undefined, 'chat'], ['bot/not-found', 'chat'], [undefined, 'surface']]) {
     let settle
     const { actions, log, nav } = goneChanges({ missing: { 'slow.js': () => new Promise((resolve, reject) => { settle = () => (code ? reject(Object.assign(new Error(code), { code })) : resolve({ kind: 'file' })) }) } })
     const click = actions.openChanges({ sessionId: 'bot-a', seq: 1, files: [file('slow.js')] })
     while (settle === undefined) await new Promise(resolve => setImmediate(resolve))
-    nav.bumpNavSeq()
+    if (leave === 'chat') nav.bumpNavSeq()
+    else actions.setSurface('agent')
     settle()
     await click
     assert.deepEqual([log.opened, log.notices], [[], []], 'nothing opens and nothing is said over the other chat')
