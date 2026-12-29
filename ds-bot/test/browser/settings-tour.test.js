@@ -108,7 +108,35 @@ const fixture = await build({
               h('button', { id: 'portal-pick', type: 'button', role: 'menuitemradio', onClick: () => { setPickedModel('DeepSeek Pro'); setMenuOpen(false) } }, 'DeepSeek Pro')),
             document.body) : null)
       }
-      createRoot(document.getElementById('root')).render(h(document.getElementById('root').dataset.fixture === 'popups' ? PopupFixture : Fixture))
+      function ScrollAndPhoneFixture() {
+        const dialogRef = useRef(null)
+        const [tour, setTour] = useState(null)
+        const [advancedOpen, setAdvancedOpen] = useState(false)
+        const [openedPage, setOpenedPage] = useState('')
+        const [toggled, setToggled] = useState(false)
+        return h('div', { className: 'bt-ui-dialog-mask', 'data-bt-dialog-mask': '', 'data-variant': 'console', 'data-layer': 'CONSOLE' },
+          h('div', { className: 'bt-ui-dialog bt-settings', 'data-variant': 'console', ref: dialogRef, style: { width: '100%', height: '100%' } },
+            h('main', { className: 'bt-settings-main', style: { display: 'flex', flexDirection: 'column', height: '100%' } },
+              h('div', { className: 'bt-settings-scroll', style: { flex: 1, overflowY: 'auto', position: 'relative' } },
+                h('div', { 'data-tour': 'search' },
+                  h('button', { id: 'start-overview', type: 'button', onClick: () => setTour({ mode: 'overview', nonce: 1 }) }, 'Start overview guide'),
+                  h('button', { id: 'start-general', type: 'button', onClick: () => setTour({ mode: 'general', nonce: 2 }) }, 'Start general guide')),
+                h('div', { 'data-tour': 'ov-team', style: { height: 60 } }, 'Team'),
+                // Hidden at phone width (<=768px) just like real .bt-ov-tiles; visible .bt-ov-list replaces it.
+                h('section', { className: 'bt-ov-tiles', 'data-tour': 'ov-tiles', style: { display: 'none' } }, 'Desktop tiles'),
+                h('nav', { className: 'bt-ov-list', 'data-tour': 'ov-list', style: { display: 'flex', flexDirection: 'column', gap: 8 } },
+                  h('button', { id: 'ov-models-row', type: 'button', onClick: () => { setOpenedPage('models'); setTour(null) } }, 'Models')),
+                h('div', { style: { height: 280 } }, 'Spacer'),
+                h('section', { 'data-tour': 'advanced' },
+                  h('button', { id: 'adv-toggle', type: 'button', 'aria-expanded': advancedOpen, onClick: () => setAdvancedOpen(v => !v) }, 'Advanced'),
+                  advancedOpen ? h('div', { style: { paddingTop: 220 } },
+                    h('button', { id: 'adv-memory', type: 'button', role: 'switch', 'aria-checked': toggled, onClick: () => setToggled(v => !v) }, 'Bring up related memory')) : null),
+                h('output', { id: 'opened-page' }, openedPage),
+                h('output', { id: 'adv-toggled' }, String(toggled)))),
+            h(SettingsTour, { tour, currentPage: 'overview', dialogRef, onNavigate: () => {}, onDismiss: () => setTour(null) })))
+      }
+      const mode = document.getElementById('root').dataset.fixture
+      createRoot(document.getElementById('root')).render(h(mode === 'popups' ? PopupFixture : mode === 'scroll-phone' ? ScrollAndPhoneFixture : Fixture))
     `,
   },
   bundle: true, format: 'iife', platform: 'browser', write: false, logLevel: 'silent',
@@ -400,5 +428,49 @@ test('Settings guide renders structured details, directional caret, and clickabl
       await page.locator('.bt-tour-layer[data-tour-step="search"] .bt-tour-spot').waitFor()
       assert.equal(await page.locator('.bt-tour-dot').nth(0).evaluate(el => document.activeElement === el), true, 'Home moves focus and step to first dot')
     } finally { await page.close() }
+  } finally { await browser.close() }
+})
+
+test('Settings guide falls back to ov-list at phone width and scrolls offscreen expanded controls into view on Tab', async () => {
+  const browser = await launchBrowser()
+  try {
+    // 1. Phone width (390x844): Overview step 3 falls back from hidden ov-tiles to ov-list and opens Models row.
+    const phone = await browser.newPage({ viewport: { width: 390, height: 844 } })
+    try {
+      await phone.setContent(`<style>${botOwnCss(UI_CSS + SHELL_CSS)} *{animation:none!important;transition:none!important}</style><div id="root" data-fixture="scroll-phone"></div>`)
+      await phone.addScriptTag({ content: fixture.outputFiles[0].text })
+      await phone.locator('#start-overview').click()
+      await phone.locator('.bt-tour-layer[data-tour-step="search"] .bt-tour-spot').waitFor()
+      await phone.locator('.bt-tour-dot').nth(2).click()
+      await phone.locator('.bt-tour-layer[data-tour-step="ov-list"] .bt-tour-spot').waitFor()
+      await phone.locator('#ov-models-row').click({ timeout: 2500 })
+      assert.equal(await phone.locator('#opened-page').textContent(), 'models')
+    } finally { await phone.close() }
+
+    // 2. Short desktop viewport (800x420): expanding Advanced and pressing Tab scrolls offscreen control into view before focusing.
+    const shortDesk = await browser.newPage({ viewport: { width: 800, height: 420 } })
+    try {
+      await shortDesk.setContent(`<style>${botOwnCss(UI_CSS + SHELL_CSS)} *{animation:none!important;transition:none!important}</style><div id="root" data-fixture="scroll-phone"></div>`)
+      await shortDesk.addScriptTag({ content: fixture.outputFiles[0].text })
+      await shortDesk.locator('#start-general').click()
+      await shortDesk.locator('.bt-tour-dot').nth(3).click()
+      await shortDesk.locator('.bt-tour-layer[data-tour-step="advanced"] .bt-tour-spot').waitFor()
+      await shortDesk.locator('#adv-toggle').focus()
+      await shortDesk.keyboard.press('Enter')
+      await shortDesk.locator('#adv-memory').waitFor()
+      await shortDesk.keyboard.press('Tab')
+      const state = await shortDesk.evaluate(() => {
+        const el = document.getElementById('adv-memory')
+        const scroll = document.querySelector('.bt-settings-scroll')
+        const er = el.getBoundingClientRect()
+        const sr = scroll.getBoundingClientRect()
+        return {
+          focused: document.activeElement === el,
+          visible: er.top >= sr.top - 1 && er.bottom <= sr.bottom + 1,
+        }
+      })
+      assert.equal(state.focused, true, 'Tab moves focus to expanded Advanced switch')
+      assert.equal(state.visible, true, 'Tab reveals offscreen expanded Advanced switch inside .bt-settings-scroll')
+    } finally { await shortDesk.close() }
   } finally { await browser.close() }
 })

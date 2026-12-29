@@ -214,7 +214,7 @@ function Tiles({ roster, actions, icons, view, hasProviders, narrow, onNavigate 
 
 // Phone width: the page list, as rows under the team.
 function HomeList({ groups, icons, status, onOpen }) {
-  return h('nav', { className: 'bt-ov-list', 'aria-label': t('Settings pages') },
+  return h('nav', { className: 'bt-ov-list', 'data-tour': 'ov-list', 'aria-label': t('Settings pages') },
     groups.map(list => h('div', { key: list.key, className: 'bt-ov-list-card' },
       list.items.map(item => h('button', { key: item.key, type: 'button', className: 'bt-ov-list-row', onClick: () => onOpen(item) },
         h('span', { className: 'bt-ov-list-icon', 'data-group': item.key }, item.icon ?? h(icons[item.iconKey] ?? icons.general)),

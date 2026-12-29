@@ -3678,6 +3678,9 @@ var init_zh = __esm({
       "Each card summarizes live counts and health across models, extensions, connections, tools, schedules, appearance, and 7-day usage.": "每张卡片实时汇总模型、扩展、连接、工具、定时任务、外观与 7 天用量的数量和状态。",
       "Click any card to open that domain directly — amber chips highlight items that need attention.": "点击任意卡片即可直达对应板块，琥珀色标签会标出需要关注的项目。",
       "The 7-day usage card tracks recent token volume and opens detailed charts by Bot and model.": "7 天用量卡片追踪近期 Token 消耗，点击可查看按 Bot 与模型拆分的详细图表。",
+      "Browse every Settings section from this list, with live counts and status badges on each row.": "通过此列表浏览全部设置分区，每行都会显示实时数量与状态标记。",
+      "Tap any row to jump straight to Models, Team, Extensions, Connect, Tools, Appearance, or Usage.": "点按任意行即可直达模型、团队、扩展、连接、工具、外观或用量页面。",
+      "Amber dots highlight missing API keys or pending restarts that need attention.": "琥珀色圆点会提示缺少 API 密钥或待重启等需要处理的项目。",
       "DS Bot account": "DS Bot 账号",
       "Sign in with your DS Bot account to use Official relay for mobile pairing and synced cloud services.": "登录 DS Bot 账号，即可使用官方中转进行手机配对与云端同步服务。",
       "Pick a sign-in provider to authenticate in your browser, or paste the callback link if your browser does not return automatically.": "选择登录方式在浏览器中完成认证；若浏览器未能自动跳回，可粘贴回调链接完成登录。",
@@ -8886,6 +8889,9 @@ var init_ja = __esm({
       "Each card summarizes live counts and health across models, extensions, connections, tools, schedules, appearance, and 7-day usage.": "各カードに、モデル、拡張機能、接続、ツール、定期タスク、外観、7 日間の使用量の件数と状態がリアルタイムでまとまっています。",
       "Click any card to open that domain directly — amber chips highlight items that need attention.": "任意のカードをクリックすると該当セクションを直接開けます。琥珀色のチップは確認が必要な項目を示します。",
       "The 7-day usage card tracks recent token volume and opens detailed charts by Bot and model.": "7 日間の使用量カードでは最近のトークン消費量を確認でき、Bot 別・モデル別の詳細チャートを開けます。",
+      "Browse every Settings section from this list, with live counts and status badges on each row.": "この一覧からすべての設定セクションへ移動でき、各行に現在の件数やステータスバッジが表示されます。",
+      "Tap any row to jump straight to Models, Team, Extensions, Connect, Tools, Appearance, or Usage.": "任意の行をタップすると、モデル、チーム、拡張機能、接続、ツール、外観、使用量へ直接移動できます。",
+      "Amber dots highlight missing API keys or pending restarts that need attention.": "アンバー色のドットは、API キーの未設定や再起動待ちなど確認が必要な項目を示します。",
       "DS Bot account": "DS Bot アカウント",
       "Sign in with your DS Bot account to use Official relay for mobile pairing and synced cloud services.": "DS Bot アカウントにサインインすると、モバイルペアリング用の公式リレーやクラウド同期サービスを利用できます。",
       "Pick a sign-in provider to authenticate in your browser, or paste the callback link if your browser does not return automatically.": "サインイン方法を選んでブラウザで認証します。自動でアプリに戻らない場合はコールバックリンクを貼り付けてください。",
@@ -14063,6 +14069,9 @@ var init_ko = __esm({
       "Each card summarizes live counts and health across models, extensions, connections, tools, schedules, appearance, and 7-day usage.": "각 카드는 모델, 확장, 연결, 도구, 예약 작업, 모양 및 7일 사용량의 실시간 수와 상태를 요약합니다.",
       "Click any card to open that domain directly — amber chips highlight items that need attention.": "카드를 클릭하면 해당 영역이 바로 열립니다 — 황색 배지는 확인이 필요한 항목을 표시합니다.",
       "The 7-day usage card tracks recent token volume and opens detailed charts by Bot and model.": "7일 사용량 카드는 최근 토큰 사용량을 추적하며 Bot별·모델별 상세 차트로 연결됩니다.",
+      "Browse every Settings section from this list, with live counts and status badges on each row.": "이 목록에서 모든 설정 섹션을 둘러볼 수 있으며, 각 행에 실시간 수량과 상태 배지가 표시됩니다.",
+      "Tap any row to jump straight to Models, Team, Extensions, Connect, Tools, Appearance, or Usage.": "원하는 행을 탭해 모델, 팀, 확장 기능, 연결, 도구, 모양 또는 사용량 페이지로 바로 이동하세요.",
+      "Amber dots highlight missing API keys or pending restarts that need attention.": "황색 점은 누락된 API 키나 재시작 대기 등 확인이 필요한 항목을 표시합니다.",
       "DS Bot account": "DS Bot 계정",
       "Sign in with your DS Bot account to use Official relay for mobile pairing and synced cloud services.": "모바일 페어링용 공식 릴레이와 동기화된 클라우드 서비스를 사용하려면 DS Bot 계정으로 로그인하세요.",
       "Pick a sign-in provider to authenticate in your browser, or paste the callback link if your browser does not return automatically.": "로그인 공급자를 선택해 브라우저에서 인증하거나, 브라우저가 자동으로 돌아오지 않으면 콜백 링크를 붙여넣으세요.",
@@ -19241,6 +19250,9 @@ var init_es = __esm({
       "Each card summarizes live counts and health across models, extensions, connections, tools, schedules, appearance, and 7-day usage.": "Cada tarjeta resume recuentos en tiempo real y el estado de modelos, extensiones, conexiones, herramientas, tareas programadas, apariencia y uso de 7 días.",
       "Click any card to open that domain directly — amber chips highlight items that need attention.": "Haz clic en cualquier tarjeta para abrir ese apartado directamente; las etiquetas ámbar señalan elementos que requieren atención.",
       "The 7-day usage card tracks recent token volume and opens detailed charts by Bot and model.": "La tarjeta de uso de 7 días registra el volumen reciente de tokens y abre gráficos detallados por Bot y modelo.",
+      "Browse every Settings section from this list, with live counts and status badges on each row.": "Explora todas las secciones de Ajustes desde esta lista, con contadores en tiempo real e insignias de estado en cada fila.",
+      "Tap any row to jump straight to Models, Team, Extensions, Connect, Tools, Appearance, or Usage.": "Toca cualquier fila para ir directamente a Modelos, Equipo, Extensiones, Conectar, Herramientas, Apariencia o Uso.",
+      "Amber dots highlight missing API keys or pending restarts that need attention.": "Los puntos ámbar destacan claves API faltantes o reinicios pendientes que requieren atención.",
       "DS Bot account": "Cuenta de DS Bot",
       "Sign in with your DS Bot account to use Official relay for mobile pairing and synced cloud services.": "Inicia sesión con tu cuenta de DS Bot para usar Relé oficial en la vinculación móvil y los servicios sincronizados en la nube.",
       "Pick a sign-in provider to authenticate in your browser, or paste the callback link if your browser does not return automatically.": "Elige un proveedor de inicio de sesión para autenticarte en tu navegador, o pega el enlace de retorno si no vuelve automáticamente.",
@@ -24375,6 +24387,9 @@ var init_fr = __esm({
       "Each card summarizes live counts and health across models, extensions, connections, tools, schedules, appearance, and 7-day usage.": "Chaque carte résume en direct les compteurs et l’état des modèles, extensions, connexions, outils, tâches planifiées, apparence et utilisation sur 7 jours.",
       "Click any card to open that domain directly — amber chips highlight items that need attention.": "Cliquez sur une carte pour ouvrir directement ce domaine ; les pastilles ambre signalent les éléments à vérifier.",
       "The 7-day usage card tracks recent token volume and opens detailed charts by Bot and model.": "La carte d’utilisation sur 7 jours suit le volume récent de jetons et ouvre des graphiques détaillés par Bot et par modèle.",
+      "Browse every Settings section from this list, with live counts and status badges on each row.": "Parcourez toutes les sections des Paramètres depuis cette liste, avec les compteurs en direct et les badges d’état sur chaque ligne.",
+      "Tap any row to jump straight to Models, Team, Extensions, Connect, Tools, Appearance, or Usage.": "Touchez n’importe quelle ligne pour accéder directement à Modèles, Équipe, Extensions, Connexion, Outils, Apparence ou Utilisation.",
+      "Amber dots highlight missing API keys or pending restarts that need attention.": "Les points ambre signalent les clés API manquantes ou les redémarrages en attente nécessitant votre attention.",
       "DS Bot account": "Compte DS Bot",
       "Sign in with your DS Bot account to use Official relay for mobile pairing and synced cloud services.": "Connectez-vous avec votre compte DS Bot afin d’utiliser Relais officiel pour l’association mobile et les services cloud synchronisés.",
       "Pick a sign-in provider to authenticate in your browser, or paste the callback link if your browser does not return automatically.": "Choisissez un fournisseur de connexion pour vous authentifier dans votre navigateur, ou collez le lien de rappel si le navigateur ne revient pas automatiquement.",
@@ -29552,6 +29567,9 @@ var init_de = __esm({
       "Each card summarizes live counts and health across models, extensions, connections, tools, schedules, appearance, and 7-day usage.": "Jede Karte fasst Live-Zahlen und Status für Modelle, Erweiterungen, Verbindungen, Werkzeuge, Zeitpläne, Darstellung und 7-Tage-Nutzung zusammen.",
       "Click any card to open that domain directly — amber chips highlight items that need attention.": "Klicke auf eine Karte, um den Bereich direkt zu öffnen — bernsteinfarbene Markierungen weisen auf Punkte hin, die Aufmerksamkeit erfordern.",
       "The 7-day usage card tracks recent token volume and opens detailed charts by Bot and model.": "Die 7-Tage-Nutzungskarte verfolgt dein aktuelles Token-Volumen und öffnet detaillierte Diagramme nach Bot und Modell.",
+      "Browse every Settings section from this list, with live counts and status badges on each row.": "Durchsuche alle Einstellungsbereiche in dieser Liste mit Live-Zählern und Status-Badges in jeder Zeile.",
+      "Tap any row to jump straight to Models, Team, Extensions, Connect, Tools, Appearance, or Usage.": "Tippe auf eine beliebige Zeile, um direkt zu Modelle, Team, Erweiterungen, Verbinden, Werkzeuge, Darstellung oder Nutzung zu wechseln.",
+      "Amber dots highlight missing API keys or pending restarts that need attention.": "Gelbe Punkte weisen auf fehlende API-Schlüssel oder ausstehende Neustarts hin, die Aufmerksamkeit erfordern.",
       "DS Bot account": "DS Bot-Konto",
       "Sign in with your DS Bot account to use Official relay for mobile pairing and synced cloud services.": "Melde dich mit deinem DS Bot-Konto an, um Offizielles Relay für die Mobilkopplung und synchronisierte Cloud-Dienste zu nutzen.",
       "Pick a sign-in provider to authenticate in your browser, or paste the callback link if your browser does not return automatically.": "Wähle einen Anmeldeanbieter für die Authentifizierung im Browser oder füge den Callback-Link ein, falls dein Browser nicht automatisch zurückkehrt.",
@@ -95957,7 +95975,18 @@ var SECTION_TOURS = {
       points: [
         "Click any card to open that domain directly — amber chips highlight items that need attention.",
         "The 7-day usage card tracks recent token volume and opens detailed charts by Bot and model."
-      ]
+      ],
+      fallback: {
+        target: "ov-list",
+        icon: "overview",
+        badge: "Overview",
+        title: "Settings pages",
+        cue: "Browse every Settings section from this list, with live counts and status badges on each row.",
+        points: [
+          "Tap any row to jump straight to Models, Team, Extensions, Connect, Tools, Appearance, or Usage.",
+          "Amber dots highlight missing API keys or pending restarts that need attention."
+        ]
+      }
     }
   ],
   account: [
@@ -97154,7 +97183,12 @@ function SettingsTour({ tour, currentPage, mountedPages = null, dialogRef, hasPr
       event.stopPropagation();
       const current2 = controls2.indexOf(doc.activeElement);
       const nextIndex = current2 < 0 ? event.shiftKey ? controls2.length - 1 : 0 : (current2 + (event.shiftKey ? -1 : 1) + controls2.length) % controls2.length;
-      (controls2[nextIndex] ?? card).focus({ preventScroll: true });
+      const nextEl = controls2[nextIndex] ?? card;
+      if (nextEl !== card && !card.contains(nextEl)) {
+        if (dialog.contains(nextEl)) onScrollTargetRef.current?.();
+        nextEl.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+      }
+      nextEl.focus({ preventScroll: true });
     };
     sync();
     const onMutate = (records) => {
@@ -114975,7 +115009,7 @@ function Tiles({ roster, actions, icons, view, hasProviders, narrow, onNavigate 
 function HomeList({ groups, icons, status, onOpen }) {
   return (0, import_react113.createElement)(
     "nav",
-    { className: "bt-ov-list", "aria-label": t("Settings pages") },
+    { className: "bt-ov-list", "data-tour": "ov-list", "aria-label": t("Settings pages") },
     groups.map((list) => (0, import_react113.createElement)(
       "div",
       { key: list.key, className: "bt-ov-list-card" },

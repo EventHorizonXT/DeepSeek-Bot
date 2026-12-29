@@ -111,6 +111,17 @@ const SECTION_TOURS = {
         'Click any card to open that domain directly — amber chips highlight items that need attention.',
         'The 7-day usage card tracks recent token volume and opens detailed charts by Bot and model.',
       ],
+      fallback: {
+        target: 'ov-list',
+        icon: 'overview',
+        badge: 'Overview',
+        title: 'Settings pages',
+        cue: 'Browse every Settings section from this list, with live counts and status badges on each row.',
+        points: [
+          'Tap any row to jump straight to Models, Team, Extensions, Connect, Tools, Appearance, or Usage.',
+          'Amber dots highlight missing API keys or pending restarts that need attention.',
+        ],
+      },
     },
   ],
   account: [
@@ -1394,7 +1405,12 @@ export function SettingsTour({ tour, currentPage, mountedPages = null, dialogRef
       event.stopPropagation()
       const current = controls.indexOf(doc.activeElement)
       const nextIndex = current < 0 ? (event.shiftKey ? controls.length - 1 : 0) : (current + (event.shiftKey ? -1 : 1) + controls.length) % controls.length
-      ;(controls[nextIndex] ?? card).focus({ preventScroll: true })
+      const nextEl = controls[nextIndex] ?? card
+      if (nextEl !== card && !card.contains(nextEl)) {
+        if (dialog.contains(nextEl)) onScrollTargetRef.current?.()
+        nextEl.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+      }
+      nextEl.focus({ preventScroll: true })
     }
     sync()
     const onMutate = (records) => {
