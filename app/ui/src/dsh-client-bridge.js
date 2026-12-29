@@ -544,7 +544,13 @@ export function createDshClientLoader({
   }
   const materializing = new Set()
   const generations = new Map()
+  const invalidatedSeeds = new Set()
+  const activeSeedEpochs = new Map()
   let detachGlobalLoader = null
+  let seedsPromise = null
+  let seedEpoch = 0
+  let latestSeeds = null
+  let latestSeedsEpoch = -1
 
   // A manifest replacement can reuse both the package name and the exact URL.
   // Share requests only within the lifetime of this owner's module cache.
@@ -605,6 +611,13 @@ export function createDshClientLoader({
       throw new TypeError('dsh-bridge: __ModuleLoader__.load requires { id, factory }')
     }
     const ownerId = stripClientSuffix(registration.id)
+    if (
+      DEFAULT_SEED_DESCRIPTORS.has(ownerId)
+      && invalidatedSeeds.has(ownerId)
+      && activeSeedEpochs.get(ownerId) !== seedEpoch
+    ) {
+      return
+    }
     if (registration.chunk !== undefined && !CLIENT_CHUNK_RE.test(registration.chunk)) {
       throw new Error(`dsh-bridge: invalid package-local chunk ${JSON.stringify(registration.chunk)}`)
     }
@@ -635,49 +648,51 @@ export function createDshClientLoader({
       }
     }
 
-    const preRegistered = materializeIfRegistered()
-    if (preRegistered) return preRegistered
-
-    let mod = null
-    try {
-      if (typeof customLoader === 'function') {
-        mod = await customLoader({
-          targetGlobal,
-          register: (reg) => { if (seedsEpoch === seedEpoch) register(reg) },
-        })
-        if (seedsEpoch !== seedEpoch) return fallback
-      } else {
-        const loaded = await loadDefaultBundledModule(pkgId, defaultImport, targetGlobal)
-        if (seedsEpoch !== seedEpoch) return fallback
-        mod = loaded.mod
-        for (const reg of loaded.registrations) {
-          const ownerId = stripClientSuffix(reg.id)
-          const key = reg.chunk === undefined ? ownerId : `${ownerId}/${reg.chunk}`
-          if (!factories.has(key)) register(reg)
-        }
-      }
-    } catch {
-      // Fall through: __ModuleLoader__.load may still have registered before throwing,
-      // otherwise we fall back cleanly (e.g. OwnPrimitives in Node/SSR).
+    if (!invalidatedSeeds.has(pkgId)) {
+      const preRegistered = materializeIfRegistered()
+      if (preRegistered) return preRegistered
     }
 
-    if (seedsEpoch !== seedEpoch) return fallback
+    activeSeedEpochs.set(pkgId, seedsEpoch)
+    let mod = null
+    try {
+      try {
+        if (typeof customLoader === 'function') {
+          mod = await customLoader({
+            targetGlobal,
+            register: (reg) => { if (seedsEpoch === seedEpoch) register(reg) },
+          })
+          if (seedsEpoch !== seedEpoch) return fallback
+        } else {
+          const loaded = await loadDefaultBundledModule(pkgId, defaultImport, targetGlobal)
+          if (seedsEpoch !== seedEpoch) return fallback
+          mod = loaded.mod
+          for (const reg of loaded.registrations) {
+            const ownerId = stripClientSuffix(reg.id)
+            const key = reg.chunk === undefined ? ownerId : `${ownerId}/${reg.chunk}`
+            if (!factories.has(key)) register(reg)
+          }
+        }
+      } catch {
+        // Fall through: __ModuleLoader__.load may still have registered before throwing,
+        // otherwise we fall back cleanly (e.g. OwnPrimitives in Node/SSR).
+      }
 
-    // DSH 0.2.2-rc.5: direct ESM named exports.
-    const direct = extractModuleNamespace(mod)
-    if (direct) return direct
+      if (seedsEpoch !== seedEpoch) return fallback
 
-    // DSH 0.3.0-rc.2: `/client` side-effect script registering via `__ModuleLoader__.load`.
-    const materialized = materializeIfRegistered()
-    if (materialized) return materialized
+      // DSH 0.2.2-rc.5: direct ESM named exports.
+      const direct = extractModuleNamespace(mod)
+      if (direct) return direct
 
-    return fallback
+      // DSH 0.3.0-rc.2: `/client` side-effect script registering via `__ModuleLoader__.load`.
+      const materialized = materializeIfRegistered()
+      if (materialized) return materialized
+
+      return fallback
+    } finally {
+      if (activeSeedEpochs.get(pkgId) === seedsEpoch) activeSeedEpochs.delete(pkgId)
+    }
   }
-
-  let seedsPromise = null
-  let seedEpoch = 0
-  let latestSeeds = null
-  let latestSeedsEpoch = -1
 
   const resolveSeeds = (seeds, seedsEpoch) => (
     latestSeeds !== null && latestSeedsEpoch >= seedsEpoch
@@ -715,6 +730,7 @@ export function createDshClientLoader({
           )
           if (epoch !== seedEpoch) return { seeds: baseSeeds, epoch }
           if (slots) {
+            invalidatedSeeds.delete('@deepseek-ai/dsh-client-ui-slots')
             baseSeeds.set('@deepseek-ai/dsh-client-ui-slots', slots)
           } else {
             slotsFromFallback = true
@@ -735,14 +751,12 @@ export function createDshClientLoader({
           baseSeeds.set('@deepseek-ai/dsh-client-ui-primitives', primitives)
         }
         if (epoch === seedEpoch) {
-          if (!slotsFromFallback) {
-            latestSeeds = baseSeeds
-            latestSeedsEpoch = epoch
-          } else if (latestSeeds !== null) {
-            const nextLatest = new Map(baseSeeds)
-            nextLatest.delete('@deepseek-ai/dsh-client-ui-slots')
-            latestSeeds = nextLatest
-          }
+          if (!slotsFromFallback) invalidatedSeeds.delete('@deepseek-ai/dsh-client-ui-slots')
+          invalidatedSeeds.delete('@deepseek-ai/dsh-client-ui-primitives')
+          const nextLatest = new Map(baseSeeds)
+          for (const deadSeed of invalidatedSeeds) nextLatest.delete(deadSeed)
+          latestSeeds = nextLatest
+          latestSeedsEpoch = epoch
         }
         if (slotsFromFallback && seedsPromise === pending) {
           // Do not pin an empty slots fallback across subsequent loads after global setup changes.
@@ -805,8 +819,11 @@ export function createDshClientLoader({
           if (factories.has(chunkKey)) return materialize(chunkKey, ownerId, active.seeds, active.epoch)
           throw new Error(`dsh-bridge: chunk "${chunkKey}" is not registered`)
         }
-        if (active.seeds.has(spec)) return active.seeds.get(spec)
         const normalized = stripClientSuffix(spec)
+        if (invalidatedSeeds.has(normalized)) {
+          throw new Error(`dsh-bridge: require("${spec}") is not available in DS Bot desktop`)
+        }
+        if (active.seeds.has(spec)) return active.seeds.get(spec)
         if (active.seeds.has(normalized)) return active.seeds.get(normalized)
         if (!DEFAULT_SEED_DESCRIPTORS.has(normalized)) {
           const hit = loadCache.get(normalized)
@@ -903,6 +920,8 @@ export function createDshClientLoader({
     if (DEFAULT_SEED_DESCRIPTORS.has(normalized)) {
       seedEpoch += 1
       seedsPromise = null
+      invalidatedSeeds.add(normalized)
+      activeSeedEpochs.delete(normalized)
       if (latestSeeds) {
         latestSeeds.delete(normalized)
         latestSeedsEpoch = seedEpoch

@@ -828,23 +828,27 @@ test('createDshClientLoader does not resurrect invalidated seeds across overlapp
   const loader = createDshClientLoader({
     targetGlobal: sharedTarget,
     seedLoaders: {
-      '@deepseek-ai/dsh-client-ui-slots': async ({ register }) => {
+      '@deepseek-ai/dsh-client-ui-slots': async () => {
         slotsLoadCount += 1
         const gen = slotsLoadCount
         if (gen === 2) await new Promise((resolve) => { releaseFirstSlots = resolve })
         if (gen === 3) await new Promise((resolve) => { releaseSecondSlots = resolve })
-        register({
+        sharedTarget.__ModuleLoader__.load({
           id: '@deepseek-ai/dsh-client-ui-slots',
           factory: () => ({ slotGen: gen, apply() {} }),
         })
         return {}
       },
-      '@deepseek-ai/dsh-client-ui-primitives': async ({ register }) => {
+      '@deepseek-ai/dsh-client-ui-primitives': async () => {
         primsLoadCount += 1
         const gen = primsLoadCount
-        register({
+        sharedTarget.__ModuleLoader__.load({
           id: '@deepseek-ai/dsh-client-ui-primitives',
-          factory: () => ({ primGen: gen, apply() {} }),
+          factory: (req) => ({
+            primGen: gen,
+            depSlotGen: req('@deepseek-ai/dsh-client-ui-slots').slotGen,
+            apply() {},
+          }),
         })
         return {}
       },
@@ -854,9 +858,11 @@ test('createDshClientLoader does not resurrect invalidated seeds across overlapp
         id: 'plugin-overlap',
         factory: (req) => ({
           apply() {
+            const prims = req('@deepseek-ai/dsh-client-ui-primitives')
             seen = {
               slotGen: req('@deepseek-ai/dsh-client-ui-slots').slotGen,
-              primGen: req('@deepseek-ai/dsh-client-ui-primitives').primGen,
+              primGen: prims.primGen,
+              depSlotGen: prims.depSlotGen,
             }
           },
         }),
@@ -867,7 +873,7 @@ test('createDshClientLoader does not resurrect invalidated seeds across overlapp
   // Warm initial epoch (gen 1).
   const mount1 = await loader.loadDshClientPlugin({ packageName: 'plugin-overlap', url: '/plugins/overlap/client.js' })
   mount1({ id: 'plugin-overlap', slots: createSlotRegistry(), effect: () => () => {} })
-  assert.deepEqual(seen, { slotGen: 1, primGen: 1 })
+  assert.deepEqual(seen, { slotGen: 1, primGen: 1, depSlotGen: 1 })
 
   // Start reload (gen 2), invalidate primitives while slots gen 2 is suspended,
   // then start gen 3 and invalidate slots again while gen 3 is suspended.
@@ -895,6 +901,68 @@ test('createDshClientLoader does not resurrect invalidated seeds across overlapp
   mount2({ id: 'plugin-overlap', slots: createSlotRegistry(), effect: () => () => {} })
   assert.equal(seen.slotGen, 4)
   assert.equal(seen.primGen, 2)
+  assert.equal(seen.depSlotGen, 4)
+})
+
+test('createDshClientLoader refreshes invalidated primitives even when slots falls back to {}', async () => {
+  const sharedTarget = {}
+  let primsLoadCount = 0
+  let seenPrim = null
+  const loader = createDshClientLoader({
+    targetGlobal: sharedTarget,
+    seedLoaders: {
+      '@deepseek-ai/dsh-client-ui-slots': async () => ({}),
+      '@deepseek-ai/dsh-client-ui-primitives': async () => {
+        primsLoadCount += 1
+        const gen = primsLoadCount
+        sharedTarget.__ModuleLoader__.load({
+          id: '@deepseek-ai/dsh-client-ui-primitives',
+          factory: (req) => ({
+            primGen: gen,
+            loadChunk: () => req.async('./client.extra.js'),
+            apply() {},
+          }),
+        })
+        return {}
+      },
+    },
+    scriptLoader: async (url) => {
+      if (url.endsWith('/client.extra.js')) {
+        sharedTarget.__ModuleLoader__.load({
+          id: '@deepseek-ai/dsh-client-ui-primitives',
+          chunk: 'client.extra.js',
+          factory: () => ({ ok: primsLoadCount }),
+        })
+        return
+      }
+      sharedTarget.__ModuleLoader__.load({
+        id: 'plugin-fallback-slots',
+        factory: (req) => ({
+          apply() {
+            const prims = req('@deepseek-ai/dsh-client-ui-primitives')
+            seenPrim = { gen: prims.primGen, chunk: prims.loadChunk() }
+          },
+        }),
+      })
+    },
+  })
+
+  const mount1 = await loader.loadDshClientPlugin({ packageName: 'plugin-fallback-slots', url: '/plugins/fs/client.js' })
+  mount1({ id: 'plugin-fallback-slots', slots: createSlotRegistry(), effect: () => () => {} })
+  assert.equal(seenPrim.gen, 1)
+  assert.deepEqual(await seenPrim.chunk, { ok: 1 })
+
+  loader.invalidate('@deepseek-ai/dsh-client-ui-primitives')
+  assert.throws(
+    () => mount1({ id: 'plugin-fallback-slots', slots: createSlotRegistry(), effect: () => () => {} }),
+    /not available in DS Bot desktop/,
+  )
+
+  const mount2 = await loader.loadDshClientPlugin({ packageName: 'plugin-fallback-slots', url: '/plugins/fs/client.js' })
+  seenPrim = null
+  mount2({ id: 'plugin-fallback-slots', slots: createSlotRegistry(), effect: () => () => {} })
+  assert.equal(seenPrim.gen, 2)
+  assert.deepEqual(await seenPrim.chunk, { ok: 2 })
 })
 
 test('engine/preset-ptc.patch.yml configures and resolves customSkillDirs matching preset-standard.patch.yml', () => {
