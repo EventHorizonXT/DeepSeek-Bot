@@ -141,7 +141,7 @@ function moveCapsule(capsule, from, to, glide) {
   })
 }
 
-export function PanelStrip({ bot, roomSubject, subject, workers = [], worker = null, browserOwner, view, ids, active, sides, side, workspace, files = [], fileKey = null, customApp = undefined, pinnedApps = [], onCloseSideApp = null, closingRef = null, hasSubjectDetails = true, canBrowse, canWorker, reading, leaving = false, onView, actions, useBrowserPages }) {
+export function PanelStrip({ bot, roomSubject, subject, workers = [], worker = null, browserOwner, view, ids, active, sides, side, workspace, files = [], fileKey = null, customApp = undefined, pinnedApps = [], onCloseSideApp = null, closingRef = null, redirectedRef = null, hasSubjectDetails = true, canBrowse, canWorker, reading, leaving = false, onView, actions, useBrowserPages }) {
   const browserId = browserOwner ?? bot?.id ?? subject
   useSyncExternalStore(subscribeSideApps, sideAppsVersion, sideAppsVersion)
   const pages = useBrowserPages(map => map)
@@ -219,6 +219,7 @@ export function PanelStrip({ bot, roomSubject, subject, workers = [], worker = n
         }
       }
     }
+    if (redirectedRef) redirectedRef.current = redirected
     last.current = { owner, key: activeKey, listed: activeTab !== undefined, prevKeys: currentKeys }
     if (!redirected && !promoted && isShown && trailOf(owner).at(-1) !== activeKey) noteUsed(owner, activeKey)
     if (!promoted && order !== orderOf(owner)) saveOrder(owner, order)
@@ -1147,6 +1148,7 @@ export function BotPanel({ pane, leaving, covered, room, overlay, roster, action
   const [workerRows, setWorkerRows] = useState({})
   const [workerPages, setWorkerPages] = useState({})
   const stripClosing = useRef(new Map())
+  const stripRedirected = useRef(false)
   const stripOwner = bot?.id ?? roomSubject?.id ?? pane.id
   const markStripClosing = (key) => {
     let set = stripClosing.current.get(stripOwner)
@@ -1262,17 +1264,17 @@ export function BotPanel({ pane, leaving, covered, room, overlay, roster, action
   }, [view, active, tabState.ids.length, workspace, hasWs, hasSubjectDetails])
   // A side chat closed here or in another window folds back into details too.
   useEffect(() => {
-    if (pane.view === 'side' && sideChat === undefined) actions.setPanelView('details')
+    if (!stripRedirected.current && pane.view === 'side' && sideChat === undefined) actions.setPanelView('details')
   }, [pane.view, sideChat])
   useEffect(() => {
-    if (pane.view === 'worker' && view !== 'worker') actions.setPanelView('details')
+    if (!stripRedirected.current && pane.view === 'worker' && view !== 'worker') actions.setPanelView('details')
   }, [pane.view, view])
   // Fall back only if a closed side app is still the live pane view after commit
   // (e.g. closing the sole remaining tab in Classic Agent mode).
   useEffect(() => {
     if (closingAppIds.length === 0) return
     setClosingAppIds([])
-    if (!closingAppIds.includes(pane.view)) return
+    if (stripRedirected.current || !closingAppIds.includes(pane.view)) return
     const otherPinned = pinnedApps.find(app => !closingAppIds.includes(app.id))
     if (hasSubjectDetails) actions.setPanelView('details')
     else if (hasWs) actions.setPanelView('workspace')
@@ -1282,7 +1284,7 @@ export function BotPanel({ pane, leaving, covered, room, overlay, roster, action
   }, [closingAppIds, pane.view, pinnedApps, hasSubjectDetails, hasWs, canBrowse, tabState.ids.length])
   // A file tab closed in another window, or one the panel never knew, folds back too.
   useEffect(() => {
-    if (isFileApp(pane.view) && fileTab === undefined) actions.setPanelView('details')
+    if (!stripRedirected.current && isFileApp(pane.view) && fileTab === undefined) actions.setPanelView('details')
   }, [pane.view, fileTab])
   // In standalone desktop mode, close the panel if subject details, workspace tabs, and
   // browser tabs are all gone, or fold workspace back to details/browser when workspace tabs clear.
@@ -1465,7 +1467,7 @@ export function BotPanel({ pane, leaving, covered, room, overlay, roster, action
     dragging ? createPortal(h('div', { className: 'bt-drag-shield', 'aria-hidden': true }), document.body) : null,
     h(PanelStrip, {
       bot, roomSubject, subject: pane.id, workers, worker: pane.worker, browserOwner, view, ids: tabState.ids, active, sides: sideChats, side: pane.side,
-      workspace, files: fileTabs, fileKey: fileTab?.key ?? null, customApp: customSideApp, pinnedApps, onCloseSideApp: closeSideApp, closingRef: stripClosing, hasSubjectDetails: hasSubjectDetails || workspace === undefined,
+      workspace, files: fileTabs, fileKey: fileTab?.key ?? null, customApp: customSideApp, pinnedApps, onCloseSideApp: closeSideApp, closingRef: stripClosing, redirectedRef: stripRedirected, hasSubjectDetails: hasSubjectDetails || workspace === undefined,
       canBrowse, canWorker: canStartWorker(bot, roster), reading, leaving, onView: switchView, actions: panelActions, useBrowserPages,
     }),
     hasWs

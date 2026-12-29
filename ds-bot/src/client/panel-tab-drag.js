@@ -108,6 +108,7 @@ export function usePanelTabDrag({ box, capsule, spot, order, activeKey, onMove }
       window.removeEventListener('pointermove', onPointerMove)
       window.removeEventListener('pointerup', onUp)
       window.removeEventListener('pointercancel', onCancel)
+      window.removeEventListener('blur', onBlur)
       if (items === null) return
       setDragging(false)
       const origin = row.getBoundingClientRect().left - row.scrollLeft + row.clientLeft
@@ -136,11 +137,13 @@ export function usePanelTabDrag({ box, capsule, spot, order, activeKey, onMove }
     const drop = (to) => { const dragged = items !== null; const moved = dragged && to !== key; stop(moved); if (dragged) now.current.onMove(key, to) }
     const onUp = (up) => { if (up.pointerId === pointer) drop(target) }
     const onCancel = (cancel) => { if (cancel.pointerId === pointer) drop(key) }
+    const onBlur = () => drop(key)
     live.current?.stop()
     live.current = { stop, cancel: () => drop(key) }
     window.addEventListener('pointermove', onPointerMove)
     window.addEventListener('pointerup', onUp)
     window.addEventListener('pointercancel', onCancel)
+    window.addEventListener('blur', onBlur)
   }
   return key => ({ onPointerDown: event => start(key, event) })
 }

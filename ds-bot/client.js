@@ -139810,6 +139810,7 @@ function usePanelTabDrag({ box, capsule: capsule3, spot, order, activeKey, onMov
       window.removeEventListener("pointermove", onPointerMove);
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("pointercancel", onCancel);
+      window.removeEventListener("blur", onBlur);
       if (items === null) return;
       setDragging(false);
       const origin = row.getBoundingClientRect().left - row.scrollLeft + row.clientLeft;
@@ -139852,11 +139853,13 @@ function usePanelTabDrag({ box, capsule: capsule3, spot, order, activeKey, onMov
     const onCancel = (cancel) => {
       if (cancel.pointerId === pointer2) drop(key);
     };
+    const onBlur = () => drop(key);
     live2.current?.stop();
     live2.current = { stop, cancel: () => drop(key) };
     window.addEventListener("pointermove", onPointerMove);
     window.addEventListener("pointerup", onUp);
     window.addEventListener("pointercancel", onCancel);
+    window.addEventListener("blur", onBlur);
   };
   return (key) => ({ onPointerDown: (event) => start(key, event) });
 }
@@ -141980,7 +141983,7 @@ function moveCapsule(capsule3, from, to, glide2) {
     );
   });
 }
-function PanelStrip({ bot, roomSubject, subject, workers = [], worker = null, browserOwner, view, ids, active, sides, side: side2, workspace, files = [], fileKey = null, customApp = void 0, pinnedApps = [], onCloseSideApp = null, closingRef = null, hasSubjectDetails = true, canBrowse, canWorker, reading, leaving = false, onView, actions, useBrowserPages }) {
+function PanelStrip({ bot, roomSubject, subject, workers = [], worker = null, browserOwner, view, ids, active, sides, side: side2, workspace, files = [], fileKey = null, customApp = void 0, pinnedApps = [], onCloseSideApp = null, closingRef = null, redirectedRef = null, hasSubjectDetails = true, canBrowse, canWorker, reading, leaving = false, onView, actions, useBrowserPages }) {
   const browserId = browserOwner ?? bot?.id ?? subject;
   (0, import_react165.useSyncExternalStore)(subscribeSideApps, sideAppsVersion, sideAppsVersion);
   const pages = useBrowserPages((map) => map);
@@ -142055,6 +142058,7 @@ function PanelStrip({ bot, roomSubject, subject, workers = [], worker = null, br
         }
       }
     }
+    if (redirectedRef) redirectedRef.current = redirected;
     last.current = { owner, key: activeKey, listed: activeTab !== void 0, prevKeys: currentKeys };
     if (!redirected && !promoted && isShown && trailOf(owner).at(-1) !== activeKey) noteUsed(owner, activeKey);
     if (!promoted && order !== orderOf(owner)) saveOrder(owner, order);
@@ -143103,6 +143107,7 @@ function BotPanel({ pane, leaving, covered, room: room2, overlay, roster, action
   const [workerRows, setWorkerRows] = (0, import_react165.useState)({});
   const [workerPages, setWorkerPages] = (0, import_react165.useState)({});
   const stripClosing = (0, import_react165.useRef)(/* @__PURE__ */ new Map());
+  const stripRedirected = (0, import_react165.useRef)(false);
   const stripOwner = bot?.id ?? roomSubject?.id ?? pane.id;
   const markStripClosing = (key) => {
     let set = stripClosing.current.get(stripOwner);
@@ -143201,15 +143206,15 @@ function BotPanel({ pane, leaving, covered, room: room2, overlay, roster, action
     }
   }, [view, active, tabState.ids.length, workspace, hasWs, hasSubjectDetails]);
   (0, import_react165.useEffect)(() => {
-    if (pane.view === "side" && sideChat === void 0) actions.setPanelView("details");
+    if (!stripRedirected.current && pane.view === "side" && sideChat === void 0) actions.setPanelView("details");
   }, [pane.view, sideChat]);
   (0, import_react165.useEffect)(() => {
-    if (pane.view === "worker" && view !== "worker") actions.setPanelView("details");
+    if (!stripRedirected.current && pane.view === "worker" && view !== "worker") actions.setPanelView("details");
   }, [pane.view, view]);
   (0, import_react165.useEffect)(() => {
     if (closingAppIds.length === 0) return;
     setClosingAppIds([]);
-    if (!closingAppIds.includes(pane.view)) return;
+    if (stripRedirected.current || !closingAppIds.includes(pane.view)) return;
     const otherPinned2 = pinnedApps.find((app) => !closingAppIds.includes(app.id));
     if (hasSubjectDetails) actions.setPanelView("details");
     else if (hasWs) actions.setPanelView("workspace");
@@ -143218,7 +143223,7 @@ function BotPanel({ pane, leaving, covered, room: room2, overlay, roster, action
     else actions.closePanel?.();
   }, [closingAppIds, pane.view, pinnedApps, hasSubjectDetails, hasWs, canBrowse, tabState.ids.length]);
   (0, import_react165.useEffect)(() => {
-    if (isFileApp(pane.view) && fileTab === void 0) actions.setPanelView("details");
+    if (!stripRedirected.current && isFileApp(pane.view) && fileTab === void 0) actions.setPanelView("details");
   }, [pane.view, fileTab]);
   (0, import_react165.useEffect)(() => {
     if (leaving) return;
@@ -143428,6 +143433,7 @@ function BotPanel({ pane, leaving, covered, room: room2, overlay, roster, action
       pinnedApps,
       onCloseSideApp: closeSideApp,
       closingRef: stripClosing,
+      redirectedRef: stripRedirected,
       hasSubjectDetails: hasSubjectDetails || workspace === void 0,
       canBrowse,
       canWorker: canStartWorker(bot, roster),

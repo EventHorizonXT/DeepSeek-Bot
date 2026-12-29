@@ -585,9 +585,9 @@ test('PanelStrip repositions active capsule when sibling tab titles grow, tabs s
 
   try {
     const botTab = { isConnected: true, offsetLeft: 0, offsetWidth: 40 }
-    const tab1 = { isConnected: true, offsetLeft: 44, offsetWidth: 60 }
-    const tab2 = { isConnected: true, offsetLeft: 108, offsetWidth: 80 }
-    const tab3 = { isConnected: true, offsetLeft: 44, offsetWidth: 96 }
+    const tab1 = { isConnected: true, offsetLeft: 44, offsetWidth: 60, dataset: { key: 'browser:t1' } }
+    const tab2 = { isConnected: true, offsetLeft: 108, offsetWidth: 80, dataset: { key: 'browser:t2' } }
+    const tab3 = { isConnected: true, offsetLeft: 44, offsetWidth: 96, dataset: { key: 'browser:t3' } }
     let currentTabs = { t1: tab1, t2: tab2 }
     const box = {
       offsetWidth: 400,
@@ -599,6 +599,7 @@ test('PanelStrip repositions active capsule when sibling tab titles grow, tabs s
       },
       querySelectorAll(sel) {
         if (sel === '.bt-ptab-bot, .bt-ptab-wrap') return [botTab, ...Object.values(currentTabs)]
+        if (sel === '.bt-ptab-wrap') return Object.values(currentTabs)
         return []
       },
     }
@@ -1216,10 +1217,10 @@ test('BotPanel and PanelStrip unify workspace tabs with Details/Side chat, keep 
     assert.equal(tree.props['data-view'], 'workspace')
     assert.equal(findAll(tree, n => n.props?.className === 'bt-drawer-body').length, 0)
 
-    // 5. PanelStrip active capsule tracks [data-ws-tab="..."] including plugin IDs with colons.
+    // 5. PanelStrip active capsule tracks workspace tab keys including plugin IDs with colons.
     harness.unmount()
-    const wsNodeA = { isConnected: true, offsetLeft: 50, offsetWidth: 70 }
-    const wsNodeB = { isConnected: true, offsetLeft: 124, offsetWidth: 90 }
+    const wsNodeA = { isConnected: true, offsetLeft: 50, offsetWidth: 70, dataset: { key: 'ws:files' } }
+    const wsNodeB = { isConnected: true, offsetLeft: 124, offsetWidth: 90, dataset: { key: 'ws:plugin:ext' } }
     const box = {
       offsetWidth: 400,
       scrollLeft: 0,
@@ -1316,7 +1317,7 @@ test('PanelStrip translates vertical wheel to horizontal scroll, tracks overflow
 
     const listeners = new Map()
     const botTab = { isConnected: true, offsetLeft: 0, offsetWidth: 64 }
-    const tabFiles = { isConnected: true, offsetLeft: 68, offsetWidth: 96 }
+    const tabFiles = { isConnected: true, offsetLeft: 68, offsetWidth: 96, dataset: { key: 'ws:files' } }
     const box = {
       offsetWidth: 260,
       clientWidth: 260,
