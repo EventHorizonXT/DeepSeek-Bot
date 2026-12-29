@@ -34777,7 +34777,7 @@ function createTeamStore({
     const snap = roster.getSnapshot();
     return snap.byId?.[id]?.id ?? snap.roomsById?.[id]?.id ?? id;
   };
-  const stripPeek = (panel) => panel && (panel.peek != null || panel.peekFrom != null) ? { ...panel, peek: null, peekFrom: null } : panel;
+  const stripPeek = (panel, clearCollapsed = true) => panel && (panel.peek != null || panel.peekFrom != null || clearCollapsed && panel.collapsedPreviewTabs?.length > 0) ? { ...panel, peek: null, peekFrom: null, ...clearCollapsed ? { collapsedPreviewTabs: [] } : {} } : panel;
   {
     const set = ui.set;
     ui.set = (next) => set((state) => {
@@ -34790,8 +34790,14 @@ function createTeamStore({
         const held = stripPeek(closedPanels.get(owner)?.rightPanel);
         closedPanels.delete(owner);
         if (held && !to.rightPanel) return { ...to, rightPanel: held };
-      } else if (state.details && to.details && panelOwner(state.details) !== panelOwner(to.details)) {
-        closedPanels.delete(panelOwner(to.details));
+      } else if (state.details && to.details) {
+        if (panelOwner(state.details) !== panelOwner(to.details)) {
+          closedPanels.delete(panelOwner(to.details));
+        }
+        if (to.view !== "workspace" && to.rightPanel) {
+          const cleaned = stripPeek(to.rightPanel, to.view !== "details");
+          if (cleaned !== to.rightPanel) return { ...to, rightPanel: cleaned };
+        }
       }
       return to;
     });
@@ -141941,7 +141947,6 @@ var savedWidth = () => {
 };
 var widthRange = (view, room2) => widthRangeOf(view, room2);
 var fitWidth = (width, [low, high]) => Math.round(Math.max(low, Math.min(width, high)));
-var attrValue = (value) => String(value ?? "").replace(/\\/g, "\\\\").replace(/"/g, '\\"');
 var syncStripOverflow = (box) => {
   if (!box?.dataset) return;
   const maxScroll = Math.max(0, (box.scrollWidth ?? 0) - (box.clientWidth ?? 0));
@@ -141975,7 +141980,7 @@ function moveCapsule(capsule3, from, to, glide2) {
     );
   });
 }
-function PanelStrip({ bot, roomSubject, subject, workers = [], worker = null, browserOwner, view, ids, active, sides, side: side2, workspace, files = [], fileKey = null, customApp = void 0, pinnedApps = [], onCloseSideApp = null, hasSubjectDetails = true, canBrowse, canWorker, reading, leaving = false, onView, actions, useBrowserPages }) {
+function PanelStrip({ bot, roomSubject, subject, workers = [], worker = null, browserOwner, view, ids, active, sides, side: side2, workspace, files = [], fileKey = null, customApp = void 0, pinnedApps = [], onCloseSideApp = null, closingRef = null, hasSubjectDetails = true, canBrowse, canWorker, reading, leaving = false, onView, actions, useBrowserPages }) {
   const browserId = browserOwner ?? bot?.id ?? subject;
   (0, import_react165.useSyncExternalStore)(subscribeSideApps, sideAppsVersion, sideAppsVersion);
   const pages = useBrowserPages((map) => map);
@@ -141996,7 +142001,8 @@ function PanelStrip({ bot, roomSubject, subject, workers = [], worker = null, br
   const isStickyBot = (0, import_react165.useRef)(false);
   const watcher = (0, import_react165.useRef)(null);
   const observed = (0, import_react165.useRef)(/* @__PURE__ */ new Set());
-  const closing = (0, import_react165.useRef)(/* @__PURE__ */ new Map());
+  const ownClosing = (0, import_react165.useRef)(/* @__PURE__ */ new Map());
+  const closing = closingRef ?? ownClosing;
   const markClosing = (tabOwner, key) => {
     let set = closing.current.get(tabOwner);
     if (!set) {
@@ -142101,9 +142107,13 @@ function PanelStrip({ bot, roomSubject, subject, workers = [], worker = null, br
       next.focus();
     }
   };
-  useEscape(() => setTabMenu(null), Boolean(tabMenu), { priority: ESCAPE_PRIORITY.MENU });
+  const tabMenuOpen = Boolean(tabMenu && tabs.some((tab) => tab.key === tabMenu.key));
+  useEscape(() => setTabMenu(null), tabMenuOpen, { priority: ESCAPE_PRIORITY.MENU });
   (0, import_react165.useEffect)(() => {
-    if (!tabMenu) return void 0;
+    if (tabMenu && !tabMenuOpen) setTabMenu(null);
+  }, [tabMenu, tabMenuOpen]);
+  (0, import_react165.useEffect)(() => {
+    if (!tabMenuOpen) return void 0;
     const onDown = (event) => {
       if (tabMenuRef.current?.contains?.(event.target)) return;
       setTabMenu(null);
@@ -142117,7 +142127,7 @@ function PanelStrip({ bot, roomSubject, subject, workers = [], worker = null, br
       window.removeEventListener("mousedown", onDown);
       window.removeEventListener("keydown", onKey, true);
     };
-  }, [tabMenu]);
+  }, [tabMenuOpen]);
   const stripKey = [
     hasSubjectDetails ? bot?.name ?? roomSubject?.name ?? "" : "",
     ...tabs.map((tab) => `${tab.key}:${tab.label}`)
@@ -142144,7 +142154,7 @@ function PanelStrip({ bot, roomSubject, subject, workers = [], worker = null, br
     const box = wrap3.current;
     const capsule3 = ind.current;
     if (!box || !capsule3) return void 0;
-    const node = view === "details" ? box.querySelector(".bt-ptab-bot") : !activeTab ? null : activeTab.attr[0] === "data-file" ? [...box.querySelectorAll("[data-file]")].find((item) => item.dataset.file === fileKey) ?? null : box.querySelector(`[${activeTab.attr[0]}="${attrValue(activeTab.attr[1])}"]`);
+    const node = view === "details" ? box.querySelector(".bt-ptab-bot") : !activeTab ? null : [...box.querySelectorAll(".bt-ptab-wrap")].find((item) => item.dataset?.key === activeKey) ?? null;
     const sticky = view === "details" && node !== null;
     under.current = node;
     isStickyBot.current = sticky;
@@ -143092,6 +143102,16 @@ function BotPanel({ pane, leaving, covered, room: room2, overlay, roster, action
   const approvals = useWork?.((work) => work?.approvals);
   const [workerRows, setWorkerRows] = (0, import_react165.useState)({});
   const [workerPages, setWorkerPages] = (0, import_react165.useState)({});
+  const stripClosing = (0, import_react165.useRef)(/* @__PURE__ */ new Map());
+  const stripOwner = bot?.id ?? roomSubject?.id ?? pane.id;
+  const markStripClosing = (key) => {
+    let set = stripClosing.current.get(stripOwner);
+    if (!set) {
+      set = /* @__PURE__ */ new Set();
+      stripClosing.current.set(stripOwner, set);
+    }
+    set.add(key);
+  };
   const workerOwner = bot ?? roomSubject;
   const workers = (workerOwner ? workerTabs : []).map((tab) => {
     const row = workerOwner.workers?.find((entry) => entry.id === tab.id) ?? workerRows[tab.id];
@@ -143407,6 +143427,7 @@ function BotPanel({ pane, leaving, covered, room: room2, overlay, roster, action
       customApp: customSideApp,
       pinnedApps,
       onCloseSideApp: closeSideApp,
+      closingRef: stripClosing,
       hasSubjectDetails: hasSubjectDetails || workspace === void 0,
       canBrowse,
       canWorker: canStartWorker(bot, roster),
@@ -143436,6 +143457,7 @@ function BotPanel({ pane, leaving, covered, room: room2, overlay, roster, action
           visible: shown,
           onRow: (row) => setWorkerRows((rows2) => ({ ...rows2, [row.id]: row })),
           onBack: () => {
+            markStripClosing(`worker:${tab.id}`);
             beginSwitch("details");
             actions.closeWorker(pane.id, tab.id);
           }

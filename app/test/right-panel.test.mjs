@@ -6302,6 +6302,30 @@ test('peek collapse clears across session switches and persists restored from.ta
     assert.equal(afterClosedCollision.previews[b1SharedTab]?.botId, 'b1', 'preserved b1 preview entry must stay intact')
     assert.equal(afterClosedCollision.previews[afterClosedCollision.tab]?.botId, 'b2')
     assert.equal(afterClosedCollision.peek, afterClosedCollision.tab, 'new cross-Bot preview over closed panel arms peek collapse')
+
+    // 5. Switching to a non-workspace tab or manually closing/reopening clears peek & collapsedPreviewTabs
+    // so closing that preview behaves like a normal tab instead of collapsing the panel.
+    team.actions.closePanel()
+    team.actions.openSession('b2')
+    team.actions.openFile('solo.md')
+    const soloTab = probe.render().props.rightPanel.tab
+    assert.equal(probe.render().props.rightPanel.peek, soloTab)
+    team.actions.openWorker('b2', { id: 'w-peek', title: 'Draft' })
+    assert.equal(probe.render().props.rightPanel.peek, null, 'switching to Worker clears peek')
+    assert.deepEqual(plain(probe.render().props.rightPanel.collapsedPreviewTabs), [], 'switching to Worker clears collapsedPreviewTabs')
+    team.actions.setPanelView('workspace')
+    team.actions.closeWorkspaceTab(soloTab)
+    assert.equal(probe.render().props.details, 'b2', 'closing preview after visiting Worker keeps panel open')
+
+    team.actions.closePanel()
+    team.actions.openFile('solo2.md')
+    const soloTab2 = probe.render().props.rightPanel.tab
+    team.actions.closePanel()
+    team.actions.openPanel('b2')
+    assert.equal(probe.render().props.rightPanel.peek, null, 'manual close/reopen clears peek')
+    assert.deepEqual(plain(probe.render().props.rightPanel.collapsedPreviewTabs), [], 'manual close/reopen clears collapsedPreviewTabs')
+    team.actions.closeWorkspaceTab(soloTab2)
+    assert.equal(probe.render().props.details, 'b2', 'closing preview after manual reopen keeps panel open on Details')
   } finally {
     probe.unmount()
     sandbox.__testCall = prevCall

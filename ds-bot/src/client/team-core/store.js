@@ -115,7 +115,11 @@ export function createTeamStore({
     const snap = roster.getSnapshot()
     return snap.byId?.[id]?.id ?? snap.roomsById?.[id]?.id ?? id
   }
-  const stripPeek = panel => (panel && (panel.peek != null || panel.peekFrom != null) ? { ...panel, peek: null, peekFrom: null } : panel)
+  const stripPeek = (panel, clearCollapsed = true) => (
+    panel && (panel.peek != null || panel.peekFrom != null || (clearCollapsed && panel.collapsedPreviewTabs?.length > 0))
+      ? { ...panel, peek: null, peekFrom: null, ...(clearCollapsed ? { collapsedPreviewTabs: [] } : {}) }
+      : panel
+  )
   {
     const set = ui.set
     ui.set = next => set((state) => {
@@ -128,8 +132,14 @@ export function createTeamStore({
         const held = stripPeek(closedPanels.get(owner)?.rightPanel)
         closedPanels.delete(owner)
         if (held && !to.rightPanel) return { ...to, rightPanel: held }
-      } else if (state.details && to.details && panelOwner(state.details) !== panelOwner(to.details)) {
-        closedPanels.delete(panelOwner(to.details))
+      } else if (state.details && to.details) {
+        if (panelOwner(state.details) !== panelOwner(to.details)) {
+          closedPanels.delete(panelOwner(to.details))
+        }
+        if (to.view !== 'workspace' && to.rightPanel) {
+          const cleaned = stripPeek(to.rightPanel, to.view !== 'details')
+          if (cleaned !== to.rightPanel) return { ...to, rightPanel: cleaned }
+        }
       }
       return to
     })

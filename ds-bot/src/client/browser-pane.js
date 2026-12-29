@@ -105,7 +105,6 @@ const savedWidth = () => {
 // MIN_CHAT px of it; below that it covers the conversation instead.
 const widthRange = (view, room) => widthRangeOf(view, room)
 const fitWidth = (width, [low, high]) => Math.round(Math.max(low, Math.min(width, high)))
-const attrValue = value => String(value ?? '').replace(/\\/g, '\\\\').replace(/"/g, '\\"')
 // The strip across the panel's top: the Bot's own tab first (the details view,
 // collapsed), then browser pages, side chats, the task reader, workspace tabs and
 // file tabs, followed by browser-style `+` and right-pinned close.
@@ -142,7 +141,7 @@ function moveCapsule(capsule, from, to, glide) {
   })
 }
 
-export function PanelStrip({ bot, roomSubject, subject, workers = [], worker = null, browserOwner, view, ids, active, sides, side, workspace, files = [], fileKey = null, customApp = undefined, pinnedApps = [], onCloseSideApp = null, hasSubjectDetails = true, canBrowse, canWorker, reading, leaving = false, onView, actions, useBrowserPages }) {
+export function PanelStrip({ bot, roomSubject, subject, workers = [], worker = null, browserOwner, view, ids, active, sides, side, workspace, files = [], fileKey = null, customApp = undefined, pinnedApps = [], onCloseSideApp = null, closingRef = null, hasSubjectDetails = true, canBrowse, canWorker, reading, leaving = false, onView, actions, useBrowserPages }) {
   const browserId = browserOwner ?? bot?.id ?? subject
   useSyncExternalStore(subscribeSideApps, sideAppsVersion, sideAppsVersion)
   const pages = useBrowserPages(map => map)
@@ -165,7 +164,8 @@ export function PanelStrip({ bot, roomSubject, subject, workers = [], worker = n
   const observed = useRef(new Set())
   // A closed tab leaves the order once it is really gone: some closes wait for the host.
   // Scoped per owner so switching sessions mid-close never prunes the new owner's tabs.
-  const closing = useRef(new Map())
+  const ownClosing = useRef(new Map())
+  const closing = closingRef ?? ownClosing
   const markClosing = (tabOwner, key) => {
     let set = closing.current.get(tabOwner)
     if (!set) { set = new Set(); closing.current.set(tabOwner, set) }
@@ -269,9 +269,13 @@ export function PanelStrip({ bot, roomSubject, subject, workers = [], worker = n
     if (next) { event.preventDefault(); next.focus() }
   }
 
-  useEscape(() => setTabMenu(null), Boolean(tabMenu), { priority: ESCAPE_PRIORITY.MENU })
+  const tabMenuOpen = Boolean(tabMenu && tabs.some(tab => tab.key === tabMenu.key))
+  useEscape(() => setTabMenu(null), tabMenuOpen, { priority: ESCAPE_PRIORITY.MENU })
   useEffect(() => {
-    if (!tabMenu) return undefined
+    if (tabMenu && !tabMenuOpen) setTabMenu(null)
+  }, [tabMenu, tabMenuOpen])
+  useEffect(() => {
+    if (!tabMenuOpen) return undefined
     const onDown = (event) => {
       if (tabMenuRef.current?.contains?.(event.target)) return
       setTabMenu(null)
@@ -285,7 +289,7 @@ export function PanelStrip({ bot, roomSubject, subject, workers = [], worker = n
       window.removeEventListener('mousedown', onDown)
       window.removeEventListener('keydown', onKey, true)
     }
-  }, [tabMenu])
+  }, [tabMenuOpen])
   const stripKey = [
     hasSubjectDetails ? (bot?.name ?? roomSubject?.name ?? '') : '',
     ...tabs.map(tab => `${tab.key}:${tab.label}`),
@@ -310,10 +314,7 @@ export function PanelStrip({ bot, roomSubject, subject, workers = [], worker = n
     const node = view === 'details'
       ? box.querySelector('.bt-ptab-bot')
       : !activeTab ? null
-          // A file key holds separators no selector can carry.
-          : activeTab.attr[0] === 'data-file'
-            ? [...box.querySelectorAll('[data-file]')].find(item => item.dataset.file === fileKey) ?? null
-            : box.querySelector(`[${activeTab.attr[0]}="${attrValue(activeTab.attr[1])}"]`)
+          : [...box.querySelectorAll('.bt-ptab-wrap')].find(item => item.dataset?.key === activeKey) ?? null
     const sticky = view === 'details' && node !== null
     under.current = node
     isStickyBot.current = sticky
@@ -1145,6 +1146,13 @@ export function BotPanel({ pane, leaving, covered, room, overlay, roster, action
   // Rows the roster no longer lists, and the older pages of the list, kept while the panel is up.
   const [workerRows, setWorkerRows] = useState({})
   const [workerPages, setWorkerPages] = useState({})
+  const stripClosing = useRef(new Map())
+  const stripOwner = bot?.id ?? roomSubject?.id ?? pane.id
+  const markStripClosing = (key) => {
+    let set = stripClosing.current.get(stripOwner)
+    if (!set) { set = new Set(); stripClosing.current.set(stripOwner, set) }
+    set.add(key)
+  }
   const workerOwner = bot ?? roomSubject
   // A deleted Bot or group leaves its tabs behind while the panel closes.
   const workers = (workerOwner ? workerTabs : []).map((tab) => {
@@ -1457,7 +1465,7 @@ export function BotPanel({ pane, leaving, covered, room, overlay, roster, action
     dragging ? createPortal(h('div', { className: 'bt-drag-shield', 'aria-hidden': true }), document.body) : null,
     h(PanelStrip, {
       bot, roomSubject, subject: pane.id, workers, worker: pane.worker, browserOwner, view, ids: tabState.ids, active, sides: sideChats, side: pane.side,
-      workspace, files: fileTabs, fileKey: fileTab?.key ?? null, customApp: customSideApp, pinnedApps, onCloseSideApp: closeSideApp, hasSubjectDetails: hasSubjectDetails || workspace === undefined,
+      workspace, files: fileTabs, fileKey: fileTab?.key ?? null, customApp: customSideApp, pinnedApps, onCloseSideApp: closeSideApp, closingRef: stripClosing, hasSubjectDetails: hasSubjectDetails || workspace === undefined,
       canBrowse, canWorker: canStartWorker(bot, roster), reading, leaving, onView: switchView, actions: panelActions, useBrowserPages,
     }),
     hasWs
@@ -1470,7 +1478,7 @@ export function BotPanel({ pane, leaving, covered, room, overlay, roster, action
       return h('div', { key: `worker:${subjectId}:${tab.id}`, className: 'bt-panel-view', hidden: !shown },
         h(WorkerPane, {
           tab, owner: workerOwner, roster, actions: panelActions, useWork, visible: shown,
-          onRow: row => setWorkerRows(rows => ({ ...rows, [row.id]: row })), onBack: () => { beginSwitch('details'); actions.closeWorker(pane.id, tab.id) },
+          onRow: row => setWorkerRows(rows => ({ ...rows, [row.id]: row })), onBack: () => { markStripClosing(`worker:${tab.id}`); beginSwitch('details'); actions.closeWorker(pane.id, tab.id) },
         }))
     }),
     view === 'worker' ? null : view === 'workspace'

@@ -997,3 +997,54 @@ test('PanelStrip keeps focus and strip slot when worker:new promotes in-place to
   assert.deepEqual(tabKeys, ['worker:w-42', 'ws:files'], 'promoted worker keeps worker:new slot in the strip')
   inst.unmount()
 })
+
+test('PanelStrip skips external-close redirect when closingRef marks an explicit WorkerPane Back close', () => {
+  const h = createHarness()
+  const { PanelStrip } = h.exports
+  const did = []
+  const closingRef = { current: new Map() }
+  const state = {
+    view: 'workspace',
+    worker: null,
+    workers: [{ id: 'w1', title: 'Worker 1' }],
+    ws: 'files',
+  }
+  const props = () => ({
+    bot: { id: 'backbot', name: 'Bot' },
+    subject: 'backbot',
+    view: state.view,
+    worker: state.worker,
+    workers: state.workers,
+    sides: [],
+    ids: [],
+    active: null,
+    closingRef,
+    workspace: {
+      tabs: [{ id: 'files', label: 'Files' }],
+      active: state.ws,
+      onSelect: (id) => { did.push(`select ${id}`); state.ws = id },
+      onCloseTab: id => did.push(`close ${id}`),
+    },
+    useBrowserPages: sel => sel({}),
+    onView: (view) => { did.push(`view ${view}`); state.view = view },
+    actions: {
+      openWorker: (_, tab) => { state.view = 'worker'; state.worker = tab.id },
+      closeWorker: (_, id) => did.push(`close-worker ${id}`),
+      closePanel() {},
+    },
+  })
+  const inst = h.mount(PanelStrip, props())
+  // Visit Files first so trailOf(owner) puts ws:files after details, then open worker:w1.
+  inst.render()
+  state.view = 'worker'; state.worker = 'w1'
+  Object.assign(inst.props, props())
+  inst.render()
+  // Simulate WorkerPane onBack: mark worker:w1 closing and switch back to Details.
+  closingRef.current.set('backbot', new Set(['worker:w1']))
+  state.view = 'details'; state.worker = null; state.workers = []
+  Object.assign(inst.props, props())
+  inst.render()
+  assert.deepEqual(did, [], 'explicit WorkerPane Back close must stay on Details instead of jumping back to Files')
+  assert.equal(state.view, 'details')
+  inst.unmount()
+})
