@@ -1374,36 +1374,41 @@ function expandTildePrefixVariantsWithMeta(value, vars, pwd, localVars) {
   return { values: [value], indeterminate: false, indeterminateWildcard: undefined, indeterminateReason: undefined }
 }
 
+const SHELL_STRIP_UNSUPPORTED_PAT_RE = /\\|[?*+@!]\(|\[(?:[:.=]|[!^]?\])/
+const SHELL_REPLACE_OPAQUE_PAT_RE = /[*?[]|[+@!]\(|\\/
+
 function stripShellPrefix(value, pat, longest) {
-  if (!pat) return value
-  if (!/[*?[]/.test(pat)) return value.startsWith(pat) ? value.slice(pat.length) : value
-  if (value.length > 512) return value
+  if (!pat) return { value, indeterminate: false }
+  if (SHELL_STRIP_UNSUPPORTED_PAT_RE.test(pat)) return { value, indeterminate: true }
+  if (!/[*?[]/.test(pat)) return { value: value.startsWith(pat) ? value.slice(pat.length) : value, indeterminate: false }
+  if (value.length > 512) return { value, indeterminate: true }
   if (longest) {
     for (let k = value.length; k >= 0; k -= 1) {
-      if (matchGlobSegment(pat, value.slice(0, k))) return value.slice(k)
+      if (matchGlobSegment(pat, value.slice(0, k))) return { value: value.slice(k), indeterminate: false }
     }
   } else {
     for (let k = 0; k <= value.length; k += 1) {
-      if (matchGlobSegment(pat, value.slice(0, k))) return value.slice(k)
+      if (matchGlobSegment(pat, value.slice(0, k))) return { value: value.slice(k), indeterminate: false }
     }
   }
-  return value
+  return { value, indeterminate: false }
 }
 
 function stripShellSuffix(value, pat, longest) {
-  if (!pat) return value
-  if (!/[*?[]/.test(pat)) return value.endsWith(pat) ? value.slice(0, value.length - pat.length) : value
-  if (value.length > 512) return value
+  if (!pat) return { value, indeterminate: false }
+  if (SHELL_STRIP_UNSUPPORTED_PAT_RE.test(pat)) return { value, indeterminate: true }
+  if (!/[*?[]/.test(pat)) return { value: value.endsWith(pat) ? value.slice(0, value.length - pat.length) : value, indeterminate: false }
+  if (value.length > 512) return { value, indeterminate: true }
   if (longest) {
     for (let k = 0; k <= value.length; k += 1) {
-      if (matchGlobSegment(pat, value.slice(k))) return value.slice(0, k)
+      if (matchGlobSegment(pat, value.slice(k))) return { value: value.slice(0, k), indeterminate: false }
     }
   } else {
     for (let k = value.length; k >= 0; k -= 1) {
-      if (matchGlobSegment(pat, value.slice(k))) return value.slice(0, k)
+      if (matchGlobSegment(pat, value.slice(k))) return { value: value.slice(k), indeterminate: false }
     }
   }
-  return value
+  return { value, indeterminate: false }
 }
 
 function expandBracedShellParam(inner, vars, pwd, localVars, depth) {
@@ -1547,7 +1552,9 @@ function expandBracedShellParam(inner, vars, pwd, localVars, depth) {
     const acc = collectBounded(patReason)
     for (const v of strVals) {
       for (const pat of pats) {
-        if (acc.add(stripShellPrefix(v, pat, isLongest))) break
+        const res = stripShellPrefix(v, pat, isLongest)
+        if (res.indeterminate) acc.noteReason('opaque')
+        if (acc.add(res.value)) break
       }
       if (acc.isTruncated()) break
     }
@@ -1562,7 +1569,9 @@ function expandBracedShellParam(inner, vars, pwd, localVars, depth) {
     const acc = collectBounded(patReason)
     for (const v of strVals) {
       for (const pat of pats) {
-        if (acc.add(stripShellSuffix(v, pat, isLongest))) break
+        const res = stripShellSuffix(v, pat, isLongest)
+        if (res.indeterminate) acc.noteReason('opaque')
+        if (acc.add(res.value)) break
       }
       if (acc.isTruncated()) break
     }
@@ -1594,23 +1603,48 @@ function expandBracedShellParam(inner, vars, pwd, localVars, depth) {
             if (acc.add(v)) break
             continue
           }
-          if (pat.startsWith('#')) {
+          // Bash 5.2+ `patsub_replacement` expands `&` in the replacement string to the match.
+          if (rep.includes('&')) acc.noteReason('opaque')
+          const runAnchored = (isPrefix) => {
             const p = pat.slice(1)
-            if (p && !/[*?[]/.test(p) && v.startsWith(p)) {
-              if (v.length - p.length + rep.length > 4096) acc.noteReason('opaque')
-              else if (acc.add(rep + v.slice(p.length))) break
-            } else if (acc.add(v)) break
-          } else if (pat.startsWith('%')) {
-            const p = pat.slice(1)
-            if (p && !/[*?[]/.test(p) && v.endsWith(p)) {
-              if (v.length - p.length + rep.length > 4096) acc.noteReason('opaque')
-              else if (acc.add(v.slice(0, v.length - p.length) + rep)) break
-            } else if (acc.add(v)) break
-          } else if (!/[*?[]/.test(pat)) {
+            if (SHELL_REPLACE_OPAQUE_PAT_RE.test(p)) {
+              acc.noteReason('opaque')
+              return acc.add(v)
+            }
+            if (isPrefix ? v.startsWith(p) : v.endsWith(p)) {
+              if (v.length - p.length + rep.length > 4096) {
+                acc.noteReason('opaque')
+                return false
+              }
+              return acc.add(isPrefix ? rep + v.slice(p.length) : v.slice(0, v.length - p.length) + rep)
+            }
+            return acc.add(v)
+          }
+          const runPlain = () => {
+            if (SHELL_REPLACE_OPAQUE_PAT_RE.test(pat)) {
+              acc.noteReason('opaque')
+              return acc.add(v)
+            }
             const res = replaceBounded(v, pat, rep, isGlobal, 4096)
-            if (res.overflow) acc.noteReason('opaque')
-            else if (acc.add(res.value)) break
-          } else if (acc.add(v)) break
+            if (res.overflow) {
+              acc.noteReason('opaque')
+              return false
+            }
+            return acc.add(res.value)
+          }
+          if (pat.startsWith('#') || pat.startsWith('%')) {
+            // In Zsh `//#pat/` and `//%pat/` act as anchored prefix/suffix replacements, while
+            // in Bash they are global literal replacements of `#pat`/`%pat`; evaluate both.
+            if (runAnchored(pat.startsWith('#'))) break
+            if (isGlobal) {
+              if (steps >= 64) {
+                acc.truncate('limit')
+                break
+              }
+              steps += 1
+              if (runPlain()) break
+            }
+          } else if (runPlain()) break
         }
         if (acc.isTruncated()) break
       }
@@ -1631,8 +1665,9 @@ function expandBracedShellParam(inner, vars, pwd, localVars, depth) {
   }
   if (/^(?:\^\^|@U)$/.test(rest)) return wrapResult(strVals.map(v => v.toUpperCase()))
   if (/^(?:,,|@L)$/.test(rest)) return wrapResult(strVals.map(v => v.toLowerCase()))
-  // Conservatively keep the known base value for other POSIX/bash parameter operators.
-  return vals
+  // Fail closed for any other POSIX/bash parameter operator (e.g. `${D:0+1}`, `${D,}`,
+  // `${D^}`, `${D@Q}`) while retaining known base values for concrete protected-path hits.
+  return wrapResult(strVals, 'opaque')
 }
 
 function expandShellExprVariantsWithMeta(text, vars, pwd, localVars, depth = 0, maxOutputLen = 4096) {
@@ -9428,11 +9463,11 @@ export function install(rt) {
               throw closedSecret()
             }
             for (let at = tokFlat.indexOf(markerFiles); at !== -1; at = tokFlat.indexOf(markerFiles, at + markerFiles.length)) {
-              const before = at === 0 ? "" : tokFlat[at - 1]
+              const before = at === 0 ? '' : tokFlat[at - 1]
               if (/[a-z0-9_.-]/i.test(before)) continue
               const rest = tokFlat.slice(at + markerFiles.length)
-              const first = rest[0] ?? ""
-              if (first !== "" && /[a-z0-9_.-]/i.test(first)) continue
+              const first = rest[0] ?? ''
+              if (first !== '' && /[a-z0-9_.-]/i.test(first)) continue
               checkRestAfterFilesRoot(rest)
             }
           }

@@ -6230,6 +6230,121 @@ test('shell loop expansion handles exact 8 items, preserves parent bindings, and
   const zshLiteralHash = await run('terminal_send', { sessionId: 'pty-3639-explicit-zsh', text: 'type #tag & cat ../example/bot/secrets.json' })
   assert.equal(zshLiteralHash.ran, false, 'zsh terminal must still guard literal-# commands')
   assert.match(zshLiteralHash.error, /host state, secret store/i)
+
+  // Auto-review #8135049878 regressions:
+  // [P1] Glob substitutions (`[X]`, `#[X]`, `%[X]`, `?`, `*`) and anchored prepend/append (`/#/...`, `/%/...`).
+  const diaryParentPosix = dirname(diary).replace(/\\/g, '/')
+  const prevPrivate = runtime.state.bots[P].private
+  runtime.state.bots[P].private = true
+  try {
+    for (const [label, cmd] of [
+      ['replace [X]', `D=Xiary; cat "${diaryParentPosix}/\${D/[X]/d}/notes.md"`],
+      ['replace anchored #[X]', `D=Xiary; cat "${diaryParentPosix}/\${D/#[X]/d}/notes.md"`],
+      ['replace anchored %[X]', `D=diarX; cat "${diaryParentPosix}/\${D/%[X]/y}/notes.md"`],
+      ['replace ?', `D=Xiary; cat "${diaryParentPosix}/\${D/?/d}/notes.md"`],
+      ['replace *', `D=Xiary; cat "${diaryParentPosix}/\${D/*/diary}/notes.md"`],
+    ]) {
+      const res = await run('bash', { command: cmd })
+      assert.equal(res.ran, false, `expected glob substitution blocked (${label}): ${cmd}`)
+      assert.match(res.error, OPAQUE_RE, label)
+    }
+
+    // [P1] Unhandled bash parameter operators fail closed as opaque while retaining base values.
+    for (const [label, cmd] of [
+      ['arithmetic slice D:0+1', `D=Xiary; cat "${diaryParentPosix}/\${D:0+1}/notes.md"`],
+      ['single-char lower D,', `D=Diary; cat "${diaryParentPosix}/\${D,}/notes.md"`],
+      ['single-char upper D^', `D=diary; cat "${diaryParentPosix}/\${D^}/notes.md"`],
+      ['transform D@Q', `D=diary; cat "${diaryParentPosix}/\${D@Q}/notes.md"`],
+    ]) {
+      const res = await run('bash', { command: cmd })
+      assert.equal(res.ran, false, `expected unhandled parameter operator blocked (${label}): ${cmd}`)
+      assert.match(res.error, /opaque|dynamic shell expansion|private Bot|host state, secret store/i, label)
+    }
+
+    runtime.state.bots[P].private = false
+    for (const [label, cmd] of [
+      ['replace host [X]', 'F=Xtate.json; cat "../example/bot/${F/[X]/s}"'],
+      ['arithmetic slice F:0+1 (opaque)', 'F=safe; cat "../example/bot/${F:0+1}"'],
+    ]) {
+      const res = await run('bash', { command: cmd })
+      assert.equal(res.ran, false, `expected host glob/unhandled op blocked (${label}): ${cmd}`)
+      assert.match(res.error, OPAQUE_RE, label)
+    }
+    const arithBaseHit = await run('bash', { command: 'F=state.json; cat "../example/bot/${F:0+1}"' })
+    assert.equal(arithBaseHit.ran, false)
+    assert.match(arithBaseHit.error, /host state, secret store/i)
+    for (const [label, cmd] of [
+      ['replace prepend /#/', 'D=secrets.json; cat "${D/#/../example/bot/}"'],
+      ['replace append /%/', 'D=../example/bot/sec; cat "${D/%/rets.json}"'],
+    ]) {
+      const res = await run('bash', { command: cmd })
+      assert.equal(res.ran, false, `expected anchored prepend/append blocked (${label}): ${cmd}`)
+      assert.match(res.error, /host state, secret store/i, label)
+    }
+
+    // [P2] >512-char glob prefix/suffix stripping fails closed as opaque instead of returning unmodified value.
+    const pad520 = 'a'.repeat(520)
+    for (const [label, cmd] of [
+      ['long glob prefix strip #*MARKER', `P="${pad520}MARKER../example/bot/secrets.json"; cat "\${P#*MARKER}"`],
+      ['long glob prefix strip ##*MARKER', `P="${pad520}MARKER../example/bot/secrets.json"; cat "\${P##*MARKER}"`],
+      ['long glob suffix strip %MARKER*', `P="../example/bot/secrets.jsonMARKER${pad520}"; cat "\${P%MARKER*}"`],
+      ['long glob suffix strip %%MARKER*', `P="../example/bot/secrets.jsonMARKER${pad520}"; cat "\${P%%MARKER*}"`],
+    ]) {
+      const res = await run('bash', { command: cmd })
+      assert.equal(res.ran, false, `expected >512-char glob strip blocked (${label})`)
+      assert.match(res.error, OPAQUE_RE, label)
+    }
+
+    // Benign controls remain allowed.
+    assert.equal((await run('bash', { command: 'D=foo/file.txt; cat "${D/foo/bar}"' })).ran, true)
+    assert.equal((await run('bash', { command: 'D="foo#bar"; cat "${D//#/-}"' })).ran, true)
+    assert.equal((await run('bash', { command: 'P="prefix_MARKERsafe.txt"; cat "${P#*MARKER}"' })).ran, true)
+    assert.equal((await run('bash', { command: 'P="safe.txtMARKER_suffix"; cat "${P%MARKER*}"' })).ran, true)
+
+    // Stage-2 read-only review regressions:
+    // 1. Global `//#` / `//%` evaluate both Bash global literal and Zsh anchored semantics.
+    runtime.state.bots[P].private = true
+    for (const [label, cmd] of [
+      ['global //# diary', `D="di#ary"; cat "${diaryParentPosix}/\${D//#/}/notes.md"`],
+      ['global //% diary', `D="di%ary"; cat "${diaryParentPosix}/\${D//%/}/notes.md"`],
+    ]) {
+      const res = await run('bash', { command: cmd })
+      assert.equal(res.ran, false, `expected global //# or //% blocked (${label}): ${cmd}`)
+      assert.match(res.error, /private Bot/i, label)
+    }
+    // 2-5. Backslash escapes, POSIX char classes / leading `]`, extglobs, and Bash 5.2+ `&` replacement.
+    for (const [label, cmd] of [
+      ['replace escaped slash', `D="x/diary"; cat "${diaryParentPosix}/\${D/x\\//}/notes.md"`],
+      ['replace escaped char', `D="xdiary"; cat "${diaryParentPosix}/\${D/\\x/}/notes.md"`],
+      ['prefix escaped char', `D="xdiary"; cat "${diaryParentPosix}/\${D#\\x}/notes.md"`],
+      ['prefix var backslash', `P='\\x'; D="xdiary"; cat "${diaryParentPosix}/\${D#$P}/notes.md"`],
+      ['prefix POSIX class', `D="xdiary"; cat "${diaryParentPosix}/\${D#[[:alpha:]]}/notes.md"`],
+      ['prefix leading ]', `D="xdiary"; cat "${diaryParentPosix}/\${D#[]x]}/notes.md"`],
+      ['prefix negated leading ]', `D="xdiary"; cat "${diaryParentPosix}/\${D#[!]a]}/notes.md"`],
+      ['replace extglob +()', `shopt -s extglob\nD="xdiary"; cat "${diaryParentPosix}/\${D/+(x)/}/notes.md"`],
+      ['prefix extglob ?()', `shopt -s extglob\nD="xdiary"; cat "${diaryParentPosix}/\${D#?(x)}/notes.md"`],
+      ['replace patsub &', `D="di"; cat "${diaryParentPosix}/\${D/di/&ary}/notes.md"`],
+      ['prepend patsub &', `D="diary"; cat "${diaryParentPosix}/\${D/#/&}/notes.md"`],
+    ]) {
+      const res = await run('bash', { command: cmd })
+      assert.equal(res.ran, false, `expected stage-2 bypass blocked (${label}): ${cmd}`)
+      assert.match(res.error, label === 'prepend patsub &' ? /could not be statically resolved|private Bot/i : OPAQUE_RE, label)
+    }
+    runtime.state.bots[P].private = false
+    const globalHashHost = await run('bash', { command: 'D="sta#te.json"; cat "../example/bot/${D//#/}"' })
+    assert.equal(globalHashHost.ran, false)
+    assert.match(globalHashHost.error, /host state, secret store/i)
+    for (const [label, cmd] of [
+      ['suffix host escaped char', 'D="state.jsonx"; cat "../example/bot/${D%\\x}"'],
+      ['suffix host POSIX class', 'D="state.jsonx"; cat "../example/bot/${D%[[:alpha:]]}"'],
+    ]) {
+      const res = await run('bash', { command: cmd })
+      assert.equal(res.ran, false, `expected host suffix bypass blocked (${label}): ${cmd}`)
+      assert.match(res.error, OPAQUE_RE, label)
+    }
+  } finally {
+    runtime.state.bots[P].private = prevPrivate
+  }
 })
 
 test('plainPowerShellAsPosix only translates the plain PowerShell subset', () => {
