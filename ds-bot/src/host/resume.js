@@ -1138,7 +1138,7 @@ export function install(rt) {
               ...reconciled,
             })
           }
-        } else if (reconciled.action === 'yielded' || deliveryStatus?.consumed === true) {
+        } else if (deliveryStatus?.consumed === true || deliveryStatus?.status === 'completed') {
           rt.markWorkDeliveredPairs?.(work, work.lastDeliveredSeq ?? work.claimedInboxSeq ?? 0, sessionId)
         }
       }

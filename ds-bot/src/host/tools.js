@@ -835,10 +835,15 @@ export function install(rt) {
         let userDispatchError
         try {
           if (fgTarget.status === 'running' && trackedSeq !== undefined) {
-            if (typeof rt.recoverStrandedRunningWorkAsync === 'function') {
-              await rt.recoverStrandedRunningWorkAsync(fgTarget.workId, { reason: 'user_delegation' })
-            } else {
-              rt.recoverStrandedRunningWork?.(fgTarget.workId, { reason: 'user_delegation' })
+            const fgRecovered = typeof rt.recoverStrandedForegroundWork === 'function'
+              ? rt.recoverStrandedForegroundWork(fgTarget.workId, { reason: 'user_delegation' })
+              : undefined
+            if (fgRecovered?.recovered !== true) {
+              if (typeof rt.recoverStrandedRunningWorkAsync === 'function') {
+                await rt.recoverStrandedRunningWorkAsync(fgTarget.workId, { reason: 'user_delegation' })
+              } else {
+                rt.recoverStrandedRunningWork?.(fgTarget.workId, { reason: 'user_delegation' })
+              }
             }
           }
           await rt.kickScheduler({ botId: target.id, workId: fgTarget.workId, throwOnError: true })

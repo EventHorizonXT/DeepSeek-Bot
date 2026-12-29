@@ -3353,8 +3353,20 @@ export function openCoordinationDb({
       }
 
       if (status === 'not_found' || (status === 'aborted' && !consumed)) {
-        if (work.kind === 'foreground' && work.status === 'stopping') {
-          return recoverStrandedForegroundInternal(work, { reason: 'restart_stopping_foreground', ts })
+        if (work.kind === 'foreground') {
+          if (work.status === 'stopping') {
+            return recoverStrandedForegroundInternal(work, { reason: 'restart_stopping_foreground', ts })
+          }
+          const blockingReqWaits = blockingRequiredWaitsFor(work)
+          const hasDispatched = Array.isArray(fromJson(work.meta_json)?.dispatchedSessions)
+            && fromJson(work.meta_json).dispatchedSessions.length > 0
+          const ackBound = Math.max(0, Number.isInteger(work.last_consumed_seq) ? work.last_consumed_seq : 0)
+          const hasUnread = (blockingReqWaits > 0 || hasDispatched)
+            ? stmt.hasUnreadForegroundInterruptingAfter.get(work.work_id, ackBound) !== undefined
+            : stmt.hasUnreadWakingAfter.get(work.work_id, ackBound) !== undefined
+          if (!hasUnread) {
+            return recoverStrandedForegroundInternal(work, { reason: 'reconcile_empty_foreground', ts })
+          }
         }
         const nextMetaJson = withRequeuedClaimMeta(work)
         prepareCached(`

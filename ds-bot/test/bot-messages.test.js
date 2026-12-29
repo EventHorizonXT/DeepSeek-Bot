@@ -2033,3 +2033,122 @@ test('a message between Bots that the book cannot keep is not sent', { skip: pro
   }
   assert.deepEqual(await exchanges(), [])
 })
+
+test('still_blocked foreground work with activeDeliveryKey verifies via D2 and delivers interrupting ask_back (#4867)', async (t) => {
+  const { ctx, rt, agentOf, stop } = await start(team())
+  t.after(stop)
+  const db = rt.coordDb
+  const raw = new DatabaseSync(db.path)
+  t.after(() => raw.close())
+
+  // Ensure live idle agent exists on Chief ('a') AND D2 deliveryStatus reports completed.
+  agentOf('a')
+  const d2Queries = []
+  ctx.sessionController.deliveryStatus = async (req) => {
+    d2Queries.push(req)
+    return { status: 'completed', consumed: true, turn: 4, assistantText: 'delegated' }
+  }
+
+  // Create fg:a with an open required wait on a child task, left in `running` with activeDeliveryKey.
+  db.createWork({ workId: 'fg:a', botId: 'a', kind: 'foreground', sessionId: 'a' })
+  const child = db.createWork({ workId: 'w-child-4867', botId: 'b', kind: 'task', parentWorkId: 'fg:a', sessionId: 'b' }).work
+  db.receiveMessage({
+    workId: 'fg:a',
+    kind: 'request',
+    senderBotId: 'b',
+    dedupKey: 'fg-init-req-4867',
+    wake: true,
+    payload: { role: 'request', fromId: 'b', fromName: 'Writer', text: 'initial batch' },
+  })
+  const claim = db.claimReady({ workId: 'fg:a' })
+  const { deliveryKey } = db.beginDeliveryAttempt({ workId: 'fg:a', claimToken: claim.claimToken, throughSeq: claim.claimedInboxSeq, sessionId: 'a' })
+  db.addWait({ workId: 'fg:a', kind: 'call', targetId: child.workId, targetWorkId: child.workId, required: true })
+
+  // Child calls ask_back while fg:a is wedged in `running` with still_blocked required wait.
+  db.receiveMessage({
+    workId: 'fg:a',
+    kind: 'ask',
+    senderBotId: 'b',
+    dedupKey: 'ask-back-4867',
+    wake: true,
+    payload: { role: 'ask', fromId: 'b', fromName: 'Writer', text: 'Need clarification from Chief' },
+  })
+  assert.equal(db.getWork('fg:a').status, 'running')
+  assert.equal(db.getWork('fg:a').activeDeliveryKey, deliveryKey)
+
+  // reconcileScheduler must NOT bail on still_blocked; it triggers async D2 verification and delivers ask_back.
+  rt.reconcileScheduler({ reason: 'test_still_blocked_ask_back', kick: true })
+  await settled(() => agentOf('a').calls.length >= 1)
+  assert.equal(d2Queries.some(q => q.idempotencyKey === deliveryKey), true, 'must verify activeDeliveryKey via D2')
+  assert.match(textOf(agentOf('a').calls[0][1].content), /Need clarification from Chief/)
+})
+
+test('runtime recovery verifies stopping foreground works with activeDeliveryKey and running foreground works with activeTurn only (#4867)', async (t) => {
+  const { ctx, rt, agentOf, emit, stop } = await start(team())
+  t.after(stop)
+  const db = rt.coordDb
+  const raw = new DatabaseSync(db.path)
+  t.after(() => raw.close())
+
+  const d2Queries = []
+  ctx.sessionController.deliveryStatus = async (req) => {
+    d2Queries.push(req)
+    return { status: 'not_found', consumed: false }
+  }
+
+  // 1. Stopping foreground work retaining activeDeliveryKey recovers via reconcileScheduler without restart.
+  db.createWork({ workId: 'fg:b', botId: 'b', kind: 'foreground', sessionId: 'b' })
+  db.receiveMessage({
+    workId: 'fg:b',
+    kind: 'request',
+    senderBotId: 'a',
+    dedupKey: 'stop-key-reconcile-4867',
+    wake: true,
+    payload: { role: 'request', fromId: 'a', fromName: 'Chief', audience: 'user', text: 'deliver after stopping key verify' },
+  })
+  raw.prepare("UPDATE works SET status = 'stopping', claim_token = 'tok-stop-1', active_delivery_key = 'coord:stop-key-1', active_turn = NULL WHERE work_id = 'fg:b'").run()
+
+  rt.reconcileScheduler({ reason: 'test_stopping_key', kick: true })
+  await settled(() => agentOf('b').calls.length >= 1)
+  assert.equal(d2Queries.some(q => q.idempotencyKey === 'coord:stop-key-1'), true, 'reconcileScheduler must query D2 for stopping foreground activeDeliveryKey')
+  assert.match(textOf(agentOf('b').calls[0][1].content), /deliver after stopping key verify/)
+
+  // 2. Running foreground work retaining only activeTurn (null activeDeliveryKey) recovers via user turn/end without restart.
+  emit('b', 'turn/end', { turn: 1, reason: { kind: 'completed' } })
+  const callsBeforeTurnOnly = agentOf('b').calls.length
+  db.receiveMessage({
+    workId: 'fg:b',
+    kind: 'request',
+    senderBotId: 'a',
+    dedupKey: 'turn-only-4867',
+    wake: true,
+    payload: { role: 'request', fromId: 'a', fromName: 'Chief', audience: 'user', text: 'deliver after activeTurn verify' },
+  })
+  raw.prepare("UPDATE works SET status = 'running', claim_token = 'tok-turn-only', active_delivery_key = NULL, active_turn = 9 WHERE work_id = 'fg:b'").run()
+
+  emit('b', 'turn/start', { turn: 10 })
+  emit('b', 'user/message', { content: [{ type: 'text', text: 'ping' }], source: { kind: 'user' } })
+  emit('b', 'assistant/message', assistantText('pong'))
+  emit('b', 'turn/end', { turn: 10, reason: { kind: 'completed' } })
+  await settled(() => agentOf('b').calls.length > callsBeforeTurnOnly)
+  assert.equal(d2Queries.some(q => q.turn === 9), true, 'user turn/end must query D2 by { turn } when only activeTurn is set')
+  assert.match(textOf(agentOf('b').calls[callsBeforeTurnOnly][1].content), /deliver after activeTurn verify/)
+
+  // 3. Stopping foreground work with activeTurn only recovers via resetBotLoops (no live turn).
+  emit('b', 'turn/end', { turn: 11, reason: { kind: 'completed' } })
+  const callsBeforeStopTurn = agentOf('b').calls.length
+  db.receiveMessage({
+    workId: 'fg:b',
+    kind: 'request',
+    senderBotId: 'a',
+    dedupKey: 'stop-turn-only-4867',
+    wake: true,
+    payload: { role: 'request', fromId: 'a', fromName: 'Chief', audience: 'user', text: 'deliver after stopping activeTurn verify' },
+  })
+  raw.prepare("UPDATE works SET status = 'stopping', claim_token = 'tok-stop-turn', active_delivery_key = NULL, active_turn = 12 WHERE work_id = 'fg:b'").run()
+
+  rt.resetBotLoops('b')
+  await settled(() => agentOf('b').calls.length > callsBeforeStopTurn)
+  assert.equal(d2Queries.some(q => q.turn === 12), true, 'resetBotLoops must query D2 by { turn } for stopping foreground with activeTurn')
+  assert.match(textOf(agentOf('b').calls[callsBeforeStopTurn][1].content), /deliver after stopping activeTurn verify/)
+})
