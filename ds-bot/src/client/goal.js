@@ -1,4 +1,4 @@
-import { createElement as h, Fragment, useEffect, useState } from 'react'
+import { createElement as h, Fragment, useEffect, useRef, useState } from 'react'
 import { BotAvatar, BotMark } from './mark.js'
 import { CheckIcon, ChevronDownIcon } from './icons.js'
 import { SPRING_SHAPE, SPRING_TAP, spring } from './motion.js'
@@ -187,6 +187,44 @@ export function GoalIslandPod({ room, goal, view, open, composing, roomWork, ros
     panelSlot)
 }
 
+// A lone `inline` pod rests as a live mark beside the pill's name. Pointing at the island
+// grows its panel below them, leaving closes it, and a press on the mark keeps it open. The
+// name and the mark never move: what the pointer is on must still be there for the press.
+function useIslandPeek(inline, expanded, onClose) {
+  const [peeking, setPeeking] = useState(false)
+  const timer = useRef(null)
+  // Closed under the pointer, the panel stays shut until the pointer leaves and comes back.
+  const inside = useRef(false)
+  const quiet = useRef(false)
+  const wasExpanded = useRef(expanded)
+  const later = (next, delay) => {
+    clearTimeout(timer.current)
+    timer.current = setTimeout(() => setPeeking(next), delay)
+  }
+  const end = () => { clearTimeout(timer.current); quiet.current = inside.current; setPeeking(false) }
+  useEffect(() => () => clearTimeout(timer.current), [])
+  useEffect(() => {
+    if (wasExpanded.current && !expanded) end()
+    wasExpanded.current = expanded
+  }, [expanded])
+  return {
+    peek: inline && peeking,
+    close: () => { end(); onClose() },
+    attrs: inline ? {
+      'data-inline': true,
+      'data-pinned': expanded || undefined,
+      // The mark opens at once. On the name a press is likelier, so only a resting pointer opens.
+      onPointerOver: (event) => {
+        if (event.pointerType !== 'mouse') return
+        inside.current = true
+        if (!quiet.current) later(true, peeking || event.target.closest?.('.bt-goal-pod') ? 60 : 350)
+      },
+      onPointerLeave: () => { inside.current = quiet.current = false; later(false, 300) },
+      onClickCapture: (event) => { if (event.target.closest?.('.bt-island-top')) end() },
+    } : null,
+  }
+}
+
 // Backward-compatible wrapper delegating to the single canonical `DynamicIsland` carrier.
 export function GoalIsland({ room, goal, view, open, composing, approvalPod = null, approvalOpen = false, approvalsCount = 0, taskPod = null, taskOpen = false, taskCount = 0, taskHoverReveal = false, taskBadge = null, extraPods = [], extraOpen = false, onCloseExtra = null, roomWork, roster, actions, pill }) {
   const hasApprovals = approvalPod !== null
@@ -211,16 +249,21 @@ export function GoalIsland({ room, goal, view, open, composing, approvalPod = nu
     if (taskOpen) actions.closeTaskDeck?.()
     onCloseExtra?.()
   }
+  const expanded = goalExpanded || apvExpanded || taskExpanded || extraOpen
+  const inline = Boolean(pill) && pods.length === 1 && pods[0].inline === true
+  const { peek, close: closeIsland, attrs } = useIslandPeek(inline, expanded, close)
   return h(DynamicIsland, {
     pill,
-    pods,
+    // Such a pod's `node` is a function: it draws the mark or a row, and its panel while peeked at.
+    pods: pods.map(pod => (typeof pod.node === 'function' ? { ...pod, node: pod.node({ inline, peek, close: closeIsland }) } : pod)),
     compactBadge: taskBadge,
     hoverReveal: taskHoverReveal && hasTasks && !hasGoalRow && !hasApprovals && extraPods.length === 0,
-    expanded: goalExpanded || apvExpanded || taskExpanded || extraOpen,
+    expanded: expanded || peek,
     dismissible: composing,
-    morphKey,
-    onClose: close,
+    morphKey: peek ? `peek:${morphKey}` : morphKey,
+    onClose: closeIsland,
     dataAttrs: {
+      ...attrs,
       'data-goal': view?.status ?? (composing ? 'compose' : undefined),
       'data-idle': view?.idle || undefined,
       'data-approval': hasApprovals || undefined,
@@ -261,7 +304,7 @@ body:is([data-bt-effects=reduced],[data-bt-effects=off]) .bt-island::before{disp
 .bt-island[data-inline] :is(.bt-goal-chev,.bt-goal-faces){display:none}
 .bt-island[data-inline] :is(.bt-island-pod-dot,.bt-apv-dot){position:relative;width:8px;height:8px;margin:0}
 /* The mark sends out a ring that slows as it spreads, the way a ripple loses speed. */
-.bt-island[data-inline] :is(.bt-island-pod-dot:not([data-tone=idle]),.bt-apv-dot)::after{content:"";position:absolute;inset:0;border-radius:50%;corner-shape:round;background:inherit;animation:bt-island-ripple 2.2s cubic-bezier(.2,.6,.35,1) infinite}
+.bt-island[data-inline] :is(.bt-island-pod-dot:not([data-tone=idle]),.bt-apv-dot)::after{content:"";position:absolute;inset:0;border-radius:50%;corner-shape:round;background:inherit;animation:bt-island-ripple 2.2s ease-out infinite}
 @keyframes bt-island-ripple{0%{transform:scale(1);opacity:.5}80%,100%{transform:scale(2.2);opacity:0}}
 .bt-island[data-inline] .bt-goal-pod>.bt-island-slot{grid-area:2/1/auto/-1}
 .bt-island[data-inline] .bt-goal-pod>.bt-island-slot:not([data-closing]){margin-top:0}

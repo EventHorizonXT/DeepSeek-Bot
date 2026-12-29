@@ -52171,34 +52171,9 @@ function DynamicIsland({
   const [hovered, setHovered] = (0, import_react17.useState)(false);
   const visiblePods = pods.filter((entry) => entry && entry.node !== null && entry.node !== void 0);
   const hasPods = visiblePods.length > 0;
-  const inline = pill !== null && pill !== void 0 && visiblePods.length === 1 && visiblePods[0].inline === true;
-  const [peeking, setPeeking] = (0, import_react17.useState)(false);
-  const peekTimer = (0, import_react17.useRef)(null);
-  const peekLater = (next, delay) => {
-    clearTimeout(peekTimer.current);
-    peekTimer.current = setTimeout(() => setPeeking(next), delay);
-  };
-  const inside = (0, import_react17.useRef)(false);
-  const quiet2 = (0, import_react17.useRef)(false);
-  const endPeek = () => {
-    clearTimeout(peekTimer.current);
-    quiet2.current = inside.current;
-    setPeeking(false);
-  };
-  (0, import_react17.useEffect)(() => () => clearTimeout(peekTimer.current), []);
-  const wasExpanded = (0, import_react17.useRef)(expanded);
-  (0, import_react17.useEffect)(() => {
-    if (wasExpanded.current && !expanded) endPeek();
-    wasExpanded.current = expanded;
-  }, [expanded]);
-  const peek = inline && peeking;
-  const close = () => {
-    endPeek();
-    onClose?.();
-  };
-  const anyOpen = expanded || peek || visiblePods.some((entry) => entry.open === true);
+  const anyOpen = expanded || visiblePods.some((entry) => entry.open === true);
   const compact2 = hoverReveal && hasPods && !anyOpen && !hovered;
-  const resolvedMorphKey = compact2 ? `compact:${morphKey}` : peek ? `peek:${morphKey}` : morphKey;
+  const resolvedMorphKey = compact2 ? `compact:${morphKey}` : morphKey;
   useMorph(island, resolvedMorphKey, { width: true, curve: anyOpen ? SPRING_SHAPE : SPRING_SLIDE });
   (0, import_react17.useEffect)(() => () => {
     if (leaveTimer.current) clearTimeout(leaveTimer.current);
@@ -52229,30 +52204,17 @@ function DynamicIsland({
       className: className ? `bt-island ${className}` : "bt-island",
       "data-open": anyOpen || void 0,
       "data-compact": compact2 || void 0,
-      "data-inline": inline || void 0,
-      "data-pinned": inline && expanded || void 0,
       "data-no-pill": hasTop ? void 0 : "",
       onMouseEnter: onEnter,
       onMouseLeave: onLeave,
-      // The mark opens at once. On the name a press is likelier, so only a resting pointer opens.
-      onPointerOver: inline ? (event) => {
-        if (event.pointerType !== "mouse") return;
-        inside.current = true;
-        if (quiet2.current) return;
-        peekLater(true, peeking || event.target.closest?.(".bt-goal-pod") ? 60 : 350);
-      } : void 0,
-      onPointerLeave: inline ? () => {
-        inside.current = quiet2.current = false;
-        peekLater(false, 300);
-      } : void 0,
       ...dataAttrs
     },
-    canDismiss ? (0, import_react17.createElement)(IslandDismiss, { island, close }) : null,
-    hasTop ? (0, import_react17.createElement)("div", { className: "bt-island-top", onClick: inline ? endPeek : void 0 }, pill, compact2 ? compactBadge : null) : null,
+    canDismiss ? (0, import_react17.createElement)(IslandDismiss, { island, close: onClose }) : null,
+    hasTop ? (0, import_react17.createElement)("div", { className: "bt-island-top" }, pill, compact2 ? compactBadge : null) : null,
     compact2 || !hasPods ? null : (0, import_react17.createElement)(
       "div",
       { className: "bt-goal-pod" },
-      visiblePods.map((entry, idx) => (0, import_react17.createElement)(import_react17.Fragment, { key: entry.id ?? idx }, typeof entry.node === "function" ? entry.node({ inline, peek, close }) : entry.node))
+      visiblePods.map((entry, idx) => (0, import_react17.createElement)(import_react17.Fragment, { key: entry.id ?? idx }, entry.node))
     )
   );
 }
@@ -125550,6 +125512,51 @@ function GoalIslandPod({ room: room2, goal, view, open, composing, roomWork, ros
     panelSlot
   );
 }
+function useIslandPeek(inline, expanded, onClose) {
+  const [peeking, setPeeking] = (0, import_react132.useState)(false);
+  const timer3 = (0, import_react132.useRef)(null);
+  const inside = (0, import_react132.useRef)(false);
+  const quiet2 = (0, import_react132.useRef)(false);
+  const wasExpanded = (0, import_react132.useRef)(expanded);
+  const later = (next, delay) => {
+    clearTimeout(timer3.current);
+    timer3.current = setTimeout(() => setPeeking(next), delay);
+  };
+  const end = () => {
+    clearTimeout(timer3.current);
+    quiet2.current = inside.current;
+    setPeeking(false);
+  };
+  (0, import_react132.useEffect)(() => () => clearTimeout(timer3.current), []);
+  (0, import_react132.useEffect)(() => {
+    if (wasExpanded.current && !expanded) end();
+    wasExpanded.current = expanded;
+  }, [expanded]);
+  return {
+    peek: inline && peeking,
+    close: () => {
+      end();
+      onClose();
+    },
+    attrs: inline ? {
+      "data-inline": true,
+      "data-pinned": expanded || void 0,
+      // The mark opens at once. On the name a press is likelier, so only a resting pointer opens.
+      onPointerOver: (event) => {
+        if (event.pointerType !== "mouse") return;
+        inside.current = true;
+        if (!quiet2.current) later(true, peeking || event.target.closest?.(".bt-goal-pod") ? 60 : 350);
+      },
+      onPointerLeave: () => {
+        inside.current = quiet2.current = false;
+        later(false, 300);
+      },
+      onClickCapture: (event) => {
+        if (event.target.closest?.(".bt-island-top")) end();
+      }
+    } : null
+  };
+}
 function GoalIsland({ room: room2, goal, view, open, composing, approvalPod = null, approvalOpen = false, approvalsCount = 0, taskPod = null, taskOpen = false, taskCount = 0, taskHoverReveal = false, taskBadge = null, extraPods = [], extraOpen = false, onCloseExtra = null, roomWork, roster, actions, pill }) {
   const hasApprovals = approvalPod !== null;
   const hasTasks = taskPod !== null;
@@ -125573,16 +125580,21 @@ function GoalIsland({ room: room2, goal, view, open, composing, approvalPod = nu
     if (taskOpen) actions.closeTaskDeck?.();
     onCloseExtra?.();
   };
+  const expanded = goalExpanded || apvExpanded || taskExpanded || extraOpen;
+  const inline = Boolean(pill) && pods.length === 1 && pods[0].inline === true;
+  const { peek, close: closeIsland, attrs } = useIslandPeek(inline, expanded, close);
   return (0, import_react132.createElement)(DynamicIsland, {
     pill,
-    pods,
+    // Such a pod's `node` is a function: it draws the mark or a row, and its panel while peeked at.
+    pods: pods.map((pod) => typeof pod.node === "function" ? { ...pod, node: pod.node({ inline, peek, close: closeIsland }) } : pod),
     compactBadge: taskBadge,
     hoverReveal: taskHoverReveal && hasTasks && !hasGoalRow && !hasApprovals && extraPods.length === 0,
-    expanded: goalExpanded || apvExpanded || taskExpanded || extraOpen,
+    expanded: expanded || peek,
     dismissible: composing,
-    morphKey,
-    onClose: close,
+    morphKey: peek ? `peek:${morphKey}` : morphKey,
+    onClose: closeIsland,
     dataAttrs: {
+      ...attrs,
       "data-goal": view?.status ?? (composing ? "compose" : void 0),
       "data-idle": view?.idle || void 0,
       "data-approval": hasApprovals || void 0,
@@ -125622,7 +125634,7 @@ body:is([data-bt-effects=reduced],[data-bt-effects=off]) .bt-island::before{disp
 .bt-island[data-inline] :is(.bt-goal-chev,.bt-goal-faces){display:none}
 .bt-island[data-inline] :is(.bt-island-pod-dot,.bt-apv-dot){position:relative;width:8px;height:8px;margin:0}
 /* The mark sends out a ring that slows as it spreads, the way a ripple loses speed. */
-.bt-island[data-inline] :is(.bt-island-pod-dot:not([data-tone=idle]),.bt-apv-dot)::after{content:"";position:absolute;inset:0;border-radius:50%;corner-shape:round;background:inherit;animation:bt-island-ripple 2.2s cubic-bezier(.2,.6,.35,1) infinite}
+.bt-island[data-inline] :is(.bt-island-pod-dot:not([data-tone=idle]),.bt-apv-dot)::after{content:"";position:absolute;inset:0;border-radius:50%;corner-shape:round;background:inherit;animation:bt-island-ripple 2.2s ease-out infinite}
 @keyframes bt-island-ripple{0%{transform:scale(1);opacity:.5}80%,100%{transform:scale(2.2);opacity:0}}
 .bt-island[data-inline] .bt-goal-pod>.bt-island-slot{grid-area:2/1/auto/-1}
 .bt-island[data-inline] .bt-goal-pod>.bt-island-slot:not([data-closing]){margin-top:0}

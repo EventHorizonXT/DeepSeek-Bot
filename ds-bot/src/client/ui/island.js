@@ -214,11 +214,7 @@ function IslandDismiss({ island, close }) {
 
 // The single canonical morphing top surface of DS Bot.
 // Accepts the primary `pill` plus an ordered list of active `pods`:
-//   { id: string, node: ReactNode, open?: boolean, hoverOnly?: boolean, inline?: boolean }
-// A lone `inline` pod rests as a live mark beside the pill's name. Pointing at the island
-// grows its panel below them, leaving closes it, and a press on the mark keeps it open. The
-// name and the mark never move: what the pointer is on must still be there for the press. Its `node` is
-// a function of `{ inline, peek, close }`; the bar's label stays there for screen readers.
+//   { id: string, node: ReactNode, open?: boolean, hoverOnly?: boolean }
 export function DynamicIsland({
   pill,
   pods = [],
@@ -236,28 +232,9 @@ export function DynamicIsland({
   const [hovered, setHovered] = useState(false)
   const visiblePods = pods.filter(entry => entry && entry.node !== null && entry.node !== undefined)
   const hasPods = visiblePods.length > 0
-  const inline = pill !== null && pill !== undefined && visiblePods.length === 1 && visiblePods[0].inline === true
-  const [peeking, setPeeking] = useState(false)
-  const peekTimer = useRef(null)
-  const peekLater = (next, delay) => {
-    clearTimeout(peekTimer.current)
-    peekTimer.current = setTimeout(() => setPeeking(next), delay)
-  }
-  // Closed under the pointer, the panel stays shut until the pointer leaves and comes back.
-  const inside = useRef(false)
-  const quiet = useRef(false)
-  const endPeek = () => { clearTimeout(peekTimer.current); quiet.current = inside.current; setPeeking(false) }
-  useEffect(() => () => clearTimeout(peekTimer.current), [])
-  const wasExpanded = useRef(expanded)
-  useEffect(() => {
-    if (wasExpanded.current && !expanded) endPeek()
-    wasExpanded.current = expanded
-  }, [expanded])
-  const peek = inline && peeking
-  const close = () => { endPeek(); onClose?.() }
-  const anyOpen = expanded || peek || visiblePods.some(entry => entry.open === true)
+  const anyOpen = expanded || visiblePods.some(entry => entry.open === true)
   const compact = hoverReveal && hasPods && !anyOpen && !hovered
-  const resolvedMorphKey = compact ? `compact:${morphKey}` : peek ? `peek:${morphKey}` : morphKey
+  const resolvedMorphKey = compact ? `compact:${morphKey}` : morphKey
   useMorph(island, resolvedMorphKey, { width: true, curve: anyOpen ? SPRING_SHAPE : SPRING_SLIDE })
 
   useEffect(() => () => { if (leaveTimer.current) clearTimeout(leaveTimer.current) }, [])
@@ -282,27 +259,17 @@ export function DynamicIsland({
     className: className ? `bt-island ${className}` : 'bt-island',
     'data-open': anyOpen || undefined,
     'data-compact': compact || undefined,
-    'data-inline': inline || undefined,
-    'data-pinned': inline && expanded || undefined,
     'data-no-pill': hasTop ? undefined : '',
     onMouseEnter: onEnter,
     onMouseLeave: onLeave,
-    // The mark opens at once. On the name a press is likelier, so only a resting pointer opens.
-    onPointerOver: inline ? (event) => {
-      if (event.pointerType !== 'mouse') return
-      inside.current = true
-      if (quiet.current) return
-      peekLater(true, peeking || event.target.closest?.('.bt-goal-pod') ? 60 : 350)
-    } : undefined,
-    onPointerLeave: inline ? () => { inside.current = quiet.current = false; peekLater(false, 300) } : undefined,
     ...dataAttrs,
   },
-  canDismiss ? h(IslandDismiss, { island, close }) : null,
-  hasTop ? h('div', { className: 'bt-island-top', onClick: inline ? endPeek : undefined }, pill, compact ? compactBadge : null) : null,
+  canDismiss ? h(IslandDismiss, { island, close: onClose }) : null,
+  hasTop ? h('div', { className: 'bt-island-top' }, pill, compact ? compactBadge : null) : null,
   compact || !hasPods
     ? null
     : h('div', { className: 'bt-goal-pod' },
-        visiblePods.map((entry, idx) => h(Fragment, { key: entry.id ?? idx }, typeof entry.node === 'function' ? entry.node({ inline, peek, close }) : entry.node))))
+        visiblePods.map((entry, idx) => h(Fragment, { key: entry.id ?? idx }, entry.node))))
 }
 
 export const ISLAND_CSS = `
