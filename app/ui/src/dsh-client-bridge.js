@@ -746,6 +746,8 @@ export function createDshClientLoader({
             slotsFromFallback = true
             baseSeeds.set('@deepseek-ai/dsh-client-ui-slots', {})
           }
+        } else {
+          invalidatedSeeds.delete('@deepseek-ai/dsh-client-ui-slots')
         }
         if (epoch !== seedEpoch) return { seeds: baseSeeds, epoch }
         if (!baseSeeds.has('@deepseek-ai/dsh-client-ui-primitives')) {
@@ -776,7 +778,10 @@ export function createDshClientLoader({
         if (seedsPromise === pending) seedsPromise = null
         throw error
       })
-      seedsPromise = pending
+      if (epoch === seedEpoch) {
+        seedsPromise = pending
+      }
+      return pending
     }
     return seedsPromise
   }

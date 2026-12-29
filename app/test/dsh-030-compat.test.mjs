@@ -1060,6 +1060,53 @@ test('createDshClientLoader drops stale concurrent multi-plugin seed registratio
   assert.deepEqual(seenSlot, { slotGen: 3, depSlotGen: 3 })
 })
 
+test('createDshClientLoader keeps overridden slots usable when primitives reloads after invalidate(slots)', async () => {
+  const sharedTarget = {}
+  const customSlots = { SlotCore: class CustomSlotCore {}, marker: 'override' }
+  let primsLoadCount = 0
+  let seen = null
+  const loader = createDshClientLoader({
+    targetGlobal: sharedTarget,
+    seedOverrides: { '@deepseek-ai/dsh-client-ui-slots': customSlots },
+    seedLoaders: {
+      '@deepseek-ai/dsh-client-ui-primitives': async () => {
+        primsLoadCount += 1
+        const gen = primsLoadCount
+        sharedTarget.__ModuleLoader__.load({
+          id: '@deepseek-ai/dsh-client-ui-primitives',
+          factory: (req) => ({
+            primGen: gen,
+            slotsMarker: req('@deepseek-ai/dsh-client-ui-slots').marker,
+            apply() {},
+          }),
+        })
+        return {}
+      },
+    },
+    scriptLoader: async () => {
+      sharedTarget.__ModuleLoader__.load({
+        id: 'plugin-override-slots',
+        factory: (req) => ({
+          apply() {
+            const prims = req('@deepseek-ai/dsh-client-ui-primitives')
+            seen = { primGen: prims.primGen, slotsMarker: prims.slotsMarker }
+          },
+        }),
+      })
+    },
+  })
+
+  const mount1 = await loader.loadDshClientPlugin({ packageName: 'plugin-override-slots', url: '/plugins/os/client.js' })
+  mount1({ id: 'plugin-override-slots', slots: createSlotRegistry(), effect: () => () => {} })
+  assert.deepEqual(seen, { primGen: 1, slotsMarker: 'override' })
+
+  loader.invalidate('@deepseek-ai/dsh-client-ui-slots')
+  const mount2 = await loader.loadDshClientPlugin({ packageName: 'plugin-override-slots', url: '/plugins/os/client.js' })
+  seen = null
+  mount2({ id: 'plugin-override-slots', slots: createSlotRegistry(), effect: () => () => {} })
+  assert.deepEqual(seen, { primGen: 2, slotsMarker: 'override' })
+})
+
 test('engine/preset-ptc.patch.yml configures and resolves customSkillDirs matching preset-standard.patch.yml', () => {
   const ptcPath = join(appDir, 'engine', 'preset-ptc.patch.yml')
   const stdPath = join(appDir, 'engine', 'preset-standard.patch.yml')
