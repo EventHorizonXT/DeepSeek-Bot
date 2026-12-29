@@ -87,6 +87,7 @@ function registerDescriptor(runtime, desc, epoch, importer, dshLoader) {
       ? `${desc.url}${desc.url.includes('?') ? '&' : '?'}v=${epoch}`
       : desc.url
     let bridge
+    let disposed = false
     const invalidate = () => {
       bridge?.invalidateDshClientPlugin?.(desc.packageName || desc.id)
       bridge?.invalidate?.(desc.packageName || desc.id)
@@ -95,12 +96,15 @@ function registerDescriptor(runtime, desc, epoch, importer, dshLoader) {
       ...base,
       kind: 'dsh-client',
       load: async ({ bust, attempt }) => {
-        bridge = dshLoader ?? await loadDshBridge()
+        if (disposed) return
+        bridge = await (dshLoader ?? loadDshBridge())
+        if (disposed) return
         if (epoch > 0 || attempt > 0) invalidate()
         return bridge.loadDshClientPlugin(desc, { url: bust(versionedUrl), runtime })
       },
     })
     return () => {
+      disposed = true
       dispose()
       // Disposal removes factory-injected CSS. Retire the entry and its chunks
       // together so an ordinary manifest sync can mount them again at epoch zero.
