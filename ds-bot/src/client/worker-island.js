@@ -24,18 +24,16 @@ export function WorkerIslandPod({ bot, roster, actions, useWork, open, inline = 
   const show = worker => { onClose?.(); actions.openWorker(bot.sessionId ?? bot.id, worker) }
   const several = list.length > 1
   const text = `${first.title} · ${tone === 'live' ? `${workPhrase(doing?.[first.id])}…` : t(label)}`
-  // On the pill's row the bar is only a mark: even one Worker is named in the list.
-  const listed = several || inline
   return h(IslandPod, {
     dotTone: TONES[tone],
     label: tone === 'live' ? h(Shimmer, null, text) : h('span', { className: tone === 'ask' ? 'bt-mw-ask' : undefined }, text),
     count: several ? list.length : null,
-    action: listed ? null : h('span', { className: 'bt-mw-go', 'aria-hidden': true }, h(ChevronRightIcon)),
-    open: listed && open, expandable: listed,
-    onClick: listed ? onToggle : () => show(first),
+    action: several || inline ? null : h('span', { className: 'bt-mw-go', 'aria-hidden': true }, h(ChevronRightIcon)),
+    open: several && open, expandable: several,
+    onClick: several ? onToggle : () => show(first),
     barClassName: 'bt-mw-island-bar',
     barAttrs: { 'data-worker-island': '', 'aria-label': `${t('Workers')} · ${text}` },
-    panel: listed ? h(IslandPanel, { label: t('Workers'), className: 'bt-mw-island-panel', bodyRef: scroll },
+    panel: several ? h(IslandPanel, { label: t('Workers'), className: 'bt-mw-island-panel', bodyRef: scroll },
       h('div', { className: 'bt-mw-island-list', role: 'list' }, list.map((worker) => {
         const approval = approvalOf(approvals, worker)
         const state = workerState(worker, approval)

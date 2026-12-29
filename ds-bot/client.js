@@ -52055,7 +52055,7 @@ function IslandPod({
   const lead = [
     dotTone ? (0, import_react17.createElement)("span", { key: "dot", className: "bt-island-pod-dot", "data-tone": dotTone, "aria-hidden": true }) : null,
     icon4 ? (0, import_react17.createElement)("span", { key: "ico", className: "bt-island-pod-ico", "aria-hidden": true }, icon4) : null,
-    (0, import_react17.createElement)("span", { key: "lbl", className: "bt-island-pod-label" }, label),
+    (0, import_react17.createElement)("span", { key: "lbl", className: "bt-island-pod-label" }, (0, import_react17.createElement)("span", { className: "bt-island-fit" }, label)),
     meta ? (0, import_react17.createElement)("span", { key: "meta", className: "bt-island-pod-meta" }, meta) : null,
     count !== null && count !== void 0 ? (0, import_react17.createElement)("span", { key: "cnt", className: "bt-island-pod-count" }, count) : null,
     faces
@@ -52237,6 +52237,7 @@ var ISLAND_CSS = `
 :where(.bt-island-pod-main){flex:1 1 auto;min-width:0;min-height:32px;display:flex;align-items:center;gap:12px;padding:5px 8px 5px 7.5px;border:0;border-radius:16px;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer;box-sizing:border-box;transition:background-color .14s ease}
 :where(.bt-island-pod-main:hover){background:var(--bt-hover)}
 :where(.bt-island-pod-main:focus-visible){outline:2px solid var(--bt-accent);outline-offset:-2px}
+:where(.bt-island-fit){display:contents}
 :where(.bt-island-pod-label){flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 :where(.bt-island-pod-meta){flex:none;font-size:12px;line-height:16px;color:var(--bt-ink-3);white-space:nowrap}
 :where(.bt-island-pod-count){flex:none;font-size:12px;line-height:16px;color:var(--bt-ink-3);font-variant-numeric:tabular-nums}
@@ -125573,50 +125574,28 @@ function GoalIslandPod({ room: room2, goal, view, open, composing, roomWork, ros
     panelSlot
   );
 }
-function useIslandPeek(inline, expanded, onClose) {
-  const [peeking, setPeeking] = (0, import_react132.useState)(false);
-  const timer3 = (0, import_react132.useRef)(null);
-  const inside = (0, import_react132.useRef)(false);
-  const quiet2 = (0, import_react132.useRef)(false);
-  const wasExpanded = (0, import_react132.useRef)(expanded);
-  const later = (next, delay) => {
-    clearTimeout(timer3.current);
-    timer3.current = setTimeout(() => setPeeking(next), delay);
-  };
-  const end = () => {
-    clearTimeout(timer3.current);
-    quiet2.current = inside.current;
-    setPeeking(false);
-  };
-  (0, import_react132.useEffect)(() => () => clearTimeout(timer3.current), []);
-  (0, import_react132.useEffect)(() => {
-    if (wasExpanded.current && !expanded) end();
-    wasExpanded.current = expanded;
-  }, [expanded]);
-  return {
-    peek: inline && peeking,
-    close: () => {
-      end();
-      onClose();
-    },
-    attrs: inline ? {
-      "data-inline": true,
-      "data-pinned": expanded || void 0,
-      // The mark opens at once. On the name a press is likelier, so only a resting pointer opens.
-      onPointerOver: (event) => {
-        if (event.pointerType !== "mouse") return;
-        inside.current = true;
-        if (!quiet2.current) later(true, peeking || event.target.closest?.(".bt-goal-pod") ? 60 : 350);
-      },
-      onPointerLeave: () => {
-        inside.current = quiet2.current = false;
-        later(false, 300);
-      },
-      onClickCapture: (event) => {
-        if (event.target.closest?.(".bt-island-top")) end();
-      }
-    } : null
-  };
+var STRETCH_MAX = 240;
+var HEAD_EDGE = 56;
+function useIslandStretch(id) {
+  const ref = (0, import_react132.useRef)(null);
+  (0, import_react132.useLayoutEffect)(() => {
+    const island = ref.current?.closest(".bt-island");
+    const text = island?.querySelector(".bt-island-fit");
+    if (!text || typeof ResizeObserver === "undefined") return void 0;
+    const head = island.parentElement;
+    const label = text.parentElement;
+    const fit3 = () => {
+      const rest = island.querySelector(".bt-island-top").offsetWidth + label.parentElement.offsetWidth - label.offsetWidth;
+      const room2 = Math.min(STRETCH_MAX, (head.clientWidth - rest) / 2 - HEAD_EDGE);
+      island.style.setProperty("--bt-fit-w", `${Math.max(0, Math.min(text.offsetWidth, room2))}px`);
+      island.toggleAttribute("data-fit-cut", text.offsetWidth > room2);
+    };
+    const observer2 = new ResizeObserver(fit3);
+    observer2.observe(text);
+    observer2.observe(head);
+    return () => observer2.disconnect();
+  }, [id]);
+  return ref;
 }
 function GoalIsland({ room: room2, goal, view, open, composing, approvalPod = null, approvalOpen = false, approvalsCount = 0, taskPod = null, taskOpen = false, taskCount = 0, taskHoverReveal = false, taskBadge = null, extraPods = [], extraOpen = false, onCloseExtra = null, roomWork, roster, actions, pill }) {
   const hasApprovals = approvalPod !== null;
@@ -125643,19 +125622,19 @@ function GoalIsland({ room: room2, goal, view, open, composing, approvalPod = nu
   };
   const expanded = goalExpanded || apvExpanded || taskExpanded || extraOpen;
   const inline = Boolean(pill) && pods.length === 1 && pods[0].inline === true;
-  const { peek, close: closeIsland, attrs } = useIslandPeek(inline, expanded, close);
+  const mark2 = useIslandStretch(inline ? pods[0].id : null);
   return (0, import_react132.createElement)(DynamicIsland, {
-    pill,
-    // Such a pod's `node` is a function: it draws the mark or a row, and its panel while peeked at.
-    pods: pods.map((pod) => typeof pod.node === "function" ? { ...pod, node: pod.node({ inline, peek, close: closeIsland }) } : pod),
+    pill: inline ? (0, import_react132.createElement)(import_react132.Fragment, null, pill, (0, import_react132.createElement)("span", { ref: mark2, hidden: true })) : pill,
+    // Such a pod's `node` is a function: it draws the mark or a row.
+    pods: pods.map((pod) => typeof pod.node === "function" ? { ...pod, node: pod.node({ inline }) } : pod),
     compactBadge: taskBadge,
     hoverReveal: taskHoverReveal && hasTasks && !hasGoalRow && !hasApprovals && extraPods.length === 0,
-    expanded: expanded || peek,
+    expanded,
     dismissible: composing,
-    morphKey: peek ? `peek:${morphKey}` : morphKey,
-    onClose: closeIsland,
+    morphKey,
+    onClose: close,
     dataAttrs: {
-      ...attrs,
+      "data-inline": inline || void 0,
       "data-goal": view?.status ?? (composing ? "compose" : void 0),
       "data-idle": view?.idle || void 0,
       "data-approval": hasApprovals || void 0,
@@ -125681,17 +125660,22 @@ body:is([data-bt-effects=reduced],[data-bt-effects=off]) .bt-island::before{disp
 .bt-island .bt-pill{width:100%;max-width:none;background:none;-webkit-backdrop-filter:none;backdrop-filter:none;border:0;box-shadow:none;border-radius:20px}
 .bt-island[data-compact] .bt-pill{width:auto;padding-right:10px}
 .bt-island[data-compact] .bt-pill-go{display:none}
-.bt-island[data-inline]{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,auto) auto minmax(0,1fr)}
+.bt-island[data-inline]{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,auto) auto minmax(0,1fr);transition:${spring(SPRING_SHAPE, "border-radius", "margin-right")}}
 .bt-island[data-inline] .bt-island-top{grid-area:1/2}
-.bt-island[data-inline]:not([data-open]){width:auto;max-width:min(380px,calc(100% - 120px))}
+.bt-island[data-inline]:not([data-open]){width:auto;max-width:calc(100% - 96px)}
 .bt-island[data-inline][data-open]{width:min(440px,calc(100% - 48px))}
 .bt-island[data-inline] .bt-pill-go{display:none}
 .bt-island[data-inline] .bt-goal-pod{display:contents}
 .bt-island[data-inline] :is(.bt-island-pod-bar,.bt-apv-bar){grid-area:1/3;width:auto;height:32px;margin:4px 4px 4px 0;padding:0 10px 0 8px;gap:6px}
 .bt-island[data-inline] .bt-pill{padding-right:14px}
-.bt-island[data-pinned] :is(.bt-island-pod-bar,.bt-apv-bar)::before{background:var(--bt-active)}
 .bt-island[data-inline] :is(.bt-island-pod-bar,.bt-apv-bar)::before{inset:0}
-.bt-island[data-inline] :is(.bt-island-pod-label,.bt-apv-label){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.bt-island[data-inline] :is(.bt-island-pod-label,.bt-apv-label){flex:none;width:0;max-width:none;margin-left:-6px;overflow:hidden;text-overflow:clip;white-space:nowrap;transition:${spring(SPRING_SHAPE, "width", "margin-left")}}
+.bt-island[data-inline] .bt-island-fit{display:inline-block;opacity:0;filter:blur(6px);transform:translateX(-6px);transition:opacity .18s ease,filter .18s ease,${spring(SPRING_SHAPE, "transform")}}
+.bt-island[data-inline][data-fit-cut] :is(.bt-island-pod-label,.bt-apv-label){mask-image:linear-gradient(to right,#000 calc(100% - 20px),transparent)}
+.bt-island[data-inline]:not([data-open],[data-morph]):is(:hover,:has(:focus-visible)){margin-right:calc(-1 * var(--bt-fit-w,0px) - 6px)}
+.bt-island[data-inline]:not([data-open],[data-morph]):is(:hover,:has(:focus-visible)) :is(.bt-island-pod-label,.bt-apv-label){width:var(--bt-fit-w,0px);margin-left:0}
+.bt-island[data-inline]:not([data-open],[data-morph]):is(:hover,:has(:focus-visible)) .bt-island-fit{opacity:1;filter:none;transform:none}
+@media (prefers-reduced-motion:reduce){.bt-island[data-inline],.bt-island[data-inline] :is(.bt-island-pod-label,.bt-apv-label,.bt-island-fit){transition:none!important}.bt-island[data-inline] .bt-island-fit{filter:none;transform:none}}
 .bt-island[data-inline] :is(.bt-goal-chev,.bt-goal-faces){display:none}
 .bt-island[data-inline] :is(.bt-island-pod-dot,.bt-apv-dot){position:relative;width:8px;height:8px;margin:0}
 /* The mark sends out a ring that slows as it spreads, the way a ripple loses speed. */
@@ -126715,7 +126699,7 @@ function ApprovalIslandPod({ approvals, open, room: room2, targetId = room2?.id,
         onClick: () => actions.toggleApproval?.(targetId)
       },
       (0, import_react136.createElement)("span", { className: "bt-apv-dot", "aria-hidden": true }),
-      (0, import_react136.createElement)("span", { className: "bt-apv-label" }, label),
+      (0, import_react136.createElement)("span", { className: "bt-apv-label" }, (0, import_react136.createElement)("span", { className: "bt-island-fit" }, label)),
       approvals.length > 1 ? (0, import_react136.createElement)("span", { className: "bt-apv-count" }, approvals.length) : null,
       // One Bot is named in the label already.
       bots.length > 1 ? (0, import_react136.createElement)(
@@ -131987,18 +131971,17 @@ function WorkerIslandPod({ bot, roster, actions, useWork, open, inline = false, 
   };
   const several = list.length > 1;
   const text = `${first.title} · ${tone === "live" ? `${workPhrase(doing?.[first.id])}…` : t(label)}`;
-  const listed = several || inline;
   return (0, import_react140.createElement)(IslandPod, {
     dotTone: TONES3[tone],
     label: tone === "live" ? (0, import_react140.createElement)(Shimmer, null, text) : (0, import_react140.createElement)("span", { className: tone === "ask" ? "bt-mw-ask" : void 0 }, text),
     count: several ? list.length : null,
-    action: listed ? null : (0, import_react140.createElement)("span", { className: "bt-mw-go", "aria-hidden": true }, (0, import_react140.createElement)(ChevronRightIcon)),
-    open: listed && open,
-    expandable: listed,
-    onClick: listed ? onToggle : () => show2(first),
+    action: several || inline ? null : (0, import_react140.createElement)("span", { className: "bt-mw-go", "aria-hidden": true }, (0, import_react140.createElement)(ChevronRightIcon)),
+    open: several && open,
+    expandable: several,
+    onClick: several ? onToggle : () => show2(first),
     barClassName: "bt-mw-island-bar",
     barAttrs: { "data-worker-island": "", "aria-label": `${t("Workers")} · ${text}` },
-    panel: listed ? (0, import_react140.createElement)(
+    panel: several ? (0, import_react140.createElement)(
       IslandPanel,
       { label: t("Workers"), className: "bt-mw-island-panel", bodyRef: scroll },
       (0, import_react140.createElement)("div", { className: "bt-mw-island-list", role: "list" }, list.map((worker) => {
@@ -132574,7 +132557,7 @@ function HeaderPill({ sessionId, useRoster, useSessions, useSessionStatus, useSe
       inline: true,
       count: pendingWorkers,
       fit: pendingWorkers,
-      node: ({ inline, peek, close }) => (0, import_react141.createElement)(WorkerIslandPod, { bot: workerOwner, roster, actions, useWork, open: workerOpen || peek, inline, onToggle: () => toggleExtraPod("workers"), onClose: close })
+      node: ({ inline }) => (0, import_react141.createElement)(WorkerIslandPod, { bot: workerOwner, roster, actions, useWork, open: workerOpen, inline, onToggle: () => toggleExtraPod("workers"), onClose: () => setOpenExtraPod(null) })
     } : null,
     connStatus ? { id: "connection", node: (0, import_react141.createElement)(ConnectionIslandPod, { status: connStatus, onReconnect }), open: false } : null,
     showLiveVoice ? {
@@ -132685,7 +132668,7 @@ function HeaderPill({ sessionId, useRoster, useSessions, useSessionStatus, useSe
     (0, import_react141.createElement)(MemoryNotice, { shown: memoryNotice }),
     (0, import_react141.createElement)("span", { className: "bt-pill-go", "aria-hidden": true }, (0, import_react141.createElement)(GoArrow))
   );
-  const approvalPod = showApprovals ? ({ peek }) => (0, import_react141.createElement)(ApprovalIslandPod, { approvals, open: approvalOpen || peek, room: room2, targetId: approvalTargetId, actions, readOnly: Boolean(roster.readOnly) }) : null;
+  const approvalPod = showApprovals ? (0, import_react141.createElement)(ApprovalIslandPod, { approvals, open: approvalOpen, room: room2, targetId: approvalTargetId, actions, readOnly: Boolean(roster.readOnly) }) : null;
   const headRef = (0, import_react141.useRef)(null);
   return (0, import_react141.createElement)(
     "div",

@@ -1,4 +1,4 @@
-import { createElement as h, Fragment, useEffect, useRef, useState } from 'react'
+import { createElement as h, Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { BotAvatar, BotMark } from './mark.js'
 import { CheckIcon, ChevronDownIcon } from './icons.js'
 import { SPRING_SHAPE, SPRING_TAP, spring } from './motion.js'
@@ -187,42 +187,34 @@ export function GoalIslandPod({ room, goal, view, open, composing, roomWork, ros
     panelSlot)
 }
 
-// A lone `inline` pod rests as a live mark beside the pill's name. Pointing at the island
-// grows its panel below them, leaving closes it, and a press on the mark keeps it open. The
-// name and the mark never move: what the pointer is on must still be there for the press.
-function useIslandPeek(inline, expanded, onClose) {
-  const [peeking, setPeeking] = useState(false)
-  const timer = useRef(null)
-  // Closed under the pointer, the panel stays shut until the pointer leaves and comes back.
-  const inside = useRef(false)
-  const quiet = useRef(false)
-  const wasExpanded = useRef(expanded)
-  const later = (next, delay) => {
-    clearTimeout(timer.current)
-    timer.current = setTimeout(() => setPeeking(next), delay)
-  }
-  const end = () => { clearTimeout(timer.current); quiet.current = inside.current; setPeeking(false) }
-  useEffect(() => () => clearTimeout(timer.current), [])
-  useEffect(() => {
-    if (wasExpanded.current && !expanded) end()
-    wasExpanded.current = expanded
-  }, [expanded])
-  return {
-    peek: inline && peeking,
-    close: () => { end(); onClose() },
-    attrs: inline ? {
-      'data-inline': true,
-      'data-pinned': expanded || undefined,
-      // The mark opens at once. On the name a press is likelier, so only a resting pointer opens.
-      onPointerOver: (event) => {
-        if (event.pointerType !== 'mouse') return
-        inside.current = true
-        if (!quiet.current) later(true, peeking || event.target.closest?.('.bt-goal-pod') ? 60 : 350)
-      },
-      onPointerLeave: () => { inside.current = quiet.current = false; later(false, 300) },
-      onClickCapture: (event) => { if (event.target.closest?.('.bt-island-top')) end() },
-    } : null,
-  }
+// The most of a status the capsule shows when it stretches, and what it leaves for the header's buttons.
+const STRETCH_MAX = 240
+const HEAD_EDGE = 56
+
+// A lone `inline` pod rests as a live mark beside the pill's name. Pointed at, the capsule
+// stretches to say the status the way the pill has always stretched to show its arrow. The
+// spring needs a real width, so this keeps the text's, cut to the room beside the capsule.
+// While the panel's own morph runs (`data-morph`) the stretch waits: both drive the width.
+function useIslandStretch(id) {
+  const ref = useRef(null)
+  useLayoutEffect(() => {
+    const island = ref.current?.closest('.bt-island')
+    const text = island?.querySelector('.bt-island-fit')
+    if (!text || typeof ResizeObserver === 'undefined') return undefined
+    const head = island.parentElement
+    const label = text.parentElement
+    const fit = () => {
+      const rest = island.querySelector('.bt-island-top').offsetWidth + label.parentElement.offsetWidth - label.offsetWidth
+      const room = Math.min(STRETCH_MAX, (head.clientWidth - rest) / 2 - HEAD_EDGE)
+      island.style.setProperty('--bt-fit-w', `${Math.max(0, Math.min(text.offsetWidth, room))}px`)
+      island.toggleAttribute('data-fit-cut', text.offsetWidth > room)
+    }
+    const observer = new ResizeObserver(fit)
+    observer.observe(text)
+    observer.observe(head)
+    return () => observer.disconnect()
+  }, [id])
+  return ref
 }
 
 // Backward-compatible wrapper delegating to the single canonical `DynamicIsland` carrier.
@@ -251,19 +243,19 @@ export function GoalIsland({ room, goal, view, open, composing, approvalPod = nu
   }
   const expanded = goalExpanded || apvExpanded || taskExpanded || extraOpen
   const inline = Boolean(pill) && pods.length === 1 && pods[0].inline === true
-  const { peek, close: closeIsland, attrs } = useIslandPeek(inline, expanded, close)
+  const mark = useIslandStretch(inline ? pods[0].id : null)
   return h(DynamicIsland, {
-    pill,
-    // Such a pod's `node` is a function: it draws the mark or a row, and its panel while peeked at.
-    pods: pods.map(pod => (typeof pod.node === 'function' ? { ...pod, node: pod.node({ inline, peek, close: closeIsland }) } : pod)),
+    pill: inline ? h(Fragment, null, pill, h('span', { ref: mark, hidden: true })) : pill,
+    // Such a pod's `node` is a function: it draws the mark or a row.
+    pods: pods.map(pod => (typeof pod.node === 'function' ? { ...pod, node: pod.node({ inline }) } : pod)),
     compactBadge: taskBadge,
     hoverReveal: taskHoverReveal && hasTasks && !hasGoalRow && !hasApprovals && extraPods.length === 0,
-    expanded: expanded || peek,
+    expanded,
     dismissible: composing,
-    morphKey: peek ? `peek:${morphKey}` : morphKey,
-    onClose: closeIsland,
+    morphKey,
+    onClose: close,
     dataAttrs: {
-      ...attrs,
+      'data-inline': inline || undefined,
       'data-goal': view?.status ?? (composing ? 'compose' : undefined),
       'data-idle': view?.idle || undefined,
       'data-approval': hasApprovals || undefined,
@@ -290,17 +282,22 @@ body:is([data-bt-effects=reduced],[data-bt-effects=off]) .bt-island::before{disp
 .bt-island .bt-pill{width:100%;max-width:none;background:none;-webkit-backdrop-filter:none;backdrop-filter:none;border:0;box-shadow:none;border-radius:20px}
 .bt-island[data-compact] .bt-pill{width:auto;padding-right:10px}
 .bt-island[data-compact] .bt-pill-go{display:none}
-.bt-island[data-inline]{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,auto) auto minmax(0,1fr)}
+.bt-island[data-inline]{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,auto) auto minmax(0,1fr);transition:${spring(SPRING_SHAPE, 'border-radius', 'margin-right')}}
 .bt-island[data-inline] .bt-island-top{grid-area:1/2}
-.bt-island[data-inline]:not([data-open]){width:auto;max-width:min(380px,calc(100% - 120px))}
+.bt-island[data-inline]:not([data-open]){width:auto;max-width:calc(100% - 96px)}
 .bt-island[data-inline][data-open]{width:min(440px,calc(100% - 48px))}
 .bt-island[data-inline] .bt-pill-go{display:none}
 .bt-island[data-inline] .bt-goal-pod{display:contents}
 .bt-island[data-inline] :is(.bt-island-pod-bar,.bt-apv-bar){grid-area:1/3;width:auto;height:32px;margin:4px 4px 4px 0;padding:0 10px 0 8px;gap:6px}
 .bt-island[data-inline] .bt-pill{padding-right:14px}
-.bt-island[data-pinned] :is(.bt-island-pod-bar,.bt-apv-bar)::before{background:var(--bt-active)}
 .bt-island[data-inline] :is(.bt-island-pod-bar,.bt-apv-bar)::before{inset:0}
-.bt-island[data-inline] :is(.bt-island-pod-label,.bt-apv-label){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.bt-island[data-inline] :is(.bt-island-pod-label,.bt-apv-label){flex:none;width:0;max-width:none;margin-left:-6px;overflow:hidden;text-overflow:clip;white-space:nowrap;transition:${spring(SPRING_SHAPE, 'width', 'margin-left')}}
+.bt-island[data-inline] .bt-island-fit{display:inline-block;opacity:0;filter:blur(6px);transform:translateX(-6px);transition:opacity .18s ease,filter .18s ease,${spring(SPRING_SHAPE, 'transform')}}
+.bt-island[data-inline][data-fit-cut] :is(.bt-island-pod-label,.bt-apv-label){mask-image:linear-gradient(to right,#000 calc(100% - 20px),transparent)}
+.bt-island[data-inline]:not([data-open],[data-morph]):is(:hover,:has(:focus-visible)){margin-right:calc(-1 * var(--bt-fit-w,0px) - 6px)}
+.bt-island[data-inline]:not([data-open],[data-morph]):is(:hover,:has(:focus-visible)) :is(.bt-island-pod-label,.bt-apv-label){width:var(--bt-fit-w,0px);margin-left:0}
+.bt-island[data-inline]:not([data-open],[data-morph]):is(:hover,:has(:focus-visible)) .bt-island-fit{opacity:1;filter:none;transform:none}
+@media (prefers-reduced-motion:reduce){.bt-island[data-inline],.bt-island[data-inline] :is(.bt-island-pod-label,.bt-apv-label,.bt-island-fit){transition:none!important}.bt-island[data-inline] .bt-island-fit{filter:none;transform:none}}
 .bt-island[data-inline] :is(.bt-goal-chev,.bt-goal-faces){display:none}
 .bt-island[data-inline] :is(.bt-island-pod-dot,.bt-apv-dot){position:relative;width:8px;height:8px;margin:0}
 /* The mark sends out a ring that slows as it spreads, the way a ripple loses speed. */

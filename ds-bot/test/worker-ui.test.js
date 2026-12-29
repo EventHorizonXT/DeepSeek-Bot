@@ -45,10 +45,12 @@ test('the island shows only work under way and leads with what needs the user', 
   assert.ok(several.indexOf('data-worker-id="ask"') < several.indexOf('data-worker-id="w"'))
 })
 
-test('beside the pill\'s name the island is a mark that opens a list, even for one Worker', () => {
+test('beside the pill\'s name one Worker opens directly and several open a list', () => {
   const work = { workers: { w: { note: 'Reading the brief' } } }
-  assert.match(island([row({})], work, false, true), /aria-expanded="false"[^>]*aria-label="Workers · Draft · Reading the brief…"/)
-  assert.match(island([row({})], work, true, true), /data-worker-id="w"/)
+  const one = island([row({})], work, false, true)
+  assert.match(one, /aria-label="Workers · Draft · Reading the brief…"/)
+  assert.doesNotMatch(one, /aria-expanded|bt-mw-go/)
+  assert.match(island([row({}), settled('ask', 'needs_input')], work, true, true), /aria-expanded="true".*data-worker-id="w"/)
 })
 
 test('only a lone inline status shares the pill\'s row', () => {
