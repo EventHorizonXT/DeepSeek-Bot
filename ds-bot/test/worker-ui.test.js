@@ -12,7 +12,7 @@ import { FAILURE_SHORT_LABELS } from '../src/shared/failure-reason.js'
 import { endedSteps, groupSteps, groupWorkers, reportFiles, workerState, workerSummary } from '../src/client/worker-model.js'
 
 const { outputFiles } = await build({
-  stdin: { contents: "export * from './src/client/worker-result.js'; export { WorkerFiles, WorkerPane } from './src/client/worker-view.js'; export { WorkMode } from './src/client/work-mode.js'; export { WorkerRoutingSection } from './src/client/worker-settings.js'", resolveDir: fileURLToPath(new URL('..', import.meta.url)) },
+  stdin: { contents: "export * from './src/client/worker-result.js'; export { WorkerFiles, WorkerPane } from './src/client/worker-view.js'; export { WorkMode } from './src/client/work-mode.js'; export { DynamicIsland } from './src/client/ui/island.js'; export { WorkerRoutingSection } from './src/client/worker-settings.js'", resolveDir: fileURLToPath(new URL('..', import.meta.url)) },
   bundle: true, write: false, format: 'cjs', platform: 'browser', jsx: 'automatic', logLevel: 'silent',
   external: ['react', 'react-dom', 'react/jsx-runtime', '@deepseek-ai/*'],
 })
@@ -20,7 +20,7 @@ const load = createRequire(import.meta.url)
 const host = new Proxy({}, { get: (_, name) => (name === '__esModule' ? true : name === 'MarkdownText' ? ({ text }) => text : () => null) })
 const client = { exports: {} }
 new Function('require', 'module', 'exports', outputFiles[0].text)(id => (id.startsWith('@deepseek-ai/') ? host : load(id)), client, client.exports)
-const { WorkMode, WorkerDetail, WorkerPane, WorkerFiles, WorkerInspectorView, WorkerIslandPod, WorkerQuestionTail, WorkerRoutingSection, WorkerTurnTail } = client.exports
+const { DynamicIsland, WorkMode, WorkerDetail, WorkerPane, WorkerFiles, WorkerInspectorView, WorkerIslandPod, WorkerQuestionTail, WorkerRoutingSection, WorkerTurnTail } = client.exports
 
 const render = (type, props) => renderToStaticMarkup(h(type, props))
 const row = patch => ({ id: 'w', botId: 'b', title: 'Draft', status: 'running', model: 'p/m', revision: 1, updatedAt: 1, pending: 0, ...patch })
@@ -49,6 +49,13 @@ test('beside the pill\'s name the island is a mark that opens a list, even for o
   const work = { workers: { w: { note: 'Reading the brief' } } }
   assert.match(island([row({})], work, false, true), /aria-expanded="false"[^>]*aria-label="Workers · Draft · Reading the brief…"/)
   assert.match(island([row({})], work, true, true), /data-worker-id="w"/)
+})
+
+test('only a lone inline status shares the pill\'s row', () => {
+  const pod = { id: 'a', inline: true, node: ({ inline }) => (inline ? 'mark' : 'row') }
+  const html = pods => render(DynamicIsland, { pill: 'Ada', pods })
+  assert.match(html([pod]), /data-inline="true".*mark/)
+  assert.match(html([pod, { id: 'b', node: 'other' }]), /^<div class="bt-island">.*row.*other/)
 })
 
 test('a new Worker starts from the model and level its Bot would use', () => {
