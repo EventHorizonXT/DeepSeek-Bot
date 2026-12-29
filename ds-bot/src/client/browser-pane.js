@@ -1241,7 +1241,7 @@ export function BotPanel({ pane, leaving, covered, room, overlay, roster, action
   // A panel called back while it leaves is on its way again: the page waits for it to land.
   useEffect(() => {
     if (leaving) { setLanded(false); return undefined }
-    const timer = setTimeout(() => setLanded(true), 360)
+    const timer = setTimeout(() => setLanded(true), SPRING_SLIDE.duration + 30)
     return () => clearTimeout(timer)
   }, [leaving])
 

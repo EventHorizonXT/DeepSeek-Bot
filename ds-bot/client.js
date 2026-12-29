@@ -142879,7 +142879,7 @@ function BotPanel({ pane, leaving, covered, room: room2, overlay, roster, action
       setLanded(false);
       return void 0;
     }
-    const timer3 = setTimeout(() => setLanded(true), 360);
+    const timer3 = setTimeout(() => setLanded(true), SPRING_SLIDE.duration + 30);
     return () => clearTimeout(timer3);
   }, [leaving]);
   (0, import_react161.useEffect)(() => {
