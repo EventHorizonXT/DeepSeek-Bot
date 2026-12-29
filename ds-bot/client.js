@@ -80996,8 +80996,8 @@ button.bt-look-theme:active,.bt-look-theme-pick:active{transform:scale(.98)}
 .bt-look-swatch span:last-child::before{content:"";position:absolute;left:8px;top:9px;width:44%;height:10px;border-radius:999px;background:var(--b)}
 .bt-look-swatch span:last-child::after{content:"";position:absolute;right:8px;bottom:9px;width:28%;height:10px;border-radius:999px;background:var(--a)}
 .bt-look-tname{display:flex;flex-direction:column;gap:2px;padding:6px 8px;font-size:12px;line-height:16px;color:var(--bt-ink)}
-.bt-swatch{transition:${spring(SPRING_TAP, "transform", "scale")},box-shadow .18s ease,border-color .18s ease}
-.bt-swatch:hover{transform:scale(1.12)}
+.bt-swatch{transition:${spring(SPRING_TAP, "scale")},box-shadow .18s ease,border-color .18s ease}
+.bt-swatch:hover{scale:1.12}
 @keyframes bt-swatch-pop{from{transform:scale(.84)}}
 .bt-swatch[aria-pressed=true],.bt-swatch[data-on=true]{animation:bt-swatch-pop ${SPRING_POP.duration}ms ${SPRING_POP.easing}}
 .bt-look-well{width:28px;height:28px;padding:0;border:.5px solid var(--bt-line-2);border-radius:8px;background:none;cursor:pointer}
@@ -142938,6 +142938,10 @@ function BotPanel({ pane, leaving, covered, room: room2, overlay, roster, action
   (0, import_react161.useEffect)(() => {
     if (leaving) {
       setLanded(false);
+      return void 0;
+    }
+    if (reducedMotion()) {
+      setLanded(true);
       return void 0;
     }
     const timer3 = setTimeout(() => setLanded(true), SPRING_SLIDE.duration + 30);

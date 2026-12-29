@@ -17,8 +17,9 @@ test('transitions of transform, scale, translate and rotate run on the shared sp
   const found = {}
   for (const [prefix, dir] of [['ds-bot', new URL('../src/client/', import.meta.url)], ['app', new URL('../../app/ui/src/', import.meta.url)]]) {
     for (const name of readdirSync(dir, { recursive: true }).filter(file => /\.(?:js|css)$/.test(file))) {
-      // The fallback inside var() only runs where the shared sheet is missing.
-      const text = readFileSync(new URL(name.replaceAll('\\', '/'), dir), 'utf8').replace(/var\((--[\w-]+),[^()]*\)/g, 'var($1)')
+      // The fallback inside var() only runs where the shared sheet is missing. An interpolation
+      // closes with a brace of its own, so it is folded away before the value is read.
+      const text = readFileSync(new URL(name.replaceAll('\\', '/'), dir), 'utf8').replace(/var\((--[\w-]+),[^()]*\)/g, 'var($1)').replace(/\$\{[^{}]*\}/g, '$')
       const count = [...text.matchAll(/transition:([^;}`]*)/g)]
         .filter(([, value]) => /(?:^|[\s,])(?:transform|scale|translate|rotate) [\d.]+m?s\b/.test(value)).length
       if (count > 0) found[`${prefix}/${name.replaceAll('\\', '/')}`] = count
