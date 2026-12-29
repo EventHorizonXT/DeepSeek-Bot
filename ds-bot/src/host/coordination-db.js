@@ -3253,10 +3253,7 @@ export function openCoordinationDb({
           .run(ts, workId)
         return { action: 'keep_paused', work: mapWork(stmt.getWork.get(workId)) }
       }
-      if (work.status === 'stopping') {
-        if (work.kind === 'foreground') {
-          return recoverStrandedForegroundInternal(work, { reason: 'restart_stopping_foreground', ts })
-        }
+      if (work.status === 'stopping' && work.kind !== 'foreground') {
         const stopped = settleWork({
           workId,
           outcome: 'stopped',
@@ -3334,7 +3331,8 @@ export function openCoordinationDb({
         const nextConsumed = consumed ? consumeDelivered() : work.last_consumed_seq
         prepareCached(`
           UPDATE works
-          SET active_turn = COALESCE(?, active_turn),
+          SET status = CASE WHEN status = 'stopping' AND kind = 'foreground' THEN 'running' ELSE status END,
+              active_turn = COALESCE(?, active_turn),
               last_consumed_seq = MAX(last_consumed_seq, ?),
               updated_at = ?
           WHERE work_id = ?
@@ -3355,6 +3353,9 @@ export function openCoordinationDb({
       }
 
       if (status === 'not_found' || (status === 'aborted' && !consumed)) {
+        if (work.kind === 'foreground' && work.status === 'stopping') {
+          return recoverStrandedForegroundInternal(work, { reason: 'restart_stopping_foreground', ts })
+        }
         const nextMetaJson = withRequeuedClaimMeta(work)
         prepareCached(`
           UPDATE works
@@ -3389,6 +3390,9 @@ export function openCoordinationDb({
             },
           })
           return { action: 'needs_verification', work: paused.work }
+        }
+        if (work.kind === 'foreground' && work.status === 'stopping') {
+          return recoverStrandedForegroundInternal(stmt.getWork.get(workId), { reason: 'restart_stopping_foreground', ts })
         }
         const nextMetaJson = withRequeuedClaimMeta(work)
         prepareCached(`
@@ -4687,8 +4691,15 @@ export function openCoordinationDb({
     clearPendingSessionBindMeta(work, ts)
     const current = stmt.getWork.get(work.work_id)
     const nextMetaJson = withoutRequeuedClaimMeta(current.meta_json)
-    const hasUnread = stmt.hasUnreadWakingAfter.get(work.work_id, 0) !== undefined
-    const nextStatus = hasUnread ? 'queued' : 'idle'
+    const openReqWaits = stmt.countOpenRequiredWaits.get(work.work_id).n
+    const hasDispatched = Array.isArray(fromJson(nextMetaJson)?.dispatchedSessions)
+      && fromJson(nextMetaJson).dispatchedSessions.length > 0
+    const blockingReqWaits = blockingRequiredWaitsFor(current)
+    const ackBound = Math.max(0, Number.isInteger(current.last_consumed_seq) ? current.last_consumed_seq : 0)
+    const hasUnread = (blockingReqWaits > 0 || hasDispatched)
+      ? stmt.hasUnreadForegroundInterruptingAfter.get(work.work_id, ackBound) !== undefined
+      : stmt.hasUnreadWakingAfter.get(work.work_id, ackBound) !== undefined
+    const nextStatus = hasUnread ? 'queued' : ((openReqWaits > 0 || hasDispatched) ? 'waiting' : 'idle')
     prepareCached(`
       UPDATE works
       SET status = ?,
@@ -4710,8 +4721,9 @@ export function openCoordinationDb({
   }
 
   // Recovers a permanent foreground work left in `running` (or `stopping` when no
-  // stop is active) without an unverified activeDeliveryKey: requeues if unread
-  // waking input awaits, otherwise yields cleanly back to `idle`.
+  // stop is active) without an unverified activeDeliveryKey or activeTurn: requeues
+  // if eligible unread waking input awaits, otherwise yields to `waiting` (when open
+  // required waits or dispatched sessions remain) or `idle`.
   function recoverStrandedForegroundWork(workId, { reason = 'stranded_foreground_recovery', allowStopping = false } = {}) {
     nonEmptyString(workId, 'workId')
     return transaction(() => {
@@ -4721,7 +4733,7 @@ export function openCoordinationDb({
       if (work.status !== 'running' && !(allowStopping && work.status === 'stopping')) {
         return { recovered: false, reason: 'not_stranded', work: mapWork(work) }
       }
-      if (work.active_delivery_key !== null) {
+      if ((typeof work.active_delivery_key === 'string' && work.active_delivery_key !== '') || work.active_turn !== null) {
         return { recovered: false, reason: 'delivery_unverified', work: mapWork(work) }
       }
       return recoverStrandedForegroundInternal(work, { reason, ts: now() })
@@ -4770,51 +4782,6 @@ export function openCoordinationDb({
       const refreshed = stmt.getWork.get(workId)
       enqueueReadyInternal(refreshed, priority ?? (refreshed.kind === 'foreground' ? 'foreground' : refreshed.priority), reason, ts)
       return { requeued: true, work: mapWork(refreshed) }
-    })
-  }
-
-  function recoverStrandedForegroundInternal(work, { reason, ts }) {
-    clearPendingSessionBindMeta(work, ts)
-    const current = stmt.getWork.get(work.work_id)
-    const nextMetaJson = withoutRequeuedClaimMeta(current.meta_json)
-    const hasUnread = stmt.hasUnreadWakingAfter.get(work.work_id, 0) !== undefined
-    const nextStatus = hasUnread ? 'queued' : 'idle'
-    prepareCached(`
-      UPDATE works
-      SET status = ?,
-          claim_token = NULL,
-          claim_owner = NULL,
-          claimed_at = NULL,
-          active_delivery_key = NULL,
-          active_turn = NULL,
-          meta_json = ?,
-          updated_at = ?
-      WHERE work_id = ?
-    `).run(nextStatus, nextMetaJson, ts, work.work_id)
-    const refreshed = stmt.getWork.get(work.work_id)
-    if (hasUnread) {
-      enqueueReadyInternal(refreshed, 'foreground', reason, ts)
-      return { action: 'requeue', recovered: true, work: mapWork(refreshed) }
-    }
-    return { action: 'yielded', recovered: true, work: mapWork(refreshed) }
-  }
-
-  // Recovers a permanent foreground work left in `running` (or `stopping` when no
-  // stop is active) without an unverified activeDeliveryKey: requeues if unread
-  // waking input awaits, otherwise yields cleanly back to `idle`.
-  function recoverStrandedForegroundWork(workId, { reason = 'stranded_foreground_recovery', allowStopping = false } = {}) {
-    nonEmptyString(workId, 'workId')
-    return transaction(() => {
-      const work = stmt.getWork.get(workId)
-      if (!work) return { recovered: false, reason: 'not_found' }
-      if (work.kind !== 'foreground') return { recovered: false, reason: 'not_foreground', work: mapWork(work) }
-      if (work.status !== 'running' && !(allowStopping && work.status === 'stopping')) {
-        return { recovered: false, reason: 'not_stranded', work: mapWork(work) }
-      }
-      if (work.active_delivery_key !== null) {
-        return { recovered: false, reason: 'delivery_unverified', work: mapWork(work) }
-      }
-      return recoverStrandedForegroundInternal(work, { reason, ts: now() })
     })
   }
 

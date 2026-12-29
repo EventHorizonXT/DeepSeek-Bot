@@ -2364,6 +2364,7 @@ export function install(rt) {
       const currentSession = rt.chatOf?.(botId)
       const hasLiveTurn = (sid) => typeof sid === 'string' && sid !== '' && rt.live?.get?.(sid)?.turn !== undefined
       let releasedSession
+      let strandedForeground
       let verifyAsyncWorkId
       const res = db.transaction(() => {
         const fg = db.getForegroundWork(botId)
@@ -2382,28 +2383,40 @@ export function install(rt) {
           return db.resumeWork(fg.workId, { resumeChain: false, resetProgress: true, reason: 'user_message' })
         }
         if (fg.status === 'running' || fg.status === 'stopping') {
-          if (rt.hasActiveWorkClaim?.(fg.workId) === true
-            || rt.isWorkDispatching?.(fg.workId) === true
-            || rt.isWorkStopping?.(fg.workId) === true) {
+          if ((typeof fg.activeDeliveryKey === 'string' && fg.activeDeliveryKey !== '') || fg.activeTurn !== null) {
+            if (fg.status === 'running' && typeof fg.activeDeliveryKey === 'string' && fg.activeDeliveryKey !== '') {
+              verifyAsyncWorkId = fg.workId
+            }
             return null
           }
-          if (fg.activeDeliveryKey !== null) {
-            if (fg.status === 'running') verifyAsyncWorkId = fg.workId
-            return null
-          }
-          const recovered = db.recoverStrandedForegroundWork?.(fg.workId, {
-            reason: 'user_message',
-            allowStopping: fg.status === 'stopping',
-          })
-          if (recovered?.recovered !== true) return null
-          return {
-            resumed: true,
-            queuedWorkIds: recovered.action === 'requeue' ? [fg.workId] : [],
-            work: recovered.work,
-          }
+          strandedForeground = { workId: fg.workId, allowStopping: fg.status === 'stopping' }
+          return null
         }
         return null
       })
+      if (strandedForeground !== undefined) {
+        if (hasLiveTurn(currentSession) || hasLiveTurn(releasedSession)) return
+        let recovered
+        if (typeof rt.recoverStrandedForegroundWork === 'function') {
+          recovered = rt.recoverStrandedForegroundWork(strandedForeground.workId, {
+            reason: 'user_message',
+            allowStopping: strandedForeground.allowStopping,
+          })
+        } else if (rt.hasActiveWorkClaim?.(strandedForeground.workId) !== true
+          && rt.isWorkDispatching?.(strandedForeground.workId) !== true
+          && rt.isWorkStopping?.(strandedForeground.workId) !== true
+          && rt.isAdoptingLiveWork?.() !== true
+          && rt.isPendingAttachWork?.(strandedForeground.workId) !== true) {
+          recovered = db.recoverStrandedForegroundWork?.(strandedForeground.workId, {
+            reason: 'user_message',
+            allowStopping: strandedForeground.allowStopping,
+          })
+        }
+        if (recovered?.action === 'requeue') {
+          void rt.kickScheduler?.({ workId: strandedForeground.workId }).catch(() => {})
+        }
+        return
+      }
       if (verifyAsyncWorkId !== undefined && !hasLiveTurn(currentSession) && !hasLiveTurn(releasedSession)) {
         void rt.recoverStrandedRunningWorkAsync?.(verifyAsyncWorkId, { reason: 'user_message', kick: true })?.catch?.(() => {})
         return

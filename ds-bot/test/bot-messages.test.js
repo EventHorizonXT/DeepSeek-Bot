@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { setTimeout as delay } from 'node:timers/promises'
 import { test } from 'node:test'
 import { Context } from '@deepseek-ai/cordis'
@@ -194,7 +195,7 @@ test('stopping foreground refuses new user delegations, surfaces stopping in lis
   assert.match(textOf(agentOf('b').calls[0][1].content), /queued before stop wedge/)
 })
 
-test('user message in 1:1 chat recovers a stranded running foreground even while the user turn is live (#4867)', async (t) => {
+test('user message in 1:1 chat does not mutate stranded running foreground mid-turn and recovers once the user turn ends (#4867)', async (t) => {
   const { rt, agentOf, emit, stop } = await start(team())
   t.after(stop)
   const db = rt.coordDb
@@ -208,17 +209,104 @@ test('user message in 1:1 chat recovers a stranded running foreground even while
     payload: { role: 'request', fromId: 'a', fromName: 'Chief', audience: 'user', text: 'stuck before user spoke' },
   })
 
-  // Simulate user writing directly in Writer's 1:1 chat (user turn starts, triggers resetBotLoops while live).
+  // Simulate user writing directly in Writer's 1:1 chat while a live turn is active.
+  // resetBotLoops must NOT mutate SQLite mid-turn; recovery happens safely on turn/end.
   emit('b', 'turn/start', { turn: 7 })
   emit('b', 'user/message', { content: [{ type: 'text', text: 'hello writer' }], source: { kind: 'user' } })
-  assert.equal(db.getWork('fg:b').status, 'queued', 'resetBotLoops must requeue unowned stranded running foreground')
+  assert.equal(db.getWork('fg:b').status, 'running', 'must not mutate stranded running foreground while a live turn is in progress')
   assert.equal(agentOf('b').calls.length, 0, 'must wait for the active user turn to finish before dispatching')
 
-  // Once the user turn ends, the recovered unread delegation dispatches automatically.
+  // Once the user turn ends, the unowned stranded foreground recovers and dispatches automatically.
   emit('b', 'assistant/message', assistantText('hi!'))
   emit('b', 'turn/end', { turn: 7, reason: { kind: 'completed' } })
   await settled(() => agentOf('b').calls.length >= 1)
   assert.match(textOf(agentOf('b').calls[0][1].content), /stuck before user spoke/)
+})
+
+test('reconcileDeliveryStatus verifies stopping foreground deliveries and recoverStrandedForegroundWork honors required waits (#4867)', async (t) => {
+  const { rt, stop } = await start(team())
+  t.after(stop)
+  const db = rt.coordDb
+  const raw = new DatabaseSync(db.path)
+  t.after(() => raw.close())
+
+  // 1. stopping foreground with activeDeliveryKey + running delivery -> adopt_live (flips to running).
+  db.createWork({ workId: 'fg:b', botId: 'b', kind: 'foreground', status: 'stopping' })
+  raw.prepare("UPDATE works SET active_delivery_key = 'dk-run', claim_token = 'ct-1' WHERE work_id = 'fg:b'").run()
+  const adopted = db.reconcileDeliveryStatus({
+    workId: 'fg:b',
+    deliveryStatus: { status: 'running', turn: 12, consumed: false, idempotencyKey: 'dk-run' },
+  })
+  assert.equal(adopted.action, 'adopt_live')
+  assert.equal(adopted.work.status, 'running')
+  assert.equal(adopted.work.activeTurn, 12)
+
+  // 2. stopping foreground with completed+consumed delivery -> acks inbox via consumeDelivered() and yields idle (not replayed).
+  const msg = db.receiveMessage({
+    workId: 'fg:b',
+    kind: 'request',
+    senderBotId: 'a',
+    dedupKey: 'stop-completed-4867',
+    wake: true,
+    payload: { role: 'request', fromId: 'a', fromName: 'Chief', audience: 'user', text: 'already completed before stop' },
+  })
+  raw.prepare("UPDATE inbox SET dsh_idempotency_key = 'dk-done' WHERE work_id = 'fg:b' AND seq = ?").run(msg.message.seq)
+  raw.prepare("UPDATE works SET status = 'stopping', active_delivery_key = 'dk-done', active_turn = 13, last_delivered_seq = ? WHERE work_id = 'fg:b'").run(msg.message.seq)
+  const completed = db.reconcileDeliveryStatus({
+    workId: 'fg:b',
+    deliveryStatus: { status: 'completed', turn: 13, consumed: true, idempotencyKey: 'dk-done' },
+  })
+  assert.equal(completed.action, 'yielded')
+  assert.equal(completed.work.status, 'idle')
+  assert.equal(db.listInbox('fg:b', { unreadOnly: true }).length, 0, 'completed stopping delivery must ack its consumed inbox row')
+
+  // 3. stopping foreground with truncated delivery -> needs_verification (never replays unverified side effects).
+  raw.prepare("UPDATE works SET status = 'stopping', active_delivery_key = 'dk-trunc', active_turn = 14 WHERE work_id = 'fg:b'").run()
+  const truncated = db.reconcileDeliveryStatus({
+    workId: 'fg:b',
+    deliveryStatus: { status: 'not_found', truncated: true, idempotencyKey: 'dk-trunc' },
+  })
+  assert.equal(truncated.action, 'needs_verification')
+  assert.equal(truncated.work.status, 'needs_verification')
+
+  // 4. recoverStrandedForegroundWork refuses integer activeTurn, accepts empty-string activeDeliveryKey,
+  // and preserves 'waiting' when open required waits remain.
+  raw.prepare("UPDATE works SET status = 'stopping', active_delivery_key = NULL, active_turn = 15 WHERE work_id = 'fg:b'").run()
+  const refusedTurn = db.recoverStrandedForegroundWork('fg:b', { allowStopping: true })
+  assert.equal(refusedTurn.recovered, false)
+  assert.equal(refusedTurn.reason, 'delivery_unverified')
+
+  db.createWork({ workId: 'child-wait-4867', botId: 'a', kind: 'task', status: 'running', parentWorkId: 'fg:b' })
+  db.addWait({ workId: 'fg:b', kind: 'call', targetId: 'call-wait-4867', targetWorkId: 'child-wait-4867', required: true })
+  raw.prepare("UPDATE works SET status = 'stopping', active_delivery_key = '', active_turn = NULL WHERE work_id = 'fg:b'").run()
+  const waited = db.recoverStrandedForegroundWork('fg:b', { allowStopping: true })
+  assert.equal(waited.recovered, true)
+  assert.equal(waited.action, 'yielded')
+  assert.equal(waited.work.status, 'waiting', 'foreground with open required wait must recover to waiting, not idle')
+})
+
+test('delegate_work(deliver_to: user) deduplicated retry against busy running foreground stays honest (#4867)', async (t) => {
+  const { rt, agentOf, emit, tool, stop } = await start(team())
+  t.after(stop)
+  const agent = agentOf('b')
+  agent.status = 'running'
+  emit('b', 'turn/start', { turn: 9 })
+  rt.coordDb.createWork({ workId: 'fg:b', botId: 'b', kind: 'foreground', status: 'running' })
+  const seeded = rt.coordDb.receiveMessage({
+    workId: 'fg:b',
+    kind: 'request',
+    senderBotId: 'a',
+    dedupKey: 'dup-busy-4867',
+    wake: true,
+    payload: { role: 'request', fromId: 'a', fromName: 'Chief', audience: 'user', text: 'deduped busy task' },
+  })
+  const origAdmit = rt.admitUserDelegation
+  rt.admitUserDelegation = () => ({ admitted: true, deduplicated: true, seq: seeded.message.seq })
+  t.after(() => { rt.admitUserDelegation = origAdmit })
+
+  const retry = await tool('delegate_work', { to: 'Writer', goal: 'deduped busy task', deliver_to: 'user' }, 'a')
+  assert.match(retry, /whose chat is still busy/i)
+  assert.doesNotMatch(retry, /^Delegated to Writer\./)
 })
 
 test('delegate_work opens a turn on an idle Bot and queues a second request without interrupting a busy turn', async (t) => {

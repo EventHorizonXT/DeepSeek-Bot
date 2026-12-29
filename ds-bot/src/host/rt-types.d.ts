@@ -1575,6 +1575,8 @@ export interface HostRuntime {
   /** @owner src/host/groups.js */
   recoverPendingRoomLedgerDispatches: any
   /** @owner src/host/dsh-adapter.js */
+  recoverStrandedForegroundWork: any
+  /** @owner src/host/dsh-adapter.js */
   recoverStrandedRunningWork: any
   /** @owner src/host/dsh-adapter.js */
   recoverStrandedRunningWorkAsync: any
