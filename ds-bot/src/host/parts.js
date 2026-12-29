@@ -4145,7 +4145,7 @@ export function install(rt) {
   const isContentBlockedUndrained = (sessionId, owner, liveAgent = ctx.get?.('agents')?.get?.(sessionId)) => {
     if (owner?.contentBlocked !== true) return false
     if (owner.blockedDrained === true) return false
-    if (liveAgent === undefined) return true
+    if (liveAgent === undefined || liveAgent === null) return true
     return inMemoryBlockedDrainedAgent.get(sessionId) !== liveAgent
   }
   const hasHeldPartSwitchingSource = (target) => {
@@ -5081,7 +5081,7 @@ export function install(rt) {
             const skipArchiveOnlyInbox = !hasLiveCleanupTarget
               || owner.missing === true
               || owner.sourceCorrupt === true
-              || isContentBlockedUndrained(sessionId, owner, liveAgent)
+              || isContentBlockedUndrained(sessionId, owner, liveAgent ?? null)
             if (hasActivePastForwards(sessionId)) {
               noteDeferredPastForward(sessionId, { retryStalled })
               retryNeeded = true
@@ -5416,7 +5416,7 @@ export function install(rt) {
                 continue
               }
               if (coldInbox.inboxPresent === true) {
-                if (isContentBlockedUndrained(entry.sessionId, entry.owner, undefined)) {
+                if (isContentBlockedUndrained(entry.sessionId, entry.owner, null)) {
                   entry.held = []
                   continue
                 }
@@ -5797,7 +5797,7 @@ export function install(rt) {
           }
           const liveNow = ctx.get?.('agents')?.get?.(sessionId)
           const postScheduleAgent = liveNow ?? agent
-          if (owner.sourceCorrupt !== true && !isContentBlockedUndrained(sessionId, owner, postScheduleAgent)) {
+          if (owner.sourceCorrupt !== true && !isContentBlockedUndrained(sessionId, owner, postScheduleAgent ?? null)) {
             const remainingInbox = liveNow !== undefined && agent !== undefined && liveNow !== agent
               ? [...new Set([...pendingForwardableInbox(liveNow), ...pendingForwardableInbox(agent)])]
               : pendingForwardableInbox(postScheduleAgent)

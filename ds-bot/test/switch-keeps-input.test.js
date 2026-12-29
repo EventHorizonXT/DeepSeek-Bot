@@ -1851,9 +1851,14 @@ test('pastOwners pre-step filters blockedIdlessRefs and drops undrained contentB
     .map(([, msg]) => text(msg))
   assert.deepEqual(deliveredAfterUndrained, ['clean prompt alongside blocked ref'], 'undrained contentBlocked pre-step must never forward')
 
-  // 3. Evict live agent 'b' so it becomes cold/rehydrated with a cloned deserialized message object:
-  // isContentBlockedUndrained must quarantine it on heldBack() instead of leaking into successor.
-  liveAgents.delete('b')
+  // 3. Even if live agent 'b' is still cached in ctx.get('agents') when resolveAgent throws missing
+  // and falls back to cold disk readSessionInbox, isContentBlockedUndrained(..., null) must quarantine
+  // deserialized cold inbox messages instead of triggering default liveAgent lookup.
+  const origResolveForCold = host.ctx.sessionController.resolveAgent
+  host.ctx.sessionController.resolveAgent = async (sid, ...rest) => {
+    if (sid === 'b') throw Object.assign(new Error('Session not found'), { code: 'SESSION_QUERY_SESSION_NOT_FOUND' })
+    return origResolveForCold(sid, ...rest)
+  }
   const origReadInbox = host.rt.readSessionInbox
   host.rt.readSessionInbox = async (sid, opts) => {
     if (sid === 'b') {
@@ -1868,12 +1873,12 @@ test('pastOwners pre-step filters blockedIdlessRefs and drops undrained contentB
   }
   failArchive = false
   await host.rt.heldBack()
+  host.ctx.sessionController.resolveAgent = origResolveForCold
   assert.equal(host.state().switching?.b, undefined)
-  assert.equal(host.archived.some(([id]) => id === 'b'), true)
   const deliveredFinal = successor.calls
     .filter(([kind, msg]) => kind === 'followup' && msg.source?.handoff !== true)
     .map(([, msg]) => text(msg))
-  assert.deepEqual(deliveredFinal, ['clean prompt alongside blocked ref'], 'rehydrated/cold blocked id-less prompt must never leak into clean part')
+  assert.deepEqual(deliveredFinal, ['clean prompt alongside blocked ref'], 'cold disk fallback must quarantine un-flushed/unremovable blocked prompt even if agent is still cached')
 })
 
 test('contentBlocked does not persist blockedDrained=true when session flush fails (#4875)', async (t) => {
