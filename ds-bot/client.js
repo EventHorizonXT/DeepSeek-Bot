@@ -96562,7 +96562,17 @@ function measureSpotlightElement(dialogEl, el) {
   }
   let rLeft = rect.left;
   let rRight = rect.right;
-  const innerCard = typeof el.querySelector === "function" ? el.querySelector(".bt-set-card") : null;
+  let innerCard = null;
+  if (el.children && typeof el.children[Symbol.iterator] === "function") {
+    for (const child of el.children) {
+      if (child.classList?.contains?.("bt-set-card")) {
+        innerCard = child;
+        break;
+      }
+    }
+  } else if (typeof el.querySelector === "function") {
+    innerCard = el.querySelector(".bt-set-card");
+  }
   if (innerCard && typeof innerCard.getBoundingClientRect === "function") {
     const cardRect = innerCard.getBoundingClientRect();
     if (cardRect.width > 0 && cardRect.height > 0) {
@@ -96744,8 +96754,9 @@ function SettingsTour({ tour, currentPage, mountedPages = null, dialogRef, hasPr
   const step = active ? steps[Math.min(index, steps.length - 1)] : null;
   const isLast = active && index >= steps.length - 1;
   if (dotRefs.current.length > steps.length) dotRefs.current.length = steps.length;
+  const stepKey2 = `${tourKey}:${index}`;
   const pageMounted = !step?.page || step.page === currentPage || Array.isArray(mountedPages) && mountedPages.includes(step.page);
-  const activeSpot = active && step && pageMounted ? spot : null;
+  const activeSpot = active && step && pageMounted && spot?.key === stepKey2 ? spot.value : null;
   useScrollFade(bodyRef, { axis: "y", active, syncKey: `${tourKey}:${index}:${cardSize.height}` });
   (0, import_react84.useLayoutEffect)(() => {
     if (active) ensureManagedStyle(SETTINGS_TOUR_CSS, "settings-tour", { afterLazy: true });
@@ -96907,7 +96918,7 @@ function SettingsTour({ tour, currentPage, mountedPages = null, dialogRef, hasPr
     if (!active || !step?.page || step.page === currentPageRef.current) return;
     onNavigateRef.current(step.page);
   }, [active, tourKey, index, step?.page]);
-  (0, import_react84.useEffect)(() => {
+  (0, import_react84.useLayoutEffect)(() => {
     if (!active || !step) {
       scrolledRef.current = "";
       setSpot(null);
@@ -96925,7 +96936,8 @@ function SettingsTour({ tour, currentPage, mountedPages = null, dialogRef, hasPr
       return void 0;
     }
     let raf = 0;
-    const stepKey3 = `${tourKey}:${index}`;
+    let observedTarget = null;
+    let resizeObserver = null;
     const sync = () => {
       const nextSize = naturalCardSize(cardRef.current);
       if (nextSize) {
@@ -96933,15 +96945,20 @@ function SettingsTour({ tour, currentPage, mountedPages = null, dialogRef, hasPr
       }
       const resolved = resolveStep(dialogEl, step);
       const shown = resolved.step ?? step;
-      setResolvedStep((prev2) => prev2?.key === stepKey3 && prev2.step === shown && prev2.targetEl === resolved.targetEl ? prev2 : { key: stepKey3, step: shown, targetEl: resolved.targetEl });
-      const targetKey = `${stepKey3}:${shown.target}`;
+      setResolvedStep((prev2) => prev2?.key === stepKey2 && prev2.step === shown && prev2.targetEl === resolved.targetEl ? prev2 : { key: stepKey2, step: shown, targetEl: resolved.targetEl });
+      if (resizeObserver && observedTarget !== resolved.targetEl) {
+        if (observedTarget) resizeObserver.unobserve(observedTarget);
+        observedTarget = resolved.targetEl;
+        if (observedTarget) resizeObserver.observe(observedTarget);
+      }
+      const targetKey = `${stepKey2}:${shown.target}`;
       if (resolved.targetEl && scrolledRef.current !== targetKey) {
         scrolledRef.current = targetKey;
         onScrollTargetRef.current?.();
         resolved.targetEl.scrollIntoView?.({ block: "nearest", inline: "nearest" });
       }
       const measured = measureSpotlightElement(dialogEl, resolved.targetEl);
-      setSpot((prev2) => sameSpot(prev2, measured) ? prev2 : measured);
+      setSpot((prev2) => prev2?.key === stepKey2 && sameSpot(prev2.value, measured) ? prev2 : { key: stepKey2, value: measured });
     };
     const schedule = () => {
       if (typeof cancelAnimationFrame === "function") cancelAnimationFrame(raf);
@@ -96953,20 +96970,20 @@ function SettingsTour({ tour, currentPage, mountedPages = null, dialogRef, hasPr
       if (layer && Array.isArray(records) && records.every((record) => layer.contains?.(record.target))) return;
       schedule();
     };
+    if (typeof ResizeObserver === "function") {
+      resizeObserver = new ResizeObserver(schedule);
+      resizeObserver.observe(dialogEl);
+    }
     sync();
     const settleTimer = setTimeout(sync, 580);
     window.addEventListener?.("resize", schedule);
     dialogEl.addEventListener?.("scroll", schedule, true);
     dialogEl.addEventListener?.("animationend", schedule, true);
+    dialogEl.addEventListener?.("transitionend", schedule, true);
     let observer2 = null;
     if (typeof MutationObserver === "function") {
       observer2 = new MutationObserver(onMutate);
-      observer2.observe(dialogEl, { childList: true, subtree: true, attributes: false });
-    }
-    let resizeObserver = null;
-    if (typeof ResizeObserver === "function") {
-      resizeObserver = new ResizeObserver(schedule);
-      resizeObserver.observe(dialogEl);
+      observer2.observe(dialogEl, { childList: true, subtree: true, attributes: true, attributeFilter: ["style", "class", "hidden"] });
     }
     return () => {
       clearTimeout(settleTimer);
@@ -96974,10 +96991,11 @@ function SettingsTour({ tour, currentPage, mountedPages = null, dialogRef, hasPr
       window.removeEventListener?.("resize", schedule);
       dialogEl.removeEventListener?.("scroll", schedule, true);
       dialogEl.removeEventListener?.("animationend", schedule, true);
+      dialogEl.removeEventListener?.("transitionend", schedule, true);
       observer2?.disconnect();
       resizeObserver?.disconnect();
     };
-  }, [active, step, pageMounted, currentPage, dialogRef, tourKey, index]);
+  }, [active, step, pageMounted, currentPage, dialogRef, tourKey, index, stepKey2]);
   const layout = computeCardLayout(activeSpot, cardSize.width, cardSize.height);
   const effectiveCardH = layout?.style?.maxHeight ? Math.min(cardSize.height, layout.style.maxHeight) : cardSize.height;
   const dockCardTop = activeSpot && layout?.side === "dock" ? layout.style.top ?? activeSpot.dialogH - EDGE2 - effectiveCardH : null;
@@ -97040,7 +97058,6 @@ function SettingsTour({ tour, currentPage, mountedPages = null, dialogRef, hasPr
     reserveStyleRef.current = null;
   }, []);
   if (!active || !step) return null;
-  const stepKey2 = `${tourKey}:${index}`;
   const shownStep = resolvedStep?.key === stepKey2 ? resolvedStep.step : step;
   const narrowViewport = typeof window !== "undefined" && typeof window.innerWidth === "number" && window.innerWidth <= 640;
   const fallbackStyle = narrowViewport ? { left: 12, right: 12, bottom: 12, width: "auto" } : { right: 20, bottom: 20 };

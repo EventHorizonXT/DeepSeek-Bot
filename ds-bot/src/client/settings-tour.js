@@ -1078,7 +1078,14 @@ export function measureSpotlightElement(dialogEl, el) {
   // Inside `.bt-intent`, `.bt-set-card` uses -16px inline margin so row hover surfaces
   // reach past the section heading. Union horizontally with a direct card child so row
   // logos and chevrons never press against the spotlight border.
-  const innerCard = typeof el.querySelector === 'function' ? el.querySelector('.bt-set-card') : null
+  let innerCard = null
+  if (el.children && typeof el.children[Symbol.iterator] === 'function') {
+    for (const child of el.children) {
+      if (child.classList?.contains?.('bt-set-card')) { innerCard = child; break }
+    }
+  } else if (typeof el.querySelector === 'function') {
+    innerCard = el.querySelector('.bt-set-card')
+  }
   if (innerCard && typeof innerCard.getBoundingClientRect === 'function') {
     const cardRect = innerCard.getBoundingClientRect()
     if (cardRect.width > 0 && cardRect.height > 0) {
@@ -1294,10 +1301,11 @@ export function SettingsTour({ tour, currentPage, mountedPages = null, dialogRef
   const step = active ? steps[Math.min(index, steps.length - 1)] : null
   const isLast = active && index >= steps.length - 1
   if (dotRefs.current.length > steps.length) dotRefs.current.length = steps.length
+  const stepKey = `${tourKey}:${index}`
   const pageMounted = !step?.page
     || step.page === currentPage
     || (Array.isArray(mountedPages) && mountedPages.includes(step.page))
-  const activeSpot = active && step && pageMounted ? spot : null
+  const activeSpot = active && step && pageMounted && spot?.key === stepKey ? spot.value : null
 
   useScrollFade(bodyRef, { axis: 'y', active, syncKey: `${tourKey}:${index}:${cardSize.height}` })
 
@@ -1473,15 +1481,17 @@ export function SettingsTour({ tour, currentPage, mountedPages = null, dialogRef
     onNavigateRef.current(step.page)
   }, [active, tourKey, index, step?.page])
 
-  // Measure target element & keep spotlight glued on scroll, resize, animations, and async page mounts.
-  useEffect(() => {
+  // Measure target element & keep spotlight glued on scroll, resize, CSS transitions,
+  // animations, visibility flips, and async page mounts.
+  useLayoutEffect(() => {
     if (!active || !step) { scrolledRef.current = ''; setSpot(null); setResolvedStep(null); return undefined }
     if (!pageMounted) { setSpot(null); setResolvedStep(null); return undefined }
     const dialogEl = dialogRef?.current ?? layerRef.current?.closest?.('.bt-settings')
     if (!dialogEl) { setSpot(null); return undefined }
 
     let raf = 0
-    const stepKey = `${tourKey}:${index}`
+    let observedTarget = null
+    let resizeObserver = null
     const sync = () => {
       const nextSize = naturalCardSize(cardRef.current)
       if (nextSize) {
@@ -1493,6 +1503,11 @@ export function SettingsTour({ tour, currentPage, mountedPages = null, dialogRef
       setResolvedStep(prev => (prev?.key === stepKey && prev.step === shown && prev.targetEl === resolved.targetEl
         ? prev
         : { key: stepKey, step: shown, targetEl: resolved.targetEl }))
+      if (resizeObserver && observedTarget !== resolved.targetEl) {
+        if (observedTarget) resizeObserver.unobserve(observedTarget)
+        observedTarget = resolved.targetEl
+        if (observedTarget) resizeObserver.observe(observedTarget)
+      }
       const targetKey = `${stepKey}:${shown.target}`
       if (resolved.targetEl && scrolledRef.current !== targetKey) {
         scrolledRef.current = targetKey
@@ -1500,7 +1515,7 @@ export function SettingsTour({ tour, currentPage, mountedPages = null, dialogRef
         resolved.targetEl.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
       }
       const measured = measureSpotlightElement(dialogEl, resolved.targetEl)
-      setSpot(prev => (sameSpot(prev, measured) ? prev : measured))
+      setSpot(prev => (prev?.key === stepKey && sameSpot(prev.value, measured) ? prev : { key: stepKey, value: measured }))
     }
     const schedule = () => {
       if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(raf)
@@ -1513,21 +1528,21 @@ export function SettingsTour({ tour, currentPage, mountedPages = null, dialogRef
       schedule()
     }
 
+    if (typeof ResizeObserver === 'function') {
+      resizeObserver = new ResizeObserver(schedule)
+      resizeObserver.observe(dialogEl)
+    }
     sync()
     // Re-measure after dialog/page entrance transforms finish (SPRING_SHAPE + stagger).
     const settleTimer = setTimeout(sync, 580)
     window.addEventListener?.('resize', schedule)
     dialogEl.addEventListener?.('scroll', schedule, true)
     dialogEl.addEventListener?.('animationend', schedule, true)
+    dialogEl.addEventListener?.('transitionend', schedule, true)
     let observer = null
     if (typeof MutationObserver === 'function') {
       observer = new MutationObserver(onMutate)
-      observer.observe(dialogEl, { childList: true, subtree: true, attributes: false })
-    }
-    let resizeObserver = null
-    if (typeof ResizeObserver === 'function') {
-      resizeObserver = new ResizeObserver(schedule)
-      resizeObserver.observe(dialogEl)
+      observer.observe(dialogEl, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class', 'hidden'] })
     }
     return () => {
       clearTimeout(settleTimer)
@@ -1535,10 +1550,11 @@ export function SettingsTour({ tour, currentPage, mountedPages = null, dialogRef
       window.removeEventListener?.('resize', schedule)
       dialogEl.removeEventListener?.('scroll', schedule, true)
       dialogEl.removeEventListener?.('animationend', schedule, true)
+      dialogEl.removeEventListener?.('transitionend', schedule, true)
       observer?.disconnect()
       resizeObserver?.disconnect()
     }
-  }, [active, step, pageMounted, currentPage, dialogRef, tourKey, index])
+  }, [active, step, pageMounted, currentPage, dialogRef, tourKey, index, stepKey])
 
   const layout = computeCardLayout(activeSpot, cardSize.width, cardSize.height)
   const effectiveCardH = layout?.style?.maxHeight ? Math.min(cardSize.height, layout.style.maxHeight) : cardSize.height
@@ -1622,7 +1638,6 @@ export function SettingsTour({ tour, currentPage, mountedPages = null, dialogRef
 
   if (!active || !step) return null
 
-  const stepKey = `${tourKey}:${index}`
   const shownStep = resolvedStep?.key === stepKey ? resolvedStep.step : step
   const narrowViewport = typeof window !== 'undefined' && typeof window.innerWidth === 'number' && window.innerWidth <= 640
   const fallbackStyle = narrowViewport ? { left: 12, right: 12, bottom: 12, width: 'auto' } : { right: 20, bottom: 20 }

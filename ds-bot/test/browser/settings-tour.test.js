@@ -142,8 +142,10 @@ const fixture = await build({
                 h('div', { style: { height: 280 } }, 'Spacer'),
                 h('section', { 'data-tour': 'advanced' },
                   h('button', { id: 'adv-toggle', type: 'button', 'aria-expanded': advancedOpen, onClick: () => setAdvancedOpen(v => !v) }, 'Advanced'),
-                  advancedOpen ? h('div', { style: { paddingTop: 220 } },
-                    h('button', { id: 'adv-memory', type: 'button', role: 'switch', 'aria-checked': toggled, onClick: () => setToggled(v => !v) }, 'Bring up related memory')) : null),
+                  h('div', { className: 'bt-collapse', 'data-open': advancedOpen ? '' : undefined },
+                    h('div', { className: 'bt-collapse-in' },
+                      advancedOpen ? h('div', { style: { paddingTop: 220 } },
+                        h('button', { id: 'adv-memory', type: 'button', role: 'switch', 'aria-checked': toggled, onClick: () => setToggled(v => !v) }, 'Bring up related memory')) : null))),
                 h('output', { id: 'opened-page' }, openedPage),
                 h('output', { id: 'adv-toggled' }, String(toggled)))),
             h(SettingsTour, { tour, currentPage: 'overview', dialogRef, onNavigate: () => {}, onDismiss: () => setTour(null) })))
@@ -577,13 +579,13 @@ test('Settings guide handles phone ov-list fallback, breakpoint inert resync, an
       try {
         await page.setContent(`<style>${botOwnCss(UI_CSS + SHELL_CSS)} ${respCss} *{animation:none!important;transition:none!important}</style><div id="root" data-fixture="scroll-phone"></div>`)
         await page.addScriptTag({ content: fixture.outputFiles[0].text })
-        // 1. Target starts hidden (display:none) -> tour opens with null targetEl -> CSS display reveals same data-tour without childList mutation -> inert MUST release!
+        // 1. Target starts hidden (display:none) -> tour opens with null targetEl -> pure CSS style flip
+        // (no childList mutation and no manual resize dispatch) automatically releases inert and spotlights!
         await page.locator('#start-usage').click()
         await page.locator('.bt-tour-layer[data-tour-step="usage-tabs"]').waitFor()
         assert.equal(await page.locator('#late-usage-btn').evaluate(el => Boolean(el.closest('[inert]'))), true, 'hidden target starts inert')
         await page.evaluate(() => {
           document.getElementById('late-usage').style.display = 'block'
-          window.dispatchEvent(new Event('resize'))
         })
         await page.locator('.bt-tour-layer[data-tour-step="usage-tabs"] .bt-tour-spot').waitFor()
         assert.equal(await page.locator('#late-usage-btn').evaluate(el => Boolean(el.closest('[inert]'))), false, 'revealed target with unchanged data-tour string releases inert')
@@ -609,6 +611,29 @@ test('Settings guide handles phone ov-list fallback, breakpoint inert resync, an
         assert.equal(await page.locator('.bt-tour-title').textContent(), 'Clear filter to view shortcuts')
         assert.equal(await page.locator('.bt-tour-dot').nth(1).getAttribute('title'), 'Clear filter to view shortcuts')
         assert.match(await page.locator('.bt-tour-dot').nth(1).getAttribute('aria-label'), /Clear filter to view shortcuts/)
+      } finally { await page.close() }
+    })
+
+    await t.test('expanding CSS-transitioned Collapse inside Advanced grows spotlight cutout so expanded controls stay mouse-clickable', async () => {
+      const page = await browser.newPage({ viewport: { width: 1000, height: 760 } })
+      try {
+        const collapseCss = '.bt-collapse{display:grid;grid-template-rows:0fr;transition:grid-template-rows 140ms ease}.bt-collapse[data-open]{grid-template-rows:1fr}.bt-collapse-in{overflow:hidden;min-height:0}'
+        await page.setContent(`<style>${botOwnCss(UI_CSS + SHELL_CSS)} ${respCss} ${collapseCss}</style><div id="root" data-fixture="scroll-phone"></div>`)
+        await page.addScriptTag({ content: fixture.outputFiles[0].text })
+        await page.locator('#start-general').click()
+        await page.locator('.bt-tour-dot').nth(3).click()
+        await page.locator('.bt-tour-layer[data-tour-step="advanced"] .bt-tour-spot').waitFor()
+        // Wait past initial 580ms settleTimer so only live ResizeObserver/transitionend can update the cutout.
+        await page.waitForTimeout(650)
+        const collapsedH = await page.locator('.bt-tour-spot').evaluate(el => el.getBoundingClientRect().height)
+        await page.locator('#adv-toggle').click()
+        await page.locator('#adv-memory').waitFor()
+        await page.waitForTimeout(240)
+        const expandedH = await page.locator('.bt-tour-spot').evaluate(el => el.getBoundingClientRect().height)
+        assert.ok(expandedH > collapsedH + 150, `spotlight cutout must expand with CSS Collapse transition (${collapsedH} -> ${expandedH})`)
+        // Real mouse click on expanded control must pass through the grown spotlight cutout (not blocked by backdrop).
+        await page.locator('#adv-memory').click({ timeout: 2500 })
+        assert.equal(await page.locator('#adv-toggled').textContent(), 'true')
       } finally { await page.close() }
     })
   } finally { await browser.close() }
