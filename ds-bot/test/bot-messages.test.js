@@ -124,6 +124,103 @@ async function start(seed) {
 
 const textOf = content => content.map(block => block.text ?? '').join('\n')
 
+test('delegate_work(deliver_to:user) recovers an abandoned running foreground and delivers earlier unread input (#4867)', async (t) => {
+  const { rt, agentOf, tool, stop } = await start(team())
+  t.after(stop)
+  const agent = agentOf('b')
+  const db = rt.coordDb
+  db.createWork({ workId: 'fg:b', botId: 'b', kind: 'foreground', status: 'running' })
+  db.receiveMessage({
+    workId: 'fg:b',
+    kind: 'request',
+    senderBotId: 'a',
+    dedupKey: 'prior-4867',
+    wake: true,
+    payload: { role: 'request', fromId: 'a', fromName: 'Chief', audience: 'user', text: 'earlier task' },
+  })
+  // Before recovery, list_bots must not misreport a turn-less running foreground as idle.
+  const beforeList = await tool('list_bots', {}, 'a')
+  assert.doesNotMatch(beforeList, /Writer[^\n]*\bidle\b/)
+  assert.match(beforeList, /foreground work held in running without an active turn/)
+
+  const res = await tool('delegate_work', { to: 'Writer', goal: 'write the summary', deliver_to: 'user' }, 'a')
+  assert.match(res, /^Delegated to Writer\./)
+  assert.equal(agent.calls.length, 1)
+  assert.match(textOf(agent.calls[0][1].content), /earlier task/)
+  assert.match(textOf(agent.calls[0][1].content), /write the summary/)
+})
+
+test('delegate_work(deliver_to:user) stays queued and reports busy when the foreground turn is genuinely live (#4867)', async (t) => {
+  const { rt, agentOf, tool, stop } = await start(team())
+  t.after(stop)
+  const agent = agentOf('b')
+  agent.status = 'running'
+  rt.live.set('b', { turn: 1 })
+  rt.coordDb.createWork({ workId: 'fg:b', botId: 'b', kind: 'foreground', status: 'running' })
+  const res = await tool('delegate_work', { to: 'Writer', goal: 'write the summary', deliver_to: 'user' }, 'a')
+  assert.match(res, /queued for Writer, whose chat is still busy \(not delivered yet; do not re-send it\)/i)
+  assert.equal(rt.coordDb.listInbox('fg:b', { unreadOnly: true }).length, 1)
+  assert.equal(agent.calls.length, 0)
+})
+
+test('stopping foreground refuses new user delegations, surfaces stopping in list_bots, and recovers on user message or restart (#4867)', async (t) => {
+  const { rt, agentOf, tool, stop } = await start(team())
+  t.after(stop)
+  const db = rt.coordDb
+  db.createWork({ workId: 'fg:b', botId: 'b', kind: 'foreground', status: 'stopping' })
+  const listed = await tool('list_bots', {}, 'a')
+  assert.doesNotMatch(listed, /Writer[^\n]*\bidle\b/)
+  assert.match(listed, /stopping its chat/)
+
+  const refused = await tool('delegate_work', { to: 'Writer', goal: 'write the summary', deliver_to: 'user' }, 'a')
+  assert.match(refused, /not sent: Writer's chat is stopping/i)
+  assert.equal(db.listInbox('fg:b').length, 0)
+  assert.equal(agentOf('b').calls.length, 0)
+
+  // Seed an unread delegation (as if stranded before restart/user message), then confirm
+  // resetBotLoops recovers a stranded stopping foreground without an active stop.
+  db.receiveMessage({
+    workId: 'fg:b',
+    kind: 'request',
+    senderBotId: 'a',
+    dedupKey: 'stranded-stop-4867',
+    wake: true,
+    payload: { role: 'request', fromId: 'a', fromName: 'Chief', audience: 'user', text: 'queued before stop wedge' },
+  })
+  assert.equal(db.listInterruptedWorks().some(w => w.workId === 'fg:b'), true, 'listInterruptedWorks must include stopping works for restart recovery')
+
+  rt.resetBotLoops('b')
+  await settled(() => agentOf('b').calls.length >= 1)
+  assert.match(textOf(agentOf('b').calls[0][1].content), /queued before stop wedge/)
+})
+
+test('user message in 1:1 chat recovers a stranded running foreground even while the user turn is live (#4867)', async (t) => {
+  const { rt, agentOf, emit, stop } = await start(team())
+  t.after(stop)
+  const db = rt.coordDb
+  db.createWork({ workId: 'fg:b', botId: 'b', kind: 'foreground', status: 'running' })
+  db.receiveMessage({
+    workId: 'fg:b',
+    kind: 'request',
+    senderBotId: 'a',
+    dedupKey: 'stranded-run-user-msg-4867',
+    wake: true,
+    payload: { role: 'request', fromId: 'a', fromName: 'Chief', audience: 'user', text: 'stuck before user spoke' },
+  })
+
+  // Simulate user writing directly in Writer's 1:1 chat (user turn starts, triggers resetBotLoops while live).
+  emit('b', 'turn/start', { turn: 7 })
+  emit('b', 'user/message', { content: [{ type: 'text', text: 'hello writer' }], source: { kind: 'user' } })
+  assert.equal(db.getWork('fg:b').status, 'queued', 'resetBotLoops must requeue unowned stranded running foreground')
+  assert.equal(agentOf('b').calls.length, 0, 'must wait for the active user turn to finish before dispatching')
+
+  // Once the user turn ends, the recovered unread delegation dispatches automatically.
+  emit('b', 'assistant/message', assistantText('hi!'))
+  emit('b', 'turn/end', { turn: 7, reason: { kind: 'completed' } })
+  await settled(() => agentOf('b').calls.length >= 1)
+  assert.match(textOf(agentOf('b').calls[0][1].content), /stuck before user spoke/)
+})
+
 test('delegate_work opens a turn on an idle Bot and queues a second request without interrupting a busy turn', async (t) => {
   const { rt, agents, emit, tool, stop } = await start(team())
   t.after(stop)

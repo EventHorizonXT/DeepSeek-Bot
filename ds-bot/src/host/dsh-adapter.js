@@ -8687,6 +8687,11 @@ export function install(rt) {
           const rec = recoverStrandedRunningWork(work.workId, { reason })
           if (rec?.requeued === true) {
             recoveredRunning += 1
+          } else if (rec?.reason === 'no_unread_waking'
+            && work.kind === 'foreground'
+            && (work.activeDeliveryKey === null || work.activeDeliveryKey === '')
+            && !activeWorkClaims.has(work.workId)) {
+            coordDb.recoverStrandedForegroundWork?.(work.workId, { reason })
           } else if ((rec?.reason === 'no_unread_waking' || rec?.reason === 'delivery_unverified') && typeof work.activeDeliveryKey === 'string' && work.activeDeliveryKey !== '') {
             const claimSid = activeWorkClaims.get(work.workId)
             const resolvedSid = work.logicalAddress ? rt.resolveLogicalSession?.(work.logicalAddress) : undefined
@@ -8713,6 +8718,41 @@ export function install(rt) {
             return { swept: recoveredRunning, kicked: false, busy: true, busyCount: conservativeBusyCount() }
           }
           warnPersistenceError(rt, `recovering stranded running work ${work.workId} during scheduler reconcile`, error, { disposed })
+        }
+      }
+      let stoppingWorks = []
+      try {
+        stoppingWorks = coordDb.listWorks({ statuses: ['stopping'], limit: null })
+      } catch (error) {
+        if (isWriteLeaseLossError(error)) return { swept: recoveredRunning, kicked: false }
+        if (isSqliteBusyError(error)) {
+          warnPersistenceError(rt, 'listing stopping works during scheduler reconcile', error, { disposed })
+          if (kick) scheduleRetryIfReady({ madeProgress: false, forceRetry: true })
+          return { swept: recoveredRunning, kicked: false, busy: true, busyCount: conservativeBusyCount() }
+        }
+        warnPersistenceError(rt, 'listing stopping works during scheduler reconcile', error, { disposed })
+      }
+      for (const work of stoppingWorks) {
+        if (work.kind !== 'foreground') continue
+        if (typeof work.activeDeliveryKey === 'string' && work.activeDeliveryKey !== '') continue
+        if (stoppingWorkIds.has(work.workId) || isWorkDispatching(work.workId) || activeWorkClaims.has(work.workId)
+          || adoptionRecoveryProtects(work.workId, coordDb) || rt.isAdoptingLiveWork?.() === true
+          || pendingAttachWorks.has(work.workId) || pendingTurnVerifications.has(work.workId)) continue
+        const candidateSids = candidateSessionsForWork(work)
+        if (isWorkInPendingReleaseReconcile(work.workId, candidateSids)
+          || anyCandidateSessionActive(candidateSids, work.workId, work)
+          || hasUnownedOrOwnSessionCard(coordDb, work, candidateSids)) continue
+        try {
+          const rec = coordDb.recoverStrandedForegroundWork?.(work.workId, { reason: 'stranded_stopping_foreground', allowStopping: true })
+          if (rec?.action === 'requeue') recoveredRunning += 1
+        } catch (error) {
+          if (isWriteLeaseLossError(error)) return { swept: recoveredRunning, kicked: false }
+          if (isSqliteBusyError(error)) {
+            warnPersistenceError(rt, `recovering stranded stopping foreground work ${work.workId} during scheduler reconcile`, error, { disposed })
+            if (kick) scheduleRetryIfReady({ madeProgress: false, forceRetry: true })
+            return { swept: recoveredRunning, kicked: false, busy: true, busyCount: conservativeBusyCount() }
+          }
+          warnPersistenceError(rt, `recovering stranded stopping foreground work ${work.workId} during scheduler reconcile`, error, { disposed })
         }
       }
     }
@@ -12810,6 +12850,8 @@ export function install(rt) {
     recoverStrandedRunningWork,
     recoverStrandedRunningWorkAsync,
     isPendingAttachWork: workId => pendingAttachWorks.has(workId),
+    isWorkDispatching: workId => typeof workId === 'string' && isWorkDispatching(workId),
+    isWorkStopping: workId => typeof workId === 'string' && stoppingWorkIds.has(workId),
     awaitPendingTurnVerification: async (workId) => {
       if (typeof workId !== 'string' || workId === '') return
       const pending = pendingTurnVerifications.get(workId)

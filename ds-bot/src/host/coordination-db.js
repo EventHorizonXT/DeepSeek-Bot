@@ -1309,7 +1309,7 @@ export function openCoordinationDb({
       "SELECT * FROM works WHERE logical_address = ? ORDER BY CASE WHEN status NOT IN ('done', 'failed', 'stopped') THEN 0 ELSE 1 END, updated_at DESC LIMIT 1",
     ),
     listInterruptedWorks: db.prepare(
-      "SELECT * FROM works WHERE status = 'running' OR active_delivery_key IS NOT NULL ORDER BY updated_at ASC",
+      "SELECT * FROM works WHERE status IN ('running', 'stopping') OR active_delivery_key IS NOT NULL ORDER BY updated_at ASC",
     ),
     insertWork: db.prepare(`
       INSERT INTO works (
@@ -3254,6 +3254,9 @@ export function openCoordinationDb({
         return { action: 'keep_paused', work: mapWork(stmt.getWork.get(workId)) }
       }
       if (work.status === 'stopping') {
+        if (work.kind === 'foreground') {
+          return recoverStrandedForegroundInternal(work, { reason: 'restart_stopping_foreground', ts })
+        }
         const stopped = settleWork({
           workId,
           outcome: 'stopped',
@@ -4680,6 +4683,51 @@ export function openCoordinationDb({
     })
   }
 
+  function recoverStrandedForegroundInternal(work, { reason, ts }) {
+    clearPendingSessionBindMeta(work, ts)
+    const current = stmt.getWork.get(work.work_id)
+    const nextMetaJson = withoutRequeuedClaimMeta(current.meta_json)
+    const hasUnread = stmt.hasUnreadWakingAfter.get(work.work_id, 0) !== undefined
+    const nextStatus = hasUnread ? 'queued' : 'idle'
+    prepareCached(`
+      UPDATE works
+      SET status = ?,
+          claim_token = NULL,
+          claim_owner = NULL,
+          claimed_at = NULL,
+          active_delivery_key = NULL,
+          active_turn = NULL,
+          meta_json = ?,
+          updated_at = ?
+      WHERE work_id = ?
+    `).run(nextStatus, nextMetaJson, ts, work.work_id)
+    const refreshed = stmt.getWork.get(work.work_id)
+    if (hasUnread) {
+      enqueueReadyInternal(refreshed, 'foreground', reason, ts)
+      return { action: 'requeue', recovered: true, work: mapWork(refreshed) }
+    }
+    return { action: 'yielded', recovered: true, work: mapWork(refreshed) }
+  }
+
+  // Recovers a permanent foreground work left in `running` (or `stopping` when no
+  // stop is active) without an unverified activeDeliveryKey: requeues if unread
+  // waking input awaits, otherwise yields cleanly back to `idle`.
+  function recoverStrandedForegroundWork(workId, { reason = 'stranded_foreground_recovery', allowStopping = false } = {}) {
+    nonEmptyString(workId, 'workId')
+    return transaction(() => {
+      const work = stmt.getWork.get(workId)
+      if (!work) return { recovered: false, reason: 'not_found' }
+      if (work.kind !== 'foreground') return { recovered: false, reason: 'not_foreground', work: mapWork(work) }
+      if (work.status !== 'running' && !(allowStopping && work.status === 'stopping')) {
+        return { recovered: false, reason: 'not_stranded', work: mapWork(work) }
+      }
+      if (work.active_delivery_key !== null) {
+        return { recovered: false, reason: 'delivery_unverified', work: mapWork(work) }
+      }
+      return recoverStrandedForegroundInternal(work, { reason, ts: now() })
+    })
+  }
+
   // Requeues a non-group `running` work whose host turn is confirmed gone (no live turn,
   // no parked inbox delivery, no in-flight dispatch) while unread waking inbox input
   // (such as an `answer_work` reply) sits unconsumed with zero blocking required waits.
@@ -4722,6 +4770,51 @@ export function openCoordinationDb({
       const refreshed = stmt.getWork.get(workId)
       enqueueReadyInternal(refreshed, priority ?? (refreshed.kind === 'foreground' ? 'foreground' : refreshed.priority), reason, ts)
       return { requeued: true, work: mapWork(refreshed) }
+    })
+  }
+
+  function recoverStrandedForegroundInternal(work, { reason, ts }) {
+    clearPendingSessionBindMeta(work, ts)
+    const current = stmt.getWork.get(work.work_id)
+    const nextMetaJson = withoutRequeuedClaimMeta(current.meta_json)
+    const hasUnread = stmt.hasUnreadWakingAfter.get(work.work_id, 0) !== undefined
+    const nextStatus = hasUnread ? 'queued' : 'idle'
+    prepareCached(`
+      UPDATE works
+      SET status = ?,
+          claim_token = NULL,
+          claim_owner = NULL,
+          claimed_at = NULL,
+          active_delivery_key = NULL,
+          active_turn = NULL,
+          meta_json = ?,
+          updated_at = ?
+      WHERE work_id = ?
+    `).run(nextStatus, nextMetaJson, ts, work.work_id)
+    const refreshed = stmt.getWork.get(work.work_id)
+    if (hasUnread) {
+      enqueueReadyInternal(refreshed, 'foreground', reason, ts)
+      return { action: 'requeue', recovered: true, work: mapWork(refreshed) }
+    }
+    return { action: 'yielded', recovered: true, work: mapWork(refreshed) }
+  }
+
+  // Recovers a permanent foreground work left in `running` (or `stopping` when no
+  // stop is active) without an unverified activeDeliveryKey: requeues if unread
+  // waking input awaits, otherwise yields cleanly back to `idle`.
+  function recoverStrandedForegroundWork(workId, { reason = 'stranded_foreground_recovery', allowStopping = false } = {}) {
+    nonEmptyString(workId, 'workId')
+    return transaction(() => {
+      const work = stmt.getWork.get(workId)
+      if (!work) return { recovered: false, reason: 'not_found' }
+      if (work.kind !== 'foreground') return { recovered: false, reason: 'not_foreground', work: mapWork(work) }
+      if (work.status !== 'running' && !(allowStopping && work.status === 'stopping')) {
+        return { recovered: false, reason: 'not_stranded', work: mapWork(work) }
+      }
+      if (work.active_delivery_key !== null) {
+        return { recovered: false, reason: 'delivery_unverified', work: mapWork(work) }
+      }
+      return recoverStrandedForegroundInternal(work, { reason, ts: now() })
     })
   }
 
@@ -6221,6 +6314,7 @@ export function openCoordinationDb({
     setCallDeliveryStatus,
     requeueInterruptedWork,
     requeueStrandedRunningWork,
+    recoverStrandedForegroundWork,
     unstarveWaitingWork,
     sweepStarvedWaitingWorks,
     reconcileRuntimeInvariants,

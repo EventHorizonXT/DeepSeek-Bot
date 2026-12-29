@@ -774,6 +774,10 @@ export function install(rt) {
       if (toUser) {
         const fgTarget = rt.ensureForegroundWorkForBot?.(target.id)
         if (fgTarget === undefined) throw markUnsent(new Error(`Unknown Bot ${target.name}.`))
+        if (fgTarget.status === 'stopping') {
+          if (request !== undefined) request.unsent = true
+          return `Not sent: ${target.name}'s chat is stopping. Retry after it stops.`
+        }
         const userPayload = {
           role: 'request',
           audience: 'user',
@@ -827,6 +831,13 @@ export function install(rt) {
 
         let userDispatchError
         try {
+          if (fgTarget.status === 'running' && admittedSeq !== undefined) {
+            if (typeof rt.recoverStrandedRunningWorkAsync === 'function') {
+              await rt.recoverStrandedRunningWorkAsync(fgTarget.workId, { reason: 'user_delegation' })
+            } else {
+              rt.recoverStrandedRunningWork?.(fgTarget.workId, { reason: 'user_delegation' })
+            }
+          }
           await rt.kickScheduler({ botId: target.id, workId: fgTarget.workId, throwOnError: true })
         } catch (error) {
           userDispatchError = error
@@ -874,6 +885,12 @@ export function install(rt) {
         }
         if (transientUserIo && finalFgStatus === 'queued') {
           return `Delegated to ${target.name} (queued for retry after ${userRetryReason}; not delivered yet). Once delivered, it will answer the user in its own chat and nothing comes back to you; do not re-send it.`
+        }
+        if (finalFgStatus === 'stopping' && admittedSeq !== undefined && !userDeliveredNow) {
+          return `Queued for ${target.name}, whose chat is currently stopping (not delivered yet; do not re-send it).`
+        }
+        if (finalFgStatus === 'running' && admittedSeq !== undefined && !userDeliveredNow) {
+          return `Queued for ${target.name}, whose chat is still busy (not delivered yet; do not re-send it).`
         }
         return `Delegated to ${target.name}. It will answer the user in its own chat; nothing comes back to you, so point the user to ${target.name}'s chat instead of relaying.`
       }
