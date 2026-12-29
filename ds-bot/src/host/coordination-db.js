@@ -3403,8 +3403,21 @@ export function openCoordinationDb({
           })
           return { action: 'needs_verification', work: paused.work }
         }
-        if (work.kind === 'foreground' && work.status === 'stopping') {
-          return recoverStrandedForegroundInternal(stmt.getWork.get(workId), { reason: 'restart_stopping_foreground', ts })
+        if (work.kind === 'foreground') {
+          const updatedWork = stmt.getWork.get(workId)
+          if (updatedWork.status === 'stopping') {
+            return recoverStrandedForegroundInternal(updatedWork, { reason: 'restart_stopping_foreground', ts })
+          }
+          const blockingReqWaits = blockingRequiredWaitsFor(updatedWork)
+          const hasDispatched = Array.isArray(fromJson(updatedWork.meta_json)?.dispatchedSessions)
+            && fromJson(updatedWork.meta_json).dispatchedSessions.length > 0
+          const consumedBound = Math.max(0, Number.isInteger(updatedWork.last_consumed_seq) ? updatedWork.last_consumed_seq : 0)
+          const hasUnread = (blockingReqWaits > 0 || hasDispatched)
+            ? stmt.hasUnreadForegroundInterruptingAfter.get(workId, consumedBound) !== undefined
+            : stmt.hasUnreadWakingAfter.get(workId, consumedBound) !== undefined
+          if (!hasUnread) {
+            return recoverStrandedForegroundInternal(updatedWork, { reason: 'reconcile_aborted_foreground', ts })
+          }
         }
         const nextMetaJson = withRequeuedClaimMeta(work)
         prepareCached(`

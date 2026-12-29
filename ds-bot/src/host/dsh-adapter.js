@@ -7747,6 +7747,31 @@ export function install(rt) {
     return busy.size
   }
 
+  const deliveryQueryCandidatesForWork = (work, claimSid) => {
+    const hasActiveKey = typeof work?.activeDeliveryKey === 'string' && work.activeDeliveryKey !== ''
+    const resolvedSid = work?.logicalAddress ? rt.resolveLogicalSession?.(work.logicalAddress) : undefined
+    const liveChatSid = work?.kind === 'foreground' && work?.botId ? rt.chatOf?.(work.botId) : undefined
+    const roomSid = work?.roomId !== undefined && work?.botId !== undefined
+      ? rt.roomOf?.(work.roomId)?.sessions?.[work.botId]
+      : undefined
+    // Match by globally unique idempotencyKey across current destination and older parts;
+    // turn numbers are per-session, so turn-only queries stay scoped to claim/work session
+    // and only fall back to resolved/live chat when neither is recorded.
+    const candidates = hasActiveKey
+      ? [...new Set([resolvedSid, roomSid, liveChatSid, claimSid, work?.sessionId]
+          .filter(s => typeof s === 'string' && s !== ''))]
+      : [...new Set([claimSid, work?.sessionId]
+          .filter(s => typeof s === 'string' && s !== ''))]
+    if (!hasActiveKey && candidates.length === 0) {
+      for (const fallbackSid of [resolvedSid, liveChatSid]) {
+        if (typeof fallbackSid === 'string' && fallbackSid !== '' && !candidates.includes(fallbackSid)) {
+          candidates.push(fallbackSid)
+        }
+      }
+    }
+    return candidates
+  }
+
   // Single guarded recovery path for permanent foreground works stranded in `running`
   // or `stopping` with no unverified `activeDeliveryKey`/`activeTurn`. Shared by
   // `reconcileScheduler`, `resetBotLoops`, and unowned foreground `turn/end` recovery
@@ -7767,7 +7792,6 @@ export function install(rt) {
     }
     if (stoppingWorkIds.has(workId)
       || isWorkDispatching(workId)
-      || activeWorkClaims.has(workId)
       || adoptionRecoveryProtects(workId, coordDb)
       || rt.isAdoptingLiveWork?.() === true
       || pendingAttachWorks.has(workId)
@@ -7783,7 +7807,8 @@ export function install(rt) {
     if ((typeof work.activeDeliveryKey === 'string' && work.activeDeliveryKey !== '') || work.activeTurn !== null) {
       return { recovered: false, reason: 'delivery_unverified', work }
     }
-    const candidateSids = candidateSessionsForWork(work)
+    const claimSid = activeWorkClaims.get(workId)
+    const candidateSids = candidateSessionsForWork(work, claimSid)
     const liveChatSid = work.botId ? rt.chatOf?.(work.botId) : undefined
     if (typeof liveChatSid === 'string' && liveChatSid !== '') candidateSids.add(liveChatSid)
     if (isWorkInPendingReleaseReconcile(workId, candidateSids)) {
@@ -7793,12 +7818,17 @@ export function install(rt) {
       || hasUnownedOrOwnSessionCard(coordDb, work, candidateSids)) {
       return { recovered: false, reason: 'session_active' }
     }
+    let res
     try {
-      return coordDb.recoverStrandedForegroundWork(workId, { reason, allowStopping })
+      res = coordDb.recoverStrandedForegroundWork(workId, { reason, allowStopping })
     } catch (error) {
       if (isWriteLeaseLossError(error)) return { recovered: false, reason: 'stopped' }
       throw error
     }
+    if (res?.recovered === true) {
+      releaseAllWorkClaims(workId, candidateSids)
+    }
+    return res
   }
 
   const recoverStrandedRunningWork = (workId, { reason = 'stranded_running_requeue' } = {}) => {
@@ -7941,26 +7971,7 @@ export function install(rt) {
       return typeof roomSid === 'string' && roomSid !== '' ? roomSid : undefined
     }
     const snapClaimSid = activeWorkClaims.get(workId)
-    const snapResolvedSid = snapshot.logicalAddress ? rt.resolveLogicalSession?.(snapshot.logicalAddress) : undefined
-    const snapChatSid = snapshot.kind === 'foreground' && snapshot.botId ? rt.chatOf?.(snapshot.botId) : undefined
-    const snapRoomSid = snapshot.roomId !== undefined && snapshot.botId !== undefined
-      ? rt.roomOf?.(snapshot.roomId)?.sessions?.[snapshot.botId]
-      : undefined
-    // Query the current live destination BEFORE older part/claim sessionIds when matching by
-    // globally unique idempotencyKey so a mid-turn rollover A -> B never mistakes A's error for B.
-    // Turn numbers are per-session, so turn-only queries stay scoped to the work's recorded session.
-    const queryCandidates = hasActiveKey
-      ? [...new Set([snapResolvedSid, snapRoomSid, snapChatSid, snapClaimSid, snapshot.sessionId]
-          .filter(s => typeof s === 'string' && s !== ''))]
-      : [...new Set([snapClaimSid, snapshot.sessionId]
-          .filter(s => typeof s === 'string' && s !== ''))]
-    if (!hasActiveKey && queryCandidates.length === 0) {
-      for (const fallbackSid of [snapResolvedSid, snapChatSid]) {
-        if (typeof fallbackSid === 'string' && fallbackSid !== '' && !queryCandidates.includes(fallbackSid)) {
-          queryCandidates.push(fallbackSid)
-        }
-      }
-    }
+    const queryCandidates = deliveryQueryCandidatesForWork(snapshot, snapClaimSid)
     const initialQuerySid = queryCandidates.find(sid => hasDeliveryStatusBackend(sid))
     const parkedLiveSid = hasActiveKey ? queryCandidates.find(sid => isUnownedIdleOwnDeliveryInInbox(sid, snapshot)) : undefined
     const canQueryStatus = initialQuerySid !== undefined || parkedLiveSid !== undefined
@@ -8824,15 +8835,7 @@ export function install(rt) {
           } else if (((rec?.reason === 'no_unread_waking' || rec?.reason === 'delivery_unverified') && (hasActiveKey || hasForegroundDelivery))
             || (rec?.reason === 'still_blocked' && hasForegroundDelivery)) {
             const claimSid = activeWorkClaims.get(work.workId)
-            const resolvedSid = work.logicalAddress ? rt.resolveLogicalSession?.(work.logicalAddress) : undefined
-            const liveChatSid = work.kind === 'foreground' && work.botId ? rt.chatOf?.(work.botId) : undefined
-            const roomSid = work.roomId !== undefined && work.botId !== undefined
-              ? rt.roomOf?.(work.roomId)?.sessions?.[work.botId]
-              : undefined
-            const candidateSids = (hasActiveKey
-              ? [resolvedSid, roomSid, liveChatSid, claimSid, work.sessionId]
-              : [claimSid, work.sessionId, resolvedSid, liveChatSid]
-            ).filter(sid => typeof sid === 'string' && sid !== '')
+            const candidateSids = deliveryQueryCandidatesForWork(work, claimSid)
             const hasStatusBackend = candidateSids.some(sid => hasDeliveryStatusBackend(sid))
             const hasUnownedParked = hasActiveKey && candidateSids.some(sid => isUnownedIdleOwnDeliveryInInbox(sid, work))
             const hasHeldCheck = hasActiveKey
@@ -8877,12 +8880,7 @@ export function install(rt) {
             const hasActiveTurn = Number.isInteger(work.activeTurn)
             if (hasActiveKey || hasActiveTurn) {
               const claimSid = activeWorkClaims.get(work.workId)
-              const resolvedSid = work.logicalAddress ? rt.resolveLogicalSession?.(work.logicalAddress) : undefined
-              const liveChatSid = work.botId ? rt.chatOf?.(work.botId) : undefined
-              const candidateSids = (hasActiveKey
-                ? [resolvedSid, liveChatSid, claimSid, work.sessionId]
-                : [claimSid, work.sessionId, resolvedSid, liveChatSid]
-              ).filter(sid => typeof sid === 'string' && sid !== '')
+              const candidateSids = deliveryQueryCandidatesForWork(work, claimSid)
               const hasStatusBackend = candidateSids.some(sid => hasDeliveryStatusBackend(sid))
               const hasUnownedParked = hasActiveKey && candidateSids.some(sid => isUnownedIdleOwnDeliveryInInbox(sid, work))
               const hasHeldCheck = hasActiveKey

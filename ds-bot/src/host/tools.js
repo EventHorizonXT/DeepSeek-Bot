@@ -772,11 +772,20 @@ export function install(rt) {
 
     if (writableCoordDb() && typeof rt.kickScheduler === 'function') {
       if (toUser) {
-        const fgTarget = rt.ensureForegroundWorkForBot?.(target.id)
+        let fgTarget = rt.ensureForegroundWorkForBot?.(target.id)
         if (fgTarget === undefined) throw markUnsent(new Error(`Unknown Bot ${target.name}.`))
         if (fgTarget.status === 'stopping') {
-          if (request !== undefined) request.unsent = true
-          return `Not sent: ${target.name}'s chat is stopping. Retry after it stops.`
+          const stopRec = typeof rt.recoverStrandedForegroundWork === 'function'
+            ? rt.recoverStrandedForegroundWork(fgTarget.workId, { reason: 'user_delegation', allowStopping: true })
+            : undefined
+          if (stopRec?.reason === 'delivery_unverified' && typeof rt.recoverStrandedRunningWorkAsync === 'function') {
+            await rt.recoverStrandedRunningWorkAsync(fgTarget.workId, { reason: 'user_delegation', allowStopping: true })
+          }
+          fgTarget = rt.coordDb?.getWork?.(fgTarget.workId) ?? fgTarget
+          if (fgTarget.status === 'stopping') {
+            if (request !== undefined) request.unsent = true
+            return `Not sent: ${target.name}'s chat is stopping. Retry after it stops.`
+          }
         }
         const userPayload = {
           role: 'request',

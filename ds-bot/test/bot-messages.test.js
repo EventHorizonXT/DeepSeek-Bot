@@ -164,11 +164,14 @@ test('delegate_work(deliver_to:user) stays queued and reports busy when the fore
   assert.equal(agent.calls.length, 0)
 })
 
-test('stopping foreground refuses new user delegations, surfaces stopping in list_bots, and recovers on user message or restart (#4867)', async (t) => {
-  const { rt, agentOf, tool, stop } = await start(team())
+test('stopping foreground refuses new user delegations while active, auto-recovers when wedged, and recovers on user message or restart (#4867)', async (t) => {
+  const { rt, agentOf, emit, tool, stop } = await start(team())
   t.after(stop)
   const db = rt.coordDb
   db.createWork({ workId: 'fg:b', botId: 'b', kind: 'foreground', status: 'stopping' })
+
+  // While a live turn is active during stopping, list_bots reports stopping and delegate_work refuses.
+  emit('b', 'turn/start', { turn: 1 })
   const listed = await tool('list_bots', {}, 'a')
   assert.doesNotMatch(listed, /Writer[^\n]*\bidle\b/)
   assert.match(listed, /stopping its chat/)
@@ -178,8 +181,19 @@ test('stopping foreground refuses new user delegations, surfaces stopping in lis
   assert.equal(db.listInbox('fg:b').length, 0)
   assert.equal(agentOf('b').calls.length, 0)
 
-  // Seed an unread delegation (as if stranded before restart/user message), then confirm
-  // resetBotLoops recovers a stranded stopping foreground without an active stop.
+  // Clear the live turn without releasing status='stopping' (wedged stopping foreground).
+  rt.live.delete('b')
+  const autoRecovered = await tool('delegate_work', { to: 'Writer', goal: 'write after wedge clears', deliver_to: 'user' }, 'a')
+  assert.doesNotMatch(autoRecovered, /not sent/i)
+  await settled(() => agentOf('b').calls.length >= 1)
+  assert.match(textOf(agentOf('b').calls[0][1].content), /write after wedge clears/)
+
+  // Also confirm resetBotLoops recovers a stranded stopping foreground with queued unread input.
+  emit('b', 'turn/end', { turn: 1, reason: { kind: 'completed' } })
+  const callsBeforeReset = agentOf('b').calls.length
+  const raw = new DatabaseSync(db.path)
+  t.after(() => raw.close())
+  raw.prepare("UPDATE works SET status = 'stopping', claim_token = NULL, active_delivery_key = NULL, active_turn = NULL WHERE work_id = 'fg:b'").run()
   db.receiveMessage({
     workId: 'fg:b',
     kind: 'request',
@@ -191,8 +205,8 @@ test('stopping foreground refuses new user delegations, surfaces stopping in lis
   assert.equal(db.listInterruptedWorks().some(w => w.workId === 'fg:b'), true, 'listInterruptedWorks must include stopping works for restart recovery')
 
   rt.resetBotLoops('b')
-  await settled(() => agentOf('b').calls.length >= 1)
-  assert.match(textOf(agentOf('b').calls[0][1].content), /queued before stop wedge/)
+  await settled(() => agentOf('b').calls.length > callsBeforeReset)
+  assert.match(textOf(agentOf('b').calls[callsBeforeReset][1].content), /queued before stop wedge/)
 })
 
 test('user message in 1:1 chat does not mutate stranded running foreground mid-turn and recovers once the user turn ends (#4867)', async (t) => {
@@ -2151,4 +2165,48 @@ test('runtime recovery verifies stopping foreground works with activeDeliveryKey
   await settled(() => agentOf('b').calls.length > callsBeforeStopTurn)
   assert.equal(d2Queries.some(q => q.turn === 12), true, 'resetBotLoops must query D2 by { turn } for stopping foreground with activeTurn')
   assert.match(textOf(agentOf('b').calls[callsBeforeStopTurn][1].content), /deliver after stopping activeTurn verify/)
+})
+
+test('stale activeWorkClaims on stopping foreground recovers via reconcileScheduler and aborted+consumed empty foreground yields to idle (#4867)', async (t) => {
+  const { ctx, rt, agentOf, tool, stop } = await start(team())
+  t.after(stop)
+  const db = rt.coordDb
+  const raw = new DatabaseSync(db.path)
+  t.after(() => raw.close())
+
+  // 1. Dispatch a real foreground delegation so activeClaims & activeWorkClaims hold fg:b -> b.
+  ctx.sessionController.deliveryStatus = async () => ({ status: 'completed', consumed: true, turn: 1 })
+  await tool('delegate_work', { to: 'Writer', goal: 'first turn with missed end', deliver_to: 'user' }, 'a')
+  await settled(() => agentOf('b').calls.length >= 1)
+  assert.equal(rt.hasActiveWorkClaim('fg:b'), true, 'activeWorkClaims should hold fg:b after dispatch')
+
+  // Simulate direct stopWork leaving status='stopping' while turn/end was missed (stale claim stays in memory, agent idle).
+  raw.prepare("UPDATE works SET status = 'stopping' WHERE work_id = 'fg:b'").run()
+  const callsAfterFirst = agentOf('b').calls.length
+  db.receiveMessage({
+    workId: 'fg:b',
+    kind: 'request',
+    senderBotId: 'a',
+    dedupKey: 'stale-claim-stop-4867',
+    wake: true,
+    payload: { role: 'request', fromId: 'a', fromName: 'Chief', audience: 'user', text: 'delivered after stale stopping claim healed' },
+  })
+
+  // reconcileScheduler must verify via D2, clear the stale activeWorkClaims entry, and dispatch the queued request.
+  rt.reconcileScheduler({ reason: 'test_stale_claim_stopping', kick: true })
+  await settled(() => agentOf('b').calls.length > callsAfterFirst)
+  assert.match(textOf(agentOf('b').calls[callsAfterFirst][1].content), /delivered after stale stopping claim healed/)
+
+  // 2. reconcileDeliveryStatus on aborted+consumed for running foreground with zero unread waking input yields to idle.
+  const fgA = db.createWork({ workId: 'fg:a', botId: 'a', kind: 'foreground', sessionId: 'a' }).work
+  db.receiveMessage({ workId: fgA.workId, kind: 'request', senderBotId: 'b', dedupKey: 'abort-empty-4867', wake: true, payload: { text: 'only msg' } })
+  const cA = db.claimReady({ workId: fgA.workId })
+  const { deliveryKey: kA } = db.beginDeliveryAttempt({ workId: fgA.workId, claimToken: cA.claimToken, throughSeq: cA.claimedInboxSeq, sessionId: 'a' })
+  const recAborted = db.reconcileDeliveryStatus({
+    workId: fgA.workId,
+    deliveryStatus: { status: 'aborted', consumed: true, idempotencyKey: kA, interruptedTools: [] },
+    autoSettle: true,
+  })
+  assert.equal(recAborted.action, 'yielded')
+  assert.equal(db.getWork(fgA.workId).status, 'idle', 'aborted+consumed foreground with no remaining unread input must yield to idle, not queue')
 })
