@@ -54,7 +54,6 @@ export {
 } from './drafts.js'
 export {
   assembleTeamActions,
-  changedFileTargets,
   sectionFoldWrites,
   SETTINGS_PANEL_IDS,
   teamActions,

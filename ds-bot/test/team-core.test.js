@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { changedFileTargets } from '../src/client/changes-open.js'
 import {
   assembleTeamActions,
   batchSources,
-  changedFileTargets,
   clearFailedSends,
   createBrowserController,
   createDraftFiles,
