@@ -378,10 +378,12 @@ test('the user starts a Worker on any model: once per request, with a card and w
   using dir = mkdtempDisposableSync(join(tmpdir(), 'dsb-worker-user-'))
   const db = openCoordinationDb({ home: dir.path })
   try {
-    const rt = runtime(new Context(), db)
+    const rt = runtime(new Context(), db, { chatTail: () => ({ latestTurn: 4 }) })
     const row = rt.startUserWorker('b', { goal: ' Fix login\nKeep the API ', model: 'other/model' }, 'k')
     assert.equal(rt.startUserWorker('b', { goal: 'Fix login', model: 'other/model' }, 'k').id, row.id)
     assert.deepEqual([row.title, row.model, row.delivery, row.parentSessionId], ['Fix login', 'other/model', 'direct', 'dm'])
+    assert.equal(row.parentTurn, 4, 'a chat not opened since a restart still has its last turn')
+    assert.throws(() => rt.startUserWorker('b', { goal: 'x', model: 'm/x', profile: 'coding' }, 'k0'), /Unknown Worker profile|not both/)
     assert.throws(() => rt.startUserWorker('b', { goal: ' ' }, 'k2'), /needs a goal/)
     assert.throws(() => rt.startUserWorker('nobody', { goal: 'x' }, 'k3'), /Unknown Bot/)
     const settle = () => {

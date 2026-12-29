@@ -18,9 +18,10 @@ export const argsText = args => (typeof args === 'string' ? args : JSON.stringif
 const CLI_STEP = '▸ '
 const CLI_FAILED = ' — failed'
 export function addCliStep(steps, raw, redact = value => value) {
-  const line = String(raw ?? '').replace(/^\s*▸\s*/, '').replaceAll('`', '').replace(/\s+/g, ' ').trim()
+  // Hide secrets first: tidying the line could change one past recognition.
+  const line = redact(String(raw ?? '').replace(/^\s*▸\s*/, '')).replaceAll('`', '').replace(/\s+/g, ' ').trim()
   const ok = !line.endsWith(CLI_FAILED)
-  const note = redact(ok ? line : line.slice(0, -CLI_FAILED.length)).slice(0, 120)
+  const note = (ok ? line : line.slice(0, -CLI_FAILED.length)).slice(0, 120)
   if (!note) return
   const started = ok ? undefined : steps.findLast(step => step.note === note && step.ok)
   if (started) started.ok = false

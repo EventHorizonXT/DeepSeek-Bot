@@ -228,6 +228,8 @@ export function install(rt) {
       },
     })
   }
+  // A chat that has not run since the app started only has its saved tail.
+  const lastTurnOf = id => rt.latestTurnOf?.(id) ?? rt.chatTail?.(id)?.latestTurn
   function visibleTurn(sessionId, turn) {
     if (!Number.isInteger(turn) || turn < 1) return null
     const hidden = rt.state?.exchangeTurns?.[sessionId]
@@ -297,7 +299,7 @@ export function install(rt) {
       // Display late results at the current conversation edge, not on a
       // request the user may have scrolled past. Keep the original provenance.
       const sessionId = !w.roomId && rt.chatOf(w.botId)
-      const turn = sessionId && visibleTurn(sessionId, rt.latestTurnOf?.(sessionId))
+      const turn = sessionId && visibleTurn(sessionId, lastTurnOf(sessionId))
       const anchor = sessionId && (sessionId !== w.parentSessionId || turn > (w.parentTurn ?? -1))
         ? { sessionId, turn: Number.isInteger(turn) ? turn : null } : undefined
       // settle checks the run and Session in its transaction. A separate read
@@ -780,8 +782,8 @@ export function install(rt) {
     if (typeof goal !== 'string' || !goal.trim()) throw new Error('A Worker needs a goal')
     const parentSessionId = rt.chatOf(botId)
     const { worker, created } = journal().accept({
-      botId, ...workerRoute(model ? { ...bot, workerModel: model } : bot, rt.state?.prefs?.workerConfig, { profile }),
-      answerOnly: false, fromUser: true, delivery: 'direct', parentSessionId, parentTurn: rt.latestTurnOf?.(parentSessionId),
+      botId, ...workerRoute(model ? { ...bot, workerModel: model } : bot, rt.state?.prefs?.workerConfig, profile ? { profile, model } : {}),
+      answerOnly: false, fromUser: true, delivery: 'direct', parentSessionId, parentTurn: lastTurnOf(parentSessionId),
       title: redact({ botId }, goal.trim()).split('\n')[0].slice(0, 120),
       workDir: rt.workDirOf({ botId }) ?? rt.teamFolder(), input: [goal.trim()], attachments: [],
     }, key)

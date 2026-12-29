@@ -215,9 +215,9 @@ test('a CLI Worker records its steps, live ones included, and marks a failed one
   const said = (...content) => ({ type: 'assistant/message', data: { message: { content } }, ...at })
   const lines = workerHistory([said(
     { type: 'text', text: 'Looking.' },
-    { type: 'reasoning', text: 'Hmm\n▸ Read `a.js`\n▸ npm test SECRET\n▸ npm test SECRET — failed\n' },
+    { type: 'reasoning', text: 'Hmm\n▸ Read `a.js`\n▸ npm test `SE  CRET`\n▸ npm test `SE  CRET` — failed\n' },
     { type: 'text', text: 'Done.' },
-  )], text => text.replace('SECRET', '•••'))
+  )], text => text.replace('`SE  CRET`', '•••'))
   const end = { type: 'turn/end', data: { reason: { kind: 'completed' } } }
   assert.equal(workerReceipt([said({ type: 'text', text: 'Looking.' }, { type: 'reasoning', text: '▸ npm test\n' }, { type: 'text', text: 'Done.' }), end], undefined, text => text).summary, 'Done.')
   assert.deepEqual(lines.map(line => [line.role, line.text, line.ok]), [
