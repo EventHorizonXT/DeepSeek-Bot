@@ -4139,19 +4139,11 @@ export function install(rt) {
     if (owner == null || isCleanupOnlySwitching(owner) || owner.stalled !== true) return false
     return threadTargetOf(sessionId, owner) === sessionId
   }
-  const blockedIdlessRefs = new WeakSet()
   const forwardedIdlessRefs = new WeakSet()
-  const inMemoryBlockedDrainedAgent = new Map()
-  const isContentBlockedUndrained = (sessionId, owner, liveAgent = ctx.get?.('agents')?.get?.(sessionId)) => {
-    if (owner?.contentBlocked !== true) return false
-    if (owner.blockedDrained === true) return false
-    if (liveAgent === undefined || liveAgent === null) return true
-    return inMemoryBlockedDrainedAgent.get(sessionId) !== liveAgent
-  }
   const hasHeldPartSwitchingSource = (target) => {
     if (typeof target !== 'string' || target === '') return false
     for (const [sid, owner] of Object.entries(state.switching ?? {})) {
-      if (owner == null || sid === target || owner.missing || isContentBlockedUndrained(sid, owner) || isCleanupOnlySwitching(owner)) continue
+      if (owner == null || sid === target || owner.missing || owner.contentBlocked || isCleanupOnlySwitching(owner)) continue
       if (threadTargetOf(sid, owner) === target) return true
     }
     return false
@@ -4716,7 +4708,6 @@ export function install(rt) {
   const isForwardableInboxMessage = message => (
     message?.source?.kind !== 'working-directory'
     && !isScheduleChangeNotice(message)
-    && !blockedIdlessRefs.has(message)
   )
   const pendingForwardableInbox = (agent) => {
     if (!agent?.inbox) return []
@@ -4751,7 +4742,7 @@ export function install(rt) {
     }
     let unknown = false
     for (const [sid, owner] of Object.entries(state.switching ?? {})) {
-      if (sid === target || owner.missing || isContentBlockedUndrained(sid, owner) || isCleanupOnlySwitching(owner) || threadTargetOf(sid, owner) !== target) continue
+      if (sid === target || owner.missing || owner.contentBlocked || isCleanupOnlySwitching(owner) || threadTargetOf(sid, owner) !== target) continue
       if (owner.handoffPending === true) {
         const meta = owner.handoffMeta
         if (matchesSource(meta?.info)) return 'found'
@@ -5067,6 +5058,7 @@ export function install(rt) {
                 rt.releaseSession?.(sessionId, { reason: 'part-switched' })
               }
               switchFailures.delete(sessionId)
+              deferredPastForwardRetries.delete(sessionId)
               delete state.switching[sessionId]
               clearPartSwitchBlock(owner)
               await rt.save()
@@ -5081,7 +5073,7 @@ export function install(rt) {
             const skipArchiveOnlyInbox = !hasLiveCleanupTarget
               || owner.missing === true
               || owner.sourceCorrupt === true
-              || isContentBlockedUndrained(sessionId, owner, liveAgent ?? null)
+              || owner.contentBlocked === true
             if (hasActivePastForwards(sessionId)) {
               noteDeferredPastForward(sessionId, { retryStalled })
               retryNeeded = true
@@ -5114,7 +5106,7 @@ export function install(rt) {
                   if (timer !== undefined) clearTimeout(timer)
                 }
                 if (!coldTerminal) {
-                  if (coldInbox !== undefined && (coldInbox.live === true || coldInbox.inboxPresent === true)) {
+                  if (coldInbox !== undefined && ((coldInbox.live === true && coldInbox.agent !== undefined) || coldInbox.inboxPresent === true)) {
                     const coldItems = [
                       ...(Array.isArray(coldInbox.nextStep) ? coldInbox.nextStep : []),
                       ...(Array.isArray(coldInbox.nextTurn) ? coldInbox.nextTurn : []),
@@ -5183,7 +5175,6 @@ export function install(rt) {
             rt.forgetLocalAgentSession?.(sessionId)
             rt.releaseSession?.(sessionId, { reason: 'group-new-part' })
             switchFailures.delete(sessionId)
-            inMemoryBlockedDrainedAgent.delete(sessionId)
             deferredPastForwardRetries.delete(sessionId)
             delete state.switching[sessionId]
             await rt.save()
@@ -5285,7 +5276,6 @@ export function install(rt) {
             rt.releaseSession?.(sessionId, { reason: 'part-switched' })
           }
           switchFailures.delete(sessionId)
-          inMemoryBlockedDrainedAgent.delete(sessionId)
           deferredPastForwardRetries.delete(sessionId)
           delete state.switching[sessionId]
           clearPartSwitchBlock(owner)
@@ -5338,7 +5328,7 @@ export function install(rt) {
           if (activeHeldSources.has(entry.sessionId)) retryNeeded = true
           continue
         }
-        if (entry.owner.missing === true || entry.owner.sourceCorrupt === true || isContentBlockedUndrained(entry.sessionId, entry.owner)) {
+        if (entry.owner.missing === true || entry.owner.contentBlocked === true || entry.owner.sourceCorrupt === true) {
           entry.held = []
           continue
         }
@@ -5353,14 +5343,10 @@ export function install(rt) {
             blockedIdx = i
             continue
           }
-          if (isContentBlockedUndrained(entry.sessionId, entry.owner, agent)) {
-            entry.held = []
-            continue
-          }
           entry.agent = agent
           const rawAgentInbox = [...agent.inbox.nextStep, ...agent.inbox.nextTurn]
           entry.hasUnremovableIdless = rawAgentInbox.some(m => forwardedIdlessRefs.has(m))
-          entry.held = rawAgentInbox.filter(m => !blockedIdlessRefs.has(m) && !forwardedIdlessRefs.has(m))
+          entry.held = rawAgentInbox.filter(m => !forwardedIdlessRefs.has(m))
         } catch (error) {
           // Only a matching successor receipt can move recovery past an unreadable source.
           if (entry.owner.handoffPending === true
@@ -5405,21 +5391,13 @@ export function install(rt) {
                   blockedIdx = i
                   continue
                 }
-                if (isContentBlockedUndrained(entry.sessionId, entry.owner, coldInbox.agent)) {
-                  entry.held = []
-                  continue
-                }
                 entry.agent = coldInbox.agent
                 const rawColdLiveInbox = [...coldInbox.nextStep, ...coldInbox.nextTurn]
                 entry.hasUnremovableIdless = rawColdLiveInbox.some(m => forwardedIdlessRefs.has(m))
-                entry.held = rawColdLiveInbox.filter(m => !blockedIdlessRefs.has(m) && !forwardedIdlessRefs.has(m))
+                entry.held = rawColdLiveInbox.filter(m => !forwardedIdlessRefs.has(m))
                 continue
               }
               if (coldInbox.inboxPresent === true) {
-                if (isContentBlockedUndrained(entry.sessionId, entry.owner, null)) {
-                  entry.held = []
-                  continue
-                }
                 let coldUnread
                 let runtimeLostUnreadable = false
                 if (entry.owner.runtimeLost === true) {
@@ -5767,7 +5745,6 @@ export function install(rt) {
             rt.forgetLocalAgentSession?.(sessionId)
             rt.releaseSession?.(sessionId, { reason: 'part-switched' })
             switchFailures.delete(sessionId)
-            inMemoryBlockedDrainedAgent.delete(sessionId)
             deferredPastForwardRetries.delete(sessionId)
             delete state.switching[sessionId]
             clearPartSwitchBlock(owner)
@@ -5797,7 +5774,7 @@ export function install(rt) {
           }
           const liveNow = ctx.get?.('agents')?.get?.(sessionId)
           const postScheduleAgent = liveNow ?? agent
-          if (owner.sourceCorrupt !== true && !isContentBlockedUndrained(sessionId, owner, postScheduleAgent ?? null)) {
+          if (owner.sourceCorrupt !== true && owner.contentBlocked !== true) {
             const remainingInbox = liveNow !== undefined && agent !== undefined && liveNow !== agent
               ? [...new Set([...pendingForwardableInbox(liveNow), ...pendingForwardableInbox(agent)])]
               : pendingForwardableInbox(postScheduleAgent)
@@ -5855,7 +5832,6 @@ export function install(rt) {
             throw archiveError
           }
           switchFailures.delete(sessionId)
-          inMemoryBlockedDrainedAgent.delete(sessionId)
           deferredPastForwardRetries.delete(sessionId)
           delete state.switching[sessionId]
           clearPartSwitchBlock(owner)
@@ -6047,7 +6023,6 @@ export function install(rt) {
           if (!job.originSent && !retainedOrigin) rt.dropImOrigin?.(job.resumeOrigin)
           // A move that had to put input back keeps the part marked for the restart/retry pass.
           if (job.kept !== true) {
-            inMemoryBlockedDrainedAgent.delete(agent.id)
             deferredPastForwardRetries.delete(agent.id)
             delete state.switching[agent.id]
             clearPartSwitchBlock(job)
@@ -6395,7 +6370,7 @@ export function install(rt) {
         throw error
       }
       rt.pastOwners?.set?.(agent.id, pastOwnerMeta)
-      const postSwitchInbox = (job.contentBlocked !== true || job.blockedCleared === true)
+      const postSwitchInbox = job.contentBlocked !== true
         ? pendingForwardableInbox(agent)
         : []
       const deferredForPastForward = hasActivePastForwards(agent.id)
@@ -7152,28 +7127,7 @@ export function install(rt) {
       if (resume) rt.carryRunawayGuard?.(agent.id, freshId)
     }
     if (job.contentBlocked) {
-      const blockedInbox = [...agent.inbox.nextStep, ...agent.inbox.nextTurn]
-      rt.stopBlockedPartRuns?.([...blockedInbox, ...job.carry])
-      removeForMove(agent, blockedInbox)
-      job.carry.splice(0)
-      job.carriedIds.clear()
-      const remainingNow = pendingForwardableInbox(agent)
-      const unremovableBlocked = blockedInbox.filter(m => remainingNow.includes(m))
-      for (const m of unremovableBlocked) blockedIdlessRefs.add(m)
-      inMemoryBlockedDrainedAgent.set(agent.id, agent)
-      job.blockedCleared = true
-      let flushed = false
-      try {
-        await ctx.sessions.flush(agent.session)
-        flushed = true
-      } catch {}
-      if (flushed && unremovableBlocked.length === 0) {
-        job.blockedDrained = true
-        if (state.switching[agent.id] !== undefined) {
-          state.switching[agent.id].blockedDrained = true
-          await rt.save().catch(() => {})
-        }
-      }
+      rt.stopBlockedPartRuns?.([...agent.inbox.nextStep, ...agent.inbox.nextTurn, ...job.carry])
       ctx.logger.info('ds-bot: %s started a clean part after a provider content block', name)
       return
     }
@@ -7436,11 +7390,11 @@ export function install(rt) {
           const target = threadTargetOf(agent.id, past)
           if (target !== undefined && target !== agent.id) {
             const switchingOwner = state.switching[agent.id]
-            if (isContentBlockedUndrained(agent.id, switchingOwner, agent)) {
+            if (switchingOwner?.contentBlocked === true) {
               rt.stopBlockedPartRuns?.(payload.messages)
               return takeOverStep(agent, payload)
             }
-            const forwardable = (payload.messages ?? []).filter(m => !blockedIdlessRefs.has(m) && !forwardedIdlessRefs.has(m))
+            const forwardable = (payload.messages ?? []).filter(m => !forwardedIdlessRefs.has(m))
             if (forwardable.length === 0) {
               return takeOverStep(agent, payload)
             }
@@ -8517,7 +8471,6 @@ export function install(rt) {
       clearTimeout(heldRetryTimer)
       heldRetryTimer = undefined
       handoffClaimedTargets.clear()
-      inMemoryBlockedDrainedAgent.clear()
       deferredPastForwardRetries.clear()
       return disposeChatTails()
     }
