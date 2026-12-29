@@ -817,6 +817,86 @@ test('createDshClientLoader resolves primitives require.async split chunks, KaTe
   }
 })
 
+test('createDshClientLoader does not resurrect invalidated seeds across overlapping in-flight getSeeds reloads', async () => {
+  const sharedTarget = {}
+  let slotsLoadCount = 0
+  let primsLoadCount = 0
+  let releaseFirstSlots = null
+  let releaseSecondSlots = null
+
+  let seen = null
+  const loader = createDshClientLoader({
+    targetGlobal: sharedTarget,
+    seedLoaders: {
+      '@deepseek-ai/dsh-client-ui-slots': async ({ register }) => {
+        slotsLoadCount += 1
+        const gen = slotsLoadCount
+        if (gen === 2) await new Promise((resolve) => { releaseFirstSlots = resolve })
+        if (gen === 3) await new Promise((resolve) => { releaseSecondSlots = resolve })
+        register({
+          id: '@deepseek-ai/dsh-client-ui-slots',
+          factory: () => ({ slotGen: gen, apply() {} }),
+        })
+        return {}
+      },
+      '@deepseek-ai/dsh-client-ui-primitives': async ({ register }) => {
+        primsLoadCount += 1
+        const gen = primsLoadCount
+        register({
+          id: '@deepseek-ai/dsh-client-ui-primitives',
+          factory: () => ({ primGen: gen, apply() {} }),
+        })
+        return {}
+      },
+    },
+    scriptLoader: async () => {
+      sharedTarget.__ModuleLoader__.load({
+        id: 'plugin-overlap',
+        factory: (req) => ({
+          apply() {
+            seen = {
+              slotGen: req('@deepseek-ai/dsh-client-ui-slots').slotGen,
+              primGen: req('@deepseek-ai/dsh-client-ui-primitives').primGen,
+            }
+          },
+        }),
+      })
+    },
+  })
+
+  // Warm initial epoch (gen 1).
+  const mount1 = await loader.loadDshClientPlugin({ packageName: 'plugin-overlap', url: '/plugins/overlap/client.js' })
+  mount1({ id: 'plugin-overlap', slots: createSlotRegistry(), effect: () => () => {} })
+  assert.deepEqual(seen, { slotGen: 1, primGen: 1 })
+
+  // Start reload (gen 2), invalidate primitives while slots gen 2 is suspended,
+  // then start gen 3 and invalidate slots again while gen 3 is suspended.
+  loader.invalidate('@deepseek-ai/dsh-client-ui-slots')
+  const pendingLoad = loader.loadDshClientPlugin({ packageName: 'plugin-overlap', url: '/plugins/overlap/client.js' })
+  await Promise.resolve()
+  assert.equal(typeof releaseFirstSlots, 'function')
+
+  loader.invalidate('@deepseek-ai/dsh-client-ui-primitives')
+  releaseFirstSlots()
+  await new Promise(resolve => setTimeout(resolve, 10))
+  // While gen 3 is suspended, primitives must remain unavailable (not resurrected by stale gen 2).
+  assert.throws(
+    () => mount1({ id: 'plugin-overlap', slots: createSlotRegistry(), effect: () => () => {} }),
+    /not available in DS Bot desktop/,
+  )
+  assert.equal(typeof releaseSecondSlots, 'function')
+
+  // Trigger an overlapping second invalidation during retry; while-loop must converge to clean gen 4.
+  loader.invalidate('@deepseek-ai/dsh-client-ui-slots')
+  releaseSecondSlots()
+
+  const mount2 = await pendingLoad
+  seen = null
+  mount2({ id: 'plugin-overlap', slots: createSlotRegistry(), effect: () => () => {} })
+  assert.equal(seen.slotGen, 4)
+  assert.equal(seen.primGen, 2)
+})
+
 test('engine/preset-ptc.patch.yml configures and resolves customSkillDirs matching preset-standard.patch.yml', () => {
   const ptcPath = join(appDir, 'engine', 'preset-ptc.patch.yml')
   const stdPath = join(appDir, 'engine', 'preset-standard.patch.yml')
