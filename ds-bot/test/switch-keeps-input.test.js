@@ -1331,6 +1331,8 @@ test('contentBlocked part switch keeps blocked inbox quarantined, skips forwardi
   t.after(host.stop)
 
   const old = host.agentOf('b')
+  const get = host.ctx.get
+  host.ctx.get = name => (name === 'agents' ? { get: id => (id === 'b' ? old : undefined) } : get(name))
   const blocked = said('blk-1', 'blocked prompt', 'ex-blk-1')
   old.inbox.append('next-turn', blocked)
   host.rt.botOf('b').failures = { b: { code: 'INPUT_CONTENT_BLOCKED' } }
@@ -1427,6 +1429,65 @@ for (const via of ['pre-step', 'inbox', 'cold inbox', 'during switch']) {
     assert.equal(host.state().switching?.b, undefined)
   })
 }
+
+test('a content-blocked part reports new coordination input as held until it moves on (#4875)', async (t) => {
+  const host = await start({ services })
+  t.after(host.stop)
+  const old = host.agentOf('b')
+  const get = host.ctx.get
+  let live = true
+  host.ctx.get = name => (name === 'agents' ? { get: id => (id === 'b' && live ? old : undefined) } : get(name))
+  const coord = (id, key) => ({
+    ...said(id, `work ${key}`, `ex-${id}`),
+    source: { kind: 'bot', coordWorkId: 'w1', idempotencyKey: key, coordClaimToken: 'c1' },
+  })
+  const work = key => ({ workId: 'w1', claimToken: 'c1', activeDeliveryKey: key })
+  const blocked = coord('blk-1', 'k-blocked')
+  const fresh = coord('fresh-1', 'k-fresh')
+  old.inbox.append('next-turn', blocked)
+  host.rt.botOf('b').failures = { b: { code: 'INPUT_CONTENT_BLOCKED' } }
+  let holdArchive = true
+  const archive = host.ctx.workspaceRegistry.archiveSession
+  host.ctx.workspaceRegistry.archiveSession = async (id, opts) => {
+    if (holdArchive && id === 'b') throw new Error('transient archive failure')
+    return archive(id, opts)
+  }
+  await host.rt.recoverNewPart('b', 'b')
+  await settle()
+  const target = host.rt.chatOf('b')
+  assert.equal(host.rt.hasHeldPartSwitchingSource(target), false, 'only blocked input is left')
+  assert.equal(await host.rt.hasHeldPartDelivery(target, work('k-blocked')), 'absent')
+
+  old.inbox.append('next-turn', fresh)
+  assert.equal(host.rt.hasHeldPartSwitchingSource(target), true)
+  assert.equal(await host.rt.hasHeldPartDelivery(target, work('k-fresh')), 'found')
+  assert.equal(await host.rt.hasHeldPartDelivery(target, work('k-blocked')), 'absent')
+
+  // After a restart the part is not loaded: its saved inbox answers, and it is not woken.
+  live = false
+  const resolved = []
+  const resolveAgent = host.rt.resolveAgent
+  host.rt.resolveAgent = (id, ...rest) => {
+    resolved.push(id)
+    return resolveAgent(id, ...rest)
+  }
+  let saved = { live: false, inboxPresent: true, nextStep: [], nextTurn: [blocked, fresh] }
+  host.rt.readSessionInbox = async id => (id === 'b' ? saved : undefined)
+  assert.equal(host.rt.hasHeldPartSwitchingSource(target), true)
+  assert.equal(await host.rt.hasHeldPartDelivery(target, work('k-fresh')), 'found')
+  assert.equal(await host.rt.hasHeldPartDelivery(target, work('k-blocked')), 'absent')
+  saved = undefined
+  assert.equal(await host.rt.hasHeldPartDelivery(target, work('k-fresh')), 'unknown', 'an unreadable part must not look empty')
+  assert.equal(resolved.includes('b'), false, 'a blocked part must not be woken')
+
+  saved = { live: false, inboxPresent: true, nextStep: [], nextTurn: [blocked, fresh] }
+  await host.rt.heldBack()
+  await settle()
+  assert.equal(await host.rt.hasHeldPartDelivery(target, work('k-fresh')), 'absent', 'input that moved on is no longer held')
+  holdArchive = false
+  await host.rt.heldBack()
+  assert.equal(host.state().switching?.b, undefined)
+})
 
 test('archiveSession waits even when agent/pre-step is still suspended in guardTaskInputPreStep before forward() starts (#4875)', async (t) => {
   const host = await start({ services })

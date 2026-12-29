@@ -4143,8 +4143,8 @@ export function install(rt) {
   const hasHeldPartSwitchingSource = (target) => {
     if (typeof target !== 'string' || target === '') return false
     for (const [sid, owner] of Object.entries(state.switching ?? {})) {
-      if (owner == null || sid === target || owner.missing || owner.contentBlocked || isCleanupOnlySwitching(owner)) continue
-      if (threadTargetOf(sid, owner) === target) return true
+      if (owner == null || sid === target || owner.missing || isCleanupOnlySwitching(owner)) continue
+      if (threadTargetOf(sid, owner) === target && (owner.contentBlocked !== true || mayHoldNewInput(sid, owner))) return true
     }
     return false
   }
@@ -4731,6 +4731,13 @@ export function install(rt) {
     return [...(agent.inbox.nextStep ?? []), ...(agent.inbox.nextTurn ?? [])]
       .filter(message => isForwardableInboxMessage(message) && !isQuarantinedInput(owner, message) && !isMovedInput(owner, message))
   }
+  // Whether a content-blocked part may still hold input that is not part of the block. One
+  // that is not loaded cannot be read here: `hasHeldPartDelivery` reads its saved inbox.
+  const mayHoldNewInput = (sessionId, owner) => {
+    if (!Array.isArray(owner.blockedInboxIds)) return false
+    const live = ctx.get?.('agents')?.get?.(sessionId)
+    return live === undefined || pendingForwardableInbox(live, owner).length > 0
+  }
   const readBlockedPartInbox = async (sessionId) => {
     if (typeof rt.readSessionInbox !== 'function') return undefined
     const timeoutMs = Math.max(1, Number(partActivationOptions().activationTimeoutMs) || 30_000)
@@ -4752,7 +4759,7 @@ export function install(rt) {
     } finally {
       clearTimeout(timer)
     }
-    if (inbox?.live === true || inbox?.inboxPresent === true || isSessionAlreadyArchived(sessionId)) return inbox
+    if ((inbox?.live === true && inbox.agent !== undefined) || inbox?.inboxPresent === true || isSessionAlreadyArchived(sessionId)) return inbox
     const stat = ctx.get?.('sessionPersistence')?.stat
     if (typeof stat !== 'function') return undefined
     const found = await ctx.get('sessionPersistence').stat(sessionId).catch((error) => {
@@ -4792,7 +4799,12 @@ export function install(rt) {
     }
     let unknown = false
     for (const [sid, owner] of Object.entries(state.switching ?? {})) {
-      if (sid === target || owner.missing || owner.contentBlocked || isCleanupOnlySwitching(owner) || threadTargetOf(sid, owner) !== target) continue
+      if (sid === target || owner.missing || isCleanupOnlySwitching(owner) || threadTargetOf(sid, owner) !== target) continue
+      if (owner.contentBlocked === true && !mayHoldNewInput(sid, owner)) continue
+      // Blocked input stays behind and moved input is already on `target`: neither is held.
+      const holds = msg => matches(msg) && !isQuarantinedInput(owner, msg) && !isMovedInput(owner, msg)
+      // Waking a stalled or content-blocked part would run what stopped it again.
+      const keepAsleep = owner.stalled === true || owner.contentBlocked === true
       if (owner.handoffPending === true) {
         const meta = owner.handoffMeta
         if (matchesSource(meta?.info)) return 'found'
@@ -4809,7 +4821,7 @@ export function install(rt) {
       if (typeof rt.readSessionInbox === 'function') {
         let inbox
         try {
-          inbox = await readColdInbox(sid, stalled ? { allowHydration: false } : undefined)
+          inbox = await readColdInbox(sid, keepAsleep ? { allowHydration: false } : undefined)
         } catch {
           unknown = true
           continue
@@ -4818,21 +4830,21 @@ export function install(rt) {
           unknown = true
           continue
         }
-        if ([...(inbox.nextStep ?? []), ...(inbox.nextTurn ?? [])].some(matches)) return 'found'
+        if ([...(inbox.nextStep ?? []), ...(inbox.nextTurn ?? [])].some(holds)) return 'found'
         coldVerified = inbox.inboxPresent === true
         if (coldVerified) {
           if (stalled && owner.runtimeLost === true) unknown = true
           continue
         }
       }
-      if (stalled) {
+      if (keepAsleep) {
         const liveAgent = ctx.get?.('agents')?.get?.(sid)
         if (liveAgent !== undefined) {
-          if ([...(liveAgent.inbox?.nextStep ?? []), ...(liveAgent.inbox?.nextTurn ?? [])].some(matches)) return 'found'
+          if ([...(liveAgent.inbox?.nextStep ?? []), ...(liveAgent.inbox?.nextTurn ?? [])].some(holds)) return 'found'
           if (owner.runtimeLost === true) unknown = true
           continue
         }
-        // Never activate/wake a cold stalled source session or silently report it absent.
+        // Never activate/wake a cold stalled or content-blocked source session or silently report it absent.
         unknown = true
         continue
       }
@@ -4843,7 +4855,7 @@ export function install(rt) {
         unknown = true
         continue
       }
-      if ([...agent.inbox.nextStep, ...agent.inbox.nextTurn].some(matches)) return 'found'
+      if ([...agent.inbox.nextStep, ...agent.inbox.nextTurn].some(holds)) return 'found'
     }
     return unknown ? 'unknown' : 'absent'
   }
