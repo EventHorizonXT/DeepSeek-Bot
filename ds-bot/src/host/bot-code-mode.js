@@ -40,7 +40,7 @@ function emptyStopRetryReminder(mode, declaredTools) {
   const discoverHint = hasToolSearch
     ? 'or use tool_search / searchTools(...) inside run_code to find them'
     : 'or use searchTools(...) inside run_code to find them'
-  if (mode === 'hybrid') {
+  if (mode === 'hybrid' || mode === 'script') {
     return `[code-mode] Your previous response ended empty with no tool call. Non-top-level tools must be called inside run_code via tools.<name>(args) (${discoverHint}), or reply directly to the user.`
   }
   return `[code-mode] Your previous response ended empty with no tool call. Workspace, shell, chat-history, and MCP tools are not top-level tools here — call them inside run_code via tools.<name>(args) (${discoverHint}), or reply directly to the user.`
@@ -704,7 +704,6 @@ export function installBotCodeMode(rt, { ctx: scopeCtx = rt.ctx, plugin, config 
       nextMessages = projectDirectToolCallsForCodeMode(incoming, declaredTools)
     }
     if (!isCompaction && hasRunCode && pendingEmptyStopRetries.has(sessionId)) {
-      pendingEmptyStopRetries.delete(sessionId)
       nextMessages = [
         ...nextMessages,
         createUserMessage({
@@ -783,13 +782,15 @@ export function installBotCodeMode(rt, { ctx: scopeCtx = rt.ctx, plugin, config 
         }
         if (frame.type === 'chunk' && chunkHasVisibleOrToolOutput(frame.chunk)) {
           const current = attemptOutput.get(id)
-          if (
-            current !== undefined
-            && current.attemptId === frame.attemptId
-            && current.turn === frame.turn
-            && current.step === frame.step
-          ) {
+          if (current !== undefined && current.attemptId === frame.attemptId) {
             current.hasVisibleOrTool = true
+          }
+          return
+        }
+        if (frame.type === 'end' && frame.outcome?.kind === 'committed') {
+          const current = attemptOutput.get(id)
+          if (current !== undefined && current.attemptId === frame.attemptId) {
+            pendingEmptyStopRetries.delete(id)
           }
         }
       })
@@ -799,8 +800,12 @@ export function installBotCodeMode(rt, { ctx: scopeCtx = rt.ctx, plugin, config 
     ? scopeCtx.on('agent/request-finish', async (payload, next) => {
         const upstream = await next()
         if (upstream !== undefined) return upstream
-        if (payload?.reason?.kind !== 'stop' || payload?.signal?.aborted === true) return undefined
         const id = payload?.agent?.id
+        const reasonKind = payload?.reason?.kind
+        if (typeof id === 'string' && id !== '' && reasonKind !== 'error') {
+          pendingEmptyStopRetries.delete(id)
+        }
+        if (reasonKind !== 'stop' || payload?.signal?.aborted === true) return undefined
         if (
           typeof id !== 'string'
           || id === ''

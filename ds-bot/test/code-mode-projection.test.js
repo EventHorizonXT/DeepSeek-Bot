@@ -1010,11 +1010,12 @@ test('installBotCodeMode projects legacy direct tool history in layered mode and
   assert.match(JSON.parse(projectedCall.arguments).code, /await tools\.pwsh\(\{"command":"ls"\}\)/)
 
   // 2. Empty finish_reason=stop (reasoning-only, 0 visible text, 0 tool calls) triggers exactly one retry with reminder.
+  // Real DSH `agent/assistant-stream` `chunk` frames carry `attemptId` and `chunk` without `turn`/`step`.
   const agent = { id: 'bot-layered-legacy' }
   ctx.emit('agent/assistant-stream', { agent, frame: { type: 'start', attemptId: 'att-1', turn: 2, step: 1 } })
   ctx.emit('agent/assistant-stream', {
     agent,
-    frame: { type: 'chunk', attemptId: 'att-1', turn: 2, step: 1, chunk: { type: 'reasoning-delta', text: 'I should call pwsh...' } },
+    frame: { type: 'chunk', attemptId: 'att-1', chunk: { type: 'reasoning-delta', text: 'I should call pwsh...' } },
   })
   const retry1 = await ctx.waterfall(null, 'agent/request-finish', {
     agent, attemptId: 'att-1', turn: 2, step: 1, reason: { kind: 'stop' }, signal: new AbortController().signal,
@@ -1035,29 +1036,36 @@ test('installBotCodeMode projects legacy direct tool history in layered mode and
   const compactedCall = seenRequests[1].messages[1].content.find(b => b.type === 'tool-call')
   assert.equal(compactedCall.name, 'run_code', 'prefix-reusable compaction with purpose set must still project legacy direct calls')
 
-  // Next real llm/stream call carries the one-shot reminder message and consumes it.
+  // Next real llm/stream call carries the reminder; if that attempt hits a transient error and retries
+  // on the same (turn, step), the reminder stays attached until the step completes or advances.
   await drainStream({ sessionId: 'bot-layered-legacy', messages: cleanHistory, tools: declaredTools })
   assert.equal(seenRequests.length, 3)
   assert.equal(seenRequests[2].messages.length, 2)
   assert.match(seenRequests[2].messages[1].content[0].text, /call them inside run_code/i)
+  await ctx.waterfall(null, 'agent/request-finish', {
+    agent, attemptId: 'att-1b', turn: 2, step: 1, reason: { kind: 'error' }, signal: new AbortController().signal,
+  }, () => Promise.resolve(undefined))
+  await drainStream({ sessionId: 'bot-layered-legacy', messages: cleanHistory, tools: declaredTools })
+  assert.equal(seenRequests.length, 4)
+  assert.equal(seenRequests[3].messages.length, 2, 'transient transport retry on same (turn, step) must keep reminder attached')
 
-  // A second empty stop on the same (turn, step) does NOT loop.
+  // A second empty stop on the same (turn, step) does NOT loop and clears the pending reminder.
   ctx.emit('agent/assistant-stream', { agent, frame: { type: 'start', attemptId: 'att-2', turn: 2, step: 1 } })
   const retry2 = await ctx.waterfall(null, 'agent/request-finish', {
     agent, attemptId: 'att-2', turn: 2, step: 1, reason: { kind: 'stop' }, signal: new AbortController().signal,
   }, () => Promise.resolve(undefined))
   assert.equal(retry2, undefined)
 
-  // A normal stop with visible text never retries.
+  // A normal stop with visible text (emitted via realistic DSH chunk frame omitting turn/step) never retries.
   ctx.emit('agent/assistant-stream', { agent, frame: { type: 'start', attemptId: 'att-3', turn: 3, step: 1 } })
   ctx.emit('agent/assistant-stream', {
     agent,
-    frame: { type: 'chunk', attemptId: 'att-3', turn: 3, step: 1, chunk: { type: 'text-delta', text: 'Done.' } },
+    frame: { type: 'chunk', attemptId: 'att-3', chunk: { type: 'text-delta', text: 'Done.' } },
   })
   const normalStop = await ctx.waterfall(null, 'agent/request-finish', {
     agent, attemptId: 'att-3', turn: 3, step: 1, reason: { kind: 'stop' }, signal: new AbortController().signal,
   }, () => Promise.resolve(undefined))
-  assert.equal(normalStop, undefined)
+  assert.equal(normalStop, undefined, 'normal reply with chunk omitting turn/step must not falsely trigger empty-stop retry')
 
   // A subsequent zero-tool step clears stepHadRunCode and must NOT trigger an empty-stop retry.
   await drainStream({ sessionId: 'bot-layered-legacy', messages: cleanHistory, tools: [] })
@@ -1080,6 +1088,22 @@ test('installBotCodeMode projects legacy direct tool history in layered mode and
   const codeOnlyReminder = seenRequests.at(-1).messages.at(-1).content[0].text
   assert.match(codeOnlyReminder, /searchTools/)
   assert.doesNotMatch(codeOnlyReminder, /\btool_search\b/)
+
+  // Malformed tool-call blocks lacking a string name must be preserved untouched rather than emitting tools[""]().
+  const malformedTurn = [
+    makeUser('mixed'),
+    makeAssistant([
+      { type: 'tool-call', id: 'bad-1', arguments: '{}' },
+      { type: 'tool-call', id: 'good-1', name: 'pwsh', arguments: '{"command":"pwd"}' },
+    ]),
+    makeToolResult('good-1', '/tmp'),
+  ]
+  const projectedMalformed = projectDirectToolCallsForCodeMode(malformedTurn, declaredTools)
+  const malformedBlocks = projectedMalformed[1].content
+  assert.equal(malformedBlocks.some(b => b.id === 'bad-1' && b.name === undefined), true, 'malformed block stays untouched')
+  const syntheticBlock = malformedBlocks.find(b => b.name === 'run_code')
+  assert.ok(syntheticBlock)
+  assert.doesNotMatch(JSON.parse(syntheticBlock.arguments).code, /tools\[""\]/)
 
   await fiber.dispose()
 })

@@ -348,7 +348,7 @@ export function projectMessagesFromScriptRuns(messages, events = []) {
     const earlierResults = []
 
     for (const block of message.content) {
-      if (block?.type !== 'tool-call') {
+      if (block?.type !== 'tool-call' || typeof block.name !== 'string' || block.name === '') {
         nextContent.push(block)
         continue
       }
@@ -624,7 +624,7 @@ export function projectDirectToolCallsForCodeMode(messages, declaredToolNames) {
     const consumedToolMessages = new Set()
 
     for (const block of message.content) {
-      if (block?.type !== 'tool-call') {
+      if (block?.type !== 'tool-call' || typeof block.name !== 'string' || block.name === '') {
         nextContent.push(block)
         continue
       }
