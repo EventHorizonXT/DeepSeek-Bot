@@ -125,7 +125,13 @@ const fixture = await build({
                 // Hidden at phone width (<=768px) just like real .bt-ov-tiles; visible .bt-ov-list replaces it.
                 h('section', { className: 'bt-ov-tiles', 'data-tour': 'ov-tiles', style: { display: 'none' } }, 'Desktop tiles'),
                 h('nav', { className: 'bt-ov-list', 'data-tour': 'ov-list', style: { display: 'flex', flexDirection: 'column', gap: 8 } },
-                  h('button', { id: 'ov-models-row', type: 'button', onClick: () => { setOpenedPage('models'); setTour(null) } }, 'Models')),
+                  ['Account', 'General', 'Appearance', 'Models', 'Team', 'Extensions', 'Connect', 'Tools', 'Usage', 'About DS Bot'].map(label => h('button', {
+                    key: label,
+                    id: label === 'Models' ? 'ov-models-row' : label === 'About DS Bot' ? 'ov-about-row' : undefined,
+                    type: 'button',
+                    style: { height: 48, flex: 'none' },
+                    onClick: () => { setOpenedPage(label.toLowerCase()); setTour(null) },
+                  }, label))),
                 h('div', { style: { height: 280 } }, 'Spacer'),
                 h('section', { 'data-tour': 'advanced' },
                   h('button', { id: 'adv-toggle', type: 'button', 'aria-expanded': advancedOpen, onClick: () => setAdvancedOpen(v => !v) }, 'Advanced'),
@@ -434,8 +440,10 @@ test('Settings guide renders structured details, directional caret, and clickabl
 test('Settings guide falls back to ov-list at phone width and scrolls offscreen expanded controls into view on Tab', async () => {
   const browser = await launchBrowser()
   try {
-    // 1. Phone width (390x844): Overview step 3 falls back from hidden ov-tiles to ov-list and opens Models row.
-    const phone = await browser.newPage({ viewport: { width: 390, height: 844 } })
+    // 1. Short phone screen (390x600): Overview step 3 falls back from hidden ov-tiles to ov-list,
+    // reserves bottom scroll space for the docked card, and keeps the last row (About DS Bot)
+    // reachable, visible above the guide card, and tappable.
+    const phone = await browser.newPage({ viewport: { width: 390, height: 600 } })
     try {
       await phone.setContent(`<style>${botOwnCss(UI_CSS + SHELL_CSS)} *{animation:none!important;transition:none!important}</style><div id="root" data-fixture="scroll-phone"></div>`)
       await phone.addScriptTag({ content: fixture.outputFiles[0].text })
@@ -443,8 +451,24 @@ test('Settings guide falls back to ov-list at phone width and scrolls offscreen 
       await phone.locator('.bt-tour-layer[data-tour-step="search"] .bt-tour-spot').waitFor()
       await phone.locator('.bt-tour-dot').nth(2).click()
       await phone.locator('.bt-tour-layer[data-tour-step="ov-list"] .bt-tour-spot').waitFor()
-      await phone.locator('#ov-models-row').click({ timeout: 2500 })
-      assert.equal(await phone.locator('#opened-page').textContent(), 'models')
+      // Tab until #ov-about-row receives focus; scroll-padding-bottom keeps it uncovered above .bt-tour-card.
+      let reachedAbout = false
+      for (let i = 0; i < 20; i += 1) {
+        await phone.keyboard.press('Tab')
+        if (await phone.locator('#ov-about-row').evaluate(el => document.activeElement === el)) {
+          reachedAbout = true
+          break
+        }
+      }
+      assert.equal(reachedAbout, true, 'Tab must reach last Settings row (About DS Bot)')
+      const phoneVis = await phone.evaluate(() => {
+        const row = document.getElementById('ov-about-row').getBoundingClientRect()
+        const card = document.querySelector('.bt-tour-card').getBoundingClientRect()
+        return { rowTop: row.top, rowBottom: row.bottom, cardTop: card.top }
+      })
+      assert.ok(phoneVis.rowBottom <= phoneVis.cardTop + 1, `Last row (${JSON.stringify(phoneVis)}) must clear bottom-docked guide card`)
+      await phone.locator('#ov-about-row').click({ timeout: 2500 })
+      assert.equal(await phone.locator('#opened-page').textContent(), 'about ds bot')
     } finally { await phone.close() }
 
     // 2. Short desktop viewport (800x420): expanding Advanced and pressing Tab scrolls offscreen control into view before focusing.

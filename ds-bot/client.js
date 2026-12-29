@@ -97073,6 +97073,7 @@ function SettingsTour({ tour, currentPage, mountedPages = null, dialogRef, hasPr
   const isLast = active2 && index >= steps.length - 1;
   if (dotRefs.current.length > steps.length) dotRefs.current.length = steps.length;
   const pageMounted = !step?.page || step.page === currentPage || Array.isArray(mountedPages) && mountedPages.includes(step.page);
+  const activeSpot = active2 && step && pageMounted ? spot : null;
   useScrollFade(bodyRef, { axis: "y", active: active2, syncKey: `${tourKey}:${index}:${cardSize.height}` });
   (0, import_react84.useLayoutEffect)(() => {
     if (active2) ensureManagedStyle(SETTINGS_TOUR_CSS, "settings-tour", { afterLazy: true });
@@ -97306,13 +97307,30 @@ function SettingsTour({ tour, currentPage, mountedPages = null, dialogRef, hasPr
       resizeObserver?.disconnect();
     };
   }, [active2, step, pageMounted, currentPage, dialogRef, tourKey, index]);
+  const layout = computeCardLayout(activeSpot, cardSize.width, cardSize.height);
+  const effectiveCardH = layout?.style?.maxHeight ? Math.min(cardSize.height, layout.style.maxHeight) : cardSize.height;
+  const bottomReserve = active2 && activeSpot && layout?.side === "dock" && layout.style.bottom !== void 0 && activeSpot.top + activeSpot.height + GAP2 > activeSpot.dialogH - EDGE2 - effectiveCardH ? Math.round(effectiveCardH + EDGE2 + GAP2) : 0;
+  (0, import_react84.useLayoutEffect)(() => {
+    if (!active2 || !pageMounted || bottomReserve <= 0) return void 0;
+    const dialogEl = dialogRef?.current ?? layerRef.current?.closest?.(".bt-settings");
+    const targetEl = dialogEl ? resolveStep(dialogEl, step).targetEl : null;
+    const scrollBox = typeof targetEl?.closest === "function" ? targetEl.closest(".bt-settings-scroll") : null;
+    if (!scrollBox?.style) return void 0;
+    const prevPad = scrollBox.style.paddingBottom;
+    const prevScrollPad = scrollBox.style.scrollPaddingBottom;
+    const basePad = parseFloat(scrollBox.ownerDocument?.defaultView?.getComputedStyle?.(scrollBox)?.paddingBottom ?? "0") || 0;
+    scrollBox.style.paddingBottom = `${Math.round(basePad + bottomReserve)}px`;
+    scrollBox.style.scrollPaddingBottom = `${bottomReserve}px`;
+    return () => {
+      scrollBox.style.paddingBottom = prevPad;
+      scrollBox.style.scrollPaddingBottom = prevScrollPad;
+    };
+  }, [active2, pageMounted, bottomReserve, step, dialogRef]);
   if (!active2 || !step) return null;
   const stepKey2 = `${tourKey}:${index}`;
   const shownStep = resolvedStep?.key === stepKey2 ? resolvedStep.step : step;
-  const activeSpot = pageMounted ? spot : null;
   const narrowViewport = typeof window !== "undefined" && typeof window.innerWidth === "number" && window.innerWidth <= 640;
   const fallbackStyle = narrowViewport ? { left: 12, right: 12, bottom: 12 } : { right: 20, bottom: 20 };
-  const layout = computeCardLayout(activeSpot, cardSize.width, cardSize.height);
   const cardStyle = layout?.style ?? fallbackStyle;
   const caretSide = layout && layout.side !== "dock" && layout.caretPos !== null ? layout.side : null;
   const backdropStyle = activeSpot ? {

@@ -1279,6 +1279,7 @@ export function SettingsTour({ tour, currentPage, mountedPages = null, dialogRef
   const pageMounted = !step?.page
     || step.page === currentPage
     || (Array.isArray(mountedPages) && mountedPages.includes(step.page))
+  const activeSpot = active && step && pageMounted ? spot : null
 
   useScrollFade(bodyRef, { axis: 'y', active, syncKey: `${tourKey}:${index}:${cardSize.height}` })
 
@@ -1521,14 +1522,39 @@ export function SettingsTour({ tour, currentPage, mountedPages = null, dialogRef
     }
   }, [active, step, pageMounted, currentPage, dialogRef, tourKey, index])
 
+  const layout = computeCardLayout(activeSpot, cardSize.width, cardSize.height)
+  const effectiveCardH = layout?.style?.maxHeight ? Math.min(cardSize.height, layout.style.maxHeight) : cardSize.height
+  const bottomReserve = active && activeSpot && layout?.side === 'dock' && layout.style.bottom !== undefined
+    && activeSpot.top + activeSpot.height + GAP > activeSpot.dialogH - EDGE - effectiveCardH
+    ? Math.round(effectiveCardH + EDGE + GAP)
+    : 0
+
+  // When a bottom-docked coach card overlaps a tall spotlight inside `.bt-settings-scroll`
+  // (e.g. phone Overview list or IM platforms), reserve bottom scroll padding so lower rows
+  // can scroll cleanly above the card and Tab focus-reveal respects the unobstructed height.
+  useLayoutEffect(() => {
+    if (!active || !pageMounted || bottomReserve <= 0) return undefined
+    const dialogEl = dialogRef?.current ?? layerRef.current?.closest?.('.bt-settings')
+    const targetEl = dialogEl ? resolveStep(dialogEl, step).targetEl : null
+    const scrollBox = typeof targetEl?.closest === 'function' ? targetEl.closest('.bt-settings-scroll') : null
+    if (!scrollBox?.style) return undefined
+    const prevPad = scrollBox.style.paddingBottom
+    const prevScrollPad = scrollBox.style.scrollPaddingBottom
+    const basePad = parseFloat(scrollBox.ownerDocument?.defaultView?.getComputedStyle?.(scrollBox)?.paddingBottom ?? '0') || 0
+    scrollBox.style.paddingBottom = `${Math.round(basePad + bottomReserve)}px`
+    scrollBox.style.scrollPaddingBottom = `${bottomReserve}px`
+    return () => {
+      scrollBox.style.paddingBottom = prevPad
+      scrollBox.style.scrollPaddingBottom = prevScrollPad
+    }
+  }, [active, pageMounted, bottomReserve, step, dialogRef])
+
   if (!active || !step) return null
 
   const stepKey = `${tourKey}:${index}`
   const shownStep = resolvedStep?.key === stepKey ? resolvedStep.step : step
-  const activeSpot = pageMounted ? spot : null
   const narrowViewport = typeof window !== 'undefined' && typeof window.innerWidth === 'number' && window.innerWidth <= 640
   const fallbackStyle = narrowViewport ? { left: 12, right: 12, bottom: 12 } : { right: 20, bottom: 20 }
-  const layout = computeCardLayout(activeSpot, cardSize.width, cardSize.height)
   const cardStyle = layout?.style ?? fallbackStyle
   const caretSide = layout && layout.side !== 'dock' && layout.caretPos !== null ? layout.side : null
   const backdropStyle = activeSpot ? {
