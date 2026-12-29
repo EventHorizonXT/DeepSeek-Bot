@@ -350,9 +350,6 @@ export const WORKER_CSS = `
 .bt-wk-meta{flex:none;display:flex;align-items:center;gap:6px;min-width:0;padding:0 16px 10px 18px;border-bottom:.5px solid var(--bt-line)}
 .bt-wk-meta .bt-wk-line{flex:none}
 .bt-wk-model{flex:1;min-width:0;margin-left:8px;text-align:right;font-size:12px;line-height:16px;color:var(--bt-ink-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.bt-wk-bar{display:flex;min-width:0;white-space:pre}
-.bt-wk-bar>:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis}
-.bt-wk-bar>:last-child{flex:none}
 .bt-wk-compose{margin:0 12px 12px;padding:4px 6px 6px;gap:4px;border:.5px solid var(--bt-line-2);border-radius:18px;background:var(--bt-card);transition:border-color .12s ease}
 .bt-wk-compose:focus-within{border-color:color-mix(in srgb,var(--bt-ink) 24%,transparent)}
 .bt-wk-compose .bt-side-input{flex:1 0 100%;min-height:78px;padding:8px 10px 4px;border:0;border-radius:12px;background:none}

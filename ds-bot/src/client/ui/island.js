@@ -215,9 +215,9 @@ function IslandDismiss({ island, close }) {
 // The single canonical morphing top surface of DS Bot.
 // Accepts the primary `pill` plus an ordered list of active `pods`:
 //   { id: string, node: ReactNode, open?: boolean, hoverOnly?: boolean, inline?: boolean }
-// A lone `inline` pod sits on the pill's own row: the capsule grows sideways to hold it,
-// and only its panel opens below. A `node` function learns whether it is inline: give it a
-// label there that does not change while work runs.
+// A lone `inline` pod rests as a live mark beside the pill's name. Pointing at the island
+// opens its panel, leaving closes it, and a press on the mark keeps it open. Its `node` is
+// a function of `{ inline, peek, close }`; the bar's label stays there for screen readers.
 export function DynamicIsland({
   pill,
   pods = [],
@@ -235,10 +235,21 @@ export function DynamicIsland({
   const [hovered, setHovered] = useState(false)
   const visiblePods = pods.filter(entry => entry && entry.node !== null && entry.node !== undefined)
   const hasPods = visiblePods.length > 0
-  const anyOpen = expanded || visiblePods.some(entry => entry.open === true)
   const inline = pill !== null && pill !== undefined && visiblePods.length === 1 && visiblePods[0].inline === true
+  const [peeking, setPeeking] = useState(false)
+  const peekTimer = useRef(null)
+  const peekLater = (next, delay) => {
+    clearTimeout(peekTimer.current)
+    peekTimer.current = setTimeout(() => setPeeking(next), delay)
+  }
+  const endPeek = () => { clearTimeout(peekTimer.current); setPeeking(false) }
+  useEffect(() => () => clearTimeout(peekTimer.current), [])
+  useEffect(() => { if (!expanded || !inline) endPeek() }, [expanded, inline])
+  const peek = inline && peeking
+  const close = () => { endPeek(); onClose?.() }
+  const anyOpen = expanded || peek || visiblePods.some(entry => entry.open === true)
   const compact = hoverReveal && hasPods && !anyOpen && !hovered
-  const resolvedMorphKey = compact ? `compact:${morphKey}` : morphKey
+  const resolvedMorphKey = compact ? `compact:${morphKey}` : peek ? `peek:${morphKey}` : morphKey
   useMorph(island, resolvedMorphKey, { width: true, curve: anyOpen ? SPRING_SHAPE : SPRING_SLIDE })
 
   useEffect(() => () => { if (leaveTimer.current) clearTimeout(leaveTimer.current) }, [])
@@ -267,14 +278,17 @@ export function DynamicIsland({
     'data-no-pill': hasTop ? undefined : '',
     onMouseEnter: onEnter,
     onMouseLeave: onLeave,
+    // A pause before opening lets the pointer cross the island on its way elsewhere.
+    onPointerEnter: inline ? event => { if (event.pointerType === 'mouse') peekLater(true, 120) } : undefined,
+    onPointerLeave: inline ? () => peekLater(false, 240) : undefined,
     ...dataAttrs,
   },
-  canDismiss ? h(IslandDismiss, { island, close: onClose }) : null,
-  hasTop ? h('div', { className: 'bt-island-top' }, pill, compact ? compactBadge : null) : null,
+  canDismiss ? h(IslandDismiss, { island, close }) : null,
+  hasTop ? h('div', { className: 'bt-island-top', onClick: inline ? endPeek : undefined }, pill, compact ? compactBadge : null) : null,
   compact || !hasPods
     ? null
     : h('div', { className: 'bt-goal-pod' },
-        visiblePods.map((entry, idx) => h(Fragment, { key: entry.id ?? idx }, typeof entry.node === 'function' ? entry.node(inline) : entry.node))))
+        visiblePods.map((entry, idx) => h(Fragment, { key: entry.id ?? idx }, typeof entry.node === 'function' ? entry.node({ inline, peek, close }) : entry.node))))
 }
 
 export const ISLAND_CSS = `

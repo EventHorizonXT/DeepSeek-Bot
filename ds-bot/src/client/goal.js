@@ -247,23 +247,26 @@ body:is([data-bt-effects=reduced],[data-bt-effects=off]) .bt-island::before{disp
 .bt-island .bt-pill{width:100%;max-width:none;background:none;-webkit-backdrop-filter:none;backdrop-filter:none;border:0;box-shadow:none;border-radius:20px}
 .bt-island[data-compact] .bt-pill{width:auto;padding-right:10px}
 .bt-island[data-compact] .bt-pill-go{display:none}
-.bt-island[data-inline]{display:grid;grid-template-columns:auto minmax(0,1fr)}
-.bt-island[data-inline]:not([data-open]){width:auto;max-width:min(480px,calc(100% - 120px))}
+.bt-island[data-inline]{display:grid;grid-template-columns:minmax(0,1fr) auto}
+.bt-island[data-inline]:not([data-open]){width:auto;max-width:min(380px,calc(100% - 120px))}
 .bt-island[data-inline][data-open]{width:min(440px,calc(100% - 48px))}
-.bt-island[data-inline] .bt-pill{width:auto;max-width:200px;padding-right:14px}
 .bt-island[data-inline] .bt-pill-go{display:none}
 .bt-island[data-inline] .bt-goal-pod{display:contents}
-.bt-island[data-inline] :is(.bt-island-pod-bar,.bt-apv-bar){width:auto;height:32px;margin:4px 4px 4px 0;padding:0 12px 0 10px;gap:8px}
+.bt-island[data-inline] :is(.bt-island-pod-bar,.bt-apv-bar){width:auto;height:32px;margin:4px 4px 4px 0;padding:0 10px;gap:6px}
+.bt-island[data-inline]:not([data-open]) .bt-pill{padding-right:6px}
 .bt-island[data-inline] :is(.bt-island-pod-bar,.bt-apv-bar)::before{inset:0}
-.bt-island[data-inline] :is(.bt-island-pod-bar,.bt-apv-bar)::after{content:"";position:absolute;left:-.5px;top:9px;bottom:9px;width:.5px;background:var(--bt-line-2);transition:opacity .12s ease}
-.bt-island[data-inline]:has(.bt-pill:hover) :is(.bt-island-pod-bar,.bt-apv-bar)::after,.bt-island[data-inline] :is(.bt-island-pod-bar,.bt-apv-bar):hover::after{opacity:0}
-.bt-island[data-inline] :is(.bt-island-pod-dot,.bt-apv-dot){margin:0 1px}
-.bt-island[data-inline] .bt-goal-chev{margin-left:0}
-.bt-island[data-inline][data-open] .bt-goal-chev{margin-left:auto}
-.bt-island[data-inline] .bt-goal-pod>.bt-island-slot:not([data-closing]){grid-column:1/-1;margin-top:0}
-.bt-island[data-inline] .bt-goal-pod>.bt-island-slot[data-closing]{grid-column:1/-1}
+.bt-island[data-inline] :is(.bt-island-pod-label,.bt-apv-label){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.bt-island[data-inline] :is(.bt-goal-chev,.bt-goal-faces){display:none}
+.bt-island[data-inline] :is(.bt-island-pod-dot,.bt-apv-dot){position:relative;width:8px;height:8px;margin:0}
+/* The mark sends out a ring that slows as it spreads, the way a ripple loses speed. */
+.bt-island[data-inline] :is(.bt-island-pod-dot:not([data-tone=idle]),.bt-apv-dot)::after{content:"";position:absolute;inset:0;border-radius:50%;corner-shape:round;background:inherit;animation:bt-island-ripple 2.2s cubic-bezier(.2,.6,.35,1) infinite}
+@keyframes bt-island-ripple{0%{transform:scale(1);opacity:.5}80%,100%{transform:scale(2.2);opacity:0}}
+.bt-island[data-inline] .bt-goal-pod>.bt-island-slot{grid-column:1/-1}
+.bt-island[data-inline] .bt-goal-pod>.bt-island-slot:not([data-closing]){margin-top:0}
 .bt-island[data-inline] .bt-island-panel{border-top:0}
-.bt-island[data-inline] .bt-mw-island-panel .bt-island-panel-body{padding-top:2px}
+.bt-island[data-inline] .bt-mw-island-panel .bt-island-panel-body{padding-top:0}
+body:is([data-bt-effects=reduced],[data-bt-effects=off]) .bt-island[data-inline] :is(.bt-island-pod-dot,.bt-apv-dot)::after{display:none}
+@media (prefers-reduced-motion:reduce){.bt-island[data-inline] :is(.bt-island-pod-dot,.bt-apv-dot)::after{display:none}}
 .bt-island-chip{flex:none;display:inline-flex;align-items:center;gap:5px;height:24px;margin-right:8px;padding:0 9px;border:0;border-radius:999px;background:color-mix(in srgb,var(--bt-accent) 13%,transparent);color:var(--bt-accent);font:inherit;font-size:12px;line-height:16px;font-weight:600;font-variant-numeric:tabular-nums;cursor:pointer;transition:background-color .14s ease,${spring(SPRING_TAP, 'scale')}}
 .bt-island-chip:hover{background:color-mix(in srgb,var(--bt-accent) 22%,transparent)}
 .bt-island-chip:active{scale:.94}

@@ -561,12 +561,8 @@ export function HeaderPill({ sessionId, useRoster, useSessions, useSessionStatus
     if (showLiveVoiceRef.current) closeVoiceRef.current?.()
   }, [])
   const workerOwner = room ?? bot
-  const underWay = !away && (room ? currentPart(room) : bot?.sessionId) === sessionId ? workerOwner?.workers?.filter(isWorkerPending) ?? [] : []
-  const pendingWorkers = underWay.length
-  const workerAsks = useWork?.(work => work?.approvals?.length) ?? 0
-  // What the capsule shows, so it glides to its new width.
-  const workerFit = `${underWay.map(worker => worker.id + worker.status)}:${workerAsks}`
-  const workersExpandable = pendingWorkers > 1
+  const pendingWorkers = !away && (room ? currentPart(room) : bot?.sessionId) === sessionId ? workerOwner?.workers?.filter(isWorkerPending).length ?? 0 : 0
+  const workersExpandable = pendingWorkers > 0
   const [openExtraPod, setOpenExtraPod] = useState(null)
   const externalPodOpen = goalOpen || goalCompose || approvalOpen
   const activeExtraPod = !externalPodOpen && openExtraPod?.sessionId === sessionId ? openExtraPod.id : null
@@ -601,8 +597,8 @@ export function HeaderPill({ sessionId, useRoster, useSessions, useSessionStatus
   const workerOpen = activeExtraPod === 'workers' && workersExpandable
   const extraPods = [
     pendingWorkers > 0 ? {
-      id: 'workers', open: workerOpen, inline: true, count: pendingWorkers, fit: workerFit,
-      node: inline => h(WorkerIslandPod, { bot: workerOwner, roster, actions, useWork, open: workerOpen, inline, onToggle: () => toggleExtraPod('workers'), onClose: () => setOpenExtraPod(null) }),
+      id: 'workers', open: workerOpen, inline: true, count: pendingWorkers, fit: pendingWorkers,
+      node: ({ inline, peek, close }) => h(WorkerIslandPod, { bot: workerOwner, roster, actions, useWork, open: workerOpen || peek, inline, onToggle: () => toggleExtraPod('workers'), onClose: close }),
     } : null,
     connStatus ? { id: 'connection', node: h(ConnectionIslandPod, { status: connStatus, onReconnect }), open: false } : null,
     showLiveVoice ? {
@@ -707,7 +703,7 @@ export function HeaderPill({ sessionId, useRoster, useSessions, useSessionStatus
     goalShown && view?.number !== undefined ? h('span', { className: 'bt-pill-count' }, `${view.number}/${view.count}`) : null,
     h(MemoryNotice, { shown: memoryNotice }),
     h('span', { className: 'bt-pill-go', 'aria-hidden': true }, h(GoArrow)))
-  const approvalPod = showApprovals ? h(ApprovalIslandPod, { approvals, open: approvalOpen, room, targetId: approvalTargetId, actions, readOnly: Boolean(roster.readOnly) }) : null
+  const approvalPod = showApprovals ? ({ peek }) => h(ApprovalIslandPod, { approvals, open: approvalOpen || peek, room, targetId: approvalTargetId, actions, readOnly: Boolean(roster.readOnly) }) : null
   const headRef = useRef(null)
   return h('div', { ref: headRef, className: 'bt-head', 'data-bt-session': sessionId || undefined },
     showIsland ? h(GoalIsland, { room, goal, view, open: goalOpen, composing: goalCompose, approvalPod, approvalOpen, approvalsCount: approvals.length, extraPods, extraOpen, onCloseExtra: () => setOpenExtraPod(null), roomWork, roster, actions, pill }) : pill,

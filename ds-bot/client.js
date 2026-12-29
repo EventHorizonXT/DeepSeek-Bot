@@ -52,15 +52,15 @@ var init_zh = __esm({
     ZH = {
       "{file}: {bytes} bytes, {lines} non-empty lines, {distinct} distinct.": "{file}：{bytes} 字节，{lines} 个非空行，去重后 {distinct} 行。",
       "DS Bot models": "DS Bot 模型",
-      "Profile id": "档位 ID",
+      "Profile id": "预设 ID",
       "Choose a model or local agent": "选择模型或本地 Agent",
       "When should Router pick this profile?": "什么时候用它",
-      'Use lowercase letters, digits, "-" or "_" for profile id.': '档位 ID 仅支持小写字母、数字、"-" 或 "_"。',
-      "A profile with that id already exists.": "已存在相同 ID 的档位。",
-      "Choose a model or local agent for this profile.": "请为该档位选择模型或本地 Agent。",
+      'Use lowercase letters, digits, "-" or "_" for profile id.': '预设 ID 仅支持小写字母、数字、"-" 或 "_"。',
+      "A profile with that id already exists.": "已存在相同 ID 的预设。",
+      "Choose a model or local agent for this profile.": "请为该预设选择模型或本地 Agent。",
       "No Worker Sessions yet.": "暂无工作会话。",
       "New Worker Session": "新建工作会话",
-      "Worker profiles": "档位",
+      "Worker profiles": "预设",
       "What should be done?": "要做什么？",
       "Stopped. Earlier changes were not undone.": "已停止，之前的改动没有撤销。",
       "Execution outcome unknown. Inspect before continuing; no automatic retry.": "不确定是否执行完，请先检查再继续，不会自动重试。",
@@ -653,7 +653,7 @@ var init_zh = __esm({
       "ACP-compatible agents, added by command.": "按命令添加的 ACP 兼容 Agent。",
       "Add agent": "添加 Agent",
       Profiles: "账号配置",
-      "Add profile": "添加档位",
+      "Add profile": "添加预设",
       "Profile name": "配置名称",
       "Config folder": "配置文件夹",
       "Default folder": "默认文件夹",
@@ -52171,10 +52171,29 @@ function DynamicIsland({
   const [hovered, setHovered] = (0, import_react17.useState)(false);
   const visiblePods = pods.filter((entry) => entry && entry.node !== null && entry.node !== void 0);
   const hasPods = visiblePods.length > 0;
-  const anyOpen = expanded || visiblePods.some((entry) => entry.open === true);
   const inline = pill !== null && pill !== void 0 && visiblePods.length === 1 && visiblePods[0].inline === true;
+  const [peeking, setPeeking] = (0, import_react17.useState)(false);
+  const peekTimer = (0, import_react17.useRef)(null);
+  const peekLater = (next, delay) => {
+    clearTimeout(peekTimer.current);
+    peekTimer.current = setTimeout(() => setPeeking(next), delay);
+  };
+  const endPeek = () => {
+    clearTimeout(peekTimer.current);
+    setPeeking(false);
+  };
+  (0, import_react17.useEffect)(() => () => clearTimeout(peekTimer.current), []);
+  (0, import_react17.useEffect)(() => {
+    if (!expanded || !inline) endPeek();
+  }, [expanded, inline]);
+  const peek = inline && peeking;
+  const close = () => {
+    endPeek();
+    onClose?.();
+  };
+  const anyOpen = expanded || peek || visiblePods.some((entry) => entry.open === true);
   const compact2 = hoverReveal && hasPods && !anyOpen && !hovered;
-  const resolvedMorphKey = compact2 ? `compact:${morphKey}` : morphKey;
+  const resolvedMorphKey = compact2 ? `compact:${morphKey}` : peek ? `peek:${morphKey}` : morphKey;
   useMorph(island, resolvedMorphKey, { width: true, curve: anyOpen ? SPRING_SHAPE : SPRING_SLIDE });
   (0, import_react17.useEffect)(() => () => {
     if (leaveTimer.current) clearTimeout(leaveTimer.current);
@@ -52209,14 +52228,19 @@ function DynamicIsland({
       "data-no-pill": hasTop ? void 0 : "",
       onMouseEnter: onEnter,
       onMouseLeave: onLeave,
+      // A pause before opening lets the pointer cross the island on its way elsewhere.
+      onPointerEnter: inline ? (event) => {
+        if (event.pointerType === "mouse") peekLater(true, 120);
+      } : void 0,
+      onPointerLeave: inline ? () => peekLater(false, 240) : void 0,
       ...dataAttrs
     },
-    canDismiss ? (0, import_react17.createElement)(IslandDismiss, { island, close: onClose }) : null,
-    hasTop ? (0, import_react17.createElement)("div", { className: "bt-island-top" }, pill, compact2 ? compactBadge : null) : null,
+    canDismiss ? (0, import_react17.createElement)(IslandDismiss, { island, close }) : null,
+    hasTop ? (0, import_react17.createElement)("div", { className: "bt-island-top", onClick: inline ? endPeek : void 0 }, pill, compact2 ? compactBadge : null) : null,
     compact2 || !hasPods ? null : (0, import_react17.createElement)(
       "div",
       { className: "bt-goal-pod" },
-      visiblePods.map((entry, idx) => (0, import_react17.createElement)(import_react17.Fragment, { key: entry.id ?? idx }, typeof entry.node === "function" ? entry.node(inline) : entry.node))
+      visiblePods.map((entry, idx) => (0, import_react17.createElement)(import_react17.Fragment, { key: entry.id ?? idx }, typeof entry.node === "function" ? entry.node({ inline, peek, close }) : entry.node))
     )
   );
 }
@@ -118919,7 +118943,7 @@ var SEARCH_ENTRIES = [
   { id: "general", label: "General", group: "General", page: "general", icon: "general", isPage: true, keywords: "basics language workspace 通用 基础 语言 工作区" },
   { id: "default-model", label: "Default model", group: "General", section: "New Bots", page: "general", icon: "general", settingId: "default-model", keywords: "new bots model default 默认模型 新建 机器人 模型" },
   { id: "default-agent-preset", label: "Agent preset", group: "General", section: "New Bots", page: "general", icon: "general", settingId: "default-agent-preset", keywords: "new bots team default preset agent 新建 默认预设 预设 角色" },
-  { id: "worker-routing", label: "Workers", group: "General", page: "general", icon: "general", settingId: "worker-routing", keywords: "router worker model executor profile routing worker 路由配置 执行器 执行模型 档位 工作会话" },
+  { id: "worker-routing", label: "Workers", group: "General", page: "general", icon: "general", settingId: "worker-routing", keywords: "router worker model executor profile routing worker 路由配置 执行器 执行模型 预设 工作会话" },
   { id: "permission", label: "Default permissions", group: "General", section: "New Bots", page: "general", icon: "general", settingId: "permission", requiresDshItem: "permission", keywords: "permission permissions default preset sandbox approval full access workspace read only 权限 默认权限 预设 沙箱 审批 只读 完全访问" },
   { id: "language", label: "Language", group: "General", section: "Basics", page: "general", icon: "general", settingId: "language", requiresDshItem: "language", keywords: "language locale english chinese japanese korean french german spanish ui 语言 界面语言 中文 英文 简体 繁体 日语 韩语 切换语言" },
   { id: "enter-send", label: "Enter sends message", group: "General", section: "Basics", page: "general", icon: "general", settingId: "enter-send", keywords: "input keyboard enter send newline 回车 发送 换行 输入" },
@@ -125572,23 +125596,26 @@ body:is([data-bt-effects=reduced],[data-bt-effects=off]) .bt-island::before{disp
 .bt-island .bt-pill{width:100%;max-width:none;background:none;-webkit-backdrop-filter:none;backdrop-filter:none;border:0;box-shadow:none;border-radius:20px}
 .bt-island[data-compact] .bt-pill{width:auto;padding-right:10px}
 .bt-island[data-compact] .bt-pill-go{display:none}
-.bt-island[data-inline]{display:grid;grid-template-columns:auto minmax(0,1fr)}
-.bt-island[data-inline]:not([data-open]){width:auto;max-width:min(480px,calc(100% - 120px))}
+.bt-island[data-inline]{display:grid;grid-template-columns:minmax(0,1fr) auto}
+.bt-island[data-inline]:not([data-open]){width:auto;max-width:min(380px,calc(100% - 120px))}
 .bt-island[data-inline][data-open]{width:min(440px,calc(100% - 48px))}
-.bt-island[data-inline] .bt-pill{width:auto;max-width:200px;padding-right:14px}
 .bt-island[data-inline] .bt-pill-go{display:none}
 .bt-island[data-inline] .bt-goal-pod{display:contents}
-.bt-island[data-inline] :is(.bt-island-pod-bar,.bt-apv-bar){width:auto;height:32px;margin:4px 4px 4px 0;padding:0 12px 0 10px;gap:8px}
+.bt-island[data-inline] :is(.bt-island-pod-bar,.bt-apv-bar){width:auto;height:32px;margin:4px 4px 4px 0;padding:0 10px;gap:6px}
+.bt-island[data-inline]:not([data-open]) .bt-pill{padding-right:6px}
 .bt-island[data-inline] :is(.bt-island-pod-bar,.bt-apv-bar)::before{inset:0}
-.bt-island[data-inline] :is(.bt-island-pod-bar,.bt-apv-bar)::after{content:"";position:absolute;left:-.5px;top:9px;bottom:9px;width:.5px;background:var(--bt-line-2);transition:opacity .12s ease}
-.bt-island[data-inline]:has(.bt-pill:hover) :is(.bt-island-pod-bar,.bt-apv-bar)::after,.bt-island[data-inline] :is(.bt-island-pod-bar,.bt-apv-bar):hover::after{opacity:0}
-.bt-island[data-inline] :is(.bt-island-pod-dot,.bt-apv-dot){margin:0 1px}
-.bt-island[data-inline] .bt-goal-chev{margin-left:0}
-.bt-island[data-inline][data-open] .bt-goal-chev{margin-left:auto}
-.bt-island[data-inline] .bt-goal-pod>.bt-island-slot:not([data-closing]){grid-column:1/-1;margin-top:0}
-.bt-island[data-inline] .bt-goal-pod>.bt-island-slot[data-closing]{grid-column:1/-1}
+.bt-island[data-inline] :is(.bt-island-pod-label,.bt-apv-label){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.bt-island[data-inline] :is(.bt-goal-chev,.bt-goal-faces){display:none}
+.bt-island[data-inline] :is(.bt-island-pod-dot,.bt-apv-dot){position:relative;width:8px;height:8px;margin:0}
+/* The mark sends out a ring that slows as it spreads, the way a ripple loses speed. */
+.bt-island[data-inline] :is(.bt-island-pod-dot:not([data-tone=idle]),.bt-apv-dot)::after{content:"";position:absolute;inset:0;border-radius:50%;corner-shape:round;background:inherit;animation:bt-island-ripple 2.2s cubic-bezier(.2,.6,.35,1) infinite}
+@keyframes bt-island-ripple{0%{transform:scale(1);opacity:.5}80%,100%{transform:scale(2.2);opacity:0}}
+.bt-island[data-inline] .bt-goal-pod>.bt-island-slot{grid-column:1/-1}
+.bt-island[data-inline] .bt-goal-pod>.bt-island-slot:not([data-closing]){margin-top:0}
 .bt-island[data-inline] .bt-island-panel{border-top:0}
-.bt-island[data-inline] .bt-mw-island-panel .bt-island-panel-body{padding-top:2px}
+.bt-island[data-inline] .bt-mw-island-panel .bt-island-panel-body{padding-top:0}
+body:is([data-bt-effects=reduced],[data-bt-effects=off]) .bt-island[data-inline] :is(.bt-island-pod-dot,.bt-apv-dot)::after{display:none}
+@media (prefers-reduced-motion:reduce){.bt-island[data-inline] :is(.bt-island-pod-dot,.bt-apv-dot)::after{display:none}}
 .bt-island-chip{flex:none;display:inline-flex;align-items:center;gap:5px;height:24px;margin-right:8px;padding:0 9px;border:0;border-radius:999px;background:color-mix(in srgb,var(--bt-accent) 13%,transparent);color:var(--bt-accent);font:inherit;font-size:12px;line-height:16px;font-weight:600;font-variant-numeric:tabular-nums;cursor:pointer;transition:background-color .14s ease,${spring(SPRING_TAP, "scale")}}
 .bt-island-chip:hover{background:color-mix(in srgb,var(--bt-accent) 22%,transparent)}
 .bt-island-chip:active{scale:.94}
@@ -131819,9 +131846,6 @@ var WORKER_CSS = `
 .bt-wk-meta{flex:none;display:flex;align-items:center;gap:6px;min-width:0;padding:0 16px 10px 18px;border-bottom:.5px solid var(--bt-line)}
 .bt-wk-meta .bt-wk-line{flex:none}
 .bt-wk-model{flex:1;min-width:0;margin-left:8px;text-align:right;font-size:12px;line-height:16px;color:var(--bt-ink-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.bt-wk-bar{display:flex;min-width:0;white-space:pre}
-.bt-wk-bar>:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis}
-.bt-wk-bar>:last-child{flex:none}
 .bt-wk-compose{margin:0 12px 12px;padding:4px 6px 6px;gap:4px;border:.5px solid var(--bt-line-2);border-radius:18px;background:var(--bt-card);transition:border-color .12s ease}
 .bt-wk-compose:focus-within{border-color:color-mix(in srgb,var(--bt-ink) 24%,transparent)}
 .bt-wk-compose .bt-side-input{flex:1 0 100%;min-height:78px;padding:8px 10px 4px;border:0;border-radius:12px;background:none}
@@ -131875,19 +131899,19 @@ function WorkerIslandPod({ bot, roster, actions, useWork, open, inline = false, 
     actions.openWorker(bot.sessionId ?? bot.id, worker);
   };
   const several = list.length > 1;
-  const listed = inline && several && open;
-  const text = listed ? t("Workers") : tone !== "live" ? `${first.title} · ${t(label)}` : inline ? first.title : `${first.title} · ${workPhrase(doing?.[first.id])}…`;
+  const text = `${first.title} · ${tone === "live" ? `${workPhrase(doing?.[first.id])}…` : t(label)}`;
+  const listed = several || inline;
   return (0, import_react140.createElement)(IslandPod, {
-    dotTone: listed ? null : TONES3[tone],
-    label: tone === "live" && !listed ? (0, import_react140.createElement)(Shimmer, null, text) : listed ? (0, import_react140.createElement)("span", { className: "bt-mw-ask" }, text) : (0, import_react140.createElement)("span", { className: tone === "ask" ? "bt-wk-bar bt-mw-ask" : "bt-wk-bar" }, (0, import_react140.createElement)("span", null, first.title), (0, import_react140.createElement)("span", null, ` · ${t(label)}`)),
+    dotTone: TONES3[tone],
+    label: tone === "live" ? (0, import_react140.createElement)(Shimmer, null, text) : (0, import_react140.createElement)("span", { className: tone === "ask" ? "bt-mw-ask" : void 0 }, text),
     count: several ? list.length : null,
-    action: several || inline ? null : (0, import_react140.createElement)("span", { className: "bt-mw-go", "aria-hidden": true }, (0, import_react140.createElement)(ChevronRightIcon)),
-    open: several && open,
-    expandable: several,
-    onClick: several ? onToggle : () => show2(first),
+    action: listed ? null : (0, import_react140.createElement)("span", { className: "bt-mw-go", "aria-hidden": true }, (0, import_react140.createElement)(ChevronRightIcon)),
+    open: listed && open,
+    expandable: listed,
+    onClick: listed ? onToggle : () => show2(first),
     barClassName: "bt-mw-island-bar",
     barAttrs: { "data-worker-island": "", "aria-label": `${t("Workers")} · ${text}` },
-    panel: several ? (0, import_react140.createElement)(
+    panel: listed ? (0, import_react140.createElement)(
       IslandPanel,
       { label: t("Workers"), className: "bt-mw-island-panel", bodyRef: scroll },
       (0, import_react140.createElement)("div", { className: "bt-mw-island-list", role: "list" }, list.map((worker) => {
@@ -132422,11 +132446,8 @@ function HeaderPill({ sessionId, useRoster, useSessions, useSessionStatus, useSe
     if (showLiveVoiceRef.current) closeVoiceRef.current?.();
   }, []);
   const workerOwner = room2 ?? bot;
-  const underWay = !away && (room2 ? currentPart(room2) : bot?.sessionId) === sessionId ? workerOwner?.workers?.filter(isWorkerPending) ?? [] : [];
-  const pendingWorkers = underWay.length;
-  const workerAsks = useWork?.((work) => work?.approvals?.length) ?? 0;
-  const workerFit = `${underWay.map((worker) => worker.id + worker.status)}:${workerAsks}`;
-  const workersExpandable = pendingWorkers > 1;
+  const pendingWorkers = !away && (room2 ? currentPart(room2) : bot?.sessionId) === sessionId ? workerOwner?.workers?.filter(isWorkerPending).length ?? 0 : 0;
+  const workersExpandable = pendingWorkers > 0;
   const [openExtraPod, setOpenExtraPod] = (0, import_react141.useState)(null);
   const externalPodOpen = goalOpen || goalCompose || approvalOpen;
   const activeExtraPod = !externalPodOpen && openExtraPod?.sessionId === sessionId ? openExtraPod.id : null;
@@ -132465,8 +132486,8 @@ function HeaderPill({ sessionId, useRoster, useSessions, useSessionStatus, useSe
       open: workerOpen,
       inline: true,
       count: pendingWorkers,
-      fit: workerFit,
-      node: (inline) => (0, import_react141.createElement)(WorkerIslandPod, { bot: workerOwner, roster, actions, useWork, open: workerOpen, inline, onToggle: () => toggleExtraPod("workers"), onClose: () => setOpenExtraPod(null) })
+      fit: pendingWorkers,
+      node: ({ inline, peek, close }) => (0, import_react141.createElement)(WorkerIslandPod, { bot: workerOwner, roster, actions, useWork, open: workerOpen || peek, inline, onToggle: () => toggleExtraPod("workers"), onClose: close })
     } : null,
     connStatus ? { id: "connection", node: (0, import_react141.createElement)(ConnectionIslandPod, { status: connStatus, onReconnect }), open: false } : null,
     showLiveVoice ? {
@@ -132577,7 +132598,7 @@ function HeaderPill({ sessionId, useRoster, useSessions, useSessionStatus, useSe
     (0, import_react141.createElement)(MemoryNotice, { shown: memoryNotice }),
     (0, import_react141.createElement)("span", { className: "bt-pill-go", "aria-hidden": true }, (0, import_react141.createElement)(GoArrow))
   );
-  const approvalPod = showApprovals ? (0, import_react141.createElement)(ApprovalIslandPod, { approvals, open: approvalOpen, room: room2, targetId: approvalTargetId, actions, readOnly: Boolean(roster.readOnly) }) : null;
+  const approvalPod = showApprovals ? ({ peek }) => (0, import_react141.createElement)(ApprovalIslandPod, { approvals, open: approvalOpen || peek, room: room2, targetId: approvalTargetId, actions, readOnly: Boolean(roster.readOnly) }) : null;
   const headRef = (0, import_react141.useRef)(null);
   return (0, import_react141.createElement)(
     "div",

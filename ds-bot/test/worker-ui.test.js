@@ -45,16 +45,10 @@ test('the island shows only work under way and leads with what needs the user', 
   assert.ok(several.indexOf('data-worker-id="ask"') < several.indexOf('data-worker-id="w"'))
 })
 
-test('on the pill\'s own row the island names the work, not its changing step, and repeats nothing once open', () => {
+test('beside the pill\'s name the island is a mark that opens a list, even for one Worker', () => {
   const work = { workers: { w: { note: 'Reading the brief' } } }
-  const one = island([row({})], work, false, true)
-  assert.match(one, />Draft</)
-  assert.doesNotMatch(one, /Reading the brief/)
-  const several = [row({}), settled('ask', 'needs_input')]
-  assert.match(island(several, work, false, true), />ask<\/span><span> · Waiting for your answer/)
-  const open = island(several, work, true, true)
-  assert.match(open, />Workers</)
-  assert.equal(open.match(/>ask</g).length, 1)
+  assert.match(island([row({})], work, false, true), /aria-expanded="false"[^>]*aria-label="Workers · Draft · Reading the brief…"/)
+  assert.match(island([row({})], work, true, true), /data-worker-id="w"/)
 })
 
 test('a new Worker starts from the model and level its Bot would use', () => {

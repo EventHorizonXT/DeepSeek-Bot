@@ -23,23 +23,19 @@ export function WorkerIslandPod({ bot, roster, actions, useWork, open, inline = 
   const { label, tone } = workerState(first, approvalOf(approvals, first))
   const show = worker => { onClose?.(); actions.openWorker(bot.sessionId ?? bot.id, worker) }
   const several = list.length > 1
-  // On the pill's row the capsule fits its text, so the changing step stays in the list.
-  const listed = inline && several && open
-  const text = listed ? t('Workers')
-    : tone !== 'live' ? `${first.title} · ${t(label)}`
-      : inline ? first.title : `${first.title} · ${workPhrase(doing?.[first.id])}…`
+  const text = `${first.title} · ${tone === 'live' ? `${workPhrase(doing?.[first.id])}…` : t(label)}`
+  // On the pill's row the bar is only a mark: even one Worker is named in the list.
+  const listed = several || inline
   return h(IslandPod, {
-    dotTone: listed ? null : TONES[tone],
-    label: tone === 'live' && !listed ? h(Shimmer, null, text) : listed ? h('span', { className: 'bt-mw-ask' }, text)
-      // Short of room, the title gives way: the state is what the user must see.
-      : h('span', { className: tone === 'ask' ? 'bt-wk-bar bt-mw-ask' : 'bt-wk-bar' }, h('span', null, first.title), h('span', null, ` · ${t(label)}`)),
+    dotTone: TONES[tone],
+    label: tone === 'live' ? h(Shimmer, null, text) : h('span', { className: tone === 'ask' ? 'bt-mw-ask' : undefined }, text),
     count: several ? list.length : null,
-    action: several || inline ? null : h('span', { className: 'bt-mw-go', 'aria-hidden': true }, h(ChevronRightIcon)),
-    open: several && open, expandable: several,
-    onClick: several ? onToggle : () => show(first),
+    action: listed ? null : h('span', { className: 'bt-mw-go', 'aria-hidden': true }, h(ChevronRightIcon)),
+    open: listed && open, expandable: listed,
+    onClick: listed ? onToggle : () => show(first),
     barClassName: 'bt-mw-island-bar',
     barAttrs: { 'data-worker-island': '', 'aria-label': `${t('Workers')} · ${text}` },
-    panel: several ? h(IslandPanel, { label: t('Workers'), className: 'bt-mw-island-panel', bodyRef: scroll },
+    panel: listed ? h(IslandPanel, { label: t('Workers'), className: 'bt-mw-island-panel', bodyRef: scroll },
       h('div', { className: 'bt-mw-island-list', role: 'list' }, list.map((worker) => {
         const approval = approvalOf(approvals, worker)
         const state = workerState(worker, approval)
