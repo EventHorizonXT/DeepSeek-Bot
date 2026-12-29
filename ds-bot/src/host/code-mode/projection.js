@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { createToolResultMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
+import { bindingAccessForToolName } from './sdk-gen.js'
 
 const SCRIPT_TOOL_NAMES = new Set(['run_code', 'wait_for_script', 'tool_search'])
 // Safe across Anthropic (^[a-zA-Z0-9_-]{1,64}$), OpenAI Chat Completions (<= 40 chars),
@@ -421,4 +422,260 @@ export function projectMessagesFromScriptRuns(messages, events = []) {
 export function projectScriptRunsAsDirectToolCalls(events) {
   const messages = extractMessagesFromEvents(events)
   return projectMessagesFromScriptRuns(messages, events)
+}
+
+function toNameSet(declaredToolNames) {
+  if (declaredToolNames instanceof Set) return declaredToolNames
+  const set = new Set()
+  if (declaredToolNames && typeof declaredToolNames[Symbol.iterator] === 'function') {
+    for (const entry of declaredToolNames) {
+      const name = typeof entry === 'string' ? entry : entry?.name
+      if (typeof name === 'string' && name !== '') set.add(name)
+    }
+  }
+  return set
+}
+
+const isDeclaredForCodeMode = (name, declared) => declared.has(name) || name === 'run_code' || name === 'wait_for_script'
+
+export function hasUndeclaredToolCalls(messages, declaredToolNames) {
+  if (!Array.isArray(messages) || messages.length === 0) return false
+  const declared = toNameSet(declaredToolNames)
+  if (declared.size === 0) return false
+  for (const message of messages) {
+    if (message?.role !== 'assistant' || !Array.isArray(message.content)) continue
+    for (const block of message.content) {
+      if (block?.type === 'tool-call' && typeof block.name === 'string' && !isDeclaredForCodeMode(block.name, declared)) {
+        return true
+      }
+    }
+  }
+  return false
+}
+
+function formatProjectedCallArgs(rawArgs) {
+  if (rawArgs === undefined || rawArgs === null || rawArgs === '') return ''
+  if (typeof rawArgs === 'string') {
+    const trimmed = rawArgs.trim()
+    if (trimmed === '' || trimmed === '{}') return ''
+    try {
+      const parsed = JSON.parse(trimmed)
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && Object.keys(parsed).length === 0) {
+        return ''
+      }
+      return JSON.stringify(parsed)
+    } catch {
+      return JSON.stringify(rawArgs)
+    }
+  }
+  if (typeof rawArgs === 'object' && !Array.isArray(rawArgs) && Object.keys(rawArgs).length === 0) {
+    return ''
+  }
+  return serializeToolArguments(rawArgs)
+}
+
+function formatSearchToolsExpression(rawArgs) {
+  let parsed
+  if (typeof rawArgs === 'string') {
+    const trimmed = rawArgs.trim()
+    if (trimmed === '' || trimmed === '{}') return 'searchTools("")'
+    try {
+      parsed = JSON.parse(trimmed)
+    } catch {
+      return `searchTools(${JSON.stringify(rawArgs)})`
+    }
+  } else if (rawArgs && typeof rawArgs === 'object') {
+    parsed = rawArgs
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return `searchTools(${JSON.stringify(String(parsed ?? ''))})`
+  }
+  const query = typeof parsed.query === 'string' ? parsed.query : ''
+  const opts = {}
+  if (typeof parsed.limit === 'number' && Number.isFinite(parsed.limit)) opts.limit = parsed.limit
+  if (typeof parsed.namespace === 'string' && parsed.namespace !== '') opts.namespace = parsed.namespace
+  return Object.keys(opts).length > 0
+    ? `searchTools(${JSON.stringify(query)}, ${JSON.stringify(opts)})`
+    : `searchTools(${JSON.stringify(query)})`
+}
+
+function formatProjectedCallExpression(call) {
+  if (call.name === 'tool_search') return formatSearchToolsExpression(call.arguments)
+  const args = formatProjectedCallArgs(call.arguments)
+  const access = bindingAccessForToolName(call.name)
+  return args === '' ? `await ${access}()` : `await ${access}(${args})`
+}
+
+function buildProjectedScriptCode(hiddenCalls) {
+  if (hiddenCalls.length === 1) {
+    return `return ${formatProjectedCallExpression(hiddenCalls[0])}`
+  }
+  const lines = hiddenCalls.map((call, idx) => `const r${idx + 1} = ${formatProjectedCallExpression(call)}`)
+  lines.push(`return [${hiddenCalls.map((_, idx) => `r${idx + 1}`).join(', ')}]`)
+  return lines.join('\n')
+}
+
+function buildProjectedScriptResult(callId, hiddenCalls, resultByCallId) {
+  if (hiddenCalls.length === 1) {
+    const orig = resultByCallId.get(hiddenCalls[0].id)
+    if (orig !== undefined) {
+      return createToolResultMessage({
+        callId,
+        content: normalizeToolContent(orig.content),
+        isError: Boolean(orig.isError),
+      })
+    }
+    return createToolResultMessage({
+      callId,
+      content: [{ type: 'text', text: UNSETTLED_DISPATCH_TEXT }],
+      isError: true,
+    })
+  }
+  const sections = []
+  const extraBlocks = []
+  let allErrors = true
+  for (const [idx, call] of hiddenCalls.entries()) {
+    const orig = resultByCallId.get(call.id)
+    const access = call.name === 'tool_search' ? 'searchTools' : bindingAccessForToolName(call.name)
+    if (orig === undefined) {
+      sections.push(`[r${idx + 1} ${access} · unsettled]\n${UNSETTLED_DISPATCH_TEXT}`)
+      continue
+    }
+    if (!orig.isError) allErrors = false
+    const tag = `[r${idx + 1} ${access}${orig.isError ? ' · error' : ''}]`
+    const text = textBlocksOf(orig.content).join('\n')
+    sections.push(text ? `${tag}\n${text}` : tag)
+    if (Array.isArray(orig.content)) {
+      for (const block of orig.content) {
+        if (block && block.type !== 'text') extraBlocks.push(block)
+      }
+    }
+  }
+  return createToolResultMessage({
+    callId,
+    content: [{ type: 'text', text: sections.join('\n\n') }, ...extraBlocks],
+    isError: allErrors,
+  })
+}
+
+// Project historical direct calls to tools that are no longer declared at top level
+// (e.g. an older session upgraded into layered/code-only Code Mode) into deterministic
+// `run_code` calls and results on the fly without mutating persisted session logs.
+export function projectDirectToolCallsForCodeMode(messages, declaredToolNames) {
+  if (!Array.isArray(messages) || messages.length === 0) return messages
+  const declared = toNameSet(declaredToolNames)
+  if (!declared.has('run_code') || !hasUndeclaredToolCalls(messages, declared)) return messages
+
+  const rewrittenCallIds = new Set()
+  const preservedCallIds = new Set()
+  for (const message of messages) {
+    if (message?.role !== 'assistant' || !Array.isArray(message.content)) continue
+    for (const block of message.content) {
+      if (block?.type !== 'tool-call' || typeof block.id !== 'string' || block.id === '') continue
+      if (isDeclaredForCodeMode(block.name, declared)) preservedCallIds.add(block.id)
+      else rewrittenCallIds.add(block.id)
+    }
+  }
+  for (const message of messages) {
+    if (message?.role !== 'tool') continue
+    const callId = toolCallIdOf(message)
+    if (typeof callId === 'string' && callId !== '' && !rewrittenCallIds.has(callId)) {
+      preservedCallIds.add(callId)
+    }
+  }
+
+  const projectCallId = createSubCallIdProjector(preservedCallIds)
+  const projected = []
+
+  for (let i = 0; i < messages.length; i++) {
+    const message = messages[i]
+
+    if (message?.role === 'tool') {
+      const callId = toolCallIdOf(message)
+      if (callId !== undefined && rewrittenCallIds.has(callId)) continue
+      projected.push(message)
+      continue
+    }
+
+    if (message?.role !== 'assistant' || !Array.isArray(message.content)) {
+      projected.push(message)
+      continue
+    }
+
+    const hasHiddenInMessage = message.content.some(
+      block => block?.type === 'tool-call' && typeof block.name === 'string' && !isDeclaredForCodeMode(block.name, declared),
+    )
+    if (!hasHiddenInMessage) {
+      projected.push(message)
+      continue
+    }
+
+    const resultByCallId = new Map()
+    const contiguousTools = []
+    let nextIndex = i + 1
+    while (nextIndex < messages.length && messages[nextIndex]?.role === 'tool') {
+      const toolMsg = messages[nextIndex]
+      contiguousTools.push(toolMsg)
+      const callId = toolCallIdOf(toolMsg)
+      if (callId !== undefined && !resultByCallId.has(callId)) resultByCallId.set(callId, toolMsg)
+      nextIndex++
+    }
+
+    const nextContent = []
+    const nextToolResults = []
+    const hiddenCalls = []
+    const consumedToolMessages = new Set()
+
+    for (const block of message.content) {
+      if (block?.type !== 'tool-call') {
+        nextContent.push(block)
+        continue
+      }
+      if (isDeclaredForCodeMode(block.name, declared)) {
+        nextContent.push(block)
+        const directResult = resultByCallId.get(block.id)
+        if (directResult !== undefined) {
+          nextToolResults.push(directResult)
+          consumedToolMessages.add(directResult)
+        }
+        continue
+      }
+      hiddenCalls.push(block)
+    }
+
+    if (hiddenCalls.length > 0) {
+      for (const call of hiddenCalls) {
+        const hiddenResult = resultByCallId.get(call.id)
+        if (hiddenResult !== undefined) consumedToolMessages.add(hiddenResult)
+      }
+      const seed = typeof hiddenCalls[0].id === 'string' && hiddenCalls[0].id !== ''
+        ? `cm_${hiddenCalls[0].id}`
+        : `cm_turn_${i}`
+      const syntheticId = projectCallId(seed)
+      nextContent.push({
+        type: 'tool-call',
+        id: syntheticId,
+        name: 'run_code',
+        arguments: JSON.stringify({ code: buildProjectedScriptCode(hiddenCalls) }),
+      })
+      nextToolResults.push(buildProjectedScriptResult(syntheticId, hiddenCalls, resultByCallId))
+    }
+
+    const trailingExtraTools = contiguousTools.filter(toolMsg => {
+      if (consumedToolMessages.has(toolMsg)) return false
+      const callId = toolCallIdOf(toolMsg)
+      return callId === undefined || !rewrittenCallIds.has(callId)
+    })
+
+    const nextSource = stripReplayState(message.source)
+    projected.push(nextSource === message.source
+      ? { ...message, content: nextContent }
+      : { ...message, content: nextContent, source: nextSource })
+    for (const toolMsg of nextToolResults) projected.push(toolMsg)
+    for (const extraTool of trailingExtraTools) projected.push(extraTool)
+
+    i = nextIndex - 1
+  }
+
+  return projected
 }

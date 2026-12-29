@@ -5,6 +5,8 @@ import { createScope } from '@deepseek-ai/dsh-scope'
 import { createAssistantMessage, createToolResultMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
 import { deliverCodeModeNotice, installBotCodeMode } from '../src/host/bot-code-mode.js'
 import {
+  hasUndeclaredToolCalls,
+  projectDirectToolCallsForCodeMode,
   projectMessagesFromScriptRuns,
   projectScriptRunsAsDirectToolCalls,
 } from '../src/host/code-mode/projection.js'
@@ -832,4 +834,198 @@ test('duplicate local subCallId across separate run_code turns projects to globa
     .flatMap(m => m.content.filter(b => b.type === 'tool-call'))
     .map(c => c.id)
   assert.deepEqual(callIdsAgain, callIds)
+})
+
+test('projectDirectToolCallsForCodeMode rewrites legacy undeclared direct calls into deterministic run_code calls (#4868)', () => {
+  const declared = new Set(['run_code', 'wait_for_script', 'tool_search', 'ask_user'])
+  const replay = {
+    response: { kind: 'pi-ai', version: 2, api: 'anthropic-messages', provider: 'anthropic', model: 'claude-sonnet-4-5', stopReason: 'toolUse' },
+    blocks: [{ type: 'tool-call' }],
+  }
+  const untouchedReplay = {
+    response: { kind: 'pi-ai', version: 2, api: 'anthropic-messages', provider: 'anthropic', model: 'claude-sonnet-4-5', stopReason: 'stop' },
+    blocks: [{ type: 'text' }],
+  }
+  const user1 = makeUser('Check git status and read own chat')
+  const legacyTurn = createAssistantMessage({
+    content: [
+      { type: 'text', text: 'Let me inspect both.' },
+      { type: 'tool-call', id: 'call_pwsh_1', name: 'pwsh', arguments: '{"command":"git status"}' },
+      { type: 'tool-call', id: 'call_ask_1', name: 'ask_user', arguments: '{"question":"Continue?"}' },
+      { type: 'tool-call', id: 'call_mcp_1', name: 'mcp__github__list_issues', arguments: '{"state":"open"}' },
+    ],
+    source: { provider: 'mock', model: 'mock-model', replayState: replay },
+  })
+  const imgBlock = { type: 'image', source: { kind: 'base64', mediaType: 'image/png', data: 'iVBORw0KGgo=' } }
+  const pwshResult = createToolResultMessage({
+    callId: 'call_pwsh_1',
+    content: [{ type: 'text', text: 'On branch dev' }, imgBlock],
+    isError: false,
+  })
+  const askResult = makeToolResult('call_ask_1', 'Yes')
+  const mcpResult = makeToolResult('call_mcp_1', 'Issue #4868')
+  const cleanReply = createAssistantMessage({
+    content: [{ type: 'text', text: 'All checked.' }],
+    source: { provider: 'mock', model: 'mock-model', replayState: untouchedReplay },
+  })
+
+  const history = [user1, legacyTurn, pwshResult, askResult, mcpResult, cleanReply]
+  assert.equal(hasUndeclaredToolCalls(history, declared), true)
+
+  const projected = projectDirectToolCallsForCodeMode(history, declared)
+  assert.notStrictEqual(projected, history)
+  // Original messages are never mutated.
+  assert.equal(legacyTurn.content.length, 4)
+  assert.deepEqual(legacyTurn.source.replayState, replay)
+
+  // Declared ask_user stays direct; hidden pwsh + mcp__github__list_issues fold into one run_code call.
+  const assistantCalls = projected[1].content.filter(b => b.type === 'tool-call')
+  assert.equal(assistantCalls.length, 2)
+  assert.equal(assistantCalls[0].name, 'ask_user')
+  assert.equal(assistantCalls[0].id, 'call_ask_1')
+  assert.equal(assistantCalls[1].name, 'run_code')
+  assert.match(assistantCalls[1].id, /^[a-zA-Z0-9_-]{1,40}$/)
+  assert.equal(Object.hasOwn(projected[1].source, 'replayState'), false, 'modified assistant message must strip stale replayState')
+  const codeArgs = JSON.parse(assistantCalls[1].arguments)
+  assert.match(codeArgs.code, /await tools\.pwsh\(\{"command":"git status"\}\)/)
+  assert.match(codeArgs.code, /await tools\.mcp\.github\.list_issues\(\{"state":"open"\}\)/)
+
+  // Tool results match assistant tool calls in exact order and preserve image blocks.
+  assert.equal(projected[2].role, 'tool')
+  assert.equal(projected[2].toolCallId, 'call_ask_1')
+  assert.equal(projected[3].role, 'tool')
+  assert.equal(projected[3].toolCallId, assistantCalls[1].id)
+  assert.match(projected[3].content[0].text, /On branch dev/)
+  assert.match(projected[3].content[0].text, /Issue #4868/)
+  assert.deepEqual(projected[3].content[1], imgBlock)
+  assert.equal(projected[3].isError, false)
+
+  // Unmodified assistant messages preserve replayState verbatim.
+  assert.strictEqual(projected[4], cleanReply)
+  assert.deepEqual(projected[4].source.replayState, untouchedReplay)
+
+  // Deterministic across repeated projections (ignoring ephemeral message.id UUIDs) and zero-copy when clean.
+  const withoutId = list => list.map(({ id: _ignored, ...rest }) => rest)
+  const projectedAgain = projectDirectToolCallsForCodeMode(history, declared)
+  assert.deepEqual(withoutId(projectedAgain), withoutId(projected))
+  assert.strictEqual(projectDirectToolCallsForCodeMode(projected, declared), projected)
+
+  // Undeclared tool_search projects to searchTools(query, opts) and orphan tool results are preserved.
+  const codeOnlyDeclared = new Set(['run_code', 'wait_for_script'])
+  const orphanTool = makeToolResult('unrelated_call', 'kept')
+  const searchTurn = createAssistantMessage({
+    content: [{ type: 'tool-call', id: 'call_search_1', name: 'tool_search', arguments: '{"query":"git","limit":5}' }],
+    source: { provider: 'mock', model: 'mock-model' },
+  })
+  const searchResult = makeToolResult('call_search_1', 'pwsh')
+  const searchProjected = projectDirectToolCallsForCodeMode([user1, searchTurn, searchResult, orphanTool], codeOnlyDeclared)
+  const searchCode = JSON.parse(searchProjected[1].content[0].arguments).code
+  assert.equal(searchCode, 'return searchTools("git", {"limit":5})')
+  assert.equal(searchProjected.length, 4)
+  assert.strictEqual(searchProjected[3], orphanTool)
+})
+
+test('installBotCodeMode projects legacy direct tool history in layered mode and retries once on empty stop (#4868)', async t => {
+  const { markPrefixReusableCompaction } = await import('../src/host/cache-prefix.js')
+  const ctx = new Context()
+  t.after(() => ctx.fiber.dispose())
+
+  const seenRequests = []
+  const llmService = {
+    stream(options) {
+      return ctx.waterfall(llmService, 'llm/stream', options, () => {
+        seenRequests.push(options)
+        return (async function* () {
+          yield { type: 'finish', reason: { kind: 'stop' } }
+        })()
+      })
+    },
+  }
+  ctx.provide('llm')
+  ctx.set('llm', llmService)
+
+  const bot = { id: 'bot-layered-legacy', codeMode: 'layered' }
+  const fakePlugin = { apply: () => ({ disposeSync() {} }) }
+  let rt
+  const fiber = ctx.plugin({
+    name: 'test-layered-legacy-projection',
+    apply(child) {
+      rt = {
+        ctx: child,
+        isBotSession: id => id === 'bot-layered-legacy',
+        selfOf: id => id,
+        botOf: id => (id === 'bot-layered-legacy' ? bot : undefined),
+        onSaved: () => () => {},
+        warn: () => {},
+      }
+      installBotCodeMode(rt, { ctx: child, plugin: fakePlugin, config: { mode: 'layered' }, defaultEnabled: true })
+    },
+  })
+  await fiber
+
+  const drainStream = async options => {
+    const chunks = []
+    for await (const chunk of llmService.stream(options)) chunks.push(chunk)
+    return chunks
+  }
+
+  const declaredTools = [{ name: 'run_code' }, { name: 'wait_for_script' }, { name: 'tool_search' }, { name: 'ask_user' }]
+  const legacyHistory = [
+    makeUser('Check status'),
+    makeAssistant([{ type: 'tool-call', id: 'old-pwsh', name: 'pwsh', arguments: '{"command":"ls"}' }]),
+    makeToolResult('old-pwsh', 'README.md'),
+    makeUser('Check again'),
+  ]
+
+  // 1. Layered mode projects legacy pwsh direct call into run_code on the fly.
+  await drainStream({ sessionId: 'bot-layered-legacy', messages: legacyHistory, tools: declaredTools })
+  assert.equal(seenRequests.length, 1)
+  assert.notStrictEqual(seenRequests[0].messages, legacyHistory)
+  const projectedCall = seenRequests[0].messages[1].content.find(b => b.type === 'tool-call')
+  assert.equal(projectedCall.name, 'run_code')
+  assert.match(JSON.parse(projectedCall.arguments).code, /await tools\.pwsh\(\{"command":"ls"\}\)/)
+
+  // 2. Empty finish_reason=stop (reasoning-only, 0 visible text, 0 tool calls) triggers exactly one retry with reminder.
+  const agent = { id: 'bot-layered-legacy' }
+  ctx.emit('agent/assistant-stream', { agent, frame: { type: 'start', attemptId: 'att-1', turn: 2, step: 1 } })
+  ctx.emit('agent/assistant-stream', {
+    agent,
+    frame: { type: 'chunk', attemptId: 'att-1', turn: 2, step: 1, chunk: { type: 'reasoning-delta', text: 'I should call pwsh...' } },
+  })
+  const retry1 = await ctx.waterfall(null, 'agent/request-finish', {
+    agent, attemptId: 'att-1', turn: 2, step: 1, reason: { kind: 'stop' }, signal: new AbortController().signal,
+  }, () => Promise.resolve(undefined))
+  assert.deepEqual(retry1, { kind: 'retry' })
+
+  // A prefix-reusable compaction request must NOT steal the pending empty-stop reminder.
+  const cleanHistory = [makeUser('Run ls')]
+  await drainStream(markPrefixReusableCompaction({ sessionId: 'bot-layered-legacy', messages: cleanHistory, tools: declaredTools }))
+  assert.equal(seenRequests.length, 2)
+  assert.equal(seenRequests[1].messages.length, 1)
+
+  // Next real llm/stream call carries the one-shot reminder message and consumes it.
+  await drainStream({ sessionId: 'bot-layered-legacy', messages: cleanHistory, tools: declaredTools })
+  assert.equal(seenRequests.length, 3)
+  assert.equal(seenRequests[2].messages.length, 2)
+  assert.match(seenRequests[2].messages[1].content[0].text, /call them inside run_code/i)
+
+  // A second empty stop on the same (turn, step) does NOT loop.
+  ctx.emit('agent/assistant-stream', { agent, frame: { type: 'start', attemptId: 'att-2', turn: 2, step: 1 } })
+  const retry2 = await ctx.waterfall(null, 'agent/request-finish', {
+    agent, attemptId: 'att-2', turn: 2, step: 1, reason: { kind: 'stop' }, signal: new AbortController().signal,
+  }, () => Promise.resolve(undefined))
+  assert.equal(retry2, undefined)
+
+  // A normal stop with visible text never retries.
+  ctx.emit('agent/assistant-stream', { agent, frame: { type: 'start', attemptId: 'att-3', turn: 3, step: 1 } })
+  ctx.emit('agent/assistant-stream', {
+    agent,
+    frame: { type: 'chunk', attemptId: 'att-3', turn: 3, step: 1, chunk: { type: 'text-delta', text: 'Done.' } },
+  })
+  const normalStop = await ctx.waterfall(null, 'agent/request-finish', {
+    agent, attemptId: 'att-3', turn: 3, step: 1, reason: { kind: 'stop' }, signal: new AbortController().signal,
+  }, () => Promise.resolve(undefined))
+  assert.equal(normalStop, undefined)
+
+  await fiber.dispose()
 })

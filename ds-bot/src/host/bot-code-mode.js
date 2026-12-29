@@ -2,12 +2,17 @@ import { readdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { createScope, scopeOf } from '@deepseek-ai/dsh-scope'
-import { carryPrefixReusableCompaction } from './cache-prefix.js'
+import { carryPrefixReusableCompaction, isPrefixReusableCompaction } from './cache-prefix.js'
 import { ScriptRunManager } from './code-mode/manager.js'
 import { ScriptWorkerPool } from './code-mode/sandbox-host.js'
 import { ScriptSessionStore } from './code-mode/session-store.js'
 import { renderDeltaBindings } from './code-mode/sdk-gen.js'
-import { hasScriptToolCalls, projectMessagesFromScriptRuns } from './code-mode/projection.js'
+import {
+  hasScriptToolCalls,
+  hasUndeclaredToolCalls,
+  projectDirectToolCallsForCodeMode,
+  projectMessagesFromScriptRuns,
+} from './code-mode/projection.js'
 import { hasPtcExecutorSection, isPtcToolRoot } from './dsh-tools-compat.js'
 import { serviceOf } from './services.js'
 import { isHiddenPeerTurnFor } from './steer.js'
@@ -29,6 +34,24 @@ const PERMANENT_LOG_CLEANUP_REASONS = new Set([
   'task-archived',
   'task-pruned',
 ])
+
+const EMPTY_STOP_RETRY_REMINDER = '[code-mode] Your previous response ended empty with no tool call. Workspace, shell, chat-history, and MCP tools are not top-level tools here — call them inside run_code via tools.<name>(args) (or use tool_search to find them), or reply directly to the user.'
+
+function chunkHasVisibleOrToolOutput(chunk) {
+  if (chunk == null || typeof chunk !== 'object') return false
+  if (chunk.type === 'tool-call-delta') return true
+  if (chunk.type === 'text-delta') return typeof chunk.text === 'string' && chunk.text.trim() !== ''
+  if (chunk.type === 'block-start') {
+    return typeof chunk.blockType === 'string' && chunk.blockType !== 'text' && chunk.blockType !== 'reasoning'
+  }
+  if (chunk.type === 'block-end') {
+    const block = chunk.block
+    if (block == null || typeof block !== 'object' || block.type === 'reasoning') return false
+    if (block.type === 'text') return typeof block.text === 'string' && block.text.trim() !== ''
+    return true
+  }
+  return false
+}
 
 export function deliverCodeModeNotice(agent, text, warn, images = []) {
   if (!agent || agent.ctx?.fiber?.disposed === true) return false
@@ -100,6 +123,10 @@ export function installBotCodeMode(rt, { ctx: scopeCtx = rt.ctx, plugin, config 
   const fallbackKeys = new Map()
   const restoring = new WeakMap()
   const projectedMessages = new WeakSet()
+  const attemptOutput = new Map()
+  const retriedEmptyStop = new Map()
+  const pendingEmptyStopRetries = new Map()
+  const stepHadRunCode = new Map()
   const fallbacks = fallbackMap()
   let sharedPool
 
@@ -628,23 +655,60 @@ export function installBotCodeMode(rt, { ctx: scopeCtx = rt.ctx, plugin, config 
 
   const resolveLlm = () => serviceOf(scopeCtx, 'llm') ?? serviceOf(rt.ctx, 'llm')
 
-  const projectOffModeRequest = options => {
-    const sessionId = options.sessionId
-    if (!rt.isBotSession?.(sessionId) || effectiveModeFor(sessionId) !== 'off') return undefined
-    if (Array.isArray(options.tools) && options.tools.some(tool => tool?.name === 'run_code')) return undefined
-    const incoming = options.messages
-    const events = collectPtcDispatchEvents(resolveSession(sessionId))
-    const projector = typeof rt.projectCodeModeHistory === 'function' ? rt.projectCodeModeHistory : projectCodeModeHistory
-    const projected = projector(incoming, events)
-    if (projected === incoming) return undefined
-    projectedMessages.add(projected)
-    rt.carryUsageTag?.(incoming, projected)
-    return carryPrefixReusableCompaction(options, { ...options, messages: projected })
+  const clearEmptyStopState = id => {
+    attemptOutput.delete(id)
+    retriedEmptyStop.delete(id)
+    pendingEmptyStopRetries.delete(id)
+    stepHadRunCode.delete(id)
   }
 
-  // Project prior script runs into direct tool calls when a Bot hot-switches back to `off`
-  // so downstream redaction, image handling, and the model see valid non-script tool traces.
-  scopeCtx.on?.('llm/stream', function projectOffModeCodeModeHistory(options, next) {
+  const projectCodeModeRequest = options => {
+    const sessionId = options.sessionId
+    if (!rt.isBotSession?.(sessionId)) return undefined
+    const mode = effectiveModeFor(sessionId)
+    const incoming = options.messages
+    if (mode === 'off') {
+      if (Array.isArray(options.tools) && options.tools.some(tool => tool?.name === 'run_code')) return undefined
+      if (!hasScriptToolCalls(incoming)) return undefined
+      const events = collectPtcDispatchEvents(resolveSession(sessionId))
+      const projector = typeof rt.projectCodeModeHistory === 'function' ? rt.projectCodeModeHistory : projectCodeModeHistory
+      const projected = projector(incoming, events)
+      if (projected === incoming) return undefined
+      projectedMessages.add(projected)
+      rt.carryUsageTag?.(incoming, projected)
+      return carryPrefixReusableCompaction(options, { ...options, messages: projected })
+    }
+    const declaredTools = Array.isArray(options.tools) ? options.tools : []
+    const hasRunCode = declaredTools.some(tool => tool?.name === 'run_code')
+    const isCompaction = isPrefixReusableCompaction(options)
+    if (!isCompaction && declaredTools.length > 0) {
+      stepHadRunCode.set(sessionId, hasRunCode)
+    }
+    let nextMessages = incoming
+    if (hasRunCode && hasUndeclaredToolCalls(incoming, declaredTools)) {
+      nextMessages = projectDirectToolCallsForCodeMode(incoming, declaredTools)
+    }
+    if (!isCompaction && hasRunCode && pendingEmptyStopRetries.has(sessionId)) {
+      pendingEmptyStopRetries.delete(sessionId)
+      nextMessages = [
+        ...nextMessages,
+        createUserMessage({
+          content: [{ type: 'text', text: EMPTY_STOP_RETRY_REMINDER }],
+          source: { kind: 'code-mode', internal: true },
+        }),
+      ]
+    }
+    if (nextMessages === incoming) return undefined
+    projectedMessages.add(nextMessages)
+    rt.carryUsageTag?.(incoming, nextMessages)
+    return carryPrefixReusableCompaction(options, { ...options, messages: nextMessages })
+  }
+
+  // Project tool history in both directions on the fly without mutating persisted logs:
+  // - `off` mode: project prior script runs into direct tool calls;
+  // - active Code Mode: project legacy undeclared direct calls into `run_code` calls and
+  //   append one-shot reminders when an empty-stop retry fires after a silent upstream drop.
+  scopeCtx.on?.('llm/stream', function projectCodeModeHistoryOnStream(options, next) {
     const incoming = options?.messages
     if (
       rt.isCacheAffinityRewritten?.(options)
@@ -654,7 +718,6 @@ export function installBotCodeMode(rt, { ctx: scopeCtx = rt.ctx, plugin, config 
       || !Array.isArray(incoming)
       || incoming.length === 0
       || projectedMessages.has(incoming)
-      || !hasScriptToolCalls(incoming)
     ) {
       return next()
     }
@@ -663,13 +726,78 @@ export function installBotCodeMode(rt, { ctx: scopeCtx = rt.ctx, plugin, config 
     if (rt.hasLoaded?.() === false && typeof rt.load === 'function') {
       return (async function* projectAfterLoad() {
         await rt.load()
-        const rewritten = projectOffModeRequest(options)
+        const rewritten = projectCodeModeRequest(options)
         yield* rewritten === undefined ? next() : llm.stream(rewritten)
       })()
     }
-    const rewritten = projectOffModeRequest(options)
+    const rewritten = projectCodeModeRequest(options)
     return rewritten === undefined ? next() : llm.stream(rewritten)
   }, { prepend: true })
+
+  const offAssistantStream = typeof scopeCtx.on === 'function'
+    ? scopeCtx.on('agent/assistant-stream', ({ agent, frame } = {}) => {
+        const id = agent?.id
+        if (id === undefined || frame === undefined) return
+        if (frame.type === 'start') {
+          attemptOutput.set(id, {
+            attemptId: frame.attemptId,
+            turn: frame.turn,
+            step: frame.step,
+            hasVisibleOrTool: false,
+          })
+          const pendingStep = pendingEmptyStopRetries.get(id)
+          if (pendingStep !== undefined && pendingStep !== `${frame.turn}:${frame.step}`) {
+            pendingEmptyStopRetries.delete(id)
+          }
+          return
+        }
+        if (frame.type === 'chunk' && chunkHasVisibleOrToolOutput(frame.chunk)) {
+          const current = attemptOutput.get(id)
+          if (
+            current !== undefined
+            && current.attemptId === frame.attemptId
+            && current.turn === frame.turn
+            && current.step === frame.step
+          ) {
+            current.hasVisibleOrTool = true
+          }
+        }
+      })
+    : undefined
+
+  const offRequestFinish = typeof scopeCtx.on === 'function'
+    ? scopeCtx.on('agent/request-finish', async (payload, next) => {
+        const upstream = await next()
+        if (upstream !== undefined) return upstream
+        if (payload?.reason?.kind !== 'stop' || payload?.signal?.aborted === true) return undefined
+        const id = payload?.agent?.id
+        if (
+          typeof id !== 'string'
+          || id === ''
+          || !rt.isBotSession?.(id)
+          || effectiveModeFor(id) === 'off'
+          || stepHadRunCode.get(id) !== true
+        ) {
+          return undefined
+        }
+        const seen = attemptOutput.get(id)
+        if (
+          seen === undefined
+          || seen.attemptId !== payload.attemptId
+          || seen.turn !== payload.turn
+          || seen.step !== payload.step
+          || seen.hasVisibleOrTool === true
+        ) {
+          return undefined
+        }
+        const stepKey = `${payload.turn}:${payload.step}`
+        if (retriedEmptyStop.get(id) === stepKey) return undefined
+        retriedEmptyStop.set(id, stepKey)
+        pendingEmptyStopRetries.set(id, stepKey)
+        rt.warn?.('ds-bot: code-mode step ended empty with stop for %s (turn %d step %d); retrying once with run_code reminder', id, payload.turn, payload.step)
+        return { kind: 'retry' }
+      })
+    : undefined
 
   const sync = () => {
     pruneDeletedOwnerStores()
@@ -700,6 +828,7 @@ export function installBotCodeMode(rt, { ctx: scopeCtx = rt.ctx, plugin, config 
     )
     const targetAgent = agent ?? held?.agent ?? trackedFallback?.agent
     if (targetAgent !== undefined) releasedAgents.add(targetAgent)
+    if (!isStaleAgentRelease) clearEmptyStopState(id)
     const tasks = []
     if (held !== undefined && (agent === undefined || held.agent === agent)) {
       tasks.push(releaseEntry(id, held, { restore: false, disposeManager: true }))
@@ -768,6 +897,7 @@ export function installBotCodeMode(rt, { ctx: scopeCtx = rt.ctx, plugin, config 
         disposeSessionManager(id)
       }
       evictEphemeralStoreFor(id)
+      clearEmptyStopState(id)
       if (fallbackKeys.get(id)?.agent === agent) fallbackKeys.delete(id)
     }
     const key = agent?.ctx === undefined ? undefined : scopeOf(agent.ctx)
@@ -780,6 +910,9 @@ export function installBotCodeMode(rt, { ctx: scopeCtx = rt.ctx, plugin, config 
         if (session?.id && event?.type === 'compaction/summary') {
           scopes.get(session.id)?.executor?.invalidatePrefixLock?.(session.id, event.type)
         }
+        if (session?.id && event?.type === 'turn/end') {
+          clearEmptyStopState(session.id)
+        }
       })
     : undefined
 
@@ -787,9 +920,15 @@ export function installBotCodeMode(rt, { ctx: scopeCtx = rt.ctx, plugin, config 
     offSaved()
     offLoaded?.()
     offAdopted?.()
+    offAssistantStream?.()
+    offRequestFinish?.()
     offCompactionEvent?.()
     offReleased?.()
     offUnarchiving?.()
+    attemptOutput.clear()
+    retriedEmptyStop.clear()
+    pendingEmptyStopRetries.clear()
+    stepHadRunCode.clear()
     fallbackKeys.clear()
     if (rt.scopeCodeMode === scopeCodeMode) rt.scopeCodeMode = undefined
     if (rt.codeModeFor === effectiveModeFor) rt.codeModeFor = undefined
