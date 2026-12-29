@@ -1325,3 +1325,130 @@ for (const failPastForward of [false, true]) {
     }
   })
 }
+
+test('contentBlocked part switch with queued inbox messages cleans blocked input and archives without deadlocking (#4875)', async (t) => {
+  const host = await start({ services })
+  t.after(host.stop)
+
+  const old = host.agentOf('b')
+  const blocked = said('blk-1', 'blocked prompt', 'ex-blk-1')
+  old.inbox.append('next-turn', blocked)
+  host.rt.botOf('b').failures = { b: { code: 'INPUT_CONTENT_BLOCKED' } }
+
+  await host.rt.recoverNewPart('b', 'b')
+  await until(() => host.archived.some(([id]) => id === 'b') && !host.state().switching?.b)
+
+  assert.deepEqual(inboxTexts(old), [], 'contentBlocked moveOn must clear blocked inbox items')
+  const successor = host.agentOf(host.rt.chatOf('b'))
+  const forwarded = successor.calls.filter(([kind, msg]) => kind === 'followup' && text(msg) === 'blocked prompt')
+  assert.equal(forwarded.length, 0, 'blocked input must not be forwarded to clean replacement part')
+})
+
+test('archiveSession waits even when agent/pre-step is still suspended in guardTaskInputPreStep before forward() starts (#4875)', async (t) => {
+  const host = await start({ services })
+  t.after(host.stop)
+
+  const late = said('toctou-1', 'claimed before forward starts', 'ex-toctou-1')
+  let guardEntered
+  const guardEnteredP = new Promise(resolve => { guardEntered = resolve })
+  let releaseGuard
+  const guardBlocked = new Promise(resolve => { releaseGuard = resolve })
+  let preStepPromise
+
+  host.rt.guardTaskInputPreStep = async (payload) => {
+    if (payload.agent?.id === 'b' && payload.messages?.some(m => m.id === late.id)) {
+      guardEntered()
+      await guardBlocked
+    }
+    return undefined
+  }
+
+  let triggered = false
+  const origMoveSchedules = host.rt.moveSchedules
+  host.rt.moveSchedules = async (...args) => {
+    const res = await origMoveSchedules?.(...args)
+    if (!triggered) {
+      triggered = true
+      preStepPromise = host.preStep('b', [late])
+      await guardEnteredP
+    }
+    return res
+  }
+
+  await moveWriter(host, [said('m1', 'move before toctou', 'ex-toctou-init')])
+  await guardEnteredP
+  await settle()
+
+  assert.equal(host.archived.some(([id]) => id === 'b'), false, 'archiveSession must wait while agent/pre-step is suspended before forward()')
+
+  releaseGuard()
+  assert.deepEqual(await preStepPromise, { kind: 'enter', messages: [] })
+  await until(() => host.archived.some(([id]) => id === 'b') && !host.state().switching?.b)
+
+  const successor = host.agentOf(host.rt.chatOf('b'))
+  const delivered = successor.calls.filter(([kind, msg]) => kind === 'followup' && text(msg) === text(late))
+  assert.equal(delivered.length, 1, 'late message claimed before forward() started must reach successor')
+})
+
+test('archiveOnly cleanup in heldBack waits for pastOwners forward and recovers restored late input (#4875)', async (t) => {
+  const host = await start({ services })
+  t.after(host.stop)
+
+  const old = host.agentOf('b')
+  // Expose the live agent via ctx.get('agents') matching real DSH runtime behavior.
+  const origGet = host.ctx.get
+  host.ctx.get = name => (name === 'agents' ? { get: id => (id === 'b' ? old : undefined) } : origGet(name))
+  // Fail archival so runSwitch leaves switching.b, then heldBack downgrades it to archiveOnly=true.
+  let failArchive = true
+  const origArchive = host.ctx.workspaceRegistry.archiveSession
+  host.ctx.workspaceRegistry.archiveSession = async (id, opts) => {
+    if (id === 'b' && failArchive) {
+      throw new Error('transient archive failure')
+    }
+    return origArchive(id, opts)
+  }
+
+  await moveWriter(host, [said('m1', 'initial move', 'ex-ao-init')])
+  await until(() => host.warnings.some(line => line.includes('not archived')))
+  await host.rt.heldBack()
+  assert.equal(host.state().switching?.b?.archiveOnly, true, 'transient archive error in heldBack should downgrade marker to archiveOnly')
+  assert.equal(host.archived.some(([id]) => id === 'b'), false)
+
+  // 1. Defensive archiveOnly check in heldBack: if a message sits in old.inbox while
+  // archiveOnly=true, heldBack must clear archiveOnly and defer archival instead of dropping it.
+  const late1 = said('ao-late-1', 'queued while archiveOnly', 'ex-ao-late-1')
+  old.inbox.append('next-turn', late1)
+  failArchive = false
+  await host.rt.heldBack()
+  assert.equal(host.state().switching?.b?.archiveOnly, undefined, 'heldBack must clear archiveOnly when live inbox has pending input')
+  assert.equal(host.archived.some(([id]) => id === 'b'), false, 'heldBack must defer archival instead of dropping late input')
+
+  // Next heldBack delivers late1; fail archival once more so archiveOnly=true is set again.
+  failArchive = true
+  await host.rt.heldBack()
+  assert.equal(host.state().switching?.b?.archiveOnly, true)
+  assert.deepEqual(inboxTexts(old), [])
+
+  // 2. pastOwners pre-step forward failure while archiveOnly=true restores input and clears archiveOnly.
+  const late2 = said('ao-late-2', 'restored during archiveOnly', 'ex-ao-late-2')
+  let refuseResolve = true
+  const origResolveAgent = host.ctx.sessionController.resolveAgent
+  host.ctx.sessionController.resolveAgent = async (...args) => {
+    if (refuseResolve) throw new Error('temporary forward outage')
+    return origResolveAgent(...args)
+  }
+  await host.preStep('b', [late2])
+  assert.equal(host.state().switching?.b?.archiveOnly, undefined, 'restoring late input must clear archiveOnly')
+  assert.deepEqual(inboxTexts(old), ['restored during archiveOnly'])
+
+  refuseResolve = false
+  failArchive = false
+  await host.rt.heldBack()
+  assert.equal(host.state().switching?.b, undefined)
+  assert.equal(host.archived.some(([id]) => id === 'b'), true)
+  const successor = host.agentOf(host.rt.chatOf('b'))
+  const delivered = successor.calls
+    .filter(([kind, msg]) => kind === 'followup' && msg.source?.handoff !== true)
+    .map(([, msg]) => text(msg))
+  assert.deepEqual(delivered, ['initial move', 'queued while archiveOnly', 'restored during archiveOnly'])
+})
