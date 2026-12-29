@@ -10,7 +10,7 @@ import {
   MonitorIcon, OverviewIcon, PaletteIcon, PeopleIcon, PersonIcon, PhoneIcon, PuzzleIcon,
   SearchIcon, SendIcon, ShieldIcon, SlidersIcon, TerminalIcon, WaveIcon,
 } from './icons.js'
-import { hasRelevantModalMutation } from './focus-trap.js'
+import { collectFocusableControls, hasRelevantModalMutation } from './focus-trap.js'
 import { ESCAPE_PRIORITY, acquireInert, releaseInert, settingsOwnsKeyboard } from './overlay-hooks.js'
 import { Dialog } from './ui/dialog.js'
 import { useScrollFade } from './ui/scroll-fade.js'
@@ -1417,9 +1417,7 @@ export function SettingsTour({ tour, currentPage, mountedPages = null, dialogRef
       if (event.key !== 'Tab') return
       if (externalModalOpen()) return
       sync()
-      const selector = 'button,input,select,textarea,a[href],[tabindex],[contenteditable],summary,audio[controls],video[controls]'
-      const controls = interactive.flatMap(root => [root, ...root.querySelectorAll(selector)])
-        .filter(element => element.tabIndex >= 0 && !element.matches(':disabled') && !element.closest('[inert]') && element.getClientRects().length > 0 && doc.defaultView.getComputedStyle(element).visibility === 'visible')
+      const controls = collectFocusableControls(interactive, doc)
       event.preventDefault()
       event.stopPropagation()
       const current = controls.indexOf(doc.activeElement)
@@ -1439,7 +1437,7 @@ export function SettingsTour({ tour, currentPage, mountedPages = null, dialogRef
     let observer = null
     if (typeof MutationObserver === 'function') {
       observer = new MutationObserver(onMutate)
-      observer.observe(doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-leaving'] })
+      observer.observe(doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-leaving', 'aria-modal', 'role'] })
     }
     doc.addEventListener('focusin', onFocus, true)
     doc.addEventListener('keydown', onTab, true)
@@ -1710,18 +1708,21 @@ export function SettingsTour({ tour, currentPage, mountedPages = null, dialogRef
       dotRefs.current[nextIdx]?.focus?.({ preventScroll: true })
     },
   },
-    steps.map((item, i) => h('button', {
-      key: `${item.page ?? tour.mode}:${item.target}:${i}`,
-      ref: (el) => { dotRefs.current[i] = el },
-      type: 'button',
-      tabIndex: i === index ? 0 : -1,
-      className: 'bt-tour-dot',
-      'data-state': i === index ? 'active' : i < index ? 'done' : 'todo',
-      'aria-current': i === index ? 'step' : undefined,
-      'aria-label': t('Step {current} of {total}: {title}', { current: i + 1, total: steps.length, title: t(item.title) }),
-      title: t(item.title),
-      onClick: () => goTo(i),
-    }, h('span', { className: 'bt-tour-dot-pill', 'aria-hidden': true })))) : null,
+    steps.map((item, i) => {
+      const dotTitle = i === index ? shownStep.title : item.title
+      return h('button', {
+        key: `${item.page ?? tour.mode}:${item.target}:${i}`,
+        ref: (el) => { dotRefs.current[i] = el },
+        type: 'button',
+        tabIndex: i === index ? 0 : -1,
+        className: 'bt-tour-dot',
+        'data-state': i === index ? 'active' : i < index ? 'done' : 'todo',
+        'aria-current': i === index ? 'step' : undefined,
+        'aria-label': t('Step {current} of {total}: {title}', { current: i + 1, total: steps.length, title: t(dotTitle) }),
+        title: t(dotTitle),
+        onClick: () => goTo(i),
+      }, h('span', { className: 'bt-tour-dot-pill', 'aria-hidden': true }))
+    })) : null,
   h('div', { className: 'bt-tour-foot' },
     h('button', { type: 'button', className: 'bt-tour-skip', onClick: dismiss }, t('Skip')),
     h('div', { className: 'bt-tour-nav' },

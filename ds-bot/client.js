@@ -80309,6 +80309,7 @@ function CapabilitiesPage({ roster, actions, run: run2, onDismissTour = null, on
   };
   const edit = (item) => {
     if (readOnly) return;
+    onDismissTour?.();
     setDraft({
       ...blank(),
       ...item,
@@ -96849,8 +96850,7 @@ function SettingsTour({ tour, currentPage, mountedPages = null, dialogRef, hasPr
       if (event.key !== "Tab") return;
       if (externalModalOpen()) return;
       sync();
-      const selector = "button,input,select,textarea,a[href],[tabindex],[contenteditable],summary,audio[controls],video[controls]";
-      const controls2 = interactive.flatMap((root) => [root, ...root.querySelectorAll(selector)]).filter((element) => element.tabIndex >= 0 && !element.matches(":disabled") && !element.closest("[inert]") && element.getClientRects().length > 0 && doc.defaultView.getComputedStyle(element).visibility === "visible");
+      const controls2 = collectFocusableControls(interactive, doc);
       event.preventDefault();
       event.stopPropagation();
       const current2 = controls2.indexOf(doc.activeElement);
@@ -96870,7 +96870,7 @@ function SettingsTour({ tour, currentPage, mountedPages = null, dialogRef, hasPr
     let observer2 = null;
     if (typeof MutationObserver === "function") {
       observer2 = new MutationObserver(onMutate);
-      observer2.observe(doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-leaving"] });
+      observer2.observe(doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-leaving", "aria-modal", "role"] });
     }
     doc.addEventListener("focusin", onFocus, true);
     doc.addEventListener("keydown", onTab, true);
@@ -97146,20 +97146,23 @@ function SettingsTour({ tour, currentPage, mountedPages = null, dialogRef, hasPr
             dotRefs.current[nextIdx]?.focus?.({ preventScroll: true });
           }
         },
-        steps.map((item, i) => (0, import_react84.createElement)("button", {
-          key: `${item.page ?? tour.mode}:${item.target}:${i}`,
-          ref: (el) => {
-            dotRefs.current[i] = el;
-          },
-          type: "button",
-          tabIndex: i === index ? 0 : -1,
-          className: "bt-tour-dot",
-          "data-state": i === index ? "active" : i < index ? "done" : "todo",
-          "aria-current": i === index ? "step" : void 0,
-          "aria-label": t("Step {current} of {total}: {title}", { current: i + 1, total: steps.length, title: t(item.title) }),
-          title: t(item.title),
-          onClick: () => goTo(i)
-        }, (0, import_react84.createElement)("span", { className: "bt-tour-dot-pill", "aria-hidden": true })))
+        steps.map((item, i) => {
+          const dotTitle = i === index ? shownStep.title : item.title;
+          return (0, import_react84.createElement)("button", {
+            key: `${item.page ?? tour.mode}:${item.target}:${i}`,
+            ref: (el) => {
+              dotRefs.current[i] = el;
+            },
+            type: "button",
+            tabIndex: i === index ? 0 : -1,
+            className: "bt-tour-dot",
+            "data-state": i === index ? "active" : i < index ? "done" : "todo",
+            "aria-current": i === index ? "step" : void 0,
+            "aria-label": t("Step {current} of {total}: {title}", { current: i + 1, total: steps.length, title: t(dotTitle) }),
+            title: t(dotTitle),
+            onClick: () => goTo(i)
+          }, (0, import_react84.createElement)("span", { className: "bt-tour-dot-pill", "aria-hidden": true }));
+        })
       ) : null,
       (0, import_react84.createElement)(
         "div",
@@ -120284,6 +120287,8 @@ function SettingsPages({ page, id, roster, actions: hostActions, useUpdate, leav
   const tourNonceRef = (0, import_react121.useRef)(1);
   const tourRef = (0, import_react121.useRef)(tour);
   tourRef.current = tour;
+  const tourNavTargetRef = (0, import_react121.useRef)(null);
+  const tourOriginRef = (0, import_react121.useRef)({ nonce: 0, shown: null, id: null });
   const transition = (0, import_react121.useMemo)(() => pageTransition(), []);
   const routeRef = (0, import_react121.useRef)({ page, id });
   routeRef.current = { page, id };
@@ -120313,26 +120318,33 @@ function SettingsPages({ page, id, roster, actions: hostActions, useUpdate, leav
     transition.start(apply2);
     return void 0;
   }, [hostActions, transition, onMove]);
-  const actions = (0, import_react121.useMemo)(
-    () => new Proxy(hostActions, { get: (target, key) => key === "openSettings" ? (...route2) => navigate(route2, false) : target[key] }),
-    [hostActions, navigate]
-  );
-  (0, import_react121.useLayoutEffect)(() => {
-    if (leaving) transition.cancel();
-  }, [leaving, transition]);
   const update = useUpdate?.((value) => value) ?? {};
   const takeOverRef = (0, import_react121.useRef)(null);
   const startTour = (0, import_react121.useCallback)((mode) => {
     closeActiveQuotaPopover();
     clearSearchHighlight();
+    tourNavTargetRef.current = null;
     if (mode !== "full") takeOverRef.current?.();
     tourNonceRef.current += 1;
     setTour({ mode, nonce: tourNonceRef.current });
   }, [clearSearchHighlight]);
   const dismissTour = (0, import_react121.useCallback)(() => {
+    tourNavTargetRef.current = null;
     if (tourRef.current?.mode === "full") markTourSeen();
     setTour(null);
   }, []);
+  const actions = (0, import_react121.useMemo)(
+    () => new Proxy(hostActions, {
+      get: (target, key) => key === "openSettings" ? (...route2) => {
+        if (tourRef.current) dismissTour();
+        return navigate(route2, false);
+      } : target[key]
+    }),
+    [hostActions, navigate, dismissTour]
+  );
+  (0, import_react121.useLayoutEffect)(() => {
+    if (leaving) transition.cancel();
+  }, [leaving, transition]);
   const close = (0, import_react121.useCallback)(() => {
     connectorStateRef.current.nav = null;
     connectorStateRef.current.connect = null;
@@ -120354,6 +120366,10 @@ function SettingsPages({ page, id, roster, actions: hostActions, useUpdate, leav
     if (tourRef.current) dismissTour();
   }, [covered, clearSearchHighlight, dismissTour]);
   const go = (0, import_react121.useCallback)((nextPage, nextId) => navigate(nextId === void 0 ? [nextPage] : [nextPage, nextId], true), [navigate]);
+  const goForTour = (0, import_react121.useCallback)((nextPage, nextId) => {
+    tourNavTargetRef.current = nextPage;
+    return go(nextPage, nextId);
+  }, [go]);
   const [narrowNav, setNarrowNav] = (0, import_react121.useState)(() => typeof window !== "undefined" && typeof window.matchMedia === "function" ? window.matchMedia("(max-width: 768px)").matches : false);
   (0, import_react121.useEffect)(() => {
     if (typeof window === "undefined" || typeof window.matchMedia !== "function") return void 0;
@@ -120479,22 +120495,39 @@ function SettingsPages({ page, id, roster, actions: hostActions, useUpdate, leav
     }
     if (shown !== "appearance" && moreColorsToken !== 0) setMoreColorsToken(0);
   }, [shown]);
-  const fullTourLandedRef = (0, import_react121.useRef)(0);
   (0, import_react121.useEffect)(() => {
     if (!tour) {
-      fullTourLandedRef.current = 0;
+      tourOriginRef.current = { nonce: 0, shown: null, id: null };
+      tourNavTargetRef.current = null;
       return;
     }
+    const routeId = id ?? null;
     if (tour.mode === "full") {
+      if (tourNavTargetRef.current === shown && !section && depth === 0) {
+        tourOriginRef.current = { nonce: tour.nonce, shown, id: routeId };
+        return;
+      }
       if (!section && depth === 0) {
-        fullTourLandedRef.current = tour.nonce;
-      } else if (fullTourLandedRef.current === tour.nonce) {
+        if (tourOriginRef.current.nonce !== tour.nonce) {
+          tourOriginRef.current = { nonce: tour.nonce, shown, id: routeId };
+        } else if (tourOriginRef.current.shown !== shown || tourOriginRef.current.id !== routeId) {
+          dismissTour();
+        }
+      } else if (tourOriginRef.current.nonce === tour.nonce) {
         dismissTour();
       }
       return;
     }
-    if (section || depth > 0 || !mountedPages.includes(tour.mode)) dismissTour();
-  }, [tour, section, depth, mountedPages, dismissTour]);
+    if (section || depth > 0 || !mountedPages.includes(tour.mode)) {
+      dismissTour();
+      return;
+    }
+    if (tourOriginRef.current.nonce !== tour.nonce) {
+      tourOriginRef.current = { nonce: tour.nonce, shown, id: routeId };
+    } else if (tourOriginRef.current.shown !== shown || tourOriginRef.current.id !== routeId) {
+      dismissTour();
+    }
+  }, [tour, section, depth, mountedPages, shown, id, dismissTour]);
   const userScrolled = (0, import_react121.useRef)(false);
   const pendingAdvancedScroll = (0, import_react121.useRef)(false);
   const pendingSettingRef = (0, import_react121.useRef)(null);
@@ -120735,7 +120768,8 @@ function SettingsPages({ page, id, roster, actions: hostActions, useUpdate, leav
     };
   }, [shown, pageKey, jump, settingFocusToken]);
   (0, import_react121.useEffect)(() => {
-    if (tourRef.current && !section && depth === 0 && (tourRef.current.mode === "full" || mountedPages.includes(tourRef.current.mode))) {
+    if (tourRef.current && tourNavTargetRef.current === shown && !section && depth === 0) {
+      tourNavTargetRef.current = null;
       userScrolled.current = true;
       anchored.current = null;
       heading.current = null;
@@ -121114,7 +121148,7 @@ function SettingsPages({ page, id, roster, actions: hostActions, useUpdate, leav
       dialogRef,
       hasProviders,
       hasVoice,
-      onNavigate: go,
+      onNavigate: goForTour,
       onScrollTarget: takeOver,
       onDismiss: dismissTour
     })

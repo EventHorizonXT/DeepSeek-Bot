@@ -1408,7 +1408,7 @@ test('SettingsTour keeps spotlight stable across stacked-domain mountedPages, di
         scrollTop: 180,
         scrollTo: opts => scrollCalls.push(opts),
         getBoundingClientRect: () => ({ top: 0, left: 0, right: 900, bottom: 700, width: 900, height: 700 }),
-        querySelector: () => null,
+        querySelector: sel => (String(sel).startsWith('[data-part=') ? { getBoundingClientRect: () => ({ top: 240 }) } : null),
         querySelectorAll: () => [],
       }
       const drawFullScroll = () => {
@@ -1433,6 +1433,36 @@ test('SettingsTour keeps spotlight stable across stacked-domain mountedPages, di
       for (const item of timers.filter(t => t.ms === 420)) item.cb()
       assert.equal(currentPage, 'bots')
       assert.equal(scrollCalls.length, 0, 'SettingsPages must not call scrollTo({ top: 0 }) while SettingsTour owns scrolling on cross-page full-tour navigation')
+
+      // 4c. An external route change to another page (not initiated by SettingsTour) MUST dismiss
+      // the active full tour and allow SettingsPages settle() to scroll to the new page.
+      currentPage = 'models'
+      drawFullScroll()
+      const afterExternalFull = drawFullScroll()
+      assert.equal(findAll(afterExternalFull, n => String(n.props?.className ?? '').split(/\s+/).includes('bt-tour-layer')).length, 0, 'external depth-0 route change dismisses full tour')
+      while (rafQueue.length > 0) rafQueue.shift()()
+      assert.ok(scrollCalls.length > 0, 'external route change still runs settle() scrollToPart')
+
+      // 4d. Inside a stacked domain (Models -> deepseek-services), external sibling navigation
+      // to `models` (or clicking an in-spotlight actions.openSettings('models') link) dismisses
+      // the active section tour AND lets settle() scroll to Models.
+      currentPage = 'deepseek-services'
+      drawFullScroll()
+      let svcTree = drawFullScroll()
+      const svcGuide = findAll(svcTree, n => n.type === 'button' && typeof n.props?.className === 'string' && n.props.className.includes('bt-tour-trigger'))[0]
+      assert.ok(svcGuide, 'deepseek-services exposes Guide button')
+      svcGuide.props.onClick()
+      drawFullScroll()
+      svcTree = drawFullScroll()
+      assert.equal(findAll(svcTree, n => String(n.props?.className ?? '').split(/\s+/).includes('bt-tour-layer'))[0].props['data-tour-mode'], 'deepseek-services')
+      scrollCalls.length = 0
+      rafQueue.length = 0
+      currentPage = 'models'
+      drawFullScroll()
+      svcTree = drawFullScroll()
+      assert.equal(findAll(svcTree, n => String(n.props?.className ?? '').split(/\s+/).includes('bt-tour-layer')).length, 0, 'sibling route change inside stacked domain dismisses active section tour')
+      while (rafQueue.length > 0) rafQueue.shift()()
+      assert.ok(scrollCalls.length > 0, 'dismissed stacked section tour allows settle() to scroll to target sibling part')
     } finally {
       globalThis.requestAnimationFrame = origRaf
       globalThis.cancelAnimationFrame = origCancelRaf

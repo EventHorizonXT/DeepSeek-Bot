@@ -600,12 +600,15 @@ test('Settings guide handles phone ov-list fallback, breakpoint inert resync, an
         assert.equal(await page.locator('.bt-tour-layer').getAttribute('data-tour-step'), 'ov-team', 'ArrowRight on spotlighted role=tab must not hijack and advance tour')
         await page.locator('.bt-tour-close').click()
 
-        // 3. Shortcuts guide step 2 falls back to sc-search when sc-list is filtered out.
+        // 3. Shortcuts guide step 2 falls back to sc-search when sc-list is filtered out,
+        // and the active progress dot announces the resolved fallback title.
         await page.locator('#start-shortcuts').click()
         await page.locator('.bt-tour-layer[data-tour-step="sc-search"] .bt-tour-spot').waitFor()
         await page.getByRole('button', { name: 'Next', exact: true }).click()
         await page.locator('.bt-tour-layer[data-tour-step="sc-search"] .bt-tour-spot').waitFor()
         assert.equal(await page.locator('.bt-tour-title').textContent(), 'Clear filter to view shortcuts')
+        assert.equal(await page.locator('.bt-tour-dot').nth(1).getAttribute('title'), 'Clear filter to view shortcuts')
+        assert.match(await page.locator('.bt-tour-dot').nth(1).getAttribute('aria-label'), /Clear filter to view shortcuts/)
       } finally { await page.close() }
     })
   } finally { await browser.close() }

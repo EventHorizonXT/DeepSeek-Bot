@@ -130,6 +130,8 @@ export function SettingsPages({ page, id, roster, actions: hostActions, useUpdat
   const tourNonceRef = useRef(1)
   const tourRef = useRef(tour)
   tourRef.current = tour
+  const tourNavTargetRef = useRef(null)
+  const tourOriginRef = useRef({ nonce: 0, shown: null, id: null })
   // Every move to another page, from the rail or from a page, runs as one view transition
   // (page-transition.js). A walkthrough moves the page under its own spotlight, so its
   // steps change in place.
@@ -167,24 +169,33 @@ export function SettingsPages({ page, id, roster, actions: hostActions, useUpdat
     transition.start(apply)
     return undefined
   }, [hostActions, transition, onMove])
-  const actions = useMemo(
-    () => new Proxy(hostActions, { get: (target, key) => (key === 'openSettings' ? (...route) => navigate(route, false) : target[key]) }),
-    [hostActions, navigate],
-  )
-  useLayoutEffect(() => { if (leaving) transition.cancel() }, [leaving, transition])
   const update = useUpdate?.(value => value) ?? {}
   const takeOverRef = useRef(null)
   const startTour = useCallback((mode) => {
     closeActiveQuotaPopover()
     clearSearchHighlight()
+    tourNavTargetRef.current = null
     if (mode !== 'full') takeOverRef.current?.()
     tourNonceRef.current += 1
     setTour({ mode, nonce: tourNonceRef.current })
   }, [clearSearchHighlight])
   const dismissTour = useCallback(() => {
+    tourNavTargetRef.current = null
     if (tourRef.current?.mode === 'full') markTourSeen()
     setTour(null)
   }, [])
+  const actions = useMemo(
+    () => new Proxy(hostActions, {
+      get: (target, key) => (key === 'openSettings'
+        ? (...route) => {
+            if (tourRef.current) dismissTour()
+            return navigate(route, false)
+          }
+        : target[key]),
+    }),
+    [hostActions, navigate, dismissTour],
+  )
+  useLayoutEffect(() => { if (leaving) transition.cancel() }, [leaving, transition])
   // Closing Settings under a first walkthrough counts as having seen it.
   const close = useCallback(() => {
     connectorStateRef.current.nav = null
@@ -206,6 +217,10 @@ export function SettingsPages({ page, id, roster, actions: hostActions, useUpdat
     if (tourRef.current) dismissTour()
   }, [covered, clearSearchHighlight, dismissTour])
   const go = useCallback((nextPage, nextId) => navigate(nextId === undefined ? [nextPage] : [nextPage, nextId], true), [navigate])
+  const goForTour = useCallback((nextPage, nextId) => {
+    tourNavTargetRef.current = nextPage
+    return go(nextPage, nextId)
+  }, [go])
   const [narrowNav, setNarrowNav] = useState(() => (typeof window !== 'undefined' && typeof window.matchMedia === 'function' ? window.matchMedia('(max-width: 768px)').matches : false))
   useEffect(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return undefined
@@ -353,21 +368,41 @@ export function SettingsPages({ page, id, roster, actions: hostActions, useUpdat
     if (shown !== 'appearance' && moreColorsToken !== 0) setMoreColorsToken(0)
   }, [shown])
   // Dismiss any active guide once the user drills into a detail view, create flow, or engine
-  // section; section guides also dismiss when their page is no longer mounted (including
-  // external tab switches within a tabbed domain).
-  const fullTourLandedRef = useRef(0)
+  // section, or when an external route change moves away from the tour's current page/part;
+  // section guides also dismiss when their page is no longer mounted.
   useEffect(() => {
-    if (!tour) { fullTourLandedRef.current = 0; return }
+    if (!tour) {
+      tourOriginRef.current = { nonce: 0, shown: null, id: null }
+      tourNavTargetRef.current = null
+      return
+    }
+    const routeId = id ?? null
     if (tour.mode === 'full') {
+      if (tourNavTargetRef.current === shown && !section && depth === 0) {
+        tourOriginRef.current = { nonce: tour.nonce, shown, id: routeId }
+        return
+      }
       if (!section && depth === 0) {
-        fullTourLandedRef.current = tour.nonce
-      } else if (fullTourLandedRef.current === tour.nonce) {
+        if (tourOriginRef.current.nonce !== tour.nonce) {
+          tourOriginRef.current = { nonce: tour.nonce, shown, id: routeId }
+        } else if (tourOriginRef.current.shown !== shown || tourOriginRef.current.id !== routeId) {
+          dismissTour()
+        }
+      } else if (tourOriginRef.current.nonce === tour.nonce) {
         dismissTour()
       }
       return
     }
-    if (section || depth > 0 || !mountedPages.includes(tour.mode)) dismissTour()
-  }, [tour, section, depth, mountedPages, dismissTour])
+    if (section || depth > 0 || !mountedPages.includes(tour.mode)) {
+      dismissTour()
+      return
+    }
+    if (tourOriginRef.current.nonce !== tour.nonce) {
+      tourOriginRef.current = { nonce: tour.nonce, shown, id: routeId }
+    } else if (tourOriginRef.current.shown !== shown || tourOriginRef.current.id !== routeId) {
+      dismissTour()
+    }
+  }, [tour, section, depth, mountedPages, shown, id, dismissTour])
 
   // Opening a part scrolls to it, the first part to the top; a page's own data can still
   // arrive and move it, so the jump repeats once the page has settled unless the user
@@ -598,10 +633,11 @@ export function SettingsPages({ page, id, roster, actions: hostActions, useUpdat
     }
   }, [shown, pageKey, jump, settingFocusToken])
   useEffect(() => {
-    if (tourRef.current && !section && depth === 0 && (tourRef.current.mode === 'full' || mountedPages.includes(tourRef.current.mode))) {
-      // While a guided tour is active on this view, SettingsTour exclusively owns
+    if (tourRef.current && tourNavTargetRef.current === shown && !section && depth === 0) {
+      // SettingsTour initiated this cross-page step change and exclusively owns
       // scrolling to the spotlighted control; skip part auto-anchoring so settle()
-      // never snaps scrollTop back to 0 right after a cross-page full-tour step lands.
+      // never snaps scrollTop back to 0 right after the step lands.
+      tourNavTargetRef.current = null
       userScrolled.current = true
       anchored.current = null
       heading.current = null
@@ -924,7 +960,7 @@ export function SettingsPages({ page, id, roster, actions: hostActions, useUpdat
         dialogRef,
         hasProviders,
         hasVoice,
-        onNavigate: go,
+        onNavigate: goForTour,
         onScrollTarget: takeOver,
         onDismiss: dismissTour,
       }))

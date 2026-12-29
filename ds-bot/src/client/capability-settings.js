@@ -147,6 +147,7 @@ export function CapabilitiesPage({ roster, actions, run, onDismissTour = null, o
   const startNew = () => { if (!readOnly) { onDismissTour?.(); setDraft(blank()) } }
   const edit = item => {
     if (readOnly) return
+    onDismissTour?.()
     setDraft({
       ...blank(),
       ...item,
