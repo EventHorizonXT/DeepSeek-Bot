@@ -2593,13 +2593,16 @@ test('cua-driver session injection, cursor hide, and expiry recovery work via ge
   assert.deepEqual(started, [{ session: exec.arguments.session }])
   assert.deepEqual(recovered.error?.info, COMPUTER_SESSION_RESTARTED_INFO)
 
-  // If start_session fails, do NOT falsely report SESSION_RESTARTED.
+  // If start_session fails, do NOT falsely report SESSION_RESTARTED and record the step as ok: false.
   started.length = 0
   failRestart = true
   const unrecovered = await track({ name: 'cua_driver_native__get_screen_size', arguments: { session: exec.arguments.session }, agent: { id: 'w1' }, callId: 'c-cm-3' }, async () => endedMsg)
   assert.deepEqual(started, [{ session: exec.arguments.session }])
   assert.equal(unrecovered.error?.info, undefined)
   assert.match(unrecovered.content[0].text, /this session has ended/)
+  const failedStep = rt.computerLive().bots.w1?.steps?.find(step => step.callId === 'c-cm-3')
+  assert.equal(failedStep?.ok, false)
+  assert.match(failedStep?.error ?? '', /this session has ended/)
 })
 
 test('revoke clears a This time under every key, so the next call asks again', async (t) => {

@@ -3297,6 +3297,9 @@ export function install(rt) {
           noteStep(botId, { time: started, callId: exec.callId, app: app?.name, action: call.method ?? exec.name, kind: call.kind, ok: false, error: SESSION_RESTARTED })
           return { ...result, content: [{ type: 'text', text: `Error: ${SESSION_RESTARTED}` }], error: { message: SESSION_RESTARTED, info: COMPUTER_SESSION_RESTARTED_INFO } }
         }
+        const errText = String(result.error?.message ?? result.content?.map?.(part => part?.text).join(' ') ?? 'session has ended').slice(0, 200)
+        noteStep(botId, { time: started, callId: exec.callId, app: app?.name, action: call.method ?? exec.name, kind: call.kind, ok: false, error: errText })
+        return result
       }
       // Tool results arrive as an envelope { isError, content, value } — the
       // recorded app identity and screenshot attachment live in `value`.
