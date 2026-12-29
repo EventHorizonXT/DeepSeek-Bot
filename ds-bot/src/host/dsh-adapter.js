@@ -8741,7 +8741,10 @@ export function install(rt) {
           const rec = recoverStrandedRunningWork(work.workId, { reason })
           if (rec?.requeued === true) {
             recoveredRunning += 1
-          } else if (rec?.reason === 'no_unread_waking' && work.kind === 'foreground') {
+          } else if ((rec?.reason === 'no_unread_waking' || rec?.reason === 'still_blocked')
+            && work.kind === 'foreground'
+            && (work.activeDeliveryKey === null || work.activeDeliveryKey === '')
+            && work.activeTurn === null) {
             const fgRec = recoverStrandedForegroundWork(work.workId, { reason })
             if (fgRec?.action === 'requeue') recoveredRunning += 1
           } else if ((rec?.reason === 'no_unread_waking' || rec?.reason === 'delivery_unverified') && typeof work.activeDeliveryKey === 'string' && work.activeDeliveryKey !== '') {

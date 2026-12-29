@@ -309,6 +309,34 @@ test('delegate_work(deliver_to: user) deduplicated retry against busy running fo
   assert.doesNotMatch(retry, /^Delegated to Writer\./)
 })
 
+test('reconcileScheduler still runs async D2 verification for running foreground with activeDeliveryKey (#4867)', async (t) => {
+  const { rt, agentOf, stop } = await start(team())
+  t.after(stop)
+  const db = rt.coordDb
+  const raw = new DatabaseSync(db.path)
+  t.after(() => raw.close())
+
+  // Ensure live idle agent is mounted for 'b' and seed a running foreground carrying an activeDeliveryKey
+  // whose delivery completed on DSH (with no newer unread inbox rows past claimed_inbox_seq).
+  const agent = agentOf('b')
+  agent.status = 'idle'
+  db.createWork({ workId: 'fg:b', botId: 'b', kind: 'foreground', status: 'running' })
+  raw.prepare("UPDATE works SET active_delivery_key = 'dk-live-fg', claim_token = 'ct-live', claimed_inbox_seq = 0 WHERE work_id = 'fg:b'").run()
+
+  let queriedKey
+  const origQuery = rt.ctx.sessionController.deliveryStatus
+  rt.ctx.sessionController.deliveryStatus = async (req) => {
+    queriedKey = req?.idempotencyKey
+    return { status: 'completed', turn: 21, consumed: true, idempotencyKey: 'dk-live-fg' }
+  }
+  t.after(() => { rt.ctx.sessionController.deliveryStatus = origQuery })
+
+  rt.reconcileScheduler({ reason: 'test_fg_d2', kick: false })
+  await settled(() => db.getWork('fg:b')?.status === 'idle')
+  assert.equal(queriedKey, 'dk-live-fg', 'reconcileScheduler must not shadow recoverStrandedRunningWorkAsync when activeDeliveryKey is set')
+  assert.equal(db.getWork('fg:b').status, 'idle')
+})
+
 test('delegate_work opens a turn on an idle Bot and queues a second request without interrupting a busy turn', async (t) => {
   const { rt, agents, emit, tool, stop } = await start(team())
   t.after(stop)
