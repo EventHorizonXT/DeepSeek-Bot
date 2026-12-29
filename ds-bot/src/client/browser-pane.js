@@ -207,6 +207,8 @@ export function PanelStrip({ bot, roomSubject, subject, workers = [], worker = n
     }
     if (leaving) {
       pruneClosed(true)
+      last.current = { owner, key: activeKey, listed: false, prevKeys: [] }
+      if (redirectedRef) redirectedRef.current = false
       return
     }
     const before = last.current

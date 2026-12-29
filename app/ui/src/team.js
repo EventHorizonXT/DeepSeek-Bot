@@ -710,7 +710,9 @@ export function createTeam({ onPluginsChange } = {}) {
         && ((state.details === null && isNewTab) || prev.peek === tabId || (prev.peek !== null && inheritsCollapse))
         ? tabId
         : null
-      const peekFrom = peek && closed ? { view: closed.view, side: closed.side, worker: closed.worker, fileTab: closed.fileTab, tab: closed.rightPanel?.tab } : (peek ? prev.peekFrom : null)
+      const peekFrom = peek && closed
+        ? { view: closed.view, side: closed.side, worker: closed.worker, fileTab: closed.fileTab, tab: closed.rightPanel?.tab }
+        : ((peek || collapsedPreviewTabs.length > 0) ? prev.peekFrom : null)
       const nextRightPanel = {
         ...nextPanel, collapsedPreviewTabs, peek, peekFrom,
         // Closing it goes back to the Worker Session it was opened from.
@@ -1096,15 +1098,16 @@ export function createTeam({ onPluginsChange } = {}) {
           if (remaining.length > 0) {
             const peeked = prev.peek === targetId ? remaining.findLast(id => prev.collapsedPreviewTabs.includes(id)) ?? null : null
             const nextPeek = prev.peek === targetId ? peeked : prev.peek
+            const nextCollapsed = prev.collapsedPreviewTabs.filter(id => id !== targetId)
             const nextRightPanel = syncActivePreviewFields({
               ...prev,
               tabs: remaining,
               tab: prev.tab === targetId ? peeked ?? remaining[remaining.length - 1] : prev.tab,
               peek: nextPeek,
-              peekFrom: nextPeek ? prev.peekFrom : null,
+              peekFrom: (nextPeek || nextCollapsed.length > 0) ? prev.peekFrom : null,
               previews: nextPreviews,
               openedFrom,
-              collapsedPreviewTabs: prev.collapsedPreviewTabs.filter(id => id !== targetId),
+              collapsedPreviewTabs: nextCollapsed,
               ...(targetId === 'changes' ? { changes: null } : {}),
               ...(targetId === 'terminal' ? { terminalNonce: 0 } : {}),
             })
@@ -1161,7 +1164,7 @@ export function createTeam({ onPluginsChange } = {}) {
               task: null,
             }
           }
-          held = { id: state.details, panel: null, from: prev.peek === targetId ? prev.peekFrom : null }
+          held = { id: state.details, panel: null, from: (prev.peek === targetId || restoreCollapsed) ? prev.peekFrom : null }
           return { ...state, ...CLOSED_PANEL }
         })
         if (held?.id) store.keepClosedPanel(held.id, held.panel, held.from)

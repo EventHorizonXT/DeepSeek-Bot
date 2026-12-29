@@ -6342,6 +6342,27 @@ test('peek collapse clears across session switches and persists restored from.ta
     team.actions.closeWorkspaceTab(peek1)
     assert.equal(probe.render().props.details, 'b2', 'panel must stay open because Files is still open')
     assert.deepEqual(plain(probe.render().props.rightPanel.tabs), ['files'])
+
+    // 7. Visiting Details during a peeked preview preserves `peekFrom` alongside `collapsedPreviewTabs`,
+    // so switching back to that preview and closing it still restores the original closed view (e.g. Browser).
+    team.actions.closeWorkspaceTab('files')
+    team.actions.setPanelView('browser')
+    assert.equal(probe.render().props.view, 'browser')
+    team.actions.closePanel()
+    assert.equal(probe.render().props.details, null)
+    team.actions.openFile('solo-from-browser.md')
+    const soloFromBrowser = probe.render().props.rightPanel.tab
+    assert.equal(probe.render().props.rightPanel.peek, soloFromBrowser)
+    assert.equal(probe.render().props.rightPanel.peekFrom?.view, 'browser')
+    team.actions.setPanelView('details')
+    assert.equal(probe.render().props.rightPanel.peek, null, 'visiting Details clears peek')
+    assert.equal(probe.render().props.rightPanel.peekFrom?.view, 'browser', 'visiting Details keeps peekFrom alongside collapsedPreviewTabs')
+    team.actions.setRightPanelTab(soloFromBrowser)
+    assert.equal(probe.render().props.rightPanel.peekFrom?.view, 'browser', 'returning to peeked preview keeps peekFrom')
+    team.actions.closeWorkspaceTab(soloFromBrowser)
+    assert.equal(probe.render().props.details, null, 'closing preview collapses panel again')
+    team.actions.openPanel('b2')
+    assert.equal(probe.render().props.view, 'browser', 'reopening panel after collapse restores original closed view (browser)')
   } finally {
     probe.unmount()
     sandbox.__testCall = prevCall

@@ -34999,7 +34999,11 @@ function createTeamStore({
     const snap = roster.getSnapshot();
     return snap.byId?.[id]?.id ?? snap.roomsById?.[id]?.id ?? id;
   };
-  const stripPeek = (panel, clearCollapsed = true) => panel && (panel.peek != null || panel.peekFrom != null || clearCollapsed && panel.collapsedPreviewTabs?.length > 0) ? { ...panel, peek: null, peekFrom: null, ...clearCollapsed ? { collapsedPreviewTabs: [] } : {} } : panel;
+  const stripPeek = (panel, clearCollapsed = true) => panel && (panel.peek != null || clearCollapsed && (panel.peekFrom != null || panel.collapsedPreviewTabs?.length > 0)) ? {
+    ...panel,
+    peek: null,
+    ...clearCollapsed ? { peekFrom: null, collapsedPreviewTabs: [] } : {}
+  } : panel;
   {
     const set = ui.set;
     ui.set = (next) => set((state) => {
@@ -142515,6 +142519,8 @@ function PanelStrip({ bot, roomSubject, subject, workers = [], worker = null, br
     };
     if (leaving) {
       pruneClosed(true);
+      last.current = { owner, key: activeKey, listed: false, prevKeys: [] };
+      if (redirectedRef) redirectedRef.current = false;
       return;
     }
     const before = last.current;

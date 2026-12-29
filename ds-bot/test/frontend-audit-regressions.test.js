@@ -1266,6 +1266,57 @@ test('BotPanel and PanelStrip unify workspace tabs with Details/Side chat, keep 
     assert.equal(capsule.style.right, '186px')
     assert.equal(panelClosed, 0)
     harness.unmount()
+
+    // 6. Reopening PanelStrip during the `leaving` linger window after closing a peeked tab
+    // must NOT misdetect an external tab disappearance and hijack the newly opened view.
+    const selectedWs = []
+    const viewCalls = []
+    const renderLingerStrip = ({ leaving, view, wsTabs, activeWs }) => {
+      harness.render(harness.React.createElement(PanelStrip, {
+        bot: { id: 'b1', name: 'Chief' },
+        roomSubject: undefined,
+        subject: 'b1',
+        view,
+        ids: [],
+        active: null,
+        sides: [],
+        side: null,
+        hasSubjectDetails: true,
+        leaving,
+        workspace: {
+          tabs: wsTabs,
+          active: activeWs,
+          onSelect: id => selectedWs.push(id),
+          onCloseTab() {},
+        },
+        canBrowse: false,
+        reading: false,
+        onView: v => viewCalls.push(v),
+        actions,
+        useBrowserPages: sel => sel({}),
+      }), (stripTree) => {
+        const wrapNode = findAll(stripTree, n => n.props?.className === 'bt-ptabs-in')[0]
+        const indNode = findAll(stripTree, n => n.props?.className === 'bt-ptab-ind')[0]
+        if (!wrapNode.props.ref.current) {
+          wrapNode.props.ref.current = box
+          indNode.props.ref.current = capsule
+        }
+      })
+    }
+    const filesTab = { id: 'files', label: 'Files', icon: DummyIcon, closable: true }
+    const peekTab = { id: 'preview:peek.js', label: 'peek.js', icon: DummyIcon, closable: true, collapses: true }
+    // Visit Files first so the MRU trail ends on ws:files, then open peek.js over a closed panel.
+    renderLingerStrip({ leaving: false, view: 'workspace', wsTabs: [filesTab], activeWs: 'files' })
+    renderLingerStrip({ leaving: false, view: 'workspace', wsTabs: [filesTab, peekTab], activeWs: 'preview:peek.js' })
+    // Peek collapses the panel; Overlays keeps PanelStrip mounted with leaving: true during the 300ms linger.
+    renderLingerStrip({ leaving: true, view: 'workspace', wsTabs: [filesTab], activeWs: 'files' })
+    // User reopens onto Details within 300ms: must NOT hijack back to ws:files.
+    selectedWs.length = 0
+    viewCalls.length = 0
+    renderLingerStrip({ leaving: false, view: 'details', wsTabs: [filesTab], activeWs: 'files' })
+    assert.deepEqual(selectedWs, [], 'reopening onto Details during leaving linger must not hijack to ws:files')
+    assert.deepEqual(viewCalls, [], 'reopening onto Details during leaving linger must not override onView')
+    harness.unmount()
   } finally {
     harness.unmount()
     globalThis.window = origWin

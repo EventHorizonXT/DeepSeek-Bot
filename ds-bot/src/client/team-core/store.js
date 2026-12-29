@@ -116,8 +116,12 @@ export function createTeamStore({
     return snap.byId?.[id]?.id ?? snap.roomsById?.[id]?.id ?? id
   }
   const stripPeek = (panel, clearCollapsed = true) => (
-    panel && (panel.peek != null || panel.peekFrom != null || (clearCollapsed && panel.collapsedPreviewTabs?.length > 0))
-      ? { ...panel, peek: null, peekFrom: null, ...(clearCollapsed ? { collapsedPreviewTabs: [] } : {}) }
+    panel && (panel.peek != null || (clearCollapsed && (panel.peekFrom != null || panel.collapsedPreviewTabs?.length > 0)))
+      ? {
+        ...panel,
+        peek: null,
+        ...(clearCollapsed ? { peekFrom: null, collapsedPreviewTabs: [] } : {}),
+      }
       : panel
   )
   {

@@ -56,8 +56,10 @@ const EMPTY_LIST = Object.freeze([])
 // workspace tab must never read as an empty panel (which flips to Details / closes).
 const PENDING_TAB_LABELS = { files: 'Files', terminal: 'Terminal', changes: 'Changes' }
 function pendingWorkspaceTabs(panel, entries, t) {
-  const ids = Array.isArray(panel?.tabs) ? panel.tabs : (panel?.tab ? [panel.tab] : [])
-  return ids.filter(id => typeof id === 'string' && id !== '').map((id) => {
+  const ids = (Array.isArray(panel?.tabs) ? panel.tabs : (panel?.tab ? [panel.tab] : []))
+    .filter(id => typeof id === 'string' && id !== '')
+  const collapses = id => panel?.peek === id || (ids.length === 1 && panel?.collapsedPreviewTabs?.includes(id) === true)
+  return ids.map((id) => {
     const key = PENDING_TAB_LABELS[id]
     let label
     if (key) label = t(key)
@@ -66,7 +68,7 @@ function pendingWorkspaceTabs(panel, entries, t) {
       const raw = entries.find(entry => entry && `plugin:${entry.id}` === id)?.meta?.label
       label = (typeof raw === 'function' ? raw() : raw) ?? id
     }
-    return { id, label }
+    return collapses(id) ? { id, label, collapses: true } : { id, label }
   })
 }
 const preloadWorkspacePaneBody = () => LazyWorkspacePaneBody.preload?.()
