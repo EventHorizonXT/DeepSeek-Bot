@@ -910,7 +910,7 @@ export function install(rt) {
   }
   function noteWorkerActivity(sessionId, doing, keepWaiting, step) {
     const w = workerOf(sessionId)
-    if (w?.status === 'running') live.local(w, doing, keepWaiting, step)
+    if (w?.status === 'running') live.local(w, doing, keepWaiting, step && redact(w, step))
   }
   Object.assign(rt, {
     workerWorkView, noteWorkerActivity,

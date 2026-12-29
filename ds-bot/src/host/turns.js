@@ -3013,7 +3013,7 @@ export function install(rt) {
         const text = String(event.text ?? '').replace(/^\s*▸\s*/, '').trim()
         const shown = event.team !== false && localTeamCall(text) ? '' : rt.redactWorkerText?.(id, text) ?? text
         const doing = localActivityOf(shown)
-        if (doing !== undefined) rt.noteWorkerActivity?.(id, event.waiting === true ? { ...doing, waiting: true } : doing, false, event.type === 'activity' ? shown : undefined)
+        if (doing !== undefined) rt.noteWorkerActivity?.(id, event.waiting === true ? { ...doing, waiting: true } : doing, false, event.type === 'activity' ? text : undefined)
       }
       return
     }

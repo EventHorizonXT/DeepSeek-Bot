@@ -28,9 +28,12 @@ export function workerLive({ describe, changed }) {
       else if (type === 'tool/result') end(w, data?.message?.toolCallId ?? data?.message?.source?.callId ?? data?.callId)
       else if (type === 'assistant/message') {
         const entry = entryOf(w)
-        entry.step = stripReasoning(textOf(data?.message?.content)).trim() || undefined
+        const step = stripReasoning(textOf(data?.message?.content)).trim() || undefined
+        if (step === entry.step && !entry.steps) return
+        entry.step = step
         // The record has them now.
         entry.steps = undefined
+        changed()
       }
       else if (type === 'user/message') {
         // Tells an open view that its request is on record.

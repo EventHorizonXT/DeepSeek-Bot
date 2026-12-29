@@ -224,7 +224,7 @@ export function teamActions({ call, after, partFor, roster, ui, live, cards, hel
         const rest = (state.workerTabs?.[subject] ?? []).filter(tab => tab.id !== id)
         return {
           ...state, workerTabs: { ...state.workerTabs, [subject]: rest },
-          ...(state.details && state.view === 'worker' && state.worker === id ? { view: 'details', tab: 'workers', worker: null } : {}),
+          ...(state.view === 'worker' && state.worker === id && subjectOf(roster.getSnapshot(), state.details) === subject ? { view: 'details', tab: 'workers', worker: null } : {}),
         }
       })
     },
@@ -430,7 +430,9 @@ export function teamActions({ call, after, partFor, roster, ui, live, cards, hel
         const shown = state.worker === NEW_WORKER && subjectOf(roster.getSnapshot(), state.details) === subject
         return {
           ...state, ...(shown ? { worker: worker.id } : {}),
-          workerTabs: { ...state.workerTabs, [subject]: own.map(tab => (tab.id === NEW_WORKER ? { id: worker.id, title: worker.title } : tab)) },
+          workerTabs: { ...state.workerTabs, [subject]: own.some(tab => tab.id === worker.id)
+            ? own.filter(tab => tab.id !== NEW_WORKER)
+            : own.map(tab => (tab.id === NEW_WORKER ? { id: worker.id, title: worker.title } : tab)) },
         }
       })
       return worker

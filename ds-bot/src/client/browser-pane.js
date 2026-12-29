@@ -1180,8 +1180,10 @@ export function BotPanel({ pane, leaving, covered, room, overlay, roster, action
   // Rows the roster no longer lists, and the older pages of the list, kept while the panel is up.
   const [workerRows, setWorkerRows] = useState({})
   const [workerPages, setWorkerPages] = useState({})
-  const workers = workerTabs.map((tab) => {
-    const row = (bot ?? roomSubject)?.workers?.find(entry => entry.id === tab.id) ?? workerRows[tab.id]
+  const workerOwner = bot ?? roomSubject
+  // A deleted Bot or group leaves its tabs behind while the panel closes.
+  const workers = (workerOwner ? workerTabs : []).map((tab) => {
+    const row = workerOwner.workers?.find(entry => entry.id === tab.id) ?? workerRows[tab.id]
     return { id: tab.id, title: row?.title ?? tab.title, tone: row && workerState(row, approvalOf(approvals, row)).tone, row }
   })
   const view = pane.view === 'browser' && canBrowse ? 'browser'
@@ -1493,7 +1495,7 @@ export function BotPanel({ pane, leaving, covered, room, overlay, roster, action
       const shown = view === 'worker' && tab.id === pane.worker
       return h('div', { key: `worker:${subjectId}:${tab.id}`, className: 'bt-panel-view', hidden: !shown },
         h(WorkerPane, {
-          tab, owner: bot ?? roomSubject, roster, actions: panelActions, useWork, visible: shown,
+          tab, owner: workerOwner, roster, actions: panelActions, useWork, visible: shown,
           onRow: row => setWorkerRows(rows => ({ ...rows, [row.id]: row })), onBack: () => { beginSwitch('details'); actions.closeWorker(pane.id, tab.id) },
         }))
     }),

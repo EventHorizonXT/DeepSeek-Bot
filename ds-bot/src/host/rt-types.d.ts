@@ -1968,6 +1968,8 @@ export interface HostRuntime {
   startupDispatchHoldReason: any
   /** @owner src/host/bot-tasks.js */
   startupLegacyTaskWorkMatcher: any
+  /** @owner src/host/worker-sessions.js */
+  startUserWorker: any
   /** @owner src/host/store.js */
   state: any
   /** @owner index.js */

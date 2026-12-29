@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { panelHasStrip, stripMenuKeys } from '../src/client/side-model.js'
+import { NEW_WORKER, panelHasStrip, stripMenuKeys } from '../src/client/side-model.js'
 import { teamActions } from '../src/client/team-actions.js'
 
 function fakeSource(initial) {
@@ -80,11 +80,11 @@ test('teamActions task deck, right-panel read-only task viewer, stopTask, sendTa
   ])
 })
 
-test('Worker Sessions are panel tabs of their own Bot or group', () => {
+test('Worker Sessions are panel tabs of their own Bot or group', async () => {
   const ui = fakeSource({ details: null, view: 'details', workerTabs: {}, worker: null })
   const roster = fakeSource({ byId: { a: { id: 'a' }, 'a-part': { id: 'a' }, b: { id: 'b' } }, roomsById: {}, sideChats: {} })
   const source = () => fakeSource({})
-  const actions = teamActions({ call: async () => ({}), after: p => p, partFor: id => id, roster, ui, live: source(), cards: source(), heldCards: source(), turnClock: source() })
+  const actions = teamActions({ call: async endpoint => (endpoint === 'worker-start' ? { id: 'w3', title: 'Three' } : {}), after: p => p, partFor: id => id, roster, ui, live: source(), cards: source(), heldCards: source(), turnClock: source() })
   const at = () => { const { view, worker, tab } = ui.getSnapshot(); return { view, worker, tab } }
 
   actions.openWorker('a', { id: 'w1', title: 'One' })
@@ -100,4 +100,16 @@ test('Worker Sessions are panel tabs of their own Bot or group', () => {
   actions.openWorker('a', { id: 'w1', title: 'One' })
   actions.closeWorker('a', 'w1')
   assert.deepEqual(at(), { view: 'details', worker: null, tab: 'workers' })
+
+  // The user's own order: its tab becomes the Worker, once, and only closes for its own subject.
+  const fresh = { id: NEW_WORKER, title: 'New' }
+  actions.openWorker('b', fresh)
+  actions.openWorker('a', fresh)
+  actions.closeWorker('b', NEW_WORKER)
+  assert.deepEqual(at(), { view: 'worker', worker: NEW_WORKER, tab: null })
+  await actions.startWorker('a', 'a', { goal: 'Three' })
+  assert.equal(at().worker, 'w3')
+  actions.openWorker('a', fresh)
+  await actions.startWorker('a', 'a', { goal: 'Three' })
+  assert.deepEqual(ui.getSnapshot().workerTabs.a.map(tab => tab.id), ['w3'])
 })

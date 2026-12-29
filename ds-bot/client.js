@@ -42222,7 +42222,7 @@ function teamActions({ call: call2, after, partFor, roster, ui, live: live2, car
         return {
           ...state,
           workerTabs: { ...state.workerTabs, [subject]: rest },
-          ...state.details && state.view === "worker" && state.worker === id ? { view: "details", tab: "workers", worker: null } : {}
+          ...state.view === "worker" && state.worker === id && subjectOf(roster.getSnapshot(), state.details) === subject ? { view: "details", tab: "workers", worker: null } : {}
         };
       });
     },
@@ -42450,7 +42450,7 @@ function teamActions({ call: call2, after, partFor, roster, ui, live: live2, car
         return {
           ...state,
           ...shown ? { worker: worker.id } : {},
-          workerTabs: { ...state.workerTabs, [subject]: own.map((tab) => tab.id === NEW_WORKER ? { id: worker.id, title: worker.title } : tab) }
+          workerTabs: { ...state.workerTabs, [subject]: own.some((tab) => tab.id === worker.id) ? own.filter((tab) => tab.id !== NEW_WORKER) : own.map((tab) => tab.id === NEW_WORKER ? { id: worker.id, title: worker.title } : tab) }
         };
       });
       return worker;
@@ -142701,8 +142701,9 @@ function BotPanel({ pane, leaving, covered, room: room2, overlay, roster, action
   const approvals = useWork?.((work) => work?.approvals);
   const [workerRows, setWorkerRows] = (0, import_react164.useState)({});
   const [workerPages, setWorkerPages] = (0, import_react164.useState)({});
-  const workers = workerTabs.map((tab) => {
-    const row = (bot ?? roomSubject)?.workers?.find((entry) => entry.id === tab.id) ?? workerRows[tab.id];
+  const workerOwner = bot ?? roomSubject;
+  const workers = (workerOwner ? workerTabs : []).map((tab) => {
+    const row = workerOwner.workers?.find((entry) => entry.id === tab.id) ?? workerRows[tab.id];
     return { id: tab.id, title: row?.title ?? tab.title, tone: row && workerState(row, approvalOf(approvals, row)).tone, row };
   });
   const view = pane.view === "browser" && canBrowse ? "browser" : pane.view === "worker" && workers.some((tab) => tab.id === pane.worker) ? "worker" : pane.view === "side" && sideChat !== void 0 ? "side" : fileTab !== void 0 ? fileTab.app : customSideApp !== void 0 ? customSideApp.id : pane.view === "workspace" && (hasWs || leaving) ? "workspace" : hasSubjectDetails ? "details" : hasWs ? "workspace" : "details";
@@ -143026,7 +143027,7 @@ function BotPanel({ pane, leaving, covered, room: room2, overlay, roster, action
         { key: `worker:${subjectId}:${tab.id}`, className: "bt-panel-view", hidden: !shown },
         (0, import_react164.createElement)(WorkerPane, {
           tab,
-          owner: bot ?? roomSubject,
+          owner: workerOwner,
           roster,
           actions: panelActions,
           useWork,
