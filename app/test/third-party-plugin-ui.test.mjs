@@ -374,6 +374,85 @@ test('third-party DSH plugin renders settings.section + icon + reactive hooks + 
   mod.resetExternalUiPluginsForTest()
 })
 
+test('a manifest replacement restores DSH factory and chunk styles and a stable manifest reuses them (#4849)', async () => {
+  const { mod, sandbox, fakeDoc } = loadBundleModule()
+  const runtime = mod.createPluginRuntime({ slots: mod.createSlotRegistry() })
+  const descriptor = { id: 'dsh:gallery', kind: 'dsh-client', packageName: 'gallery', url: '/gallery/client.js' }
+  const inject = text => {
+    const el = fakeDoc.createElement('style')
+    el.textContent = text
+    fakeDoc.head.append(el)
+  }
+  let loads = 0
+  const dshLoader = mod.createDshClientLoader({
+    targetGlobal: sandbox,
+    scriptLoader: async () => {
+      loads += 1
+      sandbox.__ModuleLoader__.load({
+        id: 'gallery', chunk: 'client.tiles.js',
+        factory: () => { inject('.tiles{}'); return {} },
+      })
+      sandbox.__ModuleLoader__.load({
+        id: 'gallery', meta: { stylesheets: { sheet: '.sheet{}' } },
+        factory: require => {
+          require('./client.tiles.js')
+          inject('.gallery{}')
+          return { apply() {} }
+        },
+      })
+    },
+  })
+  const styles = () => fakeDoc.styles.filter(el => el.getAttribute('data-plugin') === 'gallery').map(el => el.textContent)
+  const sync = async (plugins, forceReload = false) => {
+    await mod.syncExternalUiPlugins(runtime, {
+      dshLoader, forceReload, fetchImpl: async () => ({ ok: true, json: async () => ({ plugins }) }),
+    })
+    await new Promise(resolve => setImmediate(resolve))
+    if (plugins.length) assert.equal(runtime.getSnapshot().find(p => p.id === descriptor.id)?.status, 'active')
+  }
+  const expected = ['.tiles{}', '.gallery{}', '.sheet{}']
+  await sync([descriptor])
+  assert.deepEqual(styles(), expected)
+  const approved = { ...descriptor, gateStatus: 'approved' }
+  await sync([approved])
+  assert.deepEqual(styles(), expected)
+  await sync([approved])
+  assert.equal(loads, 2)
+  await sync([approved], true)
+  assert.equal(loads, 3)
+  assert.deepEqual(styles(), expected)
+  await sync([])
+  assert.deepEqual(styles(), [])
+  await sync([approved])
+  assert.deepEqual(styles(), expected)
+  assert.ok(fakeDoc.head.querySelector('style[data-dsb-dsh-tokens]'))
+})
+
+test('a late DSH disposer cannot remove the replacement plugin styles (#4849)', async () => {
+  const { mod, sandbox, fakeDoc } = loadBundleModule()
+  const loader = mod.createDshClientLoader({
+    targetGlobal: sandbox,
+    scriptLoader: async () => sandbox.__ModuleLoader__.load({
+      id: 'gallery', meta: { stylesheets: { sheet: '.gallery{}' } }, factory: () => ({ apply() {} }),
+    }),
+  })
+  const mount = async () => {
+    const apply = await loader.loadDshClientPlugin({ packageName: 'gallery', url: '/gallery/client.js' })
+    const cleanups = []
+    apply({ effect: run => cleanups.push(run()) })
+    return () => { for (const cleanup of cleanups.reverse()) cleanup?.() }
+  }
+  const old = await mount()
+  loader.invalidate('gallery')
+  const current = await mount()
+  const styles = () => fakeDoc.styles.filter(el => el.getAttribute('data-plugin') === 'gallery')
+  assert.equal(styles().length, 1)
+  old()
+  assert.equal(styles().length, 1)
+  current()
+  assert.equal(styles().length, 0)
+})
+
 test('third-party DSH plugin renders sidebar.panellist, main panel, sidebar.entry, footer action, and layout service', async () => {
   const { mod, sandbox } = loadBundleModule()
   const h = mod.React.createElement

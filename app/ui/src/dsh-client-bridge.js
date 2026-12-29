@@ -529,9 +529,11 @@ export function createDshClientLoader({
   const pendingScripts = new Map()
   const materializing = new Set()
   const mountedMetaSheets = new Set()
+  const styleMounts = new Map()
   let detachGlobalLoader = null
 
   const clearPluginStyles = (ownerId) => {
+    styleMounts.delete(ownerId)
     removeOwnedPluginStyles(ownerId)
     const prefix = `${ownerId}:`
     for (const key of Array.from(mountedMetaSheets)) {
@@ -1035,7 +1037,14 @@ export function createDshClientLoader({
     const applyFn = plugin.apply
     return (ctx) => {
       const dshCtx = createDshContext(ctx, runtime, ownerId)
-      ctx.effect(() => () => clearPluginStyles(ownerId))
+      // A previous instance may finish disposing after its replacement mounted.
+      ctx.effect(() => {
+        const mount = Symbol(ownerId)
+        styleMounts.set(ownerId, mount)
+        return () => {
+          if (styleMounts.get(ownerId) === mount) clearPluginStyles(ownerId)
+        }
+      })
       return applyFn(dshCtx, {})
     }
   }
