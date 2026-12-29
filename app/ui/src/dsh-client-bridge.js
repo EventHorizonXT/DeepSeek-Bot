@@ -621,11 +621,11 @@ export function createDshClientLoader({
     detachGlobalLoader = shared.add(register)
   }
 
-  const resolveBundledSeed = async (pkgId, customLoader, defaultImport, seeds, fallback) => {
+  const resolveBundledSeed = async (pkgId, customLoader, defaultImport, seeds, seedsEpoch, fallback) => {
     const materializeIfRegistered = () => {
       if (!loadCache.has(pkgId) && !factories.has(pkgId)) return null
       try {
-        const ns = extractModuleNamespace(materialize(pkgId, pkgId, seeds))
+        const ns = extractModuleNamespace(materialize(pkgId, pkgId, seeds, seedsEpoch))
         if (!ns) loadCache.delete(pkgId)
         return ns
       } catch {
@@ -666,57 +666,77 @@ export function createDshClientLoader({
   }
 
   let seedsPromise = null
+  let seedEpoch = 0
+  let latestSeeds = null
+  let latestSeedsEpoch = -1
+
+  const resolveSeeds = (seeds, seedsEpoch) => (
+    latestSeeds !== null && latestSeedsEpoch >= seedsEpoch
+      ? { seeds: latestSeeds, epoch: latestSeedsEpoch }
+      : { seeds, epoch: seedsEpoch }
+  )
+
   const getSeeds = () => {
-    seedsPromise ??= (async () => {
-      installGlobalLoader()
-      const baseSeeds = new Map([
-        ['react', React],
-        ['react/jsx-runtime', ReactJsxRuntime],
-        ['react-dom', ReactDom],
-        ['react-dom/client', ReactDomClient],
-        ['@deepseek-ai/cordis', Cordis],
-        ['@deepseek-ai/dsh-client-store', DshClientStore],
-      ])
-      if (seedOverrides && typeof seedOverrides === 'object') {
-        for (const [key, value] of Object.entries(seedOverrides)) {
-          if (value !== undefined) baseSeeds.set(key, value)
+    if (!seedsPromise) {
+      const epoch = ++seedEpoch
+      const pending = (async () => {
+        installGlobalLoader()
+        const baseSeeds = new Map([
+          ['react', React],
+          ['react/jsx-runtime', ReactJsxRuntime],
+          ['react-dom', ReactDom],
+          ['react-dom/client', ReactDomClient],
+          ['@deepseek-ai/cordis', Cordis],
+          ['@deepseek-ai/dsh-client-store', DshClientStore],
+        ])
+        if (seedOverrides && typeof seedOverrides === 'object') {
+          for (const [key, value] of Object.entries(seedOverrides)) {
+            if (value !== undefined) baseSeeds.set(key, value)
+          }
         }
-      }
-      let slotsFromFallback = false
-      if (!baseSeeds.has('@deepseek-ai/dsh-client-ui-slots')) {
-        const slots = await resolveBundledSeed(
-          '@deepseek-ai/dsh-client-ui-slots',
-          seedLoaders?.['@deepseek-ai/dsh-client-ui-slots'],
-          () => import('./dsh-client-slots-entry.js'),
-          baseSeeds,
-          null,
-        )
-        if (slots) {
-          baseSeeds.set('@deepseek-ai/dsh-client-ui-slots', slots)
-        } else {
-          slotsFromFallback = true
-          baseSeeds.set('@deepseek-ai/dsh-client-ui-slots', {})
+        let slotsFromFallback = false
+        if (!baseSeeds.has('@deepseek-ai/dsh-client-ui-slots')) {
+          const slots = await resolveBundledSeed(
+            '@deepseek-ai/dsh-client-ui-slots',
+            seedLoaders?.['@deepseek-ai/dsh-client-ui-slots'],
+            () => import('./dsh-client-slots-entry.js'),
+            baseSeeds,
+            epoch,
+            null,
+          )
+          if (slots) {
+            baseSeeds.set('@deepseek-ai/dsh-client-ui-slots', slots)
+          } else {
+            slotsFromFallback = true
+            baseSeeds.set('@deepseek-ai/dsh-client-ui-slots', {})
+          }
         }
-      }
-      if (!baseSeeds.has('@deepseek-ai/dsh-client-ui-primitives')) {
-        const primitives = await resolveBundledSeed(
-          '@deepseek-ai/dsh-client-ui-primitives',
-          seedLoaders?.['@deepseek-ai/dsh-client-ui-primitives'],
-          () => import('./dsh-client-primitives-entry.js'),
-          baseSeeds,
-          OwnPrimitives,
-        )
-        baseSeeds.set('@deepseek-ai/dsh-client-ui-primitives', primitives)
-      }
-      if (slotsFromFallback) {
-        // Do not pin an empty slots fallback across subsequent loads after global setup changes.
-        seedsPromise = null
-      }
-      return baseSeeds
-    })().catch((error) => {
-      seedsPromise = null
-      throw error
-    })
+        if (!baseSeeds.has('@deepseek-ai/dsh-client-ui-primitives')) {
+          const primitives = await resolveBundledSeed(
+            '@deepseek-ai/dsh-client-ui-primitives',
+            seedLoaders?.['@deepseek-ai/dsh-client-ui-primitives'],
+            () => import('./dsh-client-primitives-entry.js'),
+            baseSeeds,
+            epoch,
+            OwnPrimitives,
+          )
+          baseSeeds.set('@deepseek-ai/dsh-client-ui-primitives', primitives)
+        }
+        if (epoch === seedEpoch) {
+          latestSeeds = baseSeeds
+          latestSeedsEpoch = epoch
+        }
+        if (slotsFromFallback && seedsPromise === pending) {
+          // Do not pin an empty slots fallback across subsequent loads after global setup changes.
+          seedsPromise = null
+        }
+        return { seeds: baseSeeds, epoch }
+      })().catch((error) => {
+        if (seedsPromise === pending) seedsPromise = null
+        throw error
+      })
+      seedsPromise = pending
+    }
     return seedsPromise
   }
 
@@ -734,7 +754,7 @@ export function createDshClientLoader({
     return pending
   }
 
-  const materialize = (key, ownerId, seeds) => {
+  const materialize = (key, ownerId, seeds, seedsEpoch = seedEpoch) => {
     const cached = loadCache.get(key)
     if (cached !== undefined) {
       const savedMeta = materializedMeta.get(key)
@@ -755,6 +775,7 @@ export function createDshClientLoader({
     try {
       const requireFn = (spec) => {
         signal.throwIfAborted()
+        const active = resolveSeeds(seeds, seedsEpoch)
         if (typeof spec === 'string' && spec.startsWith('./')) {
           const fileName = spec.slice(2)
           if (!CLIENT_CHUNK_RE.test(fileName)) {
@@ -763,15 +784,15 @@ export function createDshClientLoader({
           const chunkKey = `${ownerId}/${fileName}`
           const chunkHit = loadCache.get(chunkKey)
           if (chunkHit !== undefined) return chunkHit
-          if (factories.has(chunkKey)) return materialize(chunkKey, ownerId, seeds)
+          if (factories.has(chunkKey)) return materialize(chunkKey, ownerId, active.seeds, active.epoch)
           throw new Error(`dsh-bridge: chunk "${chunkKey}" is not registered`)
         }
-        if (seeds.has(spec)) return seeds.get(spec)
+        if (active.seeds.has(spec)) return active.seeds.get(spec)
         const normalized = stripClientSuffix(spec)
-        if (seeds.has(normalized)) return seeds.get(normalized)
+        if (active.seeds.has(normalized)) return active.seeds.get(normalized)
         const hit = loadCache.get(normalized)
         if (hit !== undefined) return hit
-        if (factories.has(normalized)) return materialize(normalized, normalized, seeds)
+        if (factories.has(normalized)) return materialize(normalized, normalized, active.seeds, active.epoch)
         throw new Error(`dsh-bridge: require("${spec}") is not available in DS Bot desktop`)
       }
       requireFn.asset = (ref) => resolvePluginAssetUrl(descriptors.get(ownerId), ref)
@@ -819,7 +840,8 @@ export function createDshClientLoader({
           const chunkKey = await ensureChunkWithDeps(fileName, extraDeps)
           signal.throwIfAborted()
           if (loadCache.has(chunkKey)) return loadCache.get(chunkKey)
-          return materialize(chunkKey, ownerId, seeds)
+          const active = resolveSeeds(seeds, seedsEpoch)
+          return materialize(chunkKey, ownerId, active.seeds, active.epoch)
         }
         return requireFn(spec)
       }
@@ -859,7 +881,12 @@ export function createDshClientLoader({
       if (key === normalized || key.startsWith(`${normalized}/client.`)) materializedMeta.delete(key)
     }
     if (DEFAULT_SEED_DESCRIPTORS.has(normalized)) {
+      seedEpoch += 1
       seedsPromise = null
+      if (latestSeeds) {
+        latestSeeds.delete(normalized)
+        latestSeedsEpoch = seedEpoch
+      }
     }
     removeOwnedPluginStyles(normalized)
   }
@@ -1063,8 +1090,12 @@ export function createDshClientLoader({
     const { signal } = generation.controller
     descriptors.set(ownerId, descriptor)
 
-    const seeds = await getSeeds()
+    let seedState = await getSeeds()
     if (signal.aborted) return
+    if (seedState.epoch !== seedEpoch) {
+      seedState = await getSeeds()
+      if (signal.aborted) return
+    }
     if (!factories.has(ownerId) && !loadCache.has(ownerId)) {
       const targetUrl = url || descriptor.url
       if (!targetUrl) throw new Error(`dsh-bridge: plugin "${ownerId}" has no bundle URL`)
@@ -1074,8 +1105,12 @@ export function createDshClientLoader({
         throw new Error(`dsh-bridge: bundle ${targetUrl} loaded without registering "${ownerId}" via __ModuleLoader__.load`)
       }
     }
+    if (seedState.epoch !== seedEpoch) {
+      seedState = await getSeeds()
+      if (signal.aborted) return
+    }
 
-    const mod = materialize(ownerId, ownerId, seeds)
+    const mod = materialize(ownerId, ownerId, seedState.seeds, seedState.epoch)
     const plugin = resolveClientPlugin(mod)
     if (!plugin || plugin.needsForms) {
       // The factory may have installed styles, but other clients can still require its exports.

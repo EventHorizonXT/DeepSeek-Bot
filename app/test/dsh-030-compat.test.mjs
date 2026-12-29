@@ -796,8 +796,17 @@ test('createDshClientLoader resolves primitives require.async split chunks, KaTe
   }
   try {
     loaderA.invalidate('@deepseek-ai/dsh-client-ui-primitives')
+    // Before reload, an already-materialized plugin must not receive the aborted seed module.
+    assert.throws(
+      () => mountA({ id: 'plugin-a', slots: createSlotRegistry(), effect: () => () => {} }),
+      /not available in DS Bot desktop/,
+    )
+    loadedLang = null
     const mountA2 = await loaderA.loadDshClientPlugin({ packageName: 'plugin-a', url: '/plugins/a/client.js' })
     mountA2({ id: 'plugin-a', slots: createSlotRegistry(), effect: () => () => {} })
+    const [pyChunk2, rbChunk2] = await loadedLang
+    assert.deepEqual(pyChunk2, { lang: 'python' })
+    assert.deepEqual(rbChunk2, { lang: 'ruby', dep: 'c' })
     assert.ok(
       styles.some(el => el.attrs['data-plugin'] === '@deepseek-ai/dsh-client-ui-primitives' && el.textContent.includes('KaTeX_Main-Regular.woff2')),
       'seed meta stylesheets must re-mount after invalidate()',
