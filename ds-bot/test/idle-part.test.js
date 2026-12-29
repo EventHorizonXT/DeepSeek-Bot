@@ -331,7 +331,11 @@ for (const reaches of [true, false]) {
     await rt.save()
     await rt.heldBack()
     const { session, inbox } = agents.get('part-9')
-    const handoff = textOf([...inbox.nextTurn, ...inbox.nextStep, ...session.deriveMessages()].find(message => message.source?.handoff === true))
+    // Between the inbox and the record it is in neither for a moment.
+    const sent = () => [...inbox.nextTurn, ...inbox.nextStep, ...session.deriveMessages()].find(message => message.source?.handoff === true)
+    let found
+    await waitFor(() => (found = sent()) !== undefined, 'the package')
+    const handoff = textOf(found)
     assert.match(handoff, /Write the quarterly report\./)
     const [segment] = rt.botOf('m1').segments
     if (reaches) {
