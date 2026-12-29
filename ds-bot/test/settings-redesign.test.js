@@ -925,19 +925,35 @@ test('SettingsTour auto-runs once on first open, catches Escape before Settings,
     assert.equal(sectionSpot.left, 214, 'spotlight unions -16px .bt-set-card left bound + PAD')
     assert.equal(sectionSpot.left + sectionSpot.width, 1080, 'spotlight unions -16px .bt-set-card right bound + PAD')
 
-    // Overview header Guide button launches the full walkthrough directly.
+    // Overview header Guide button launches the Overview section guide (search -> ov-team -> ov-tiles).
     currentPage = 'overview'
     tree = draw()
     const overviewGuide = findAll(tree, n => n.type === 'button' && typeof n.props?.className === 'string' && n.props.className.includes('bt-tour-trigger'))[0]
     assert.ok(overviewGuide, 'Overview page exposes header Guide button')
     overviewGuide.props.onClick()
     tree = draw()
-    const fullFromOverview = findAll(tree, n => String(n.props?.className ?? '').split(/\s+/).includes('bt-tour-layer'))[0]
-    assert.equal(fullFromOverview.props['data-tour-mode'], 'full')
-    assert.ok(findAll(fullFromOverview, n => n.props?.className === 'bt-tour-points').length === 1, 'step renders structured detail points')
-    const dots = findAll(fullFromOverview, n => n.type === 'button' && n.props?.className === 'bt-tour-dot')
+    const overviewTour = findAll(tree, n => String(n.props?.className ?? '').split(/\s+/).includes('bt-tour-layer'))[0]
+    assert.equal(overviewTour.props['data-tour-mode'], 'overview')
+    assert.ok(findAll(overviewTour, n => n.props?.className === 'bt-tour-points').length === 1, 'step renders structured detail points')
+    const overviewDots = findAll(overviewTour, n => n.type === 'button' && n.props?.className === 'bt-tour-dot')
+    assert.equal(overviewDots.length, stepsForTour('overview').length, 'Overview guide dots match 3 overview steps')
+    overviewDots[1].props.onClick()
+    tree = draw()
+    assert.equal(findAll(tree, n => String(n.props?.className ?? '').split(/\s+/).includes('bt-tour-layer'))[0].props['data-tour-step'], 'ov-team')
+    overviewDots[2].props.onClick()
+    tree = draw()
+    assert.equal(findAll(tree, n => String(n.props?.className ?? '').split(/\s+/).includes('bt-tour-layer'))[0].props['data-tour-step'], 'ov-tiles')
+
+    // Full tour (replayed from About) exposes clickable dots jumping directly across domains (e.g. step 3 -> bots).
+    currentPage = 'about'
+    tree = draw()
+    findAll(tree, n => n.type === 'button' && textOf(n).includes('Start'))[0].props.onClick()
+    tree = draw()
+    tree = draw()
+    const fullTour = findAll(tree, n => String(n.props?.className ?? '').split(/\s+/).includes('bt-tour-layer'))[0]
+    assert.equal(fullTour.props['data-tour-mode'], 'full')
+    const dots = findAll(fullTour, n => n.type === 'button' && n.props?.className === 'bt-tour-dot')
     assert.equal(dots.length, stepsForTour('full', { hasProviders: true }).length, 'clickable step dots match step count')
-    // Clicking step dot 2 jumps directly to step 3 (bots / bot-list).
     dots[2].props.onClick()
     tree = draw()
     assert.equal(currentPage, 'bots')
@@ -1237,11 +1253,13 @@ test('SettingsTour keeps spotlight stable across stacked-domain mountedPages, di
     assert.equal(store.get(TOUR_SEEN_KEY), '1', 'dismissing full tour on drill-down marks it seen')
     harness.unmount()
 
-    // 2. Stacked-domain mountedPages keeps spotlight active even if scroll-spy shifts to a sibling part.
+    // 2. Stacked-domain mountedPages keeps spotlight active even if scroll-spy shifts to a sibling part,
+    // and onScrollTarget fires before targetEl.scrollIntoView so settle timers stop fighting tour scroll.
+    const scrollOrder = []
     const botListEl = {
       getBoundingClientRect: () => ({ left: 240, top: 180, right: 980, bottom: 320, width: 740, height: 140 }),
       closest: () => null,
-      scrollIntoView() {},
+      scrollIntoView() { scrollOrder.push('scrollIntoView') },
     }
     const accountDshEl = {
       getBoundingClientRect: () => ({ left: 240, top: 160, right: 980, bottom: 280, width: 740, height: 120 }),
@@ -1261,6 +1279,7 @@ test('SettingsTour keeps spotlight stable across stacked-domain mountedPages, di
       dialogRef: { current: dialogEl },
       hasProviders: true,
       onNavigate() {},
+      onScrollTarget: () => scrollOrder.push('onScrollTarget'),
       onDismiss() {},
     }))
     let stackedTree = renderStacked('bots', ['bots', 'groups', 'schedules'], { mode: 'full', nonce: 1 })
@@ -1269,6 +1288,7 @@ test('SettingsTour keeps spotlight stable across stacked-domain mountedPages, di
     renderStacked('bots', ['bots', 'groups', 'schedules'], { mode: 'full', nonce: 1 })
     stackedTree = renderStacked('bots', ['bots', 'groups', 'schedules'], { mode: 'full', nonce: 1 })
     assert.equal(findAll(stackedTree, n => n.props?.className === 'bt-tour-spot').length, 1, 'bot-list spotlight renders on Team domain')
+    assert.deepEqual(scrollOrder, ['onScrollTarget', 'scrollIntoView'], 'onScrollTarget runs before scrollIntoView to cancel stacked-domain settle')
     // Simulate sibling scroll-spy change within the same mounted stacked domain.
     renderStacked('schedules', ['bots', 'groups', 'schedules'], { mode: 'full', nonce: 1 })
     stackedTree = renderStacked('schedules', ['bots', 'groups', 'schedules'], { mode: 'full', nonce: 1 })
@@ -1283,7 +1303,31 @@ test('SettingsTour keeps spotlight stable across stacked-domain mountedPages, di
     assert.equal(findAll(acctTree, n => n.props?.className === 'bt-tour-spot').length, 1)
     harness.unmount()
 
-    // 4. ConnectorsPage preserves data-tour="conn-grid" when filtered by a category chip.
+    // 4. GeneralPage puts data-tour="advanced" on the enclosing SetSection (not just toggle button) so
+    // expanded Advanced controls stay inside the spotlight, and external tab switch dismisses tabbed section guides.
+    currentPage = 'general'
+    currentId = null
+    actions.voiceStatus = () => Promise.resolve({ available: true })
+    tree = draw()
+    const advSection = findAll(tree, n => n.type === 'section' && n.props?.['data-tour'] === 'advanced')[0]
+    assert.ok(advSection, 'GeneralPage attaches data-tour="advanced" on the enclosing SetSection')
+    const advToggle = findAll(advSection, n => n.type === 'button' && n.props?.['aria-expanded'] === false)[0]
+    assert.ok(advToggle, 'Advanced toggle lives inside section[data-tour="advanced"]')
+    advToggle.props.onClick()
+    tree = draw()
+    const expandedAdvSection = findAll(tree, n => n.type === 'section' && n.props?.['data-tour'] === 'advanced')[0]
+    assert.ok(findAll(expandedAdvSection, n => n.props?.['data-setting'] === 'memory-recall').length === 1, 'expanded Advanced controls remain inside data-tour="advanced"')
+    // Start General section tour, then externally switch to sibling tab Shortcuts -> section tour must dismiss.
+    findAll(tree, n => n.type === 'button' && typeof n.props?.className === 'string' && n.props.className.includes('bt-tour-trigger'))[0].props.onClick()
+    tree = draw()
+    assert.equal(findAll(tree, n => String(n.props?.className ?? '').split(/\s+/).includes('bt-tour-layer'))[0].props['data-tour-mode'], 'general')
+    currentPage = 'shortcuts'
+    tree = draw()
+    tree = draw()
+    assert.equal(findAll(tree, n => String(n.props?.className ?? '').split(/\s+/).includes('bt-tour-layer')).length, 0, 'external sibling tab switch inside tabbed domain dismisses section tour')
+    harness.unmount()
+
+    // 5. ConnectorsPage preserves data-tour="conn-grid" when filtered by a category chip.
     const connRoster = {
       ...baseRoster,
       connectors: {

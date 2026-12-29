@@ -4386,7 +4386,7 @@ export const DE = {
   "Personalize themes, accent colors, fonts, message layout, and motion — and check Usage anytime.": "Personalisiere Designs, Akzentfarben, Schriftarten, Nachrichtenlayout sowie Bewegung — und prüfe jederzeit die Nutzung.",
   "Click any theme card to preview live above, or customize accent colors, typography, and Bubble vs Flat layout.": "Klicke auf eine Designkarte für die Live-Vorschau oben oder passe Akzentfarben, Typografie und Sprechblasen- vs. Flach-Layout an.",
   "Track token usage by Bot, model, and date range in Usage from the left sidebar.": "Verfolge den Token-Verbrauch nach Bot, Modell und Zeitraum unter Nutzung in der linken Seitenleiste.",
-  "Replay this full tour anytime from Overview or About DS Bot, or click \"Guide\" on any page for focused help.": "Starte diese komplette Tour jederzeit über Übersicht oder Über DS Bot neu oder klicke auf jeder Seite auf „Anleitung“ für gezielte Hilfe.",
+  "Replay this full tour anytime from About DS Bot, or click \"Guide\" on any page for focused help.": "Starte diese komplette Tour jederzeit unter Über DS Bot neu oder klicke auf jeder Seite auf „Anleitung“ für gezielte Hilfe.",
 }
 
 export const HOST_ERRORS_DE = [

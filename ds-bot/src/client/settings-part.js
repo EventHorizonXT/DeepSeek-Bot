@@ -148,12 +148,11 @@ export function GeneralPage({ roster, actions, run, dsh, openAdvanced = 0, devic
     actions.setSurface && !inAgentMode ? h(SetSection, { key: 'classic-mode', settingId: 'surface-mode' },
       h(SetRow, { label: t('Classic Agent mode') },
         h('button', { type: 'button', className: 'bt-soft bt-soft-sm', onClick: () => actions.setSurface('agent') }, t('Switch')))) : null,
-    h(SetSection, { key: 'more', className: 'bt-dsh-items' },
+    h(SetSection, { key: 'more', className: 'bt-dsh-items', tour: 'advanced' },
       h('button', {
         type: 'button',
         className: 'bt-set-row bt-set-collapse',
         'aria-expanded': advancedOpen,
-        'data-tour': 'advanced',
         onClick: () => setAdvancedOpen(open => !open),
       },
       h('span', { className: 'bt-set-copy' },

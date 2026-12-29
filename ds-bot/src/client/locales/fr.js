@@ -4353,7 +4353,7 @@ export const FR = {
   "Personalize themes, accent colors, fonts, message layout, and motion — and check Usage anytime.": "Personnalisez thèmes, couleurs d’accent, polices, mise en page des messages et animations, et consultez Utilisation à tout moment.",
   "Click any theme card to preview live above, or customize accent colors, typography, and Bubble vs Flat layout.": "Cliquez sur une carte de thème pour la prévisualiser en direct ci-dessus, ou personnalisez couleurs d’accent, typographie et mise en page Bulles ou Plat.",
   "Track token usage by Bot, model, and date range in Usage from the left sidebar.": "Suivez l’utilisation des jetons par Bot, par modèle et par période dans Utilisation depuis la barre latérale gauche.",
-  "Replay this full tour anytime from Overview or About DS Bot, or click \"Guide\" on any page for focused help.": "Rejouez cette visite complète à tout moment depuis Vue d’ensemble ou À propos de DS Bot, ou cliquez sur « Guide » sur n’importe quelle page pour une aide ciblée.",
+  "Replay this full tour anytime from About DS Bot, or click \"Guide\" on any page for focused help.": "Relancez cette visite complète à tout moment depuis À propos de DS Bot, ou cliquez sur « Guide » sur n’importe quelle page pour une aide ciblée.",
 }
 
 export const HOST_ERRORS_FR = [

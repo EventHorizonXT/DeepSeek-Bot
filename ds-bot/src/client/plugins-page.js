@@ -935,6 +935,7 @@ export function PluginsPage({ roster, actions, Section, Row, only = null, initia
         const pending = failure?.details?.pendingBuilds
         if (Array.isArray(pending) && pending.length > 0) {
           pendingTriggered = true
+          onDismissTour?.()
           setPendingApproval({ body, busyKey, packages: pending, onApprovedSuccess, onClearError })
           return true
         }

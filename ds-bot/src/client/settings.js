@@ -163,9 +163,11 @@ export function SettingsPages({ page, id, roster, actions: hostActions, useUpdat
   )
   useLayoutEffect(() => { if (leaving) transition.cancel() }, [leaving, transition])
   const update = useUpdate?.(value => value) ?? {}
+  const takeOverRef = useRef(null)
   const startTour = useCallback((mode) => {
     closeActiveQuotaPopover()
     clearSearchHighlight()
+    if (mode !== 'full') takeOverRef.current?.()
     tourNonceRef.current += 1
     setTour({ mode, nonce: tourNonceRef.current })
   }, [clearSearchHighlight])
@@ -341,7 +343,8 @@ export function SettingsPages({ page, id, roster, actions: hostActions, useUpdat
     if (shown !== 'appearance' && moreColorsToken !== 0) setMoreColorsToken(0)
   }, [shown])
   // Dismiss any active guide once the user drills into a detail view, create flow, or engine
-  // section; section guides also dismiss when leaving their owning domain.
+  // section; section guides also dismiss when their page is no longer mounted (including
+  // external tab switches within a tabbed domain).
   const fullTourLandedRef = useRef(0)
   useEffect(() => {
     if (!tour) { fullTourLandedRef.current = 0; return }
@@ -353,9 +356,8 @@ export function SettingsPages({ page, id, roster, actions: hostActions, useUpdat
       }
       return
     }
-    const owner = groups.find(group => group.pages.some(([key]) => key === tour.mode))
-    if (section || owner?.id !== activeGroup?.id || depth > 0) dismissTour()
-  }, [tour, shown, section, depth, groups, activeGroup?.id, dismissTour])
+    if (section || depth > 0 || !mountedPages.includes(tour.mode)) dismissTour()
+  }, [tour, section, depth, mountedPages, dismissTour])
 
   // Opening a part scrolls to it, the first part to the top; a page's own data can still
   // arrive and move it, so the jump repeats once the page has settled unless the user
@@ -655,6 +657,7 @@ export function SettingsPages({ page, id, roster, actions: hostActions, useUpdat
     if (!connectorRoute) connectorStateRef.current.scrollTop = null
     heading.current = null
   }
+  takeOverRef.current = takeOver
   const goPart = (key) => {
     if (tourRef.current) dismissTour()
     pendingSettingRef.current = null
@@ -763,7 +766,7 @@ export function SettingsPages({ page, id, roster, actions: hostActions, useUpdat
   })
 
   const guideKey = activePart ?? shown
-  const showSectionGuide = !section && depth === 0 && !usageFocus && (guideKey === 'overview' || hasSectionTour(guideKey))
+  const showSectionGuide = !section && depth === 0 && !usageFocus && hasSectionTour(guideKey)
 
   // Phone width: Overview's list of pages, in the rail's order.
   const homeGroups = railGroups.slice(1).map(items => ({
@@ -858,9 +861,9 @@ export function SettingsPages({ page, id, roster, actions: hostActions, useUpdat
             showSectionGuide ? h('button', {
               type: 'button',
               className: 'bt-soft bt-soft-sm bt-with-icon bt-tour-trigger',
-              'aria-label': guideKey === 'overview' ? t('Settings guide') : t('Guide'),
-              title: guideKey === 'overview' ? t('Settings guide') : t('Guide'),
-              onClick: () => startTour(guideKey === 'overview' ? 'full' : guideKey),
+              'aria-label': t('Guide'),
+              title: t('Guide'),
+              onClick: () => startTour(guideKey),
             }, h(CompassIcon), h('span', { className: 'bt-tour-trigger-label' }, t('Guide'))) : null)),
         domainPages ? h('div', { className: 'bt-settings-anchors-wrap' },
           h(tabbed ? 'div' : 'nav', {
@@ -902,6 +905,7 @@ export function SettingsPages({ page, id, roster, actions: hostActions, useUpdat
         hasProviders,
         hasVoice,
         onNavigate: go,
+        onScrollTarget: takeOver,
         onDismiss: dismissTour,
       }))
 }

@@ -4386,7 +4386,7 @@ export const KO = {
   "Personalize themes, accent colors, fonts, message layout, and motion — and check Usage anytime.": "테마, 강조 색상, 글꼴, 메시지 레이아웃 및 모션을 맞춤 설정하고 언제든 사용량을 확인하세요.",
   "Click any theme card to preview live above, or customize accent colors, typography, and Bubble vs Flat layout.": "테마 카드를 클릭해 위에서 실시간으로 미리 보거나 강조 색상, 타이포그래피 및 말풍선·플랫 레이아웃을 맞춤 설정하세요.",
   "Track token usage by Bot, model, and date range in Usage from the left sidebar.": "왼쪽 사이드바의 사용량에서 Bot별, 모델별, 기간별 토큰 사용량을 추적하세요.",
-  "Replay this full tour anytime from Overview or About DS Bot, or click \"Guide\" on any page for focused help.": "개요 또는 DS Bot 정보에서 언제든 전체 가이드를 다시 보거나, 각 페이지의 \"가이드\"를 클릭해 집중 도움말을 확인하세요.",
+  "Replay this full tour anytime from About DS Bot, or click \"Guide\" on any page for focused help.": "DS Bot 정보에서 언제든 전체 가이드를 다시 재생할 수 있으며, 어느 페이지에서나 \"가이드\"를 눌러 해당 페이지 안내를 볼 수 있습니다.",
 }
 
 export const HOST_ERRORS_KO = [

@@ -947,7 +947,7 @@ export function stepsForTour(mode, { hasProviders = true, hasVoice = false } = {
         points: [
           'Click any theme card to preview live above, or customize accent colors, typography, and Bubble vs Flat layout.',
           'Track token usage by Bot, model, and date range in Usage from the left sidebar.',
-          'Replay this full tour anytime from Overview or About DS Bot, or click "Guide" on any page for focused help.',
+          'Replay this full tour anytime from About DS Bot, or click "Guide" on any page for focused help.',
         ],
       },
     ]
@@ -1237,7 +1237,7 @@ function naturalCardSize(box) {
   return { width: box.offsetWidth, height: box.offsetHeight + overflow }
 }
 
-export function SettingsTour({ tour, currentPage, mountedPages = null, dialogRef, hasProviders, hasVoice = false, onNavigate, onDismiss }) {
+export function SettingsTour({ tour, currentPage, mountedPages = null, dialogRef, hasProviders, hasVoice = false, onNavigate, onScrollTarget = null, onDismiss }) {
   const steps = useMemo(
     () => (tour ? stepsForTour(tour.mode, { hasProviders, hasVoice }) : []),
     [tour?.mode, hasProviders, hasVoice],
@@ -1258,6 +1258,8 @@ export function SettingsTour({ tour, currentPage, mountedPages = null, dialogRef
   currentPageRef.current = currentPage
   const onNavigateRef = useRef(onNavigate)
   onNavigateRef.current = onNavigate
+  const onScrollTargetRef = useRef(onScrollTarget)
+  onScrollTargetRef.current = onScrollTarget
 
   const active = Boolean(tour && steps.length > 0)
   const step = active ? steps[Math.min(index, steps.length - 1)] : null
@@ -1459,6 +1461,7 @@ export function SettingsTour({ tour, currentPage, mountedPages = null, dialogRef
       const targetKey = `${stepKey}:${shown.target}`
       if (resolved.targetEl && scrolledRef.current !== targetKey) {
         scrolledRef.current = targetKey
+        onScrollTargetRef.current?.()
         resolved.targetEl.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
       }
       const measured = measureSpotlightElement(dialogEl, resolved.targetEl)

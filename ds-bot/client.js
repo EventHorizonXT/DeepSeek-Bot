@@ -3916,7 +3916,7 @@ var init_zh = __esm({
       "Personalize themes, accent colors, fonts, message layout, and motion — and check Usage anytime.": "自由定制主题、强调色、字体、消息排版和动效，并可随时查看用量。",
       "Click any theme card to preview live above, or customize accent colors, typography, and Bubble vs Flat layout.": "点击任意主题卡片在上方实时预览，或自定义强调色、字体排版及气泡/平铺布局。",
       "Track token usage by Bot, model, and date range in Usage from the left sidebar.": "通过左侧栏的「用量」页面，按 Bot、模型和日期范围追踪 Token 消耗。",
-      'Replay this full tour anytime from Overview or About DS Bot, or click "Guide" on any page for focused help.': "随时可在「概览」或「关于 DS Bot」中重播完整引导，也可点击任意页面的「引导」获取当前页说明。"
+      'Replay this full tour anytime from About DS Bot, or click "Guide" on any page for focused help.': "随时可在「关于 DS Bot」重播本完整引导，或在任意设置页点击「引导」查看当前页说明。"
     };
     HOST_ERRORS = [
       [/^Could not connect$/, "连接失败"],
@@ -9124,7 +9124,7 @@ var init_ja = __esm({
       "Personalize themes, accent colors, fonts, message layout, and motion — and check Usage anytime.": "テーマ、アクセントカラー、フォント、メッセージレイアウト、モーションをカスタマイズし、いつでも使用量を確認できます。",
       "Click any theme card to preview live above, or customize accent colors, typography, and Bubble vs Flat layout.": "テーマカードをクリックして上でリアルタイムにプレビューし、アクセントカラー、タイポグラフィ、バブル／フラット表示を調整できます。",
       "Track token usage by Bot, model, and date range in Usage from the left sidebar.": "左サイドバーの「使用量」から、Bot 別・モデル別・期間別のトークン使用量を追跡できます。",
-      'Replay this full tour anytime from Overview or About DS Bot, or click "Guide" on any page for focused help.': "このフルツアーは「概要」または「DS Bot について」からいつでも再生でき、各ページの「ガイド」をクリックしてそのページ専用のヘルプを確認できます。"
+      'Replay this full tour anytime from About DS Bot, or click "Guide" on any page for focused help.': "「DS Bot について」からいつでもこの全体ガイドを再生でき、各ページの「ガイド」ボタンでそのページの解説を確認できます。"
     };
     HOST_ERRORS_JA = [
       [/^Could not connect$/, "接続できませんでした"],
@@ -14301,7 +14301,7 @@ var init_ko = __esm({
       "Personalize themes, accent colors, fonts, message layout, and motion — and check Usage anytime.": "테마, 강조 색상, 글꼴, 메시지 레이아웃 및 모션을 맞춤 설정하고 언제든 사용량을 확인하세요.",
       "Click any theme card to preview live above, or customize accent colors, typography, and Bubble vs Flat layout.": "테마 카드를 클릭해 위에서 실시간으로 미리 보거나 강조 색상, 타이포그래피 및 말풍선·플랫 레이아웃을 맞춤 설정하세요.",
       "Track token usage by Bot, model, and date range in Usage from the left sidebar.": "왼쪽 사이드바의 사용량에서 Bot별, 모델별, 기간별 토큰 사용량을 추적하세요.",
-      'Replay this full tour anytime from Overview or About DS Bot, or click "Guide" on any page for focused help.': '개요 또는 DS Bot 정보에서 언제든 전체 가이드를 다시 보거나, 각 페이지의 "가이드"를 클릭해 집중 도움말을 확인하세요.'
+      'Replay this full tour anytime from About DS Bot, or click "Guide" on any page for focused help.': 'DS Bot 정보에서 언제든 전체 가이드를 다시 재생할 수 있으며, 어느 페이지에서나 "가이드"를 눌러 해당 페이지 안내를 볼 수 있습니다.'
     };
     HOST_ERRORS_KO = [
       [/^Could not connect$/, "연결할 수 없습니다"],
@@ -19479,7 +19479,7 @@ var init_es = __esm({
       "Personalize themes, accent colors, fonts, message layout, and motion — and check Usage anytime.": "Personaliza temas, colores de acento, fuentes, diseño de mensajes y animaciones, y consulta Uso en cualquier momento.",
       "Click any theme card to preview live above, or customize accent colors, typography, and Bubble vs Flat layout.": "Haz clic en cualquier tarjeta de tema para previsualizarla arriba en directo, o personaliza colores de acento, tipografía y diseño Burbuja o Plano.",
       "Track token usage by Bot, model, and date range in Usage from the left sidebar.": "Consulta el uso de tokens por Bot, modelo e intervalo de fechas en Uso desde la barra lateral izquierda.",
-      'Replay this full tour anytime from Overview or About DS Bot, or click "Guide" on any page for focused help.': "Repite este recorrido completo cuando quieras desde Resumen o Acerca de DS Bot, o haz clic en «Guía» en cualquier página para obtener ayuda contextual."
+      'Replay this full tour anytime from About DS Bot, or click "Guide" on any page for focused help.': "Vuelve a iniciar este recorrido completo cuando quieras desde Acerca de DS Bot, o haz clic en «Guía» en cualquier página para ver ayuda específica."
     };
     HOST_ERRORS_ES = [
       [/^Could not connect$/, "No se pudo conectar"],
@@ -24613,7 +24613,7 @@ var init_fr = __esm({
       "Personalize themes, accent colors, fonts, message layout, and motion — and check Usage anytime.": "Personnalisez thèmes, couleurs d’accent, polices, mise en page des messages et animations, et consultez Utilisation à tout moment.",
       "Click any theme card to preview live above, or customize accent colors, typography, and Bubble vs Flat layout.": "Cliquez sur une carte de thème pour la prévisualiser en direct ci-dessus, ou personnalisez couleurs d’accent, typographie et mise en page Bulles ou Plat.",
       "Track token usage by Bot, model, and date range in Usage from the left sidebar.": "Suivez l’utilisation des jetons par Bot, par modèle et par période dans Utilisation depuis la barre latérale gauche.",
-      'Replay this full tour anytime from Overview or About DS Bot, or click "Guide" on any page for focused help.': "Rejouez cette visite complète à tout moment depuis Vue d’ensemble ou À propos de DS Bot, ou cliquez sur « Guide » sur n’importe quelle page pour une aide ciblée."
+      'Replay this full tour anytime from About DS Bot, or click "Guide" on any page for focused help.': "Relancez cette visite complète à tout moment depuis À propos de DS Bot, ou cliquez sur « Guide » sur n’importe quelle page pour une aide ciblée."
     };
     HOST_ERRORS_FR = [
       [/^Could not connect$/, "Connexion impossible"],
@@ -29790,7 +29790,7 @@ var init_de = __esm({
       "Personalize themes, accent colors, fonts, message layout, and motion — and check Usage anytime.": "Personalisiere Designs, Akzentfarben, Schriftarten, Nachrichtenlayout sowie Bewegung — und prüfe jederzeit die Nutzung.",
       "Click any theme card to preview live above, or customize accent colors, typography, and Bubble vs Flat layout.": "Klicke auf eine Designkarte für die Live-Vorschau oben oder passe Akzentfarben, Typografie und Sprechblasen- vs. Flach-Layout an.",
       "Track token usage by Bot, model, and date range in Usage from the left sidebar.": "Verfolge den Token-Verbrauch nach Bot, Modell und Zeitraum unter Nutzung in der linken Seitenleiste.",
-      'Replay this full tour anytime from Overview or About DS Bot, or click "Guide" on any page for focused help.': "Starte diese komplette Tour jederzeit über Übersicht oder Über DS Bot neu oder klicke auf jeder Seite auf „Anleitung“ für gezielte Hilfe."
+      'Replay this full tour anytime from About DS Bot, or click "Guide" on any page for focused help.': "Starte diese komplette Tour jederzeit unter Über DS Bot neu oder klicke auf jeder Seite auf „Anleitung“ für gezielte Hilfe."
     };
     HOST_ERRORS_DE = [
       [/^Could not connect$/, "Verbindung fehlgeschlagen"],
@@ -96786,7 +96786,7 @@ function stepsForTour(mode, { hasProviders = true, hasVoice = false } = {}) {
         points: [
           "Click any theme card to preview live above, or customize accent colors, typography, and Bubble vs Flat layout.",
           "Track token usage by Bot, model, and date range in Usage from the left sidebar.",
-          'Replay this full tour anytime from Overview or About DS Bot, or click "Guide" on any page for focused help.'
+          'Replay this full tour anytime from About DS Bot, or click "Guide" on any page for focused help.'
         ]
       }
     ];
@@ -97016,7 +97016,7 @@ function naturalCardSize(box) {
   const overflow = bodyEl ? Math.max(0, (bodyEl.scrollHeight ?? 0) - (bodyEl.clientHeight ?? 0)) : 0;
   return { width: box.offsetWidth, height: box.offsetHeight + overflow };
 }
-function SettingsTour({ tour, currentPage, mountedPages = null, dialogRef, hasProviders, hasVoice = false, onNavigate, onDismiss }) {
+function SettingsTour({ tour, currentPage, mountedPages = null, dialogRef, hasProviders, hasVoice = false, onNavigate, onScrollTarget = null, onDismiss }) {
   const steps = (0, import_react84.useMemo)(
     () => tour ? stepsForTour(tour.mode, { hasProviders, hasVoice }) : [],
     [tour?.mode, hasProviders, hasVoice]
@@ -97037,6 +97037,8 @@ function SettingsTour({ tour, currentPage, mountedPages = null, dialogRef, hasPr
   currentPageRef.current = currentPage;
   const onNavigateRef = (0, import_react84.useRef)(onNavigate);
   onNavigateRef.current = onNavigate;
+  const onScrollTargetRef = (0, import_react84.useRef)(onScrollTarget);
+  onScrollTargetRef.current = onScrollTarget;
   const active2 = Boolean(tour && steps.length > 0);
   const step = active2 ? steps[Math.min(index, steps.length - 1)] : null;
   const isLast = active2 && index >= steps.length - 1;
@@ -97229,6 +97231,7 @@ function SettingsTour({ tour, currentPage, mountedPages = null, dialogRef, hasPr
       const targetKey = `${stepKey3}:${shown.target}`;
       if (resolved.targetEl && scrolledRef.current !== targetKey) {
         scrolledRef.current = targetKey;
+        onScrollTargetRef.current?.();
         resolved.targetEl.scrollIntoView?.({ block: "nearest", inline: "nearest" });
       }
       const measured = measureSpotlightElement(dialogEl, resolved.targetEl);
@@ -108265,6 +108268,7 @@ function PluginsPage({ roster, actions, Section: Section2, Row: Row4, only = nul
         const pending = failure?.details?.pendingBuilds;
         if (Array.isArray(pending) && pending.length > 0) {
           pendingTriggered = true;
+          onDismissTour?.();
           setPendingApproval({ body, busyKey, packages: pending, onApprovedSuccess, onClearError });
           return true;
         }
@@ -119749,14 +119753,13 @@ function GeneralPage({ roster, actions, run: run2, dsh, openAdvanced = 0, device
     ) : null,
     (0, import_react119.createElement)(
       SettingSection,
-      { key: "more", className: "bt-dsh-items" },
+      { key: "more", className: "bt-dsh-items", tour: "advanced" },
       (0, import_react119.createElement)(
         "button",
         {
           type: "button",
           className: "bt-set-row bt-set-collapse",
           "aria-expanded": advancedOpen,
-          "data-tour": "advanced",
           onClick: () => setAdvancedOpen((open) => !open)
         },
         (0, import_react119.createElement)(
@@ -120615,9 +120618,11 @@ function SettingsPages({ page, id, roster, actions: hostActions, useUpdate, leav
     if (leaving) transition.cancel();
   }, [leaving, transition]);
   const update = useUpdate?.((value) => value) ?? {};
+  const takeOverRef = (0, import_react121.useRef)(null);
   const startTour = (0, import_react121.useCallback)((mode) => {
     closeActiveQuotaPopover();
     clearSearchHighlight();
+    if (mode !== "full") takeOverRef.current?.();
     tourNonceRef.current += 1;
     setTour({ mode, nonce: tourNonceRef.current });
   }, [clearSearchHighlight]);
@@ -120785,9 +120790,8 @@ function SettingsPages({ page, id, roster, actions: hostActions, useUpdate, leav
       }
       return;
     }
-    const owner = groups.find((group) => group.pages.some(([key]) => key === tour.mode));
-    if (section || owner?.id !== activeGroup?.id || depth > 0) dismissTour();
-  }, [tour, shown, section, depth, groups, activeGroup?.id, dismissTour]);
+    if (section || depth > 0 || !mountedPages.includes(tour.mode)) dismissTour();
+  }, [tour, section, depth, mountedPages, dismissTour]);
   const userScrolled = (0, import_react121.useRef)(false);
   const pendingAdvancedScroll = (0, import_react121.useRef)(false);
   const pendingSettingRef = (0, import_react121.useRef)(null);
@@ -121102,6 +121106,7 @@ function SettingsPages({ page, id, roster, actions: hostActions, useUpdate, leav
     if (!connectorRoute) connectorStateRef.current.scrollTop = null;
     heading.current = null;
   };
+  takeOverRef.current = takeOver;
   const goPart = (key) => {
     if (tourRef.current) dismissTour();
     pendingSettingRef.current = null;
@@ -121200,7 +121205,7 @@ function SettingsPages({ page, id, roster, actions: hostActions, useUpdate, leav
     fallback: (0, import_react121.createElement)(DSH_ICONS[row.id] ?? import_dsh_client_ui_primitives.IconSettingsOutlineMedium, { size })
   });
   const guideKey = activePart ?? shown;
-  const showSectionGuide = !section && depth === 0 && !usageFocus && (guideKey === "overview" || hasSectionTour(guideKey));
+  const showSectionGuide = !section && depth === 0 && !usageFocus && hasSectionTour(guideKey);
   const homeGroups = railGroups.slice(1).map((items) => ({
     key: items[0].key,
     items: items.map(({ key, group, row }) => row ? { key, label: row.label, icon: (0, import_react121.createElement)("span", { className: "bt-settings-icon" }, dshIcon(row, 16, false)), page: "dsh", id: row.id } : { key, label: t(group.label), iconKey: group.icon, page: group.pages[0][0] })
@@ -121343,9 +121348,9 @@ function SettingsPages({ page, id, roster, actions: hostActions, useUpdate, leav
           showSectionGuide ? (0, import_react121.createElement)("button", {
             type: "button",
             className: "bt-soft bt-soft-sm bt-with-icon bt-tour-trigger",
-            "aria-label": guideKey === "overview" ? t("Settings guide") : t("Guide"),
-            title: guideKey === "overview" ? t("Settings guide") : t("Guide"),
-            onClick: () => startTour(guideKey === "overview" ? "full" : guideKey)
+            "aria-label": t("Guide"),
+            title: t("Guide"),
+            onClick: () => startTour(guideKey)
           }, (0, import_react121.createElement)(CompassIcon), (0, import_react121.createElement)("span", { className: "bt-tour-trigger-label" }, t("Guide"))) : null
         )
       ),
@@ -121399,6 +121404,7 @@ function SettingsPages({ page, id, roster, actions: hostActions, useUpdate, leav
       hasProviders,
       hasVoice,
       onNavigate: go,
+      onScrollTarget: takeOver,
       onDismiss: dismissTour
     })
   );

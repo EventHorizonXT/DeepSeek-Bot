@@ -3860,7 +3860,7 @@ export const ZH = {
   "Personalize themes, accent colors, fonts, message layout, and motion — and check Usage anytime.": "自由定制主题、强调色、字体、消息排版和动效，并可随时查看用量。",
   "Click any theme card to preview live above, or customize accent colors, typography, and Bubble vs Flat layout.": "点击任意主题卡片在上方实时预览，或自定义强调色、字体排版及气泡/平铺布局。",
   "Track token usage by Bot, model, and date range in Usage from the left sidebar.": "通过左侧栏的「用量」页面，按 Bot、模型和日期范围追踪 Token 消耗。",
-  "Replay this full tour anytime from Overview or About DS Bot, or click \"Guide\" on any page for focused help.": "随时可在「概览」或「关于 DS Bot」中重播完整引导，也可点击任意页面的「引导」获取当前页说明。",
+  "Replay this full tour anytime from About DS Bot, or click \"Guide\" on any page for focused help.": "随时可在「关于 DS Bot」重播本完整引导，或在任意设置页点击「引导」查看当前页说明。",
 }
 
 // Host errors stay English, since Bots read them too; they are translated where the
