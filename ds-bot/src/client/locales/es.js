@@ -4390,6 +4390,8 @@ export const ES = {
   "Click any theme card to preview live above, or customize accent colors, typography, and Bubble vs Flat layout.": "Haz clic en cualquier tarjeta de tema para previsualizarla arriba en directo, o personaliza colores de acento, tipografía y diseño Burbuja o Plano.",
   "Track token usage by Bot, model, and date range in Usage from the left sidebar.": "Consulta el uso de tokens por Bot, modelo e intervalo de fechas en Uso desde la barra lateral izquierda.",
   "Replay this full tour anytime from About DS Bot, or click \"Guide\" on any page for focused help.": "Vuelve a iniciar este recorrido completo cuando quieras desde Acerca de DS Bot, o haz clic en «Guía» en cualquier página para ver ayuda específica.",
+  "Clear filter to view shortcuts": "Borra el filtro para ver los atajos",
+  "No editable shortcuts match your current filter. Clear the search box above to view and rebind shortcuts.": "Ningún atajo editable coincide con el filtro actual. Borra el cuadro de búsqueda superior para ver y reasignar atajos.",
 }
 
 export const HOST_ERRORS_ES = [

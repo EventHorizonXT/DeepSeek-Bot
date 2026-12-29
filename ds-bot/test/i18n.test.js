@@ -820,6 +820,10 @@ test('every SettingsTour step copy string translates across all 7 non-English lo
       for (const placeholder of key.match(/\{[a-zA-Z0-9_]+\}/g) ?? []) {
         assert.ok(value.includes(placeholder), `${loc} dropped placeholder ${placeholder} in ${key}`)
       }
+      if (loc === 'zh-TW') {
+        const simplifiedResidual = value.match(/[严习净厂抢拥挥携监积绍职脱觉赋遥驱筛]/g)
+        assert.equal(simplifiedResidual, null, `zh-TW tour string still contains simplified char(s) ${JSON.stringify(simplifiedResidual)} in "${value}"`)
+      }
     }
   }
 })

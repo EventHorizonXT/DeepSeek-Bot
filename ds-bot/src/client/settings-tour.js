@@ -261,6 +261,11 @@ const SECTION_TOURS = {
         'Press your desired shortcut while recording; conflicts are detected automatically so you can replace or cancel.',
         'Customized shortcuts show a dot and an individual Reset button; scroll down to inspect fixed system shortcuts.',
       ],
+      fallback: {
+        target: 'sc-search',
+        title: 'Clear filter to view shortcuts',
+        cue: 'No editable shortcuts match your current filter. Clear the search box above to view and rebind shortcuts.',
+      },
     },
   ],
   appearance: [
@@ -692,6 +697,9 @@ const SECTION_TOURS = {
         'Pick your preferred search provider or keep Auto to route across available providers seamlessly.',
         'Add provider keys or adjust fetch behavior here whenever a Bot needs up-to-date online facts.',
       ],
+      fallback: {
+        target: 'search',
+      },
     },
   ],
   capabilities: [
@@ -1131,24 +1139,26 @@ export function computeCardLayout(spot, cardW, cardH) {
   // Narrow / mobile viewport: dock cleanly on whichever vertical side clears the spotlight;
   // when a tall spotlight spans most of the viewport, cap height and dock at the bottom so
   // the top rows of the spotlighted section remain visible and tappable.
+  // Explicit width: 'auto' overrides the desktop CSS 416px width when dialogW <= 640 inside
+  // a slightly wider (>640px) viewport.
   if (dialogW <= 640) {
     const spaceBelow = dialogH - EDGE - (bottom + GAP)
     const spaceAbove = top - GAP - EDGE
     if (spaceBelow >= cardH) {
-      return { style: { left: 12, right: 12, bottom: 12 }, side: 'dock', caretPos: null }
+      return { style: { left: 12, right: 12, bottom: 12, width: 'auto' }, side: 'dock', caretPos: null }
     }
     if (spaceAbove >= cardH) {
-      return { style: { left: 12, right: 12, top: 12 }, side: 'dock', caretPos: null }
+      return { style: { left: 12, right: 12, top: 12, width: 'auto' }, side: 'dock', caretPos: null }
     }
     const MIN_MOBILE_CONSTRAINED_H = 240
     if (spaceBelow >= spaceAbove && spaceBelow >= MIN_MOBILE_CONSTRAINED_H) {
-      return { style: { left: 12, right: 12, bottom: 12, maxHeight: Math.round(spaceBelow) }, side: 'dock', caretPos: null }
+      return { style: { left: 12, right: 12, bottom: 12, width: 'auto', maxHeight: Math.round(spaceBelow) }, side: 'dock', caretPos: null }
     }
     if (spaceAbove >= MIN_MOBILE_CONSTRAINED_H) {
-      return { style: { left: 12, right: 12, top: 12, maxHeight: Math.round(spaceAbove) }, side: 'dock', caretPos: null }
+      return { style: { left: 12, right: 12, top: 12, width: 'auto', maxHeight: Math.round(spaceAbove) }, side: 'dock', caretPos: null }
     }
     const compactMaxH = Math.min(Math.max(120, dialogH - 2 * EDGE), Math.max(220, Math.min(320, Math.round(dialogH * 0.38))))
-    return { style: { left: 12, right: 12, bottom: 12, maxHeight: compactMaxH }, side: 'dock', caretPos: null }
+    return { style: { left: 12, right: 12, bottom: 12, width: 'auto', maxHeight: compactMaxH }, side: 'dock', caretPos: null }
   }
 
   const maxLeft = Math.max(EDGE, dialogW - cardW - EDGE)
@@ -1438,7 +1448,7 @@ export function SettingsTour({ tour, currentPage, mountedPages = null, dialogRef
       doc.removeEventListener('keydown', onTab, true)
       restore()
     }
-  }, [active, tourKey, step, pageMounted, currentPage, resolvedStep?.step?.target, dialogRef])
+  }, [active, tourKey, step, pageMounted, currentPage, resolvedStep?.step?.target, resolvedStep?.targetEl, dialogRef])
 
   useEffect(() => {
     if (!active || typeof window === 'undefined') return undefined
@@ -1449,7 +1459,7 @@ export function SettingsTour({ tour, currentPage, mountedPages = null, dialogRef
       const targetEl = event.target
       const tag = targetEl?.tagName
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || targetEl?.isContentEditable) return
-      if (targetEl?.closest?.('[role="menu"],[role="listbox"],[role="tablist"],[role="slider"],[role="radiogroup"],[role="combobox"],.bt-seg,.bt-menu')) return
+      if (targetEl?.closest?.('[role="tab"],[role="tablist"],[role="menu"],[role="menubar"],[role="menuitem"],[role="menuitemcheckbox"],[role="menuitemradio"],[role="listbox"],[role="option"],[role="slider"],[role="spinbutton"],[role="radiogroup"],[role="radio"],[role="combobox"],[role="textbox"],[role="searchbox"],[role="grid"],[role="tree"],[role="toolbar"],.bt-seg,.bt-menu,.bt-anchors,[data-recording]')) return
       if (event.key === 'ArrowRight') { event.preventDefault(); next() }
       else if (event.key === 'ArrowLeft') { event.preventDefault(); prev() }
     }
@@ -1480,7 +1490,9 @@ export function SettingsTour({ tour, currentPage, mountedPages = null, dialogRef
       // Scroll off-screen targets into view BEFORE clipping against `.bt-settings-scroll`.
       const resolved = resolveStep(dialogEl, step)
       const shown = resolved.step ?? step
-      setResolvedStep(prev => (prev?.key === stepKey && prev.step === shown ? prev : { key: stepKey, step: shown }))
+      setResolvedStep(prev => (prev?.key === stepKey && prev.step === shown && prev.targetEl === resolved.targetEl
+        ? prev
+        : { key: stepKey, step: shown, targetEl: resolved.targetEl }))
       const targetKey = `${stepKey}:${shown.target}`
       if (resolved.targetEl && scrolledRef.current !== targetKey) {
         scrolledRef.current = targetKey
@@ -1535,38 +1547,78 @@ export function SettingsTour({ tour, currentPage, mountedPages = null, dialogRef
     : null
   const dockAtBottom = dockCardTop !== null
     && (layout.style.bottom !== undefined || dockCardTop + effectiveCardH >= activeSpot.dialogH - EDGE - 2)
-  const bottomReserve = active && activeSpot && dockAtBottom
+  const rawBottomReserve = active && activeSpot && dockAtBottom
     && activeSpot.top + activeSpot.height + GAP > dockCardTop
     ? Math.round(activeSpot.dialogH - dockCardTop + GAP)
     : 0
+  // Latch the bottom scroll reserve per (step, target, dialog size) so scrolling the lower
+  // rows above the docked coach card never drops paddingBottom back to 0 and bounces scrollTop.
+  const reserveKey = active && pageMounted && activeSpot
+    ? `${tourKey}:${index}:${resolvedStep?.step?.target ?? step?.target ?? ''}:${activeSpot.dialogW}x${activeSpot.dialogH}`
+    : ''
+  const reserveLatchRef = useRef({ key: '', value: 0 })
+  if (reserveLatchRef.current.key !== reserveKey) {
+    reserveLatchRef.current = { key: reserveKey, value: rawBottomReserve }
+  } else if (rawBottomReserve > reserveLatchRef.current.value) {
+    reserveLatchRef.current = { key: reserveKey, value: rawBottomReserve }
+  }
+  const bottomReserve = reserveLatchRef.current.value
 
   // When a bottom-docked coach card (mobile or short desktop fallback) overlaps a tall
   // spotlight inside `.bt-settings-scroll`, reserve bottom scroll padding so lower rows can
   // scroll cleanly above the card and Tab focus-reveal respects the unobstructed height.
+  // Cache the original baseline padding per scroll container so repeated resizes or step
+  // transitions never compound paddingBottom or thrash layout.
+  const reserveStyleRef = useRef(null)
   useLayoutEffect(() => {
-    if (!active || !pageMounted || bottomReserve <= 0) return undefined
+    const restoreReserve = () => {
+      const saved = reserveStyleRef.current
+      if (!saved) return
+      saved.el.style.paddingBottom = saved.prevPad
+      saved.el.style.scrollPaddingBottom = saved.prevScrollPad
+      reserveStyleRef.current = null
+    }
+    if (!active || !pageMounted || bottomReserve <= 0) {
+      restoreReserve()
+      return undefined
+    }
     const dialogEl = dialogRef?.current ?? layerRef.current?.closest?.('.bt-settings')
     const targetEl = dialogEl ? resolveStep(dialogEl, step).targetEl : null
     const scrollBox = typeof targetEl?.closest === 'function' ? targetEl.closest('.bt-settings-scroll') : null
-    if (!scrollBox?.style) return undefined
-    const prevPad = scrollBox.style.paddingBottom
-    const prevScrollPad = scrollBox.style.scrollPaddingBottom
-    const basePad = parseFloat(scrollBox.ownerDocument?.defaultView?.getComputedStyle?.(scrollBox)?.paddingBottom ?? '0') || 0
+    if (!scrollBox?.style) {
+      restoreReserve()
+      return undefined
+    }
+    if (reserveStyleRef.current && reserveStyleRef.current.el !== scrollBox) {
+      restoreReserve()
+    }
+    if (!reserveStyleRef.current) {
+      const prevPad = scrollBox.style.paddingBottom
+      const prevScrollPad = scrollBox.style.scrollPaddingBottom
+      const basePad = parseFloat(scrollBox.ownerDocument?.defaultView?.getComputedStyle?.(scrollBox)?.paddingBottom ?? '0') || 0
+      reserveStyleRef.current = { el: scrollBox, prevPad, prevScrollPad, basePad }
+    }
+    const { basePad } = reserveStyleRef.current
     const scrollPad = scrollBox.clientHeight > 48 ? Math.min(bottomReserve, scrollBox.clientHeight - 48) : bottomReserve
     scrollBox.style.paddingBottom = `${Math.round(basePad + bottomReserve)}px`
     scrollBox.style.scrollPaddingBottom = `${Math.round(scrollPad)}px`
-    return () => {
-      scrollBox.style.paddingBottom = prevPad
-      scrollBox.style.scrollPaddingBottom = prevScrollPad
-    }
-  }, [active, pageMounted, bottomReserve, step, resolvedStep?.step?.target, dialogRef])
+    return undefined
+  }, [active, pageMounted, bottomReserve, step, resolvedStep?.step?.target, resolvedStep?.targetEl, dialogRef])
+
+  useLayoutEffect(() => () => {
+    const saved = reserveStyleRef.current
+    if (!saved) return
+    saved.el.style.paddingBottom = saved.prevPad
+    saved.el.style.scrollPaddingBottom = saved.prevScrollPad
+    reserveStyleRef.current = null
+  }, [])
 
   if (!active || !step) return null
 
   const stepKey = `${tourKey}:${index}`
   const shownStep = resolvedStep?.key === stepKey ? resolvedStep.step : step
   const narrowViewport = typeof window !== 'undefined' && typeof window.innerWidth === 'number' && window.innerWidth <= 640
-  const fallbackStyle = narrowViewport ? { left: 12, right: 12, bottom: 12 } : { right: 20, bottom: 20 }
+  const fallbackStyle = narrowViewport ? { left: 12, right: 12, bottom: 12, width: 'auto' } : { right: 20, bottom: 20 }
   const cardStyle = layout?.style ?? fallbackStyle
   const caretSide = layout && layout.side !== 'dock' && layout.caretPos !== null ? layout.side : null
   const backdropStyle = activeSpot ? {

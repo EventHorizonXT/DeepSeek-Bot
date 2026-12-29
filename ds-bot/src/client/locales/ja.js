@@ -4357,6 +4357,8 @@ export const JA = {
   "Click any theme card to preview live above, or customize accent colors, typography, and Bubble vs Flat layout.": "テーマカードをクリックして上でリアルタイムにプレビューし、アクセントカラー、タイポグラフィ、バブル／フラット表示を調整できます。",
   "Track token usage by Bot, model, and date range in Usage from the left sidebar.": "左サイドバーの「使用量」から、Bot 別・モデル別・期間別のトークン使用量を追跡できます。",
   "Replay this full tour anytime from About DS Bot, or click \"Guide\" on any page for focused help.": "「DS Bot について」からいつでもこの全体ガイドを再生でき、各ページの「ガイド」ボタンでそのページの解説を確認できます。",
+  "Clear filter to view shortcuts": "フィルターをクリアしてショートカットを表示",
+  "No editable shortcuts match your current filter. Clear the search box above to view and rebind shortcuts.": "現在のフィルターに一致する変更可能なショートカットがありません。上の検索欄をクリアするとショートカットを表示して再割り当てできます。",
 }
 
 export const HOST_ERRORS_JA = [

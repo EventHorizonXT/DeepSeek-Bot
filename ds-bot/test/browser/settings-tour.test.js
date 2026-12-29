@@ -120,8 +120,14 @@ const fixture = await build({
               h('div', { className: 'bt-settings-scroll', style: { flex: 1, overflowY: 'auto', position: 'relative' } },
                 h('div', { 'data-tour': 'search' },
                   h('button', { id: 'start-overview', type: 'button', onClick: () => setTour({ mode: 'overview', nonce: 1 }) }, 'Start overview guide'),
-                  h('button', { id: 'start-general', type: 'button', onClick: () => setTour({ mode: 'general', nonce: 2 }) }, 'Start general guide')),
-                h('div', { 'data-tour': 'ov-team', style: { height: 60 } }, 'Team'),
+                  h('button', { id: 'start-general', type: 'button', onClick: () => setTour({ mode: 'general', nonce: 2 }) }, 'Start general guide'),
+                  h('button', { id: 'start-usage', type: 'button', onClick: () => setTour({ mode: 'usage', nonce: 3 }) }, 'Start usage guide'),
+                  h('button', { id: 'start-shortcuts', type: 'button', onClick: () => setTour({ mode: 'shortcuts', nonce: 4 }) }, 'Start shortcuts guide')),
+                h('div', { 'data-tour': 'ov-team', style: { height: 60 } },
+                  h('button', { id: 'spot-tab', type: 'button', role: 'tab', 'aria-selected': true }, 'Team tab')),
+                h('div', { id: 'late-usage', 'data-tour': 'usage-tabs', style: { display: 'none', height: 48 } },
+                  h('button', { id: 'late-usage-btn', type: 'button', onClick: () => setOpenedPage('usage-clicked') }, '7 days')),
+                h('div', { 'data-tour': 'sc-search', style: { height: 40 } }, 'Shortcuts search'),
                 // Responsive breakpoint matching real OverviewPage: desktop shows ov-tiles, <=768px shows ov-list.
                 h('section', { className: 'bt-ov-tiles', 'data-tour': 'ov-tiles' },
                   h('button', { id: 'ov-tile-btn', type: 'button', style: { height: 48 }, onClick: () => { setOpenedPage('tile'); setTour(null) } }, 'Desktop tiles')),
@@ -467,6 +473,19 @@ test('Settings guide handles phone ov-list fallback, breakpoint inert resync, an
           return { rowTop: row.top, rowBottom: row.bottom, cardTop: card.top }
         })
         assert.ok(phoneVis.rowBottom <= phoneVis.cardTop + 1, `Last row (${JSON.stringify(phoneVis)}) must clear bottom-docked guide card`)
+        // Scrolling manually all the way to the bottom must NOT collapse paddingBottom or bounce scrollTop back up.
+        const scrollCheck = await phone.evaluate(async () => {
+          const box = document.querySelector('.bt-settings-scroll')
+          const beforePad = parseFloat(getComputedStyle(box).paddingBottom)
+          box.scrollTop = box.scrollHeight
+          await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))
+          const afterPad = parseFloat(getComputedStyle(box).paddingBottom)
+          const row = document.getElementById('ov-about-row').getBoundingClientRect()
+          const card = document.querySelector('.bt-tour-card').getBoundingClientRect()
+          return { beforePad, afterPad, scrollTop: box.scrollTop, rowBottom: row.bottom, cardTop: card.top }
+        })
+        assert.equal(scrollCheck.afterPad, scrollCheck.beforePad, 'scrolling past bottom of spotlight must keep bottomReserve paddingBottom latched without bouncing')
+        assert.ok(scrollCheck.rowBottom <= scrollCheck.cardTop + 1, 'last row remains cleanly above docked card after full scroll')
         await phone.locator('#ov-about-row').click({ timeout: 2500 })
         assert.equal(await phone.locator('#opened-page').textContent(), 'about ds bot')
       } finally { await phone.close() }
@@ -515,6 +534,64 @@ test('Settings guide handles phone ov-list fallback, breakpoint inert resync, an
         assert.equal(state.focused, true, 'Tab moves focus to expanded Advanced switch')
         assert.equal(state.visible, true, 'Tab reveals offscreen expanded Advanced switch inside .bt-settings-scroll')
       } finally { await shortDesk.close() }
+    })
+
+    await t.test('repeated mobile resizes do not compound bottomReserve paddingBottom', async () => {
+      const phone = await browser.newPage({ viewport: { width: 390, height: 600 } })
+      try {
+        await phone.setContent(`<style>${botOwnCss(UI_CSS + SHELL_CSS)} ${respCss} .bt-settings-scroll{padding-bottom:16px} *{animation:none!important;transition:none!important}</style><div id="root" data-fixture="scroll-phone"></div>`)
+        await phone.addScriptTag({ content: fixture.outputFiles[0].text })
+        await phone.locator('#start-overview').click()
+        await phone.locator('.bt-tour-dot').nth(2).click()
+        await phone.locator('.bt-tour-layer[data-tour-step="ov-list"] .bt-tour-spot').waitFor()
+        const pad1 = await phone.evaluate(() => parseFloat(getComputedStyle(document.querySelector('.bt-settings-scroll')).paddingBottom))
+        await phone.setViewportSize({ width: 390, height: 540 })
+        await phone.waitForTimeout(80)
+        await phone.setViewportSize({ width: 390, height: 600 })
+        await phone.waitForTimeout(80)
+        const pad2 = await phone.evaluate(() => parseFloat(getComputedStyle(document.querySelector('.bt-settings-scroll')).paddingBottom))
+        assert.equal(pad2, pad1, `repeated resizes must preserve exact baseline + reserve padding (${pad1} vs ${pad2})`)
+        await phone.locator('.bt-tour-close').click()
+        const restored = await phone.evaluate(() => document.querySelector('.bt-settings-scroll').style.paddingBottom)
+        assert.equal(restored, '', 'closing tour restores original inline paddingBottom')
+      } finally { await phone.close() }
+    })
+
+    await t.test('same-target visibility reveal releases inert, role=tab ignores ArrowRight, and filtered shortcuts fall back to sc-search', async () => {
+      const page = await browser.newPage({ viewport: { width: 960, height: 700 } })
+      try {
+        await page.setContent(`<style>${botOwnCss(UI_CSS + SHELL_CSS)} ${respCss} *{animation:none!important;transition:none!important}</style><div id="root" data-fixture="scroll-phone"></div>`)
+        await page.addScriptTag({ content: fixture.outputFiles[0].text })
+        // 1. Target starts hidden (display:none) -> tour opens with null targetEl -> CSS display reveals same data-tour without childList mutation -> inert MUST release!
+        await page.locator('#start-usage').click()
+        await page.locator('.bt-tour-layer[data-tour-step="usage-tabs"]').waitFor()
+        assert.equal(await page.locator('#late-usage-btn').evaluate(el => Boolean(el.closest('[inert]'))), true, 'hidden target starts inert')
+        await page.evaluate(() => {
+          document.getElementById('late-usage').style.display = 'block'
+          window.dispatchEvent(new Event('resize'))
+        })
+        await page.locator('.bt-tour-layer[data-tour-step="usage-tabs"] .bt-tour-spot').waitFor()
+        assert.equal(await page.locator('#late-usage-btn').evaluate(el => Boolean(el.closest('[inert]'))), false, 'revealed target with unchanged data-tour string releases inert')
+        await page.locator('#late-usage-btn').click({ timeout: 2500 })
+        assert.equal(await page.locator('#opened-page').textContent(), 'usage-clicked')
+        await page.locator('.bt-tour-close').click()
+
+        // 2. Pressing ArrowRight while focused on a role="tab" inside spotlight does not advance the tour.
+        await page.locator('#start-overview').click()
+        await page.locator('.bt-tour-dot').nth(1).click()
+        await page.locator('.bt-tour-layer[data-tour-step="ov-team"] .bt-tour-spot').waitFor()
+        await page.locator('#spot-tab').focus()
+        await page.keyboard.press('ArrowRight')
+        assert.equal(await page.locator('.bt-tour-layer').getAttribute('data-tour-step'), 'ov-team', 'ArrowRight on spotlighted role=tab must not hijack and advance tour')
+        await page.locator('.bt-tour-close').click()
+
+        // 3. Shortcuts guide step 2 falls back to sc-search when sc-list is filtered out.
+        await page.locator('#start-shortcuts').click()
+        await page.locator('.bt-tour-layer[data-tour-step="sc-search"] .bt-tour-spot').waitFor()
+        await page.getByRole('button', { name: 'Next', exact: true }).click()
+        await page.locator('.bt-tour-layer[data-tour-step="sc-search"] .bt-tour-spot').waitFor()
+        assert.equal(await page.locator('.bt-tour-title').textContent(), 'Clear filter to view shortcuts')
+      } finally { await page.close() }
     })
   } finally { await browser.close() }
 })

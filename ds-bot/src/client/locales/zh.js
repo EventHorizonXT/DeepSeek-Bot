@@ -3864,6 +3864,8 @@ export const ZH = {
   "Click any theme card to preview live above, or customize accent colors, typography, and Bubble vs Flat layout.": "点击任意主题卡片在上方实时预览，或自定义强调色、字体排版及气泡/平铺布局。",
   "Track token usage by Bot, model, and date range in Usage from the left sidebar.": "通过左侧栏的「用量」页面，按 Bot、模型和日期范围追踪 Token 消耗。",
   "Replay this full tour anytime from About DS Bot, or click \"Guide\" on any page for focused help.": "随时可在「关于 DS Bot」重播本完整引导，或在任意设置页点击「引导」查看当前页说明。",
+  "Clear filter to view shortcuts": "清除筛选以查看快捷键",
+  "No editable shortcuts match your current filter. Clear the search box above to view and rebind shortcuts.": "当前筛选条件下没有可修改的快捷键。清空上方搜索框即可查看并重新绑定快捷键。",
 }
 
 // Host errors stay English, since Bots read them too; they are translated where the

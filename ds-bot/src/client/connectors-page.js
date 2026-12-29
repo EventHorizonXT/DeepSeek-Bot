@@ -179,12 +179,17 @@ function routeFromView(next) {
 }
 
 // `only`: one app by itself, for the Settings input; what it takes to connect opens in place.
-export function ConnectorsPage({ roster, actions, route = null, routeStateRef = null, only = null, onDismissTour = null }) {
+export function ConnectorsPage({ roster, actions, route = null, routeStateRef = null, only = null, onDismissTour = null, onLocalSubview = null }) {
   const readOnly = Boolean(roster?.readOnly)
   const useSettingsRoute = only === null && typeof actions?.openSettings === 'function'
   const routed = route !== null && route !== ''
   const [category, setCategory] = useState('')
   const [localView, setLocalView] = useState(null)
+  const hasLocalSubview = !routed && only === null && localView !== null
+  useEffect(() => {
+    onLocalSubview?.('connectors', hasLocalSubview)
+  }, [onLocalSubview, hasLocalSubview])
+  useEffect(() => () => { onLocalSubview?.('connectors', false) }, [onLocalSubview])
   const [routeExtra, setRouteExtra] = useState(() => (routed ? peekRouteState(routeStateRef, route) : null))
   const [error, setError] = useState(null)
   const rootRef = useRef(null)

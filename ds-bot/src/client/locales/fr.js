@@ -4357,6 +4357,8 @@ export const FR = {
   "Click any theme card to preview live above, or customize accent colors, typography, and Bubble vs Flat layout.": "Cliquez sur une carte de thème pour la prévisualiser en direct ci-dessus, ou personnalisez couleurs d’accent, typographie et mise en page Bulles ou Plat.",
   "Track token usage by Bot, model, and date range in Usage from the left sidebar.": "Suivez l’utilisation des jetons par Bot, par modèle et par période dans Utilisation depuis la barre latérale gauche.",
   "Replay this full tour anytime from About DS Bot, or click \"Guide\" on any page for focused help.": "Relancez cette visite complète à tout moment depuis À propos de DS Bot, ou cliquez sur « Guide » sur n’importe quelle page pour une aide ciblée.",
+  "Clear filter to view shortcuts": "Effacer le filtre pour voir les raccourcis",
+  "No editable shortcuts match your current filter. Clear the search box above to view and rebind shortcuts.": "Aucun raccourci modifiable ne correspond au filtre actuel. Effacez le champ de recherche ci-dessus pour afficher et réattribuer les raccourcis.",
 }
 
 export const HOST_ERRORS_FR = [

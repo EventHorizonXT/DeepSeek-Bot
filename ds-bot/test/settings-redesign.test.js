@@ -886,6 +886,7 @@ test('SettingsTour auto-runs once on first open, catches Escape before Settings,
     assert.ok(abovePos.top <= 450, 'bottom content target places card above')
     const mobileLayout = computeCardLayout({ left: 16, top: 120, width: 340, height: 80, dialogW: 390, dialogH: 844 }, 304, 140)
     assert.equal(mobileLayout.style.bottom, 12, 'mobile target near top docks card at bottom')
+    assert.equal(mobileLayout.style.width, 'auto', 'narrow dock explicitly overrides desktop 416px width')
     assert.equal(mobileLayout.side, 'dock')
     const mobileBottomTarget = computeCardLayout({ left: 16, top: 620, width: 340, height: 180, dialogW: 390, dialogH: 844 }, 340, 220)
     assert.equal(mobileBottomTarget.style.top, 12, 'mobile target near bottom docks card at top')
@@ -960,19 +961,24 @@ test('SettingsTour auto-runs once on first open, catches Escape before Settings,
     tree = draw()
     assert.equal(findAll(tree, n => String(n.props?.className ?? '').split(/\s+/).includes('bt-tour-layer'))[0].props['data-tour-step'], 'bot-list')
 
-    // Every data-tour target (and fallback) across ALL 27 pages + full tour exists in client source.
+    // Every data-tour target (and fallback) across ALL 27 pages + full tour must exist as a real
+    // data-tour / tour: anchor in client source (not merely an unrelated string literal).
     const clientDir = join(repoRoot, 'ds-bot/src/client')
     const allClientSource = readdirSync(clientDir).filter(f => f.endsWith('.js') && f !== 'settings-tour.js').map(f => readFileSync(join(clientDir, f), 'utf8')).join('\n')
+    const declaredTargets = new Set()
+    for (const match of allClientSource.matchAll(/(?:['"]data-tour['"]\s*:\s*|data-tour=|tour\s*:\s*(?:[^,\n?]*\?\s*)?)(['"])([a-z0-9-]+)\1/g)) {
+      declaredTargets.add(match[2])
+    }
     const modes = ['full', 'overview', 'account', 'general', 'voice', 'shortcuts', 'appearance', 'models', 'bot-models', 'local-agents', 'deepseek-services', 'bots', 'groups', 'schedules', 'plugins', 'connectors', 'im', 'phone', 'api', 'computer', 'browser', 'web-search', 'capabilities', 'secrets', 'usage', 'about', 'privacy', 'feedback']
     for (const mode of modes) {
       if (mode !== 'full') assert.equal(hasSectionTour(mode), true, `section tour must exist for "${mode}"`)
-      for (const step of stepsForTour(mode, { hasProviders: true, hasVoice: true })) {
-        const present = allClientSource.includes(`'${step.target}'`) || allClientSource.includes(`"${step.target}"`)
-        assert.ok(present, `tour target "${step.target}" (${mode}) must exist in client source`)
+      const modeSteps = stepsForTour(mode, { hasProviders: true, hasVoice: true })
+      assert.ok(modeSteps.length > 0, `tour "${mode}" must return at least one step`)
+      for (const step of modeSteps) {
+        assert.ok(declaredTargets.has(step.target), `tour target "${step.target}" (${mode}) must be declared via data-tour or tour: prop in client source`)
         assert.ok(Array.isArray(step.points) && step.points.length >= 2, `tour step "${step.target}" (${mode}) should provide detailed points`)
         if (step.fallback) {
-          const fbPresent = allClientSource.includes(`'${step.fallback.target}'`) || allClientSource.includes(`"${step.fallback.target}"`)
-          assert.ok(fbPresent, `tour fallback "${step.fallback.target}" (${mode}) must exist in client source`)
+          assert.ok(declaredTargets.has(step.fallback.target), `tour fallback "${step.fallback.target}" (${mode}) must be declared via data-tour or tour: prop in client source`)
         }
       }
     }
@@ -1170,7 +1176,7 @@ test('SettingsTour scrolls off-screen targets into view before clipping, tracks 
       // First render while target is not yet mounted (async page) → mobile fallback stays bounded left & right.
       let tree = renderTour()
       const fallbackCard = findAll(tree, n => n.props?.className === 'bt-tour-card')[0]
-      assert.deepEqual(fallbackCard.props.style, { left: 12, right: 12, bottom: 12 })
+      assert.deepEqual(fallbackCard.props.style, { left: 12, right: 12, bottom: 12, width: 'auto' })
 
       // Target mounts off-screen → MutationObserver triggers sync → scrollIntoView runs BEFORE clipping → spotlight locks on.
       mounted = true
@@ -1333,8 +1339,9 @@ test('SettingsTour keeps spotlight stable across stacked-domain mountedPages, di
     assert.equal(prevented, false, 'modified or IME arrow keys on .bt-tour-steps must pass through')
     harness.unmount()
 
-    // 4a. Starting a sibling Phone guide on Connect must NOT erase an unsaved IM AddView form,
-    // whereas starting the IM guide resets ImPage back to im-platforms.
+    // 4a. Opening a local subview (e.g. IM AddView) hides the header Guide button on IM so
+    // unsaved drafts are never silently discarded, keeps Guide available on sibling Phone, and
+    // restores Guide on IM once the subview closes.
     currentPage = 'im'
     currentId = null
     const imRoster = {
@@ -1349,25 +1356,32 @@ test('SettingsTour keeps spotlight stable across stacked-domain mountedPages, di
     const tgBtn = findAll(imTree, n => n.type === 'button' && n.props?.className === 'bt-app-main')[0]
     assert.ok(tgBtn, 'IM platform tile renders')
     tgBtn.props.onClick()
+    drawIm()
     imTree = drawIm()
     assert.equal(findAll(imTree, n => n.props?.['data-tour'] === 'im-platforms').length, 0, 'ImPage entered AddView setup form')
-    // Switch to sibling Phone page and launch Phone guide -> ImPage AddView must stay open!
+    assert.equal(findAll(imTree, n => n.type === 'button' && typeof n.props?.className === 'string' && n.props.className.includes('bt-tour-trigger')).length, 0, 'header Guide button hides while IM local AddView is open')
+    // Switch to sibling Phone page -> Guide button is visible for Phone and starting Phone guide preserves IM AddView!
     currentPage = 'phone'
     drawIm()
     imTree = drawIm()
-    findAll(imTree, n => n.type === 'button' && typeof n.props?.className === 'string' && n.props.className.includes('bt-tour-trigger'))[0].props.onClick()
+    const phoneGuideBtn = findAll(imTree, n => n.type === 'button' && typeof n.props?.className === 'string' && n.props.className.includes('bt-tour-trigger'))[0]
+    assert.ok(phoneGuideBtn, 'sibling Phone still exposes header Guide while IM subview is open')
+    phoneGuideBtn.props.onClick()
     imTree = drawIm()
     imTree = drawIm()
     assert.equal(findAll(imTree, n => String(n.props?.className ?? '').split(/\s+/).includes('bt-tour-layer'))[0].props['data-tour-mode'], 'phone')
     assert.equal(findAll(imTree, n => n.props?.['data-tour'] === 'im-platforms').length, 0, 'starting sibling Phone guide must preserve unsaved IM setup form')
-    // Now start IM guide -> ImPage resets back to im-platforms so the spotlight has its target.
+    // Close IM AddView via its Back button -> header Guide button reappears on IM.
     currentPage = 'im'
     drawIm()
     imTree = drawIm()
-    findAll(imTree, n => n.type === 'button' && typeof n.props?.className === 'string' && n.props.className.includes('bt-tour-trigger'))[0].props.onClick()
+    const imBackBtn = findAll(imTree, n => n.type === 'button' && n.props?.className === 'bt-icon-btn' && n.props?.['aria-label'] === 'Back')[0]
+    assert.ok(imBackBtn, 'IM AddView renders Back button')
+    imBackBtn.props.onClick()
+    drawIm()
     imTree = drawIm()
-    imTree = drawIm()
-    assert.equal(findAll(imTree, n => n.props?.['data-tour'] === 'im-platforms').length, 1, 'starting IM guide resets ImPage back to im-platforms')
+    assert.equal(findAll(imTree, n => n.props?.['data-tour'] === 'im-platforms').length, 1, 'ImPage returned to im-platforms list')
+    assert.equal(findAll(imTree, n => n.type === 'button' && typeof n.props?.className === 'string' && n.props.className.includes('bt-tour-trigger')).length, 1, 'header Guide button reappears after leaving IM subview')
     harness.unmount()
 
     // 4. GeneralPage puts data-tour="advanced" on the enclosing SetSection (not just toggle button) so
@@ -1394,7 +1408,8 @@ test('SettingsTour keeps spotlight stable across stacked-domain mountedPages, di
     assert.equal(findAll(tree, n => String(n.props?.className ?? '').split(/\s+/).includes('bt-tour-layer')).length, 0, 'external sibling tab switch inside tabbed domain dismisses section tour')
     harness.unmount()
 
-    // 5. ConnectorsPage preserves data-tour="conn-grid" when filtered by a category chip.
+    // 5. ConnectorsPage preserves data-tour="conn-grid" when filtered by a category chip,
+    // and reports local subview open/close when running without Settings route navigation.
     const connRoster = {
       ...baseRoster,
       connectors: {
@@ -1405,7 +1420,9 @@ test('SettingsTour keeps spotlight stable across stacked-domain mountedPages, di
         ],
       },
     }
-    const drawConn = () => harness.render(harness.React.createElement(ConnectorsPage, { roster: connRoster, actions }))
+    const connLocalEvents = []
+    const onConnLocal = (pageKey, open) => connLocalEvents.push([pageKey, open])
+    const drawConn = () => harness.render(harness.React.createElement(ConnectorsPage, { roster: connRoster, actions: {}, onLocalSubview: onConnLocal }))
     let connTree = drawConn()
     const chipButtons = findAll(connTree, n => n.type === 'button' && n.props?.['aria-pressed'] !== undefined)
     const nonAllChip = chipButtons.find(btn => btn.props['aria-pressed'] === false)
@@ -1414,7 +1431,13 @@ test('SettingsTour keeps spotlight stable across stacked-domain mountedPages, di
     connTree = drawConn()
     const filteredGrid = findAll(connTree, n => n.props?.['data-tour'] === 'conn-grid')
     assert.equal(filteredGrid.length, 1, 'filtered ConnectorsPage category view keeps data-tour="conn-grid"')
+    const customBtn = findAll(connTree, n => n.type === 'button' && n.props?.['data-tour'] === 'conn-custom')[0]
+    assert.ok(customBtn, 'ConnectorsPage renders custom MCP button')
+    customBtn.props.onClick()
+    drawConn()
+    assert.deepEqual(connLocalEvents.at(-1), ['connectors', true], 'opening local Connectors subview reports localSubview=true')
     harness.unmount()
+    assert.deepEqual(connLocalEvents.at(-1), ['connectors', false], 'unmounting ConnectorsPage clears localSubview')
   })
 })
 

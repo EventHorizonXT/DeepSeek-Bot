@@ -487,7 +487,7 @@ function AutomationOff({ view, actions, readOnly, onEnabled, onRetry }) {
 // A plain `start` opens the create form for that Bot or group chat; the
 // `bot:<id>`/`room:<id>` form asks for just that owner's tasks, which is how a
 // Bot's own view gets here.
-export function SchedulesPage({ roster, actions, start, onDismissTour = null }) {
+export function SchedulesPage({ roster, actions, start, onDismissTour = null, onLocalSubview = null }) {
   const readOnly = Boolean(roster?.readOnly)
   const { view, error: loadError, retry } = useSchedulesState(actions)
   // "Show all" lifts the owner filter here: Settings keeps one Scheduled tasks page per
@@ -497,6 +497,11 @@ export function SchedulesPage({ roster, actions, start, onDismissTour = null }) 
   // filter; the form only ever gets a plain id, so a lifted filter leaves it unset.
   const filter = start?.startsWith('bot:') || start?.startsWith('room:')
   const [adding, setAdding] = useState(Boolean(start) && !filter && !readOnly)
+  useEffect(() => {
+    if (!onLocalSubview) return undefined
+    onLocalSubview('schedules', adding)
+    return () => onLocalSubview('schedules', false)
+  }, [onLocalSubview, adding])
   if (view === null) {
     if (loadError) {
       return h('div', { className: 'bt-set-card bt-task-off' },

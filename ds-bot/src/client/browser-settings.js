@@ -30,7 +30,7 @@ function grantKinds(grant) {
   return ACTIONS.filter(([kind]) => grant.kinds.includes(kind)).map(([, label]) => t(label))
 }
 
-export function BrowserPage({ roster, actions, run, Section, Row, onDismissTour = null }) {
+export function BrowserPage({ roster, actions, run, Section, Row, onDismissTour = null, onLocalSubview = null }) {
   const readOnly = Boolean(roster?.readOnly)
   const bots = roster.bots ?? []
   const [botId, setBotId] = useState(bots[0]?.id ?? '')
@@ -40,6 +40,11 @@ export function BrowserPage({ roster, actions, run, Section, Row, onDismissTour 
   const [kinds, setKinds] = useState(['post'])
   const [duration, setDuration] = useState('hour')
   const [adding, setAdding] = useState(false)
+  useEffect(() => {
+    if (!onLocalSubview) return undefined
+    onLocalSubview('browser', adding)
+    return () => onLocalSubview('browser', false)
+  }, [onLocalSubview, adding])
   const [busy, setBusy] = useState(false)
   const selectedBot = bots.find(bot => bot.id === botId)
   const selectedImportBotIds = importBotIds.filter(id => bots.some(bot => bot.id === id))

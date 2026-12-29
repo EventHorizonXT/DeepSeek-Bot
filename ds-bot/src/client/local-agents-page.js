@@ -144,9 +144,15 @@ function quotaEligibleRoutesOf(viewData) {
   return routes
 }
 
-export function LocalAgentsPage({ run, readOnly = false, onDismissTour = null }) {
+export function LocalAgentsPage({ run, readOnly = false, onDismissTour = null, onLocalSubview = null }) {
   const [view, setView] = useState(null)
   const [editing, setEditing] = useState(null) // 'new' | custom.id | 'add:' + CLI route | 'profile:' + route
+  const addingAgent = editing === 'new'
+  useEffect(() => {
+    if (!onLocalSubview) return undefined
+    onLocalSubview('local-agents', addingAgent)
+    return () => onLocalSubview('local-agents', false)
+  }, [onLocalSubview, addingAgent])
   const [ask, setAsk] = useState(null) // what the confirmation asks: { title, name?, detail?, action, act }
   const [failed, setFailed] = useState(false)
   const [loginOpenRoutes, setLoginOpenRoutes] = useState(() => new Set())

@@ -3919,7 +3919,9 @@ var init_zh = __esm({
       "Personalize themes, accent colors, fonts, message layout, and motion — and check Usage anytime.": "自由定制主题、强调色、字体、消息排版和动效，并可随时查看用量。",
       "Click any theme card to preview live above, or customize accent colors, typography, and Bubble vs Flat layout.": "点击任意主题卡片在上方实时预览，或自定义强调色、字体排版及气泡/平铺布局。",
       "Track token usage by Bot, model, and date range in Usage from the left sidebar.": "通过左侧栏的「用量」页面，按 Bot、模型和日期范围追踪 Token 消耗。",
-      'Replay this full tour anytime from About DS Bot, or click "Guide" on any page for focused help.': "随时可在「关于 DS Bot」重播本完整引导，或在任意设置页点击「引导」查看当前页说明。"
+      'Replay this full tour anytime from About DS Bot, or click "Guide" on any page for focused help.': "随时可在「关于 DS Bot」重播本完整引导，或在任意设置页点击「引导」查看当前页说明。",
+      "Clear filter to view shortcuts": "清除筛选以查看快捷键",
+      "No editable shortcuts match your current filter. Clear the search box above to view and rebind shortcuts.": "当前筛选条件下没有可修改的快捷键。清空上方搜索框即可查看并重新绑定快捷键。"
     };
     HOST_ERRORS = [
       [/^Could not connect$/, "连接失败"],
@@ -4722,8 +4724,8 @@ var init_zh_tw = __esm({
       ["配置文件", "設定檔"],
       ["折叠", "摺疊"]
     ];
-    HANS = "与专业东丢两个丰临为么义书于云产仅从仓们优会传体侧俩储儿关内册写冲决况减凑几凭击则刚创删别划办务动势区协单占历压参双发变叠号叹后吗听启员响唤团围国图圆场坏块垫声处备复够头夹学宝实审宽对导将尝尽层属师带帮干并广库应开异弃张弹强归当录征径忆态总恶悬愿户执扩扫护报拦择挂挤损换据数断无旧时显暂术机杀权杠条来极构标栏树样档检横欢残气汇没泄泼洁浅测浏渐溃滚满潜灯点热状独猫环现电画盖盘着码础确离种称稳笔筛签简类粤紧红约级纯纸线组细织终经绑结绕绘给络绝统继绪续维绿缀缓编缩网联脑脚节范荐获营蓝补装见观规视览触计订认让议记许论设访证评识诉诊词译试话询该详语误说请读谁调谢负责败账贴费资赖赞赠趋跃踪车轨转轮软载较辅辑输边达迁过运还这进远连迟迹适选递邮释鉴钉钟钥钮钴铁铺链销锁错键镜长闭问闲间闻阅阈队阶际陆险随隐隶静韩页顶项顺须预频题颜额风飞饰馈马验骤鱼鲸麦黄齐志里余门畅";
-    HANT = "與專業東丟兩個豐臨為麼義書於雲產僅從倉們優會傳體側倆儲兒關內冊寫衝決況減湊幾憑擊則剛創刪別劃辦務動勢區協單佔歷壓參雙發變疊號嘆後嗎聽啟員響喚團圍國圖圓場壞塊墊聲處備複夠頭夾學寶實審寬對導將嘗盡層屬師帶幫幹並廣庫應開異棄張彈強歸當錄徵徑憶態總惡懸願戶執擴掃護報攔擇掛擠損換據數斷無舊時顯暫術機殺權槓條來極構標欄樹樣檔檢橫歡殘氣匯沒洩潑潔淺測瀏漸潰滾滿潛燈點熱狀獨貓環現電畫蓋盤著碼礎確離種稱穩筆篩簽簡類粵緊紅約級純紙線組細織終經綁結繞繪給絡絕統繼緒續維綠綴緩編縮網聯腦腳節範薦獲營藍補裝見觀規視覽觸計訂認讓議記許論設訪證評識訴診詞譯試話詢該詳語誤說請讀誰調謝負責敗賬貼費資賴讚贈趨躍蹤車軌轉輪軟載較輔輯輸邊達遷過運還這進遠連遲跡適選遞郵釋鑑釘鐘鑰鈕鈷鐵鋪鏈銷鎖錯鍵鏡長閉問閒間聞閱閾隊階際陸險隨隱隸靜韓頁頂項順須預頻題顏額風飛飾饋馬驗驟魚鯨麥黃齊誌裡餘門暢";
+    HANS = "与专业东丢两个丰临为么义书于云产仅从仓们优会传体侧俩储儿关内册写冲决况减凑几凭击则刚创删别划办务动势区协单占历压参双发变叠号叹后吗听启员响唤团围国图圆场坏块垫声处备复够头夹学宝实审宽对导将尝尽层属师带帮干并广库应开异弃张弹强归当录征径忆态总恶悬愿户执扩扫护报拦择挂挤损换据数断无旧时显暂术机杀权杠条来极构标栏树样档检横欢残气汇没泄泼洁浅测浏渐溃滚满潜灯点热状独猫环现电画盖盘着码础确离种称稳笔筛签简类粤紧红约级纯纸线组细织终经绑结绕绘给络绝统继绪续维绿缀缓编缩网联脑脚节范荐获营蓝补装见观规视览触计订认让议记许论设访证评识诉诊词译试话询该详语误说请读谁调谢负责败账贴费资赖赞赠趋跃踪车轨转轮软载较辅辑输边达迁过运还这进远连迟迹适选递邮释鉴钉钟钥钮钴铁铺链销锁错键镜长闭问闲间闻阅阈队阶际陆险随隐隶静韩页顶项顺须预频题颜额风飞饰馈马验骤鱼鲸麦黄齐志里余门畅严习净厂抢拥挥携监积绍职脱觉赋遥驱";
+    HANT = "與專業東丟兩個豐臨為麼義書於雲產僅從倉們優會傳體側倆儲兒關內冊寫衝決況減湊幾憑擊則剛創刪別劃辦務動勢區協單佔歷壓參雙發變疊號嘆後嗎聽啟員響喚團圍國圖圓場壞塊墊聲處備複夠頭夾學寶實審寬對導將嘗盡層屬師帶幫幹並廣庫應開異棄張彈強歸當錄徵徑憶態總惡懸願戶執擴掃護報攔擇掛擠損換據數斷無舊時顯暫術機殺權槓條來極構標欄樹樣檔檢橫歡殘氣匯沒洩潑潔淺測瀏漸潰滾滿潛燈點熱狀獨貓環現電畫蓋盤著碼礎確離種稱穩筆篩簽簡類粵緊紅約級純紙線組細織終經綁結繞繪給絡絕統繼緒續維綠綴緩編縮網聯腦腳節範薦獲營藍補裝見觀規視覽觸計訂認讓議記許論設訪證評識訴診詞譯試話詢該詳語誤說請讀誰調謝負責敗賬貼費資賴讚贈趨躍蹤車軌轉輪軟載較輔輯輸邊達遷過運還這進遠連遲跡適選遞郵釋鑑釘鐘鑰鈕鈷鐵鋪鏈銷鎖錯鍵鏡長閉問閒間聞閱閾隊階際陸險隨隱隸靜韓頁頂項順須預頻題顏額風飛飾饋馬驗驟魚鯨麥黃齊誌裡餘門暢嚴習淨廠搶擁揮攜監積紹職脫覺賦遙驅";
     CHAR_MAP = /* @__PURE__ */ new Map();
     for (let i = 0; i < HANS.length; i++) CHAR_MAP.set(HANS[i], HANT[i]);
     DICT_OVERRIDES = {
@@ -9130,7 +9132,9 @@ var init_ja = __esm({
       "Personalize themes, accent colors, fonts, message layout, and motion — and check Usage anytime.": "テーマ、アクセントカラー、フォント、メッセージレイアウト、モーションをカスタマイズし、いつでも使用量を確認できます。",
       "Click any theme card to preview live above, or customize accent colors, typography, and Bubble vs Flat layout.": "テーマカードをクリックして上でリアルタイムにプレビューし、アクセントカラー、タイポグラフィ、バブル／フラット表示を調整できます。",
       "Track token usage by Bot, model, and date range in Usage from the left sidebar.": "左サイドバーの「使用量」から、Bot 別・モデル別・期間別のトークン使用量を追跡できます。",
-      'Replay this full tour anytime from About DS Bot, or click "Guide" on any page for focused help.': "「DS Bot について」からいつでもこの全体ガイドを再生でき、各ページの「ガイド」ボタンでそのページの解説を確認できます。"
+      'Replay this full tour anytime from About DS Bot, or click "Guide" on any page for focused help.': "「DS Bot について」からいつでもこの全体ガイドを再生でき、各ページの「ガイド」ボタンでそのページの解説を確認できます。",
+      "Clear filter to view shortcuts": "フィルターをクリアしてショートカットを表示",
+      "No editable shortcuts match your current filter. Clear the search box above to view and rebind shortcuts.": "現在のフィルターに一致する変更可能なショートカットがありません。上の検索欄をクリアするとショートカットを表示して再割り当てできます。"
     };
     HOST_ERRORS_JA = [
       [/^Could not connect$/, "接続できませんでした"],
@@ -14310,7 +14314,9 @@ var init_ko = __esm({
       "Personalize themes, accent colors, fonts, message layout, and motion — and check Usage anytime.": "테마, 강조 색상, 글꼴, 메시지 레이아웃 및 모션을 맞춤 설정하고 언제든 사용량을 확인하세요.",
       "Click any theme card to preview live above, or customize accent colors, typography, and Bubble vs Flat layout.": "테마 카드를 클릭해 위에서 실시간으로 미리 보거나 강조 색상, 타이포그래피 및 말풍선·플랫 레이아웃을 맞춤 설정하세요.",
       "Track token usage by Bot, model, and date range in Usage from the left sidebar.": "왼쪽 사이드바의 사용량에서 Bot별, 모델별, 기간별 토큰 사용량을 추적하세요.",
-      'Replay this full tour anytime from About DS Bot, or click "Guide" on any page for focused help.': 'DS Bot 정보에서 언제든 전체 가이드를 다시 재생할 수 있으며, 어느 페이지에서나 "가이드"를 눌러 해당 페이지 안내를 볼 수 있습니다.'
+      'Replay this full tour anytime from About DS Bot, or click "Guide" on any page for focused help.': 'DS Bot 정보에서 언제든 전체 가이드를 다시 재생할 수 있으며, 어느 페이지에서나 "가이드"를 눌러 해당 페이지 안내를 볼 수 있습니다.',
+      "Clear filter to view shortcuts": "필터를 지워 단축키 보기",
+      "No editable shortcuts match your current filter. Clear the search box above to view and rebind shortcuts.": "현재 필터와 일치하는 수정 가능한 단축키가 없습니다. 위 검색창을 지우면 모든 단축키를 보고 다시 지정할 수 있습니다."
     };
     HOST_ERRORS_KO = [
       [/^Could not connect$/, "연결할 수 없습니다"],
@@ -19491,7 +19497,9 @@ var init_es = __esm({
       "Personalize themes, accent colors, fonts, message layout, and motion — and check Usage anytime.": "Personaliza temas, colores de acento, fuentes, diseño de mensajes y animaciones, y consulta Uso en cualquier momento.",
       "Click any theme card to preview live above, or customize accent colors, typography, and Bubble vs Flat layout.": "Haz clic en cualquier tarjeta de tema para previsualizarla arriba en directo, o personaliza colores de acento, tipografía y diseño Burbuja o Plano.",
       "Track token usage by Bot, model, and date range in Usage from the left sidebar.": "Consulta el uso de tokens por Bot, modelo e intervalo de fechas en Uso desde la barra lateral izquierda.",
-      'Replay this full tour anytime from About DS Bot, or click "Guide" on any page for focused help.': "Vuelve a iniciar este recorrido completo cuando quieras desde Acerca de DS Bot, o haz clic en «Guía» en cualquier página para ver ayuda específica."
+      'Replay this full tour anytime from About DS Bot, or click "Guide" on any page for focused help.': "Vuelve a iniciar este recorrido completo cuando quieras desde Acerca de DS Bot, o haz clic en «Guía» en cualquier página para ver ayuda específica.",
+      "Clear filter to view shortcuts": "Borra el filtro para ver los atajos",
+      "No editable shortcuts match your current filter. Clear the search box above to view and rebind shortcuts.": "Ningún atajo editable coincide con el filtro actual. Borra el cuadro de búsqueda superior para ver y reasignar atajos."
     };
     HOST_ERRORS_ES = [
       [/^Could not connect$/, "No se pudo conectar"],
@@ -24628,7 +24636,9 @@ var init_fr = __esm({
       "Personalize themes, accent colors, fonts, message layout, and motion — and check Usage anytime.": "Personnalisez thèmes, couleurs d’accent, polices, mise en page des messages et animations, et consultez Utilisation à tout moment.",
       "Click any theme card to preview live above, or customize accent colors, typography, and Bubble vs Flat layout.": "Cliquez sur une carte de thème pour la prévisualiser en direct ci-dessus, ou personnalisez couleurs d’accent, typographie et mise en page Bulles ou Plat.",
       "Track token usage by Bot, model, and date range in Usage from the left sidebar.": "Suivez l’utilisation des jetons par Bot, par modèle et par période dans Utilisation depuis la barre latérale gauche.",
-      'Replay this full tour anytime from About DS Bot, or click "Guide" on any page for focused help.': "Relancez cette visite complète à tout moment depuis À propos de DS Bot, ou cliquez sur « Guide » sur n’importe quelle page pour une aide ciblée."
+      'Replay this full tour anytime from About DS Bot, or click "Guide" on any page for focused help.': "Relancez cette visite complète à tout moment depuis À propos de DS Bot, ou cliquez sur « Guide » sur n’importe quelle page pour une aide ciblée.",
+      "Clear filter to view shortcuts": "Effacer le filtre pour voir les raccourcis",
+      "No editable shortcuts match your current filter. Clear the search box above to view and rebind shortcuts.": "Aucun raccourci modifiable ne correspond au filtre actuel. Effacez le champ de recherche ci-dessus pour afficher et réattribuer les raccourcis."
     };
     HOST_ERRORS_FR = [
       [/^Could not connect$/, "Connexion impossible"],
@@ -29808,7 +29818,9 @@ var init_de = __esm({
       "Personalize themes, accent colors, fonts, message layout, and motion — and check Usage anytime.": "Personalisiere Designs, Akzentfarben, Schriftarten, Nachrichtenlayout sowie Bewegung — und prüfe jederzeit die Nutzung.",
       "Click any theme card to preview live above, or customize accent colors, typography, and Bubble vs Flat layout.": "Klicke auf eine Designkarte für die Live-Vorschau oben oder passe Akzentfarben, Typografie und Sprechblasen- vs. Flach-Layout an.",
       "Track token usage by Bot, model, and date range in Usage from the left sidebar.": "Verfolge den Token-Verbrauch nach Bot, Modell und Zeitraum unter Nutzung in der linken Seitenleiste.",
-      'Replay this full tour anytime from About DS Bot, or click "Guide" on any page for focused help.': "Starte diese komplette Tour jederzeit unter Über DS Bot neu oder klicke auf jeder Seite auf „Anleitung“ für gezielte Hilfe."
+      'Replay this full tour anytime from About DS Bot, or click "Guide" on any page for focused help.': "Starte diese komplette Tour jederzeit unter Über DS Bot neu oder klicke auf jeder Seite auf „Anleitung“ für gezielte Hilfe.",
+      "Clear filter to view shortcuts": "Filter löschen, um Tastenkürzel anzuzeigen",
+      "No editable shortcuts match your current filter. Clear the search box above to view and rebind shortcuts.": "Keine bearbeitbaren Tastenkürzel entsprechen dem aktuellen Filter. Leere das Suchfeld oben, um Tastenkürzel anzuzeigen und neu zuzuweisen."
     };
     HOST_ERRORS_DE = [
       [/^Could not connect$/, "Verbindung fehlgeschlagen"],
@@ -77488,10 +77500,15 @@ function SecretOptionsCard({ prefs, hasExternal, actions, run: run2, Section: Se
     ) : null
   );
 }
-function SecretsPage({ roster, actions, run: run2, Section: Section2, onDismissTour = null }) {
+function SecretsPage({ roster, actions, run: run2, Section: Section2, onDismissTour = null, onLocalSubview = null }) {
   const readOnly = Boolean(roster?.readOnly);
   const [open, setOpen] = (0, import_react51.useState)(null);
   const [adding, setAdding] = (0, import_react51.useState)(false);
+  (0, import_react51.useEffect)(() => {
+    if (!onLocalSubview) return void 0;
+    onLocalSubview("secrets", adding);
+    return () => onLocalSubview("secrets", false);
+  }, [onLocalSubview, adding]);
   const secrets = roster.secrets ?? [];
   const hasExternal = secrets.some((secret) => secret.kind === "external");
   const addBtn = adding ? null : (0, import_react51.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm bt-with-icon", "data-tour": "secret-add", disabled: readOnly, onClick: () => {
@@ -80885,12 +80902,17 @@ function AutomationOff({ view, actions, readOnly, onEnabled, onRetry }) {
     (0, import_react57.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", "data-tour": "open-plugins", onClick: () => actions.openSettings("dsh", "plugins") }, t("Open Plugins"))
   );
 }
-function SchedulesPage({ roster, actions, start, onDismissTour = null }) {
+function SchedulesPage({ roster, actions, start, onDismissTour = null, onLocalSubview = null }) {
   const readOnly = Boolean(roster?.readOnly);
   const { view, error: loadError, retry } = useSchedulesState(actions);
   const [owner, setOwner] = (0, import_react57.useState)(() => start?.startsWith("bot:") ? start.slice(4) : start?.startsWith("room:") ? start.slice(5) : null);
   const filter = start?.startsWith("bot:") || start?.startsWith("room:");
   const [adding, setAdding] = (0, import_react57.useState)(Boolean(start) && !filter && !readOnly);
+  (0, import_react57.useEffect)(() => {
+    if (!onLocalSubview) return void 0;
+    onLocalSubview("schedules", adding);
+    return () => onLocalSubview("schedules", false);
+  }, [onLocalSubview, adding]);
   if (view === null) {
     if (loadError) {
       return (0, import_react57.createElement)(
@@ -81252,10 +81274,16 @@ function CapabilityRow({ item, onEdit, onDelete, onApprove, confirming, disabled
     )
   );
 }
-function CapabilitiesPage({ roster, actions, run: run2, onDismissTour = null }) {
+function CapabilitiesPage({ roster, actions, run: run2, onDismissTour = null, onLocalSubview = null }) {
   const readOnly = Boolean(roster?.readOnly);
   const items = [...roster.capabilities ?? []].sort((a, b2) => a.name.localeCompare(b2.name));
   const [draft, setDraft] = (0, import_react58.useState)(null);
+  const inDraft = draft !== null;
+  (0, import_react58.useEffect)(() => {
+    if (!onLocalSubview) return void 0;
+    onLocalSubview("capabilities", inDraft);
+    return () => onLocalSubview("capabilities", false);
+  }, [onLocalSubview, inDraft]);
   const [confirming, setConfirming] = (0, import_react58.useState)("");
   (0, import_react58.useEffect)(() => {
     if (!confirming) return void 0;
@@ -96125,7 +96153,12 @@ var SECTION_TOURS = {
       points: [
         "Press your desired shortcut while recording; conflicts are detected automatically so you can replace or cancel.",
         "Customized shortcuts show a dot and an individual Reset button; scroll down to inspect fixed system shortcuts."
-      ]
+      ],
+      fallback: {
+        target: "sc-search",
+        title: "Clear filter to view shortcuts",
+        cue: "No editable shortcuts match your current filter. Clear the search box above to view and rebind shortcuts."
+      }
     }
   ],
   appearance: [
@@ -96556,7 +96589,10 @@ var SECTION_TOURS = {
       points: [
         "Pick your preferred search provider or keep Auto to route across available providers seamlessly.",
         "Add provider keys or adjust fetch behavior here whenever a Bot needs up-to-date online facts."
-      ]
+      ],
+      fallback: {
+        target: "search"
+      }
     }
   ],
   capabilities: [
@@ -96952,20 +96988,20 @@ function computeCardLayout(spot, cardW, cardH) {
     const spaceBelow2 = dialogH - EDGE2 - (bottom + GAP2);
     const spaceAbove2 = top - GAP2 - EDGE2;
     if (spaceBelow2 >= cardH) {
-      return { style: { left: 12, right: 12, bottom: 12 }, side: "dock", caretPos: null };
+      return { style: { left: 12, right: 12, bottom: 12, width: "auto" }, side: "dock", caretPos: null };
     }
     if (spaceAbove2 >= cardH) {
-      return { style: { left: 12, right: 12, top: 12 }, side: "dock", caretPos: null };
+      return { style: { left: 12, right: 12, top: 12, width: "auto" }, side: "dock", caretPos: null };
     }
     const MIN_MOBILE_CONSTRAINED_H = 240;
     if (spaceBelow2 >= spaceAbove2 && spaceBelow2 >= MIN_MOBILE_CONSTRAINED_H) {
-      return { style: { left: 12, right: 12, bottom: 12, maxHeight: Math.round(spaceBelow2) }, side: "dock", caretPos: null };
+      return { style: { left: 12, right: 12, bottom: 12, width: "auto", maxHeight: Math.round(spaceBelow2) }, side: "dock", caretPos: null };
     }
     if (spaceAbove2 >= MIN_MOBILE_CONSTRAINED_H) {
-      return { style: { left: 12, right: 12, top: 12, maxHeight: Math.round(spaceAbove2) }, side: "dock", caretPos: null };
+      return { style: { left: 12, right: 12, top: 12, width: "auto", maxHeight: Math.round(spaceAbove2) }, side: "dock", caretPos: null };
     }
     const compactMaxH = Math.min(Math.max(120, dialogH - 2 * EDGE2), Math.max(220, Math.min(320, Math.round(dialogH * 0.38))));
-    return { style: { left: 12, right: 12, bottom: 12, maxHeight: compactMaxH }, side: "dock", caretPos: null };
+    return { style: { left: 12, right: 12, bottom: 12, width: "auto", maxHeight: compactMaxH }, side: "dock", caretPos: null };
   }
   const maxLeft = Math.max(EDGE2, dialogW - cardW - EDGE2);
   const maxTop = Math.max(EDGE2, dialogH - cardH - EDGE2);
@@ -97216,7 +97252,7 @@ function SettingsTour({ tour, currentPage, mountedPages = null, dialogRef, hasPr
       doc.removeEventListener("keydown", onTab, true);
       restore();
     };
-  }, [active2, tourKey, step, pageMounted, currentPage, resolvedStep?.step?.target, dialogRef]);
+  }, [active2, tourKey, step, pageMounted, currentPage, resolvedStep?.step?.target, resolvedStep?.targetEl, dialogRef]);
   (0, import_react84.useEffect)(() => {
     if (!active2 || typeof window === "undefined") return void 0;
     const onKeyDown = (event) => {
@@ -97226,7 +97262,7 @@ function SettingsTour({ tour, currentPage, mountedPages = null, dialogRef, hasPr
       const targetEl = event.target;
       const tag = targetEl?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || targetEl?.isContentEditable) return;
-      if (targetEl?.closest?.('[role="menu"],[role="listbox"],[role="tablist"],[role="slider"],[role="radiogroup"],[role="combobox"],.bt-seg,.bt-menu')) return;
+      if (targetEl?.closest?.('[role="tab"],[role="tablist"],[role="menu"],[role="menubar"],[role="menuitem"],[role="menuitemcheckbox"],[role="menuitemradio"],[role="listbox"],[role="option"],[role="slider"],[role="spinbutton"],[role="radiogroup"],[role="radio"],[role="combobox"],[role="textbox"],[role="searchbox"],[role="grid"],[role="tree"],[role="toolbar"],.bt-seg,.bt-menu,.bt-anchors,[data-recording]')) return;
       if (event.key === "ArrowRight") {
         event.preventDefault();
         next();
@@ -97268,7 +97304,7 @@ function SettingsTour({ tour, currentPage, mountedPages = null, dialogRef, hasPr
       }
       const resolved = resolveStep(dialogEl, step);
       const shown = resolved.step ?? step;
-      setResolvedStep((prev2) => prev2?.key === stepKey3 && prev2.step === shown ? prev2 : { key: stepKey3, step: shown });
+      setResolvedStep((prev2) => prev2?.key === stepKey3 && prev2.step === shown && prev2.targetEl === resolved.targetEl ? prev2 : { key: stepKey3, step: shown, targetEl: resolved.targetEl });
       const targetKey = `${stepKey3}:${shown.target}`;
       if (resolved.targetEl && scrolledRef.current !== targetKey) {
         scrolledRef.current = targetKey;
@@ -97317,29 +97353,62 @@ function SettingsTour({ tour, currentPage, mountedPages = null, dialogRef, hasPr
   const effectiveCardH = layout?.style?.maxHeight ? Math.min(cardSize.height, layout.style.maxHeight) : cardSize.height;
   const dockCardTop = activeSpot && layout?.side === "dock" ? layout.style.top ?? activeSpot.dialogH - EDGE2 - effectiveCardH : null;
   const dockAtBottom = dockCardTop !== null && (layout.style.bottom !== void 0 || dockCardTop + effectiveCardH >= activeSpot.dialogH - EDGE2 - 2);
-  const bottomReserve = active2 && activeSpot && dockAtBottom && activeSpot.top + activeSpot.height + GAP2 > dockCardTop ? Math.round(activeSpot.dialogH - dockCardTop + GAP2) : 0;
+  const rawBottomReserve = active2 && activeSpot && dockAtBottom && activeSpot.top + activeSpot.height + GAP2 > dockCardTop ? Math.round(activeSpot.dialogH - dockCardTop + GAP2) : 0;
+  const reserveKey = active2 && pageMounted && activeSpot ? `${tourKey}:${index}:${resolvedStep?.step?.target ?? step?.target ?? ""}:${activeSpot.dialogW}x${activeSpot.dialogH}` : "";
+  const reserveLatchRef = (0, import_react84.useRef)({ key: "", value: 0 });
+  if (reserveLatchRef.current.key !== reserveKey) {
+    reserveLatchRef.current = { key: reserveKey, value: rawBottomReserve };
+  } else if (rawBottomReserve > reserveLatchRef.current.value) {
+    reserveLatchRef.current = { key: reserveKey, value: rawBottomReserve };
+  }
+  const bottomReserve = reserveLatchRef.current.value;
+  const reserveStyleRef = (0, import_react84.useRef)(null);
   (0, import_react84.useLayoutEffect)(() => {
-    if (!active2 || !pageMounted || bottomReserve <= 0) return void 0;
+    const restoreReserve = () => {
+      const saved = reserveStyleRef.current;
+      if (!saved) return;
+      saved.el.style.paddingBottom = saved.prevPad;
+      saved.el.style.scrollPaddingBottom = saved.prevScrollPad;
+      reserveStyleRef.current = null;
+    };
+    if (!active2 || !pageMounted || bottomReserve <= 0) {
+      restoreReserve();
+      return void 0;
+    }
     const dialogEl = dialogRef?.current ?? layerRef.current?.closest?.(".bt-settings");
     const targetEl = dialogEl ? resolveStep(dialogEl, step).targetEl : null;
     const scrollBox = typeof targetEl?.closest === "function" ? targetEl.closest(".bt-settings-scroll") : null;
-    if (!scrollBox?.style) return void 0;
-    const prevPad = scrollBox.style.paddingBottom;
-    const prevScrollPad = scrollBox.style.scrollPaddingBottom;
-    const basePad = parseFloat(scrollBox.ownerDocument?.defaultView?.getComputedStyle?.(scrollBox)?.paddingBottom ?? "0") || 0;
+    if (!scrollBox?.style) {
+      restoreReserve();
+      return void 0;
+    }
+    if (reserveStyleRef.current && reserveStyleRef.current.el !== scrollBox) {
+      restoreReserve();
+    }
+    if (!reserveStyleRef.current) {
+      const prevPad = scrollBox.style.paddingBottom;
+      const prevScrollPad = scrollBox.style.scrollPaddingBottom;
+      const basePad2 = parseFloat(scrollBox.ownerDocument?.defaultView?.getComputedStyle?.(scrollBox)?.paddingBottom ?? "0") || 0;
+      reserveStyleRef.current = { el: scrollBox, prevPad, prevScrollPad, basePad: basePad2 };
+    }
+    const { basePad } = reserveStyleRef.current;
     const scrollPad = scrollBox.clientHeight > 48 ? Math.min(bottomReserve, scrollBox.clientHeight - 48) : bottomReserve;
     scrollBox.style.paddingBottom = `${Math.round(basePad + bottomReserve)}px`;
     scrollBox.style.scrollPaddingBottom = `${Math.round(scrollPad)}px`;
-    return () => {
-      scrollBox.style.paddingBottom = prevPad;
-      scrollBox.style.scrollPaddingBottom = prevScrollPad;
-    };
-  }, [active2, pageMounted, bottomReserve, step, resolvedStep?.step?.target, dialogRef]);
+    return void 0;
+  }, [active2, pageMounted, bottomReserve, step, resolvedStep?.step?.target, resolvedStep?.targetEl, dialogRef]);
+  (0, import_react84.useLayoutEffect)(() => () => {
+    const saved = reserveStyleRef.current;
+    if (!saved) return;
+    saved.el.style.paddingBottom = saved.prevPad;
+    saved.el.style.scrollPaddingBottom = saved.prevScrollPad;
+    reserveStyleRef.current = null;
+  }, []);
   if (!active2 || !step) return null;
   const stepKey2 = `${tourKey}:${index}`;
   const shownStep = resolvedStep?.key === stepKey2 ? resolvedStep.step : step;
   const narrowViewport = typeof window !== "undefined" && typeof window.innerWidth === "number" && window.innerWidth <= 640;
-  const fallbackStyle = narrowViewport ? { left: 12, right: 12, bottom: 12 } : { right: 20, bottom: 20 };
+  const fallbackStyle = narrowViewport ? { left: 12, right: 12, bottom: 12, width: "auto" } : { right: 20, bottom: 20 };
   const cardStyle = layout?.style ?? fallbackStyle;
   const caretSide = layout && layout.side !== "dock" && layout.caretPos !== null ? layout.side : null;
   const backdropStyle = activeSpot ? {
@@ -100963,7 +101032,7 @@ function grantKinds(grant) {
   if (grant.kinds.includes("*")) return [t("All four")];
   return ACTIONS.filter(([kind]) => grant.kinds.includes(kind)).map(([, label]) => t(label));
 }
-function BrowserPage({ roster, actions, run: run2, Section: Section2, Row: Row4, onDismissTour = null }) {
+function BrowserPage({ roster, actions, run: run2, Section: Section2, Row: Row4, onDismissTour = null, onLocalSubview = null }) {
   const readOnly = Boolean(roster?.readOnly);
   const bots = roster.bots ?? [];
   const [botId, setBotId] = (0, import_react91.useState)(bots[0]?.id ?? "");
@@ -100973,6 +101042,11 @@ function BrowserPage({ roster, actions, run: run2, Section: Section2, Row: Row4,
   const [kinds, setKinds] = (0, import_react91.useState)(["post"]);
   const [duration, setDuration] = (0, import_react91.useState)("hour");
   const [adding, setAdding] = (0, import_react91.useState)(false);
+  (0, import_react91.useEffect)(() => {
+    if (!onLocalSubview) return void 0;
+    onLocalSubview("browser", adding);
+    return () => onLocalSubview("browser", false);
+  }, [onLocalSubview, adding]);
   const [busy, setBusy] = (0, import_react91.useState)(false);
   const selectedBot = bots.find((bot) => bot.id === botId);
   const selectedImportBotIds = importBotIds.filter((id) => bots.some((bot) => bot.id === id));
@@ -101818,12 +101892,19 @@ function routeFromView(next) {
   if (next?.app) return `app:${next.app}`;
   return null;
 }
-function ConnectorsPage({ roster, actions, route = null, routeStateRef = null, only = null, onDismissTour = null }) {
+function ConnectorsPage({ roster, actions, route = null, routeStateRef = null, only = null, onDismissTour = null, onLocalSubview = null }) {
   const readOnly = Boolean(roster?.readOnly);
   const useSettingsRoute = only === null && typeof actions?.openSettings === "function";
   const routed = route !== null && route !== "";
   const [category, setCategory] = (0, import_react93.useState)("");
   const [localView, setLocalView] = (0, import_react93.useState)(null);
+  const hasLocalSubview = !routed && only === null && localView !== null;
+  (0, import_react93.useEffect)(() => {
+    onLocalSubview?.("connectors", hasLocalSubview);
+  }, [onLocalSubview, hasLocalSubview]);
+  (0, import_react93.useEffect)(() => () => {
+    onLocalSubview?.("connectors", false);
+  }, [onLocalSubview]);
   const [routeExtra, setRouteExtra] = (0, import_react93.useState)(() => routed ? peekRouteState(routeStateRef, route) : null);
   const [error, setError] = (0, import_react93.useState)(null);
   const rootRef = (0, import_react93.useRef)(null);
@@ -105046,12 +105127,15 @@ function PlatformTile({ platform, count, onOpen, disabled = false, hint = null }
     (0, import_react97.createElement)("button", { type: "button", className: "bt-app-btn", disabled, onClick: onOpen }, t("Connect"))
   );
 }
-function ImPage({ roster, actions, only = null, onDismissTour = null, tourResetToken = 0 }) {
+function ImPage({ roster, actions, only = null, onDismissTour = null, onLocalSubview = null }) {
   const readOnly = Boolean(roster?.readOnly);
   const [view, setView] = (0, import_react97.useState)(null);
+  const inLocalSubview = view !== null;
   (0, import_react97.useEffect)(() => {
-    if (tourResetToken > 0) setView(null);
-  }, [tourResetToken]);
+    if (!onLocalSubview) return void 0;
+    onLocalSubview("im", inLocalSubview);
+    return () => onLocalSubview("im", false);
+  }, [onLocalSubview, inLocalSubview]);
   const openView = (next) => {
     if (next) onDismissTour?.();
     setView(next);
@@ -105911,9 +105995,15 @@ function quotaEligibleRoutesOf(viewData) {
   }
   return routes;
 }
-function LocalAgentsPage({ run: run2, readOnly = false, onDismissTour = null }) {
+function LocalAgentsPage({ run: run2, readOnly = false, onDismissTour = null, onLocalSubview = null }) {
   const [view, setView] = (0, import_react100.useState)(null);
   const [editing, setEditing] = (0, import_react100.useState)(null);
+  const addingAgent = editing === "new";
+  (0, import_react100.useEffect)(() => {
+    if (!onLocalSubview) return void 0;
+    onLocalSubview("local-agents", addingAgent);
+    return () => onLocalSubview("local-agents", false);
+  }, [onLocalSubview, addingAgent]);
   const [ask, setAsk] = (0, import_react100.useState)(null);
   const [failed, setFailed] = (0, import_react100.useState)(false);
   const [loginOpenRoutes, setLoginOpenRoutes] = (0, import_react100.useState)(() => /* @__PURE__ */ new Set());
@@ -108231,15 +108321,18 @@ function InstalledSummary({ plugins, count, onClick }) {
     (0, import_react104.createElement)(ChevronRightIcon)
   );
 }
-function PluginsPage({ roster, actions, Section: Section2, Row: Row4, only = null, initialFilter = null, openEnginePlugins = null, windowPlugins = null, engineDiagnostics = null, ownWindow = Boolean(globalThis.dsBotApp), viewCache, onDismissTour = null, tourResetToken = 0 }) {
+function PluginsPage({ roster, actions, Section: Section2, Row: Row4, only = null, initialFilter = null, openEnginePlugins = null, windowPlugins = null, engineDiagnostics = null, ownWindow = Boolean(globalThis.dsBotApp), viewCache, onDismissTour = null, onLocalSubview = null }) {
   const [view, setView] = (0, import_react104.useState)(() => viewCache?.current ?? null);
   const [loading, setLoading] = (0, import_react104.useState)(view === null);
   const [error, setError] = (0, import_react104.useState)("");
   const [pendingApproval, setPendingApproval] = (0, import_react104.useState)(null);
   const [subview, setSubview] = (0, import_react104.useState)(null);
+  const inLocalSubview = subview !== null;
   (0, import_react104.useEffect)(() => {
-    if (tourResetToken > 0) setSubview(null);
-  }, [tourResetToken]);
+    if (!onLocalSubview) return void 0;
+    onLocalSubview("plugins", inLocalSubview);
+    return () => onLocalSubview("plugins", false);
+  }, [onLocalSubview, inLocalSubview]);
   const openSubview = (0, import_react104.useCallback)((next) => {
     if (next) onDismissTour?.();
     setSubview(next);
@@ -120183,9 +120276,14 @@ function BotsPage({ roster, actions, run: run2 }) {
     (0, import_react119.createElement)(KeptPrivateSection, { key: "kept", roster, actions, run: run2, Section: SettingSection, Row: SettingRow })
   ];
 }
-function GroupsPage({ roster, actions, run: run2, onDismissTour }) {
+function GroupsPage({ roster, actions, run: run2, onDismissTour, onLocalSubview = null }) {
   const readOnly = Boolean(roster?.readOnly);
   const [creating, setCreating] = (0, import_react119.useState)(false);
+  (0, import_react119.useEffect)(() => {
+    if (!onLocalSubview) return void 0;
+    onLocalSubview("groups", creating);
+    return () => onLocalSubview("groups", false);
+  }, [onLocalSubview, creating]);
   const newGroupBtn = creating ? null : (0, import_react119.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm bt-with-icon", "data-tour": "new-group", disabled: readOnly || roster.bots.length < 2, title: roster.bots.length < 2 ? t("A group chat needs at least two Bots") : void 0, onClick: () => {
     onDismissTour?.();
     setCreating(true);
@@ -120290,7 +120388,7 @@ function settingsPage(page, id, env) {
     case "models":
       return (0, import_react119.createElement)(ProvidersPage, { actions, roster, Section: SettingSection });
     case "local-agents":
-      return (0, import_react119.createElement)(LocalAgentsPage, { run: run2, ...parts, readOnly, onDismissTour: env.dismissTour });
+      return (0, import_react119.createElement)(LocalAgentsPage, { run: run2, ...parts, readOnly, onDismissTour: env.dismissTour, onLocalSubview: env.onLocalSubviewChange });
     // A preset opens the page afresh each time search offers it.
     case "bot-models":
       return (0, import_react119.createElement)(BotModelsPage, { key: env.requestKey ?? id ?? "bot-models", roster, actions, run: run2, Section: SettingSection, preset: id });
@@ -120310,11 +120408,11 @@ function settingsPage(page, id, env) {
     case "bots":
       return (0, import_react119.createElement)(BotsPage, { roster, actions, run: run2 });
     case "groups":
-      return (0, import_react119.createElement)(GroupsPage, { roster, actions, run: run2, onDismissTour: env.dismissTour });
+      return (0, import_react119.createElement)(GroupsPage, { roster, actions, run: run2, onDismissTour: env.dismissTour, onLocalSubview: env.onLocalSubviewChange });
     case "schedules":
-      return (0, import_react119.createElement)(SchedulesPage, { key: env.requestKey ?? id ?? "schedules", roster, actions, start: id ?? void 0, onDismissTour: env.dismissTour });
+      return (0, import_react119.createElement)(SchedulesPage, { key: env.requestKey ?? id ?? "schedules", roster, actions, start: id ?? void 0, onDismissTour: env.dismissTour, onLocalSubview: env.onLocalSubviewChange });
     case "connectors":
-      return (0, import_react119.createElement)(ConnectorsPage, { roster, actions, only: env.only, routeStateRef: env.connectorStateRef, onDismissTour: env.dismissTour });
+      return (0, import_react119.createElement)(ConnectorsPage, { roster, actions, only: env.only, routeStateRef: env.connectorStateRef, onDismissTour: env.dismissTour, onLocalSubview: env.onLocalSubviewChange });
     case "plugins":
       return (0, import_react119.createElement)(PluginsPage, {
         roster,
@@ -120326,12 +120424,12 @@ function settingsPage(page, id, env) {
         ownWindow: dsh?.ownWindow,
         openEnginePlugins: enginePlugins,
         onDismissTour: env.dismissTour,
-        tourResetToken: env.tourReset?.page === "plugins" ? env.tourReset.nonce : 0,
+        onLocalSubview: env.onLocalSubviewChange,
         windowPlugins: dsh?.ownWindow === true && hasSection(dsh, "plugins") ? dsh.renderSlot("settings.section", { close, onlyWindowPlugins: true }, { only: "plugins" }) : null,
         engineDiagnostics: hasSection(dsh, "engine-diagnostics") ? dsh.renderSlot("settings.section", { close, subTarget: env.diagnostics ?? null, openToken: env.diagnosticsToken ?? 0 }, { only: "engine-diagnostics" }) : null
       });
     case "im":
-      return (0, import_react119.createElement)(ImPage, { roster, actions, only: env.only, onDismissTour: env.dismissTour, tourResetToken: env.tourReset?.page === "im" ? env.tourReset.nonce : 0 });
+      return (0, import_react119.createElement)(ImPage, { roster, actions, only: env.only, onDismissTour: env.dismissTour, onLocalSubview: env.onLocalSubviewChange });
     case "phone":
       return (0, import_react119.createElement)(PhonePage, { roster, actions, ...parts });
     case "api":
@@ -120339,13 +120437,16 @@ function settingsPage(page, id, env) {
     case "computer":
       return (0, import_react119.createElement)(ComputerPage, { roster, actions, run: run2, ...parts, Switch });
     case "browser":
-      return (0, import_react119.createElement)(BrowserPage, { roster, actions, run: run2, ...parts, onDismissTour: env.dismissTour });
-    case "web-search":
-      return hasSection(dsh, "web-search") ? (0, import_react119.createElement)("div", { className: "bt-dsh-section", "data-tour": "web-search-pane" }, dsh.renderSlot("settings.section", { close }, { only: "web-search" })) : null;
+      return (0, import_react119.createElement)(BrowserPage, { roster, actions, run: run2, ...parts, onDismissTour: env.dismissTour, onLocalSubview: env.onLocalSubviewChange });
+    case "web-search": {
+      if (!hasSection(dsh, "web-search")) return null;
+      const pane = dsh.renderSlot("settings.section", { close }, { only: "web-search" });
+      return pane ? (0, import_react119.createElement)("div", { className: "bt-dsh-section", "data-tour": "web-search-pane" }, pane) : null;
+    }
     case "capabilities":
-      return (0, import_react119.createElement)(CapabilitiesPage, { roster, actions, run: run2, onDismissTour: env.dismissTour });
+      return (0, import_react119.createElement)(CapabilitiesPage, { roster, actions, run: run2, onDismissTour: env.dismissTour, onLocalSubview: env.onLocalSubviewChange });
     case "secrets":
-      return (0, import_react119.createElement)(SecretsPage, { roster, actions, run: run2, Section: SettingSection, onDismissTour: env.dismissTour });
+      return (0, import_react119.createElement)(SecretsPage, { roster, actions, run: run2, Section: SettingSection, onDismissTour: env.dismissTour, onLocalSubview: env.onLocalSubviewChange });
     case "usage":
       return (0, import_react119.createElement)(UsagePage, { roster, actions, focusId: id });
     case "privacy":
@@ -120632,7 +120733,16 @@ function SettingsPages({ page, id, roster, actions: hostActions, useUpdate, leav
   const [moreColorsToken, setMoreColorsToken] = (0, import_react121.useState)(0);
   const [shortcutsResetToken, setShortcutsResetToken] = (0, import_react121.useState)(0);
   const [settingFocusToken, setSettingFocusToken] = (0, import_react121.useState)(0);
-  const [tourReset, setTourReset] = (0, import_react121.useState)({ page: null, nonce: 0 });
+  const [localSubviews, setLocalSubviews] = (0, import_react121.useState)(() => /* @__PURE__ */ new Set());
+  const setLocalSubview = (0, import_react121.useCallback)((pageKey2, open) => {
+    setLocalSubviews((prev) => {
+      if (prev.has(pageKey2) === open) return prev;
+      const next = new Set(prev);
+      if (open) next.add(pageKey2);
+      else next.delete(pageKey2);
+      return next;
+    });
+  }, []);
   const [searchSpot, setSearchSpot] = (0, import_react121.useState)(null);
   const highlightedRef = (0, import_react121.useRef)({ el: null, pageKey: null, fadeTimer: 0, clearTimer: 0, stopTrack: null });
   const clearSearchHighlight = (0, import_react121.useCallback)(() => {
@@ -120693,9 +120803,6 @@ function SettingsPages({ page, id, roster, actions: hostActions, useUpdate, leav
     closeActiveQuotaPopover();
     clearSearchHighlight();
     if (mode !== "full") takeOverRef.current?.();
-    if (mode === "plugins" || mode === "im") {
-      setTourReset((prev) => ({ page: mode, nonce: prev.nonce + 1 }));
-    }
     tourNonceRef.current += 1;
     setTour({ mode, nonce: tourNonceRef.current });
   }, [clearSearchHighlight]);
@@ -120865,12 +120972,6 @@ function SettingsPages({ page, id, roster, actions: hostActions, useUpdate, leav
     }
     if (section || depth > 0 || !mountedPages.includes(tour.mode)) dismissTour();
   }, [tour, section, depth, mountedPages, dismissTour]);
-  (0, import_react121.useEffect)(() => {
-    if (tour?.mode !== "full") return;
-    if (shown === "plugins" || shown === "im") {
-      setTourReset((prev) => ({ page: shown, nonce: prev.nonce + 1 }));
-    }
-  }, [tour, shown]);
   const userScrolled = (0, import_react121.useRef)(false);
   const pendingAdvancedScroll = (0, import_react121.useRef)(false);
   const pendingSettingRef = (0, import_react121.useRef)(null);
@@ -121284,7 +121385,7 @@ function SettingsPages({ page, id, roster, actions: hostActions, useUpdate, leav
     fallback: (0, import_react121.createElement)(DSH_ICONS[row.id] ?? import_dsh_client_ui_primitives.IconSettingsOutlineMedium, { size })
   });
   const guideKey = activePart ?? shown;
-  const showSectionGuide = !section && depth === 0 && !usageFocus && hasSectionTour(guideKey);
+  const showSectionGuide = !section && depth === 0 && !usageFocus && !localSubviews.has(guideKey) && hasSectionTour(guideKey);
   const homeGroups = railGroups.slice(1).map((items) => ({
     key: items[0].key,
     items: items.map(({ key, group, row }) => row ? { key, label: row.label, icon: (0, import_react121.createElement)("span", { className: "bt-settings-icon" }, dshIcon(row, 16, false)), page: "dsh", id: row.id } : { key, label: t(group.label), iconKey: group.icon, page: group.pages[0][0] })
@@ -121302,7 +121403,7 @@ function SettingsPages({ page, id, roster, actions: hostActions, useUpdate, leav
     connectorStateRef,
     startTour: () => startTour("full"),
     dismissTour,
-    tourReset,
+    onLocalSubviewChange: setLocalSubview,
     openAdvanced: advancedToken,
     openMoreColors: moreColorsToken,
     resetShortcuts: shortcutsResetToken,

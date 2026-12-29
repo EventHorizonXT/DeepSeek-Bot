@@ -378,12 +378,15 @@ function PlatformTile({ platform, count, onOpen, disabled = false, hint = null }
 }
 
 // `only`: one platform by itself, for the Settings input.
-export function ImPage({ roster, actions, only = null, onDismissTour = null, tourResetToken = 0 }) {
+export function ImPage({ roster, actions, only = null, onDismissTour = null, onLocalSubview = null }) {
   const readOnly = Boolean(roster?.readOnly)
   const [view, setView] = useState(null)
+  const inLocalSubview = view !== null
   useEffect(() => {
-    if (tourResetToken > 0) setView(null)
-  }, [tourResetToken])
+    if (!onLocalSubview) return undefined
+    onLocalSubview('im', inLocalSubview)
+    return () => onLocalSubview('im', false)
+  }, [onLocalSubview, inLocalSubview])
   const openView = (next) => {
     if (next) onDismissTour?.()
     setView(next)
