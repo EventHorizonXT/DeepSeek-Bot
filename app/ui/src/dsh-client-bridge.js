@@ -546,6 +546,7 @@ export function createDshClientLoader({
   const generations = new Map()
   const invalidatedSeeds = new Set()
   const activeSeedEpochs = new Map()
+  const inFlightSeedLoads = new Map()
   let detachGlobalLoader = null
   let seedsPromise = null
   let seedEpoch = 0
@@ -611,12 +612,12 @@ export function createDshClientLoader({
       throw new TypeError('dsh-bridge: __ModuleLoader__.load requires { id, factory }')
     }
     const ownerId = stripClientSuffix(registration.id)
-    if (
-      DEFAULT_SEED_DESCRIPTORS.has(ownerId)
-      && invalidatedSeeds.has(ownerId)
-      && activeSeedEpochs.get(ownerId) !== seedEpoch
-    ) {
-      return
+    if (DEFAULT_SEED_DESCRIPTORS.has(ownerId)) {
+      if (registration.chunk === undefined) {
+        if (seedEpoch > 0 && activeSeedEpochs.get(ownerId) !== seedEpoch) return
+      } else if (invalidatedSeeds.has(ownerId) && activeSeedEpochs.get(ownerId) !== seedEpoch) {
+        return
+      }
     }
     if (registration.chunk !== undefined && !CLIENT_CHUNK_RE.test(registration.chunk)) {
       throw new Error(`dsh-bridge: invalid package-local chunk ${JSON.stringify(registration.chunk)}`)
@@ -635,6 +636,10 @@ export function createDshClientLoader({
   }
 
   const resolveBundledSeed = async (pkgId, customLoader, defaultImport, seeds, seedsEpoch, fallback) => {
+    while (inFlightSeedLoads.has(pkgId)) {
+      await inFlightSeedLoads.get(pkgId).catch(() => {})
+      if (seedsEpoch !== seedEpoch) return fallback
+    }
     if (seedsEpoch !== seedEpoch) return fallback
     const materializeIfRegistered = () => {
       if (seedsEpoch !== seedEpoch) return null
@@ -653,6 +658,9 @@ export function createDshClientLoader({
       if (preRegistered) return preRegistered
     }
 
+    let finishSeedLoad = null
+    const seedLoadGate = new Promise((resolve) => { finishSeedLoad = resolve })
+    inFlightSeedLoads.set(pkgId, seedLoadGate)
     activeSeedEpochs.set(pkgId, seedsEpoch)
     let mod = null
     try {
@@ -691,6 +699,8 @@ export function createDshClientLoader({
       return fallback
     } finally {
       if (activeSeedEpochs.get(pkgId) === seedsEpoch) activeSeedEpochs.delete(pkgId)
+      if (inFlightSeedLoads.get(pkgId) === seedLoadGate) inFlightSeedLoads.delete(pkgId)
+      finishSeedLoad?.()
     }
   }
 
@@ -729,8 +739,8 @@ export function createDshClientLoader({
             null,
           )
           if (epoch !== seedEpoch) return { seeds: baseSeeds, epoch }
+          invalidatedSeeds.delete('@deepseek-ai/dsh-client-ui-slots')
           if (slots) {
-            invalidatedSeeds.delete('@deepseek-ai/dsh-client-ui-slots')
             baseSeeds.set('@deepseek-ai/dsh-client-ui-slots', slots)
           } else {
             slotsFromFallback = true
@@ -748,14 +758,13 @@ export function createDshClientLoader({
             OwnPrimitives,
           )
           if (epoch !== seedEpoch) return { seeds: baseSeeds, epoch }
+          invalidatedSeeds.delete('@deepseek-ai/dsh-client-ui-primitives')
           baseSeeds.set('@deepseek-ai/dsh-client-ui-primitives', primitives)
         }
         if (epoch === seedEpoch) {
-          if (!slotsFromFallback) invalidatedSeeds.delete('@deepseek-ai/dsh-client-ui-slots')
+          invalidatedSeeds.delete('@deepseek-ai/dsh-client-ui-slots')
           invalidatedSeeds.delete('@deepseek-ai/dsh-client-ui-primitives')
-          const nextLatest = new Map(baseSeeds)
-          for (const deadSeed of invalidatedSeeds) nextLatest.delete(deadSeed)
-          latestSeeds = nextLatest
+          latestSeeds = baseSeeds
           latestSeedsEpoch = epoch
         }
         if (slotsFromFallback && seedsPromise === pending) {
@@ -925,6 +934,9 @@ export function createDshClientLoader({
       if (latestSeeds) {
         latestSeeds.delete(normalized)
         latestSeedsEpoch = seedEpoch
+      }
+      if (normalized === '@deepseek-ai/dsh-client-ui-slots') {
+        invalidate('@deepseek-ai/dsh-client-ui-primitives')
       }
     }
     removeOwnedPluginStyles(normalized)

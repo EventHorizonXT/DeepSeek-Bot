@@ -939,8 +939,9 @@ test('createDshClientLoader refreshes invalidated primitives even when slots fal
         id: 'plugin-fallback-slots',
         factory: (req) => ({
           apply() {
+            const slots = req('@deepseek-ai/dsh-client-ui-slots')
             const prims = req('@deepseek-ai/dsh-client-ui-primitives')
-            seenPrim = { gen: prims.primGen, chunk: prims.loadChunk() }
+            seenPrim = { slots, gen: prims.primGen, chunk: prims.loadChunk() }
           },
         }),
       })
@@ -949,6 +950,7 @@ test('createDshClientLoader refreshes invalidated primitives even when slots fal
 
   const mount1 = await loader.loadDshClientPlugin({ packageName: 'plugin-fallback-slots', url: '/plugins/fs/client.js' })
   mount1({ id: 'plugin-fallback-slots', slots: createSlotRegistry(), effect: () => () => {} })
+  assert.deepEqual({ ...seenPrim.slots }, {})
   assert.equal(seenPrim.gen, 1)
   assert.deepEqual(await seenPrim.chunk, { ok: 1 })
 
@@ -961,8 +963,101 @@ test('createDshClientLoader refreshes invalidated primitives even when slots fal
   const mount2 = await loader.loadDshClientPlugin({ packageName: 'plugin-fallback-slots', url: '/plugins/fs/client.js' })
   seenPrim = null
   mount2({ id: 'plugin-fallback-slots', slots: createSlotRegistry(), effect: () => () => {} })
+  assert.deepEqual({ ...seenPrim.slots }, {})
   assert.equal(seenPrim.gen, 2)
   assert.deepEqual(await seenPrim.chunk, { ok: 2 })
+
+  // Invalidating slots while slots resolves to {} fallback must still allow subsequent loads to use {}.
+  loader.invalidate('@deepseek-ai/dsh-client-ui-slots')
+  assert.throws(
+    () => mount2({ id: 'plugin-fallback-slots', slots: createSlotRegistry(), effect: () => () => {} }),
+    /not available in DS Bot desktop/,
+  )
+  const mount3 = await loader.loadDshClientPlugin({ packageName: 'plugin-fallback-slots', url: '/plugins/fs/client.js' })
+  seenPrim = null
+  mount3({ id: 'plugin-fallback-slots', slots: createSlotRegistry(), effect: () => () => {} })
+  assert.deepEqual({ ...seenPrim.slots }, {})
+  assert.equal(seenPrim.gen, 3)
+  assert.deepEqual(await seenPrim.chunk, { ok: 3 })
+})
+
+test('createDshClientLoader drops stale concurrent multi-plugin seed registrations and post-completion late arrivals', async () => {
+  const sharedTarget = {}
+  let slotsLoadCount = 0
+  let releaseGen2 = null
+  let seenSlot = null
+
+  const loader = createDshClientLoader({
+    targetGlobal: sharedTarget,
+    seedLoaders: {
+      '@deepseek-ai/dsh-client-ui-slots': async () => {
+        slotsLoadCount += 1
+        const gen = slotsLoadCount
+        if (gen === 2) await new Promise((resolve) => { releaseGen2 = resolve })
+        sharedTarget.__ModuleLoader__.load({
+          id: '@deepseek-ai/dsh-client-ui-slots',
+          factory: () => ({ slotGen: gen, apply() {} }),
+        })
+        return {}
+      },
+      '@deepseek-ai/dsh-client-ui-primitives': async () => {
+        sharedTarget.__ModuleLoader__.load({
+          id: '@deepseek-ai/dsh-client-ui-primitives',
+          factory: (req) => ({ depSlotGen: req('@deepseek-ai/dsh-client-ui-slots').slotGen, apply() {} }),
+        })
+        return {}
+      },
+    },
+    scriptLoader: async (url) => {
+      const id = url.includes('/a/') ? 'plugin-conc-a' : 'plugin-conc-b'
+      sharedTarget.__ModuleLoader__.load({
+        id,
+        factory: (req) => ({
+          apply() {
+            seenSlot = {
+              slotGen: req('@deepseek-ai/dsh-client-ui-slots').slotGen,
+              depSlotGen: req('@deepseek-ai/dsh-client-ui-primitives').depSlotGen,
+            }
+          },
+        }),
+      })
+    },
+  })
+
+  // Warm epoch 1.
+  const mountA1 = await loader.loadDshClientPlugin({ packageName: 'plugin-conc-a', url: '/plugins/a/client.js' })
+  mountA1({ id: 'plugin-conc-a', slots: createSlotRegistry(), effect: () => () => {} })
+  assert.deepEqual(seenSlot, { slotGen: 1, depSlotGen: 1 })
+
+  // Plugin A starts reload (gen 2, suspended), then invalidate fires and Plugin B concurrently starts reload.
+  loader.invalidate('@deepseek-ai/dsh-client-ui-slots')
+  const loadA = loader.loadDshClientPlugin({ packageName: 'plugin-conc-a', url: '/plugins/a/client.js' })
+  await Promise.resolve()
+  assert.equal(typeof releaseGen2, 'function')
+
+  loader.invalidate('@deepseek-ai/dsh-client-ui-slots')
+  const loadB = loader.loadDshClientPlugin({ packageName: 'plugin-conc-b', url: '/plugins/b/client.js' })
+  await Promise.resolve()
+
+  // Release stale gen 2: its global __ModuleLoader__.load must be dropped, and both plugins must converge on gen 3.
+  releaseGen2()
+  const [mountA2, mountB2] = await Promise.all([loadA, loadB])
+  seenSlot = null
+  mountA2({ id: 'plugin-conc-a', slots: createSlotRegistry(), effect: () => () => {} })
+  assert.deepEqual(seenSlot, { slotGen: 3, depSlotGen: 3 })
+  seenSlot = null
+  mountB2({ id: 'plugin-conc-b', slots: createSlotRegistry(), effect: () => () => {} })
+  assert.deepEqual(seenSlot, { slotGen: 3, depSlotGen: 3 })
+
+  // Post-completion late arrival on the global __ModuleLoader__ must not poison factories.
+  sharedTarget.__ModuleLoader__.load({
+    id: '@deepseek-ai/dsh-client-ui-slots',
+    factory: () => ({ slotGen: 999, apply() {} }),
+  })
+  const mountA3 = await loader.loadDshClientPlugin({ packageName: 'plugin-conc-a', url: '/plugins/a/client.js' })
+  seenSlot = null
+  mountA3({ id: 'plugin-conc-a', slots: createSlotRegistry(), effect: () => () => {} })
+  assert.deepEqual(seenSlot, { slotGen: 3, depSlotGen: 3 })
 })
 
 test('engine/preset-ptc.patch.yml configures and resolves customSkillDirs matching preset-standard.patch.yml', () => {
