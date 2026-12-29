@@ -1660,6 +1660,11 @@ test('heldBack late-drain loop forwards messages arriving while forward() is in 
   await host.rt.heldBack()
   assert.equal(host.archived.some(([id]) => id === 'idless-late-src'), false, 'must block archival when unremovable id-less late message remains')
   assert.ok(host.state().switching?.['idless-late-src'] !== undefined, 'failed id-less entry stays in state.switching for retry/stall tracking')
+  const countAfterFirst = successor.calls.filter(([kind, msg]) => kind === 'followup' && text(msg) === 'unremovable idless late').length
+  assert.equal(countAfterFirst, 1, 'unremovable id-less late message should be forwarded once')
+  await host.rt.heldBack()
+  const countAfterRetry = successor.calls.filter(([kind, msg]) => kind === 'followup' && text(msg) === 'unremovable idless late').length
+  assert.equal(countAfterRetry, 1, 'subsequent heldBack retries must NOT re-forward already-forwarded unremovable id-less message')
 })
 
 test('archiveOnly cleans up missing sessions, externally deleted sessions, and entries whose owner target is gone (#4875)', async (t) => {
@@ -1869,4 +1874,33 @@ test('pastOwners pre-step filters blockedIdlessRefs and drops undrained contentB
     .filter(([kind, msg]) => kind === 'followup' && msg.source?.handoff !== true)
     .map(([, msg]) => text(msg))
   assert.deepEqual(deliveredFinal, ['clean prompt alongside blocked ref'], 'rehydrated/cold blocked id-less prompt must never leak into clean part')
+})
+
+test('contentBlocked does not persist blockedDrained=true when session flush fails (#4875)', async (t) => {
+  const host = await start({ services })
+  t.after(host.stop)
+
+  const old = host.agentOf('b')
+  old.inbox.append('next-turn', said('blk-flush-fail', 'blocked prompt whose delete fails flush', 'ex-blk-ff'))
+  host.rt.botOf('b').failures = { b: { code: 'INPUT_CONTENT_BLOCKED' } }
+
+  const origFlush = host.ctx.sessions.flush
+  host.ctx.sessions.flush = async () => { throw new Error('disk flush failed') }
+  let failArchive = true
+  const origArchive = host.ctx.workspaceRegistry.archiveSession
+  host.ctx.workspaceRegistry.archiveSession = async (id, opts) => {
+    if (failArchive && id === 'b') throw new Error('transient archive fail')
+    return origArchive(id, opts)
+  }
+
+  await host.rt.recoverNewPart('b', 'b')
+  await settle()
+  host.ctx.sessions.flush = origFlush
+
+  assert.equal(host.state().switching?.b?.contentBlocked, true)
+  assert.equal(host.state().switching?.b?.blockedDrained, undefined, 'must NOT persist blockedDrained=true when ctx.sessions.flush failed')
+  failArchive = false
+  await host.rt.heldBack()
+  assert.equal(host.state().switching?.b, undefined)
+  assert.equal(host.archived.some(([id]) => id === 'b'), true)
 })

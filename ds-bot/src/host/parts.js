@@ -4140,6 +4140,7 @@ export function install(rt) {
     return threadTargetOf(sessionId, owner) === sessionId
   }
   const blockedIdlessRefs = new WeakSet()
+  const forwardedIdlessRefs = new WeakSet()
   const inMemoryBlockedDrainedAgent = new Map()
   const isContentBlockedUndrained = (sessionId, owner, liveAgent = ctx.get?.('agents')?.get?.(sessionId)) => {
     if (owner?.contentBlocked !== true) return false
@@ -4704,7 +4705,7 @@ export function install(rt) {
       set.delete(token)
       if (set.size === 0) {
         activePastForwards.delete(sessionId)
-        if (state.switching?.[sessionId] !== undefined) {
+        if (state.switching?.[sessionId] !== undefined && deferredPastForwardRetries.has(sessionId)) {
           kickHeldBackForSession(sessionId)
         } else {
           deferredPastForwardRetries.delete(sessionId)
@@ -5121,30 +5122,28 @@ export function install(rt) {
                     hasPending = coldItems.some(isForwardableInboxMessage)
                   } else if (!isSessionAlreadyArchived(sessionId)) {
                     let confirmedMissing = false
-                    if (coldInbox === undefined) {
-                      const persistence = ctx.get?.('sessionPersistence')
-                      const query = ctx.get?.('sessionQuery')
-                      if (typeof persistence?.stat === 'function') {
-                        try {
-                          const st = await persistence.stat(sessionId)
-                          if (st === undefined || st === null) confirmedMissing = true
-                        } catch (statErr) {
-                          if (isMissingStatError(statErr) || statErr?.name === 'SessionPersistenceNotFoundError') {
-                            confirmedMissing = true
-                          }
+                    const persistence = ctx.get?.('sessionPersistence')
+                    const query = ctx.get?.('sessionQuery')
+                    if (typeof persistence?.stat === 'function') {
+                      try {
+                        const st = await persistence.stat(sessionId)
+                        if (st === undefined || st === null) confirmedMissing = true
+                      } catch (statErr) {
+                        if (isMissingStatError(statErr) || statErr?.name === 'SessionPersistenceNotFoundError') {
+                          confirmedMissing = true
                         }
-                      } else if (typeof query?.observeSession === 'function') {
-                        try {
-                          const obs = await query.observeSession(sessionId, { projectionMode: 'none' })
-                          try { obs?.[Symbol.dispose]?.() } catch {}
-                        } catch (obsErr) {
-                          if (isSessionArchiveTerminal(sessionId, obsErr)) confirmedMissing = true
-                        }
-                      } else if (typeof ctx.workspaceRegistry?.sessionIds?.has === 'function') {
-                        if (!ctx.workspaceRegistry.sessionIds.has(sessionId)) confirmedMissing = true
-                      } else {
-                        confirmedMissing = true
                       }
+                    } else if (typeof query?.observeSession === 'function') {
+                      try {
+                        const obs = await query.observeSession(sessionId, { projectionMode: 'none' })
+                        try { obs?.[Symbol.dispose]?.() } catch {}
+                      } catch (obsErr) {
+                        if (isSessionArchiveTerminal(sessionId, obsErr)) confirmedMissing = true
+                      }
+                    } else if (typeof ctx.workspaceRegistry?.sessionIds?.has === 'function') {
+                      if (!ctx.workspaceRegistry.sessionIds.has(sessionId)) confirmedMissing = true
+                    } else if (coldInbox === undefined) {
+                      confirmedMissing = true
                     }
                     if (!confirmedMissing) {
                       throw new Error(`Retiring part ${sessionId} cold inbox could not be verified before archival`)
@@ -5359,7 +5358,9 @@ export function install(rt) {
             continue
           }
           entry.agent = agent
-          entry.held = [...agent.inbox.nextStep, ...agent.inbox.nextTurn].filter(m => !blockedIdlessRefs.has(m))
+          const rawAgentInbox = [...agent.inbox.nextStep, ...agent.inbox.nextTurn]
+          entry.hasUnremovableIdless = rawAgentInbox.some(m => forwardedIdlessRefs.has(m))
+          entry.held = rawAgentInbox.filter(m => !blockedIdlessRefs.has(m) && !forwardedIdlessRefs.has(m))
         } catch (error) {
           // Only a matching successor receipt can move recovery past an unreadable source.
           if (entry.owner.handoffPending === true
@@ -5409,10 +5410,16 @@ export function install(rt) {
                   continue
                 }
                 entry.agent = coldInbox.agent
-                entry.held = [...coldInbox.nextStep, ...coldInbox.nextTurn].filter(m => !blockedIdlessRefs.has(m))
+                const rawColdLiveInbox = [...coldInbox.nextStep, ...coldInbox.nextTurn]
+                entry.hasUnremovableIdless = rawColdLiveInbox.some(m => forwardedIdlessRefs.has(m))
+                entry.held = rawColdLiveInbox.filter(m => !blockedIdlessRefs.has(m) && !forwardedIdlessRefs.has(m))
                 continue
               }
               if (coldInbox.inboxPresent === true) {
+                if (isContentBlockedUndrained(entry.sessionId, entry.owner, undefined)) {
+                  entry.held = []
+                  continue
+                }
                 let coldUnread
                 let runtimeLostUnreadable = false
                 if (entry.owner.runtimeLost === true) {
@@ -5666,13 +5673,21 @@ export function install(rt) {
           const drainedHeldRefs = new Set(entry.held)
           entry.drainedHeldIds = drainedHeldIds
           entry.drainedHeldRefs = drainedHeldRefs
-          if (entry.held.some(m => m?.id === undefined && isForwardableInboxMessage(m) && pendingForwardableInbox(entry.agent).includes(m))) {
+          const remainingAfterHeld = pendingForwardableInbox(entry.agent)
+          let hadUnremovableIdless = entry.hasUnremovableIdless === true
+          for (const m of entry.held) {
+            if (m?.id === undefined && isForwardableInboxMessage(m) && remainingAfterHeld.includes(m)) {
+              forwardedIdlessRefs.add(m)
+              hadUnremovableIdless = true
+            }
+          }
+          if (hadUnremovableIdless) {
             idlessEntryFailures.set(entry.sessionId, new Error(`Retiring part ${entry.sessionId} still holds an unremovable id-less inbox message`))
             continue
           }
           for (;;) {
             const late = pendingForwardableInbox(entry.agent)
-              .filter(m => !drainedHeldRefs.has(m) && (m?.id === undefined || !drainedHeldIds.has(m.id)))
+              .filter(m => !drainedHeldRefs.has(m) && !forwardedIdlessRefs.has(m) && (m?.id === undefined || !drainedHeldIds.has(m.id)))
             if (late.length === 0) break
             const liveTarget = threadTargetOf(entry.sessionId, entry.owner)
             if (switches.has(target) || liveTarget !== target || (!retryStalled && isSamePartStalledSwitch(liveTarget))) {
@@ -5692,7 +5707,9 @@ export function install(rt) {
               if (m?.id !== undefined) drainedHeldIds.add(m.id)
             }
             const remainingAfterLate = pendingForwardableInbox(entry.agent)
-            if (late.some(m => m?.id === undefined && remainingAfterLate.includes(m))) {
+            const unremovableLate = late.filter(m => m?.id === undefined && remainingAfterLate.includes(m))
+            if (unremovableLate.length > 0) {
+              for (const m of unremovableLate) forwardedIdlessRefs.add(m)
               idlessEntryFailures.set(entry.sessionId, new Error(`Retiring part ${entry.sessionId} still holds an unremovable id-less inbox message`))
               break
             }
@@ -5778,11 +5795,14 @@ export function install(rt) {
             retryNeeded = true
             continue
           }
-          const postScheduleAgent = agent ?? ctx.get?.('agents')?.get?.(sessionId)
+          const liveNow = ctx.get?.('agents')?.get?.(sessionId)
+          const postScheduleAgent = liveNow ?? agent
           if (owner.sourceCorrupt !== true && !isContentBlockedUndrained(sessionId, owner, postScheduleAgent)) {
-            const remainingInbox = pendingForwardableInbox(postScheduleAgent)
+            const remainingInbox = liveNow !== undefined && agent !== undefined && liveNow !== agent
+              ? [...new Set([...pendingForwardableInbox(liveNow), ...pendingForwardableInbox(agent)])]
+              : pendingForwardableInbox(postScheduleAgent)
             if (remainingInbox.length > 0) {
-              if (remainingInbox.some(m => m?.id === undefined && drainedHeldRefs?.has(m))) {
+              if (remainingInbox.some(m => m?.id === undefined && (drainedHeldRefs?.has(m) || forwardedIdlessRefs.has(m)))) {
                 const { stalled } = recordSwitchingFailure(
                   sessionId,
                   owner,
@@ -5799,7 +5819,7 @@ export function install(rt) {
               }
               await rt.save().catch(() => {})
               retryNeeded = true
-              if (remainingInbox.some(m => (m?.id !== undefined ? !(drainedHeldIds?.has(m.id)) : !(drainedHeldRefs?.has(m))))) {
+              if (remainingInbox.some(m => (m?.id !== undefined ? !(drainedHeldIds?.has(m.id)) : !(drainedHeldRefs?.has(m) || forwardedIdlessRefs.has(m))))) {
                 driftedSameKey = true
               }
               continue
@@ -6381,13 +6401,12 @@ export function install(rt) {
       const deferredForPastForward = hasActivePastForwards(agent.id)
       if (job.kept === true || deferredForPastForward || postSwitchInbox.length > 0) {
         job.kept = true
-        if (deferredForPastForward) job.keptForPastForward = true
+        if (deferredForPastForward) {
+          job.keptForPastForward = true
+          noteDeferredPastForward(agent.id)
+        }
         if (postSwitchInbox.length > 0) job.keptForPostSwitchInbox = true
       } else {
-        if (state.switching[agent.id] !== undefined) {
-          delete state.switching[agent.id].toolHistoryRepair
-          delete state.switching[agent.id].toolHistoryMinReleaseTurn
-        }
         await ctx.workspaceRegistry.archiveSession(agent.id, { stopActivity: true })
           .then(() => {
             finishMove?.()
@@ -7139,12 +7158,16 @@ export function install(rt) {
       job.carry.splice(0)
       job.carriedIds.clear()
       const remainingNow = pendingForwardableInbox(agent)
-      const unremovableBlocked = blockedInbox.filter(m => m?.id === undefined && remainingNow.includes(m))
+      const unremovableBlocked = blockedInbox.filter(m => remainingNow.includes(m))
       for (const m of unremovableBlocked) blockedIdlessRefs.add(m)
       inMemoryBlockedDrainedAgent.set(agent.id, agent)
       job.blockedCleared = true
-      try { await ctx.sessions.flush(agent.session) } catch {}
-      if (unremovableBlocked.length === 0) {
+      let flushed = false
+      try {
+        await ctx.sessions.flush(agent.session)
+        flushed = true
+      } catch {}
+      if (flushed && unremovableBlocked.length === 0) {
         job.blockedDrained = true
         if (state.switching[agent.id] !== undefined) {
           state.switching[agent.id].blockedDrained = true
@@ -7262,7 +7285,10 @@ export function install(rt) {
     const drainedRefs = new Set(held)
     removeForMove(agent, held)
     job.carriedIds.clear()
-    if (held.some(m => m?.id === undefined && isForwardableInboxMessage(m) && pendingForwardableInbox(agent).includes(m))) {
+    const remainingAfterMoveOnHeld = pendingForwardableInbox(agent)
+    const unremovableMoveOnHeld = held.filter(m => m?.id === undefined && isForwardableInboxMessage(m) && remainingAfterMoveOnHeld.includes(m))
+    if (unremovableMoveOnHeld.length > 0) {
+      for (const m of unremovableMoveOnHeld) forwardedIdlessRefs.add(m)
       job.kept = true
     }
     // Drain both job.carry and late messages that arrived in agent.inbox during the
@@ -7270,21 +7296,21 @@ export function install(rt) {
     // (otherwise the old driver can claim them right as archiveSession aborts it).
     for (;;) {
       const rawQueued = [...agent.inbox.nextStep, ...agent.inbox.nextTurn]
-        .filter(m => !drainedRefs.has(m) && (m?.id === undefined || !drainedIds.has(m.id)))
+        .filter(m => !drainedRefs.has(m) && !forwardedIdlessRefs.has(m) && (m?.id === undefined || !drainedIds.has(m.id)))
       const skippedQueued = rawQueued.filter(m => !isForwardableInboxMessage(m))
       if (skippedQueued.length > 0) removeForMove(agent, skippedQueued)
       const queued = rawQueued.filter(isForwardableInboxMessage)
       const queuedIds = new Set(queued.map(m => m?.id).filter(Boolean))
       const carried = job.carry.splice(0)
-        .filter(m => !drainedRefs.has(m) && (m?.id === undefined || (!drainedIds.has(m.id) && !queuedIds.has(m.id))))
+        .filter(m => !drainedRefs.has(m) && !forwardedIdlessRefs.has(m) && (m?.id === undefined || (!drainedIds.has(m.id) && !queuedIds.has(m.id))))
       const late = [...carried, ...queued]
       if (late.length === 0) break
       const lateTarget = threadTargetOf(agent.id, job)
       if (job.toolHistoryRepair === true) registerToolHistoryRecoveryMessages(lateTarget, late)
       await forward(job, late, lateTarget, { recordToolHistoryRecovery: job.toolHistoryRepair === true }).catch((error) => {
         job.kept = true
-        // `queued` stays in `agent.inbox` until forward succeeds; only restore `carried`.
-        try { restore(agent, carried) } catch {}
+        // `queued` stays in `agent.inbox` until forward succeeds; restore `carried` plus any newly joined `job.carry`.
+        try { restore(agent, [...carried, ...job.carry.splice(0)]) } catch {}
         throw error
       })
       removeForMove(agent, queued)
@@ -7293,7 +7319,9 @@ export function install(rt) {
         if (message?.id !== undefined) drainedIds.add(message.id)
       }
       const remainingAfterLate = pendingForwardableInbox(agent)
-      if (queued.some(m => m?.id === undefined && remainingAfterLate.includes(m))) {
+      const unremovableMoveOnLate = queued.filter(m => m?.id === undefined && remainingAfterLate.includes(m))
+      if (unremovableMoveOnLate.length > 0) {
+        for (const m of unremovableMoveOnLate) forwardedIdlessRefs.add(m)
         job.kept = true
         break
       }
@@ -7412,7 +7440,7 @@ export function install(rt) {
               rt.stopBlockedPartRuns?.(payload.messages)
               return takeOverStep(agent, payload)
             }
-            const forwardable = (payload.messages ?? []).filter(m => !blockedIdlessRefs.has(m))
+            const forwardable = (payload.messages ?? []).filter(m => !blockedIdlessRefs.has(m) && !forwardedIdlessRefs.has(m))
             if (forwardable.length === 0) {
               return takeOverStep(agent, payload)
             }
