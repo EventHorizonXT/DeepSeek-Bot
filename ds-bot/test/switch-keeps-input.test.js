@@ -1406,6 +1406,15 @@ for (const via of ['pre-step', 'inbox', 'cold inbox', 'during switch']) {
       live = false
       host.rt.readSessionInbox = async id => (id === 'b' ? { live: false, inboxPresent: true, nextStep: [], nextTurn: [blocked, fresh] } : undefined)
     }
+    if (via === 'cold inbox') {
+      // The archive fails after the hand-on: the saved inbox still lists the original.
+      await host.rt.heldBack()
+      await settle()
+      assert.deepEqual(host.state().switching?.b?.movedInboxIds, ['fresh-1'], 'what moved on must survive a restart')
+      host.agentOf(target).inbox.nextTurn.splice(0)
+      await host.rt.heldBack()
+      await settle()
+    }
     holdArchive = false
     await host.rt.heldBack()
     await settle()
@@ -1636,6 +1645,12 @@ test('heldBack late-drain loop forwards messages arriving while forward() is in 
   idlessSrc.inbox.remove = (id) => (id === undefined ? false : origRemove(id))
   idlessSrc.inbox.append('next-turn', said('idless-seed', 'seed before idless late', 'ex-idless-seed'))
   const currentTarget = host.rt.chatOf('b')
+  const movedSchedules = []
+  const moveSchedules = host.rt.moveSchedules
+  host.rt.moveSchedules = (from, ...rest) => {
+    movedSchedules.push(from)
+    return moveSchedules?.(from, ...rest)
+  }
   host.rt.state.switching['idless-late-src'] = { botId: 'b', next: currentTarget, since: Date.now() }
   let injectedIdless = false
   const origFollowup2 = successor.followup.bind(successor)
@@ -1648,6 +1663,7 @@ test('heldBack late-drain loop forwards messages arriving while forward() is in 
     return res
   }
   await host.rt.heldBack()
+  assert.equal(movedSchedules.includes('idless-late-src'), true, 'an input that cannot be removed must not strand scheduled tasks')
   assert.equal(host.archived.some(([id]) => id === 'idless-late-src'), false, 'must block archival when unremovable id-less late message remains')
   assert.ok(host.state().switching?.['idless-late-src'] !== undefined, 'failed id-less entry stays in state.switching for retry/stall tracking')
   const countAfterFirst = successor.calls.filter(([kind, msg]) => kind === 'followup' && text(msg) === 'unremovable idless late').length

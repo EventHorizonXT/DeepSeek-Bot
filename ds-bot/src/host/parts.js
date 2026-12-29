@@ -4719,10 +4719,17 @@ export function install(rt) {
   // the message stays behind.
   const isQuarantinedInput = (owner, message) => owner?.contentBlocked === true
     && (!Array.isArray(owner.blockedInboxIds) || message?.id === undefined || owner.blockedInboxIds.includes(message.id))
+  // Originals already handed on from a part that is not loaded: they stay in its saved
+  // inbox, so the switch remembers their ids and a cleanup retry never sends them again.
+  const isMovedInput = (owner, message) => message?.id !== undefined && owner?.movedInboxIds?.includes(message.id) === true
+  const noteMovedInput = (owner, messages) => {
+    const ids = messages.map(m => m?.id).filter(id => id !== undefined)
+    if (ids.length > 0) owner.movedInboxIds = [...new Set([...(owner.movedInboxIds ?? []), ...ids])]
+  }
   const pendingForwardableInbox = (agent, owner) => {
     if (!agent?.inbox) return []
     return [...(agent.inbox.nextStep ?? []), ...(agent.inbox.nextTurn ?? [])]
-      .filter(message => isForwardableInboxMessage(message) && !isQuarantinedInput(owner, message))
+      .filter(message => isForwardableInboxMessage(message) && !isQuarantinedInput(owner, message) && !isMovedInput(owner, message))
   }
   const readBlockedPartInbox = async (sessionId) => {
     if (typeof rt.readSessionInbox !== 'function') return undefined
@@ -5153,7 +5160,7 @@ export function install(rt) {
                       ...(Array.isArray(coldInbox.nextStep) ? coldInbox.nextStep : []),
                       ...(Array.isArray(coldInbox.nextTurn) ? coldInbox.nextTurn : []),
                     ]
-                    hasPending = coldItems.some(m => isForwardableInboxMessage(m) && !isQuarantinedInput(owner, m))
+                    hasPending = coldItems.some(m => isForwardableInboxMessage(m) && !isQuarantinedInput(owner, m) && !isMovedInput(owner, m))
                   } else if (!isSessionAlreadyArchived(sessionId)) {
                     let confirmedMissing = false
                     const persistence = ctx.get?.('sessionPersistence')
@@ -5170,7 +5177,7 @@ export function install(rt) {
                     } else if (typeof query?.observeSession === 'function') {
                       try {
                         const obs = await query.observeSession(sessionId, { projectionMode: 'none' })
-                        try { obs?.[Symbol.dispose]?.() } catch {}
+                        closeProbeQuietly(obs)
                       } catch (obsErr) {
                         if (isSessionArchiveTerminal(sessionId, obsErr)) confirmedMissing = true
                       }
@@ -5695,9 +5702,16 @@ export function install(rt) {
         // Target admission is now durable on disk: remove acknowledged originals at once
         // so a later switch of `target` before reminder/archive cleanup cannot replay
         // prompts `target` already answered.
-        for (const { agent, held } of ready) {
+        // A missing or archived source is settled below and needs no record.
+        let notedMoved = false
+        for (const { agent, held, owner, sourceMissing, sourceArchived } of ready) {
           if (agent !== undefined) removeForMove(agent, held)
+          else if (held.length > 0 && sourceMissing !== true && sourceArchived !== true) {
+            noteMovedInput(owner, held)
+            notedMoved = true
+          }
         }
+        if (notedMoved) await rt.save()
         // Drain any messages that arrived in a live retiring part's inbox while
         // `forward()` above was in flight before releasing the source locks.
         let targetLateDrainBlocked = false
@@ -5770,8 +5784,6 @@ export function install(rt) {
 
       for (const { sessionId, owner, agent, sourceMissing, sourceArchived, drainedHeldIds, drainedHeldRefs } of ready) {
         try {
-          const idlessErr = idlessEntryFailures.get(sessionId)
-          if (idlessErr !== undefined) throw idlessErr
           // If the destination switched, started switching, or stalled on a same-part
           // switch while handoff/forward ran, defer silent-note/schedule migration and
           // archive rather than moving reminders onto a retiring/stalled part.
@@ -5823,6 +5835,9 @@ export function install(rt) {
             stopActivity: true,
             resolveTarget: () => threadTargetOf(sessionId, owner),
           })
+          // Only the archive waits for an input that cannot be removed; notes and tasks do not.
+          const idlessErr = idlessEntryFailures.get(sessionId)
+          if (idlessErr !== undefined) throw idlessErr
           // Defer archival without blocking if a pastOwners pre-step forward is still
           // in flight or late forwardable input arrived/was restored during schedule
           // migration, so stopActivity never aborts and drops it.
@@ -7453,7 +7468,7 @@ export function install(rt) {
             const switchingOwner = state.switching[agent.id]
             const quarantined = (payload.messages ?? []).filter(m => isQuarantinedInput(switchingOwner, m))
             if (quarantined.length > 0) rt.stopBlockedPartRuns?.(quarantined)
-            const forwardable = (payload.messages ?? []).filter(m => !forwardedIdlessRefs.has(m) && !quarantined.includes(m))
+            const forwardable = (payload.messages ?? []).filter(m => !forwardedIdlessRefs.has(m) && !quarantined.includes(m) && !isMovedInput(switchingOwner, m))
             if (forwardable.length === 0) {
               return takeOverStep(agent, payload)
             }
