@@ -17638,6 +17638,7 @@ var RelayTransport = class extends BaseTransport {
           () => this.failConnection(Object.assign(new Error("Relay control handshake timed out"), { code: "SERVER_UNREACHABLE" })),
           this.options.handshakeTimeoutMs ?? 1e4
         );
+        this.handshakeTimer.unref?.();
         const socket = this.socket;
         const stale = () => this.socket !== socket;
         let ended = false;
@@ -17758,6 +17759,7 @@ var RelayTransport = class extends BaseTransport {
           }
           if (now - this.lastHeard >= silenceMs) this.probeNow(now);
         }, watchdogIntervalMs);
+        watchdog.unref?.();
       });
     } catch (error) {
       if (upgradeError && this.connectGen === gen && error?.code === "SERVER_UNREACHABLE" && this.options.probeCapacity !== false) {
@@ -17850,6 +17852,7 @@ var RelayTransport = class extends BaseTransport {
       if (this.socket !== socket || this.probeAt === 0) return;
       this.endCurrent?.(Object.assign(new Error("The Server stopped answering"), { code: "SERVER_UNREACHABLE" }));
     }, Math.max(0, limit));
+    this.probeTimer.unref?.();
   }
   clearProbe() {
     this.probeAt = 0;
