@@ -220,7 +220,14 @@ async function startMockDshServer(options: MockDshOptions = {}) {
         return
       }
       if (frame.type === 'ping') {
-        ws.send(encodeDshFrame(createDshFrame('pong', frame.payload)))
+        // Mirror real ds-harness-remote pingPongPayloadSchema: nonce MUST be a non-empty string.
+        const nonce = (frame.payload as { nonce?: unknown }).nonce
+        if (typeof nonce !== 'string' || nonce.length === 0) {
+          ws.send(encodeDshFrame(createDshFrame('error', { code: 'INVALID_MESSAGE', message: 'ping nonce must be a non-empty string' })))
+          ws.close(4001, 'INVALID_MESSAGE')
+          return
+        }
+        ws.send(encodeDshFrame(createDshFrame('pong', { nonce })))
         return
       }
       if (frame.type === 'connect.request' && role === 'client' && deviceId !== undefined) {
@@ -314,7 +321,9 @@ async function startMockDshServer(options: MockDshOptions = {}) {
         return
       }
       if (frame.type === 'ping') {
-        ws.send(encodeDshFrame(createDshFrame('pong', frame.payload)))
+        // Mirror production Relay Data WS nodes: reject unsolicited client-initiated ping on Data WS.
+        ws.send(encodeDshFrame(createDshFrame('error', { code: 'INVALID_MESSAGE', message: 'Unexpected client ping on relay data socket' })))
+        ws.close(4001, 'INVALID_MESSAGE')
         return
       }
       if (frame.type === 'relay' && attachedConnId !== undefined) {
@@ -555,6 +564,12 @@ describe('DshHostLink <-> DshRemoteTransport end-to-end', () => {
     assert.ok(mock.stats().dataRelayFrames >= 5, `expected data WS frames, got ${mock.stats().dataRelayFrames}`)
     assert.equal(mock.stats().controlRelayFrames, 0)
     assert.deepEqual(host.connectedDevices(), [clientId])
+
+    // Confirm probe() sends string-nonce ping on Control WS only (never unsolicited ping on Data WS).
+    transport.probe(2_000)
+    await new Promise(resolve => setTimeout(resolve, 60))
+    const postProbe = await rpc.rpc<{ ok: true; value: { got: string } }>('bot', { endpoint: 'echo', payload: { text: 'after-probe' } })
+    assert.equal(postProbe.value.got, 'after-probe')
 
     // Data detach drops tunnel cleanly.
     let closed = false

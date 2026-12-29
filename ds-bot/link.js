@@ -7363,7 +7363,6 @@ var DshRemoteTransport = class extends BaseTransport {
   lastControlHeard = 0;
   lastDataHeard = 0;
   controlProbeAt = 0;
-  dataProbeAt = 0;
   pingSentAt = 0;
   probeDeadline = 0;
   probeTimer;
@@ -7595,8 +7594,7 @@ var DshRemoteTransport = class extends BaseTransport {
         lastTick = now;
         if (this.connectionId === void 0) return;
         const hasDataPlane = this.dataReady && this.dataSocket?.readyState === 1;
-        const probingAny = this.controlProbeAt > 0 || hasDataPlane && this.dataProbeAt > 0;
-        const stalledWhileProbing = probingAny && tickGap >= wakeGapMs;
+        const stalledWhileProbing = this.controlProbeAt > 0 && tickGap >= wakeGapMs;
         if ((tickGap >= suspendJumpMs || stalledWhileProbing) && !suspendGraceUsed) {
           suspendGraceUsed = true;
           if (this.probeTimer === void 0 || now >= this.probeDeadline || stalledWhileProbing) {
@@ -7606,15 +7604,15 @@ var DshRemoteTransport = class extends BaseTransport {
           return;
         }
         const controlTimedOut = this.controlProbeAt > 0 && now - Math.max(this.lastControlHeard, this.controlProbeAt) >= probeTimeoutMs;
-        const dataTimedOut = hasDataPlane && this.dataProbeAt > 0 && now - Math.max(this.lastDataHeard, this.dataProbeAt) >= probeTimeoutMs;
+        const dataSilentLimitMs = Math.max(75e3, silenceMs * 2.5);
+        const dataTimedOut = hasDataPlane && this.lastDataHeard > 0 && now - this.lastDataHeard >= dataSilentLimitMs;
         if (controlTimedOut || dataTimedOut) {
           endSocket(Object.assign(new Error("The Server stopped answering"), { code: "SERVER_UNREACHABLE" }));
           return;
         }
         const needControlProbe = this.controlProbeAt > 0 ? now - this.pingSentAt >= Math.max(1e3, Math.floor(probeTimeoutMs / 2)) : now - this.lastControlHeard >= silenceMs;
-        const needDataProbe = hasDataPlane && (this.dataProbeAt > 0 ? now - this.pingSentAt >= Math.max(1e3, Math.floor(probeTimeoutMs / 2)) : now - this.lastDataHeard >= silenceMs);
-        if (needControlProbe || needDataProbe) {
-          this.probeNow(now, { control: needControlProbe, data: needDataProbe });
+        if (needControlProbe) {
+          this.probeNow(now);
         }
       }, watchdogIntervalMs);
     });
@@ -7678,10 +7676,8 @@ var DshRemoteTransport = class extends BaseTransport {
     if (socket.readyState !== 1) return;
     const limit = timeoutMs ?? (this.options.probeTimeoutMs ?? 1e4);
     const now = this.now();
-    const hasDataPlane = this.dataReady && this.dataSocket?.readyState === 1;
-    const probingAll = this.controlProbeAt > 0 && (!hasDataPlane || this.dataProbeAt > 0);
-    if (!probingAll || now - this.pingSentAt >= Math.min(limit, 1e3)) {
-      this.probeNow(now, { control: true, data: hasDataPlane });
+    if (this.controlProbeAt === 0 || now - this.pingSentAt >= Math.min(limit, 1e3)) {
+      this.probeNow(now);
     }
     const deadline = now + limit;
     if (this.probeTimer !== void 0 && deadline >= this.probeDeadline) return;
@@ -7690,8 +7686,7 @@ var DshRemoteTransport = class extends BaseTransport {
     this.probeTimer = setTimeout(() => {
       this.probeTimer = void 0;
       this.probeDeadline = 0;
-      const stillProbing = this.controlProbeAt > 0 || this.dataReady && this.dataProbeAt > 0;
-      if (this.socket !== socket || !stillProbing) return;
+      if (this.socket !== socket || this.controlProbeAt === 0) return;
       this.endCurrent?.(Object.assign(new Error("The Server stopped answering"), { code: "SERVER_UNREACHABLE" }));
     }, Math.max(0, limit));
   }
@@ -7728,7 +7723,6 @@ var DshRemoteTransport = class extends BaseTransport {
   }
   clearProbe() {
     this.controlProbeAt = 0;
-    this.dataProbeAt = 0;
     this.pingSentAt = 0;
     this.probeDeadline = 0;
     if (this.probeTimer !== void 0) {
@@ -7737,36 +7731,20 @@ var DshRemoteTransport = class extends BaseTransport {
     }
   }
   maybeClearProbeTimer() {
-    const dataPending = this.dataReady && this.dataProbeAt > 0;
-    if (this.controlProbeAt === 0 && !dataPending && this.probeTimer !== void 0) {
+    if (this.controlProbeAt === 0 && this.probeTimer !== void 0) {
       clearTimeout(this.probeTimer);
       this.probeTimer = void 0;
       this.probeDeadline = 0;
     }
   }
-  probeNow(now = this.now(), targets = { control: true, data: true }) {
+  probeNow(now = this.now()) {
     if (this.socket === void 0) return;
     this.pingSentAt = now;
-    if (targets.control !== false) {
-      if (this.controlProbeAt === 0) this.controlProbeAt = now;
-      try {
-        this.sendControl("ping", { nonce: now });
-      } catch {
-        this.endCurrent?.(Object.assign(new Error("The Server stopped answering"), { code: "SERVER_UNREACHABLE" }));
-        return;
-      }
-    }
-    if (targets.data !== false && this.dataReady && this.dataSocket !== void 0) {
-      if (this.dataSocket.readyState !== 1) {
-        this.endCurrent?.(Object.assign(new Error("The Server stopped answering"), { code: "SERVER_UNREACHABLE" }));
-        return;
-      }
-      if (this.dataProbeAt === 0) this.dataProbeAt = now;
-      try {
-        this.dataSocket.send(encodeDshFrame(createDshFrame("ping", { nonce: now }), this.controlFrameLimits));
-      } catch {
-        this.endCurrent?.(Object.assign(new Error("The Server stopped answering"), { code: "SERVER_UNREACHABLE" }));
-      }
+    if (this.controlProbeAt === 0) this.controlProbeAt = now;
+    try {
+      this.sendControl("ping", { nonce: String(now) });
+    } catch {
+      this.endCurrent?.(Object.assign(new Error("The Server stopped answering"), { code: "SERVER_UNREACHABLE" }));
     }
   }
   async handleControlMessage(raw, socket) {
@@ -7931,8 +7909,6 @@ var DshRemoteTransport = class extends BaseTransport {
       socket.onmessage = (event) => {
         if (this.dataSocket !== socket) return;
         this.lastDataHeard = this.now();
-        this.dataProbeAt = 0;
-        this.maybeClearProbeTimer();
         try {
           if (typeof event.data !== "string") throw new Error("Relay data frames must be text JSON");
           const frame = decodeDshFrame(event.data, this.controlFrameLimits, "relay-data");
@@ -8000,7 +7976,6 @@ var DshRemoteTransport = class extends BaseTransport {
     if (this.dataSocket === socket) {
       this.dataSocket = void 0;
       this.dataReady = false;
-      this.dataProbeAt = 0;
       if (this.dataAttachTimer !== void 0) {
         clearTimeout(this.dataAttachTimer);
         this.dataAttachTimer = void 0;
@@ -14961,7 +14936,7 @@ var DshHostLink = class {
         }
         probeAt = now;
         try {
-          this.sendControl("ping", { nonce: now });
+          this.sendControl("ping", { nonce: String(now) });
         } catch {
           this.lastError = "The Server connection failed.";
           attemptReported = true;
@@ -15000,21 +14975,8 @@ var DshHostLink = class {
         }
         for (const tunnel of [...this.tunnels.readyTunnels.values(), ...this.tunnels.pendingTunnels.values()]) {
           if (!tunnel.dataReady || tunnel.dataSocket === void 0) continue;
-          if (tunnel.dataSocket.readyState !== 1) {
+          if (tunnel.dataSocket.readyState !== 1 || now - tunnel.lastDataHeard >= SERVER_SILENCE_MS) {
             this.dropTunnel(tunnel, void 0);
-            continue;
-          }
-          if (tunnel.dataProbeAt > 0) {
-            if (now - Math.max(tunnel.lastDataHeard, tunnel.dataProbeAt) >= HOST_PROBE_TIMEOUT_MS) {
-              this.dropTunnel(tunnel, void 0);
-            }
-          } else if (now - tunnel.lastDataHeard >= HOST_PROBE_SILENCE_MS) {
-            tunnel.dataProbeAt = now;
-            try {
-              tunnel.dataSocket.send(encodeDshFrame(createDshFrame("ping", { nonce: now }), this.limits));
-            } catch {
-              this.dropTunnel(tunnel, void 0);
-            }
           }
         }
       }, HOST_WATCHDOG_INTERVAL_MS);
@@ -15337,8 +15299,7 @@ var DshHostLink = class {
       calls: /* @__PURE__ */ new Map(),
       relayAssignment,
       dataReady: false,
-      lastDataHeard: this.now(),
-      dataProbeAt: 0
+      lastDataHeard: this.now()
     };
     const handshakeTimeoutMs = this.options.handshakeTimeoutMs ?? HANDSHAKE_TIMEOUT_MS;
     if (Number.isFinite(handshakeTimeoutMs) && handshakeTimeoutMs > 0) {
@@ -15392,7 +15353,6 @@ var DshHostLink = class {
     dataSocket.onmessage = (event) => {
       if (tunnel.dataSocket !== dataSocket || this.tunnels.tunnelFor(tunnel.connectionId) !== tunnel) return;
       tunnel.lastDataHeard = this.now();
-      tunnel.dataProbeAt = 0;
       try {
         if (typeof event.data !== "string") throw new TunnelError("INVALID_MESSAGE", "Relay data frames must be text.");
         const frame = decodeDshFrame(event.data, this.limits, "relay-data");

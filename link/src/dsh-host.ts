@@ -92,7 +92,6 @@ interface DshHostTunnel extends HostTunnel {
   dataReady: boolean
   dataAttachTimer?: ReturnType<typeof setTimeout>
   lastDataHeard: number
-  dataProbeAt: number
   pendingHandshake?: SecureHandshakePayload
 }
 
@@ -434,7 +433,7 @@ export class DshHostLink {
         }
         probeAt = now
         try {
-          this.sendControl('ping', { nonce: now })
+          this.sendControl('ping', { nonce: String(now) })
         } catch {
           this.lastError = 'The Server connection failed.'
           attemptReported = true
@@ -472,25 +471,14 @@ export class DshHostLink {
         } else if (now - lastHeard >= HOST_PROBE_SILENCE_MS) {
           probeServer(now)
         }
-        // Probe active independent Relay Data WebSockets so half-open data-plane drops
-        // (while Control WS stays alive) tear down dead tunnels cleanly.
+        // Monitor active independent Relay Data WebSockets for half-open drops:
+        // Relay Data nodes send server-initiated `ping` (~25s) rather than answering
+        // client-initiated `ping`, so treat missing data-plane traffic/heartbeats past
+        // SERVER_SILENCE_MS (75s) as a dead tunnel without sending unsolicited client pings.
         for (const tunnel of [...this.tunnels.readyTunnels.values(), ...this.tunnels.pendingTunnels.values()]) {
           if (!tunnel.dataReady || tunnel.dataSocket === undefined) continue
-          if (tunnel.dataSocket.readyState !== 1) {
+          if (tunnel.dataSocket.readyState !== 1 || now - tunnel.lastDataHeard >= SERVER_SILENCE_MS) {
             this.dropTunnel(tunnel, undefined)
-            continue
-          }
-          if (tunnel.dataProbeAt > 0) {
-            if (now - Math.max(tunnel.lastDataHeard, tunnel.dataProbeAt) >= HOST_PROBE_TIMEOUT_MS) {
-              this.dropTunnel(tunnel, undefined)
-            }
-          } else if (now - tunnel.lastDataHeard >= HOST_PROBE_SILENCE_MS) {
-            tunnel.dataProbeAt = now
-            try {
-              tunnel.dataSocket.send(encodeDshFrame(createDshFrame('ping', { nonce: now }), this.limits))
-            } catch {
-              this.dropTunnel(tunnel, undefined)
-            }
           }
         }
       }, HOST_WATCHDOG_INTERVAL_MS)
@@ -805,7 +793,6 @@ export class DshHostLink {
       relayAssignment,
       dataReady: false,
       lastDataHeard: this.now(),
-      dataProbeAt: 0,
     }
     const handshakeTimeoutMs = this.options.handshakeTimeoutMs ?? HANDSHAKE_TIMEOUT_MS
     if (Number.isFinite(handshakeTimeoutMs) && handshakeTimeoutMs > 0) {
@@ -860,7 +847,6 @@ export class DshHostLink {
     dataSocket.onmessage = event => {
       if (tunnel.dataSocket !== dataSocket || this.tunnels.tunnelFor(tunnel.connectionId) !== tunnel) return
       tunnel.lastDataHeard = this.now()
-      tunnel.dataProbeAt = 0
       try {
         if (typeof event.data !== 'string') throw new TunnelError('INVALID_MESSAGE', 'Relay data frames must be text.')
         const frame = decodeDshFrame(event.data, this.limits, 'relay-data')
