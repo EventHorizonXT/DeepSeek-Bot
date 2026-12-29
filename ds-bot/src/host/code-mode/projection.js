@@ -501,6 +501,9 @@ function formatSearchToolsExpression(rawArgs) {
 
 function formatProjectedCallExpression(call) {
   if (call.name === 'tool_search') return formatSearchToolsExpression(call.arguments)
+  if (call.name === 'browser_exec') {
+    return '(null /* legacy browser_exec call; under Code Mode use tools.browser_* inside run_code */)'
+  }
   const args = formatProjectedCallArgs(call.arguments)
   const access = bindingAccessForToolName(call.name)
   return args === '' ? `await ${access}()` : `await ${access}(${args})`
@@ -571,7 +574,7 @@ function findLateToolResult(messages, from, callId) {
 }
 
 // Project historical direct calls to tools that are no longer declared at top level
-// (e.g. an older session upgraded into layered/code-only Code Mode) into deterministic
+// (e.g. an older session upgraded into Code Mode) into deterministic
 // `run_code` calls and results on the fly without mutating persisted session logs.
 export function projectDirectToolCallsForCodeMode(messages, declaredToolNames) {
   if (!Array.isArray(messages) || messages.length === 0) return messages

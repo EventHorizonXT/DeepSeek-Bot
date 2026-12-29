@@ -405,7 +405,7 @@ test('per-Bot live bot.codeMode switching works via installBotCodeMode without e
         onSaved: fn => { savedListeners.add(fn); return () => savedListeners.delete(fn) },
         warn: () => {},
       }
-      installBotCodeMode(rt, { ctx: child, plugin: codeMode, config: codeMode.Config({}), defaultEnabled: false })
+      installBotCodeMode(rt, { ctx: child, plugin: codeMode, config: codeMode.Config({}), defaultEnabled: true })
     },
   })
   await fiber
@@ -416,14 +416,9 @@ test('per-Bot live bot.codeMode switching works via installBotCodeMode without e
   }
   rt.scopeCodeMode(agent)
 
-  // Initially off (profile defaultEnabled: false): root native executor applies.
-  assert.equal(rt.codeModeFor('bot-a'), 'off')
-  assert.equal(rt.codeModeDefault, false)
-
-  // Toggle live Bot ON without restart (and verify legacy active mode strings map to 'on').
-  bot.codeMode = 'on'
-  emitSaved()
+  // Default ON (profile defaultEnabled: true): single-mode Code Mode executor mounts automatically.
   assert.equal(rt.codeModeFor('bot-a'), 'on')
+  assert.equal(rt.codeModeDefault, true)
   const exec1 = currentCodeMode(ctx, agent)
   assert.ok(exec1 !== undefined)
   assert.equal(rt.codeModeFor(agent.session.id), 'on')
@@ -434,13 +429,37 @@ test('per-Bot live bot.codeMode switching works via installBotCodeMode without e
   assert.equal(rt.codeModeFor(agent.session.id), 'on')
   assert.equal(currentCodeMode(ctx, agent), exec1)
 
-  // Switch live Bot back to `off` -> restores NativeToolRegistry fallback!
+  // Switching in-memory Bot flag to `off` restores NativeToolRegistry fallback cleanly.
   bot.codeMode = 'off'
   emitSaved()
   await new Promise(resolve => setTimeout(resolve, 20))
   const exec3 = currentCodeMode(ctx, agent)
   assert.ok(exec3 === undefined)
   assert.equal(rt.codeModeFor(agent.session.id), 'off')
+
+  // Host-level kill switch (`defaultEnabled: false`) overrides any stale/in-memory `bot.codeMode = 'on'`.
+  let rtDisabled
+  const disabledFiber = ctx.plugin({
+    name: 'test-host-kill-switch-cm',
+    inject: codeMode.inject,
+    apply(child) {
+      rtDisabled = {
+        ctx: child,
+        home: dir,
+        state: { bots: { 'bot-a': { ...bot, codeMode: 'on' } }, capabilities: { items: {} } },
+        isBotSession: id => id === 'bot-a',
+        selfOf: id => id,
+        botOf: id => (id === 'bot-a' ? { ...bot, codeMode: 'on' } : undefined),
+        onSaved: () => () => {},
+        warn: () => {},
+      }
+      installBotCodeMode(rtDisabled, { ctx: child, plugin: codeMode, config: codeMode.Config({}), defaultEnabled: false })
+    },
+  })
+  await disabledFiber
+  t.after(() => disabledFiber.dispose())
+  assert.equal(rtDisabled.codeModeDefault, false)
+  assert.equal(rtDisabled.codeModeFor('bot-a'), 'off', 'host config.codeMode.enabled: false must override stale bot.codeMode')
 
   // Verify createRuntime smoke reference stays valid.
   assert.equal(typeof createRuntime, 'function')
@@ -632,7 +651,7 @@ test('replacing live Agent mid-session preserves active background script runs v
         onSaved: fn => { savedListeners.add(fn); return () => savedListeners.delete(fn) },
         warn: () => {},
       }
-      installBotCodeMode(rt, { ctx: child, plugin: codeMode, config: codeMode.Config({}), defaultEnabled: false })
+      installBotCodeMode(rt, { ctx: child, plugin: codeMode, config: codeMode.Config({}), defaultEnabled: true })
     },
   })
   await fiber
@@ -860,7 +879,7 @@ test('installBotCodeMode yields on steer arriving during approval pause even whe
         onSaved: () => () => {},
         warn: () => {},
       }
-      installBotCodeMode(rt, { ctx: child, plugin: codeMode, config: codeMode.Config({ foregroundWaitMs: 60_000 }), defaultEnabled: false })
+      installBotCodeMode(rt, { ctx: child, plugin: codeMode, config: codeMode.Config({ foregroundWaitMs: 60_000 }), defaultEnabled: true })
     },
   })
   await fiber
@@ -969,7 +988,7 @@ test('installBotCodeMode canYieldOnSteer returns false while rt.live.pending hol
         onSaved: () => () => {},
         warn: () => {},
       }
-      installBotCodeMode(rt, { ctx: child, plugin: codeMode, config: codeMode.Config({ foregroundWaitMs: 60_000 }), defaultEnabled: false })
+      installBotCodeMode(rt, { ctx: child, plugin: codeMode, config: codeMode.Config({ foregroundWaitMs: 60_000 }), defaultEnabled: true })
     },
   })
   await fiber
@@ -1031,7 +1050,7 @@ test('replacing Agent or turning Code Mode off mid-script preserves running appr
         onSaved: () => () => {},
         warn: () => {},
       }
-      installBotCodeMode(rt, { ctx: child, plugin: codeMode, config: codeMode.Config({ foregroundWaitMs: 60_000 }), defaultEnabled: false })
+      installBotCodeMode(rt, { ctx: child, plugin: codeMode, config: codeMode.Config({ foregroundWaitMs: 60_000 }), defaultEnabled: true })
     },
   })
   await fiber

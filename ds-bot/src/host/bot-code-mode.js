@@ -23,7 +23,6 @@ import { currentSession, isActiveTask } from './threads.js'
 const FALLBACKS_KEY = Symbol.for('ds-bot:code-mode-fallbacks')
 const fallbackMap = () => (globalThis[FALLBACKS_KEY] ??= new WeakMap())
 
-const LEGACY_ACTIVE_MODES = new Set(['on', 'layered', 'hybrid', 'script', 'code-only'])
 // Only irreversible deletion / part-rollover / task-retirement reasons may delete script-logs;
 // reversible/transient reasons ('idle-unload', 'archived', 'agent-archived', 'replace', 'shutdown', etc.)
 // keep logs intact so unarchiving or remounting never loses spilled output pointers.
@@ -184,17 +183,18 @@ export function installBotCodeMode(rt, { ctx: scopeCtx = rt.ctx, plugin, config 
 
   // A peer request changes which tools this turn may use, not the executor
   // installed on the underlying DM or group member Session.
+  // Host-level `config.codeMode.enabled: false` (`!defaultOn`) is an authoritative kill switch.
   const defaultOn = defaultEnabled !== false && config?.mode !== 'off'
   const routerSession = id => rt.isRouterPrimarySession?.(id, { includePeerTurns: true })
   const effectiveModeFor = id => {
+    if (!defaultOn) return 'off'
     if (!rt.isBotSession(id)) return 'off'
     if (routerSession(id) || rt.workerOwners?.has(id)) return 'off'
     const self = rt.selfOf?.(id)
     const bot = self === undefined ? undefined : rt.botOf?.(self)
     if (bot !== undefined && rt.isLocalAgentRef?.(bot.model ?? bot.appliedModel) === true) return 'off'
     if (bot?.codeMode === 'off' || bot?.codeMode === false) return 'off'
-    if (bot?.codeMode === true || LEGACY_ACTIVE_MODES.has(bot?.codeMode)) return 'on'
-    return defaultOn ? 'on' : 'off'
+    return 'on'
   }
 
   const getUnloadedPacks = sessionId => {

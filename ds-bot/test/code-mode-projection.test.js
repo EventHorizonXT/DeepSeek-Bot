@@ -602,7 +602,7 @@ test('installBotCodeMode wires rt.projectCodeModeHistory into llm/stream when a 
         onSaved: () => () => {},
         warn: () => {},
       }
-      installBotCodeMode(rt, { ctx: child, plugin: fakePlugin, config: {}, defaultEnabled: false })
+      installBotCodeMode(rt, { ctx: child, plugin: fakePlugin, config: {}, defaultEnabled: true })
     },
   })
   await fiber
@@ -909,6 +909,17 @@ test('projectDirectToolCallsForCodeMode rewrites legacy undeclared direct calls 
   const projectedAgain = projectDirectToolCallsForCodeMode(history, declared)
   assert.deepEqual(withoutId(projectedAgain), withoutId(projected))
   assert.strictEqual(projectDirectToolCallsForCodeMode(projected, declared), projected)
+
+  // Undeclared browser_exec projects to a non-callable comment placeholder so models do not imitate tools.browser_exec.
+  const browserExecTurn = createAssistantMessage({
+    content: [{ type: 'tool-call', id: 'call_bexec_1', name: 'browser_exec', arguments: '{"code":"return 1"}' }],
+    source: { provider: 'mock', model: 'mock-model' },
+  })
+  const browserExecResult = makeToolResult('call_bexec_1', '1')
+  const browserExecProjected = projectDirectToolCallsForCodeMode([user1, browserExecTurn, browserExecResult], declared)
+  const browserExecCode = JSON.parse(browserExecProjected[1].content[0].arguments).code
+  assert.doesNotMatch(browserExecCode, /tools\.browser_exec/)
+  assert.match(browserExecCode, /tools\.browser_\*/)
 
   // Undeclared tool_search projects to searchTools(query, opts) and orphan tool results are preserved.
   const codeOnlyDeclared = new Set(['run_code', 'wait_for_script'])

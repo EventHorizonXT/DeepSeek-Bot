@@ -868,21 +868,12 @@ export function install(rt, { shutdownDrainTimeoutMs: explicitDrainTimeoutMs } =
           migrated = true
         } else bot.pace = pace
       }
-      if (bot.codeMode !== undefined) {
-        if (bot.codeMode === 'off' || bot.codeMode === false) {
-          if (bot.codeMode !== 'off') {
-            bot.codeMode = 'off'
-            migrated = true
-          }
-        } else if (bot.codeMode === 'on' || bot.codeMode === true || ['layered', 'hybrid', 'script', 'code-only'].includes(bot.codeMode)) {
-          if (bot.codeMode !== 'on') {
-            bot.codeMode = 'on'
-            migrated = true
-          }
-        } else {
-          delete bot.codeMode
-          migrated = true
-        }
+      // LEGACY: Code Mode is now a single default-on host architecture with no per-Bot UI toggle.
+      // Clear persisted legacy per-Bot overrides (`layered`/`hybrid`/`script`/`code-only`/`off`/`on`)
+      // on load so upgraded Bots neither stay stranded off nor defeat host `codeMode.enabled: false`.
+      if ('codeMode' in bot) {
+        delete bot.codeMode
+        migrated = true
       }
       // LEGACY: Bots saved with a lab ran on that lab's default model; the model they
       // last ran on becomes their own, so dropping the lab changes nothing for them.

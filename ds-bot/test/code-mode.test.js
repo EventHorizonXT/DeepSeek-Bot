@@ -977,7 +977,7 @@ test('code mode excludes browser_exec from program bindings and guides direct ca
   assert.doesNotMatch(content(direct), /tools\.browser_exec/)
 })
 
-test('store.js migrates legacy multi-mode bot.codeMode values and roster.js accepts only boolean or on/off/null', async (t) => {
+test('store.js clears legacy per-Bot bot.codeMode overrides and roster.js enforces single default-on host policy', async (t) => {
   const home = mkdtempSync(join(tmpdir(), 'ds-bot-cm-migrate-'))
   t.after(() => rmSync(home, { recursive: true, force: true, maxRetries: 5 }))
   writeFileSync(join(home, 'state.json'), JSON.stringify({
@@ -992,6 +992,7 @@ test('store.js migrates legacy multi-mode bot.codeMode values and roster.js acce
       b5: { id: 'b5', sessionId: 'b5', name: 'Five', role: '', instructions: '', codeMode: 'off', createdAt: 5 },
       b6: { id: 'b6', sessionId: 'b6', name: 'Six', role: '', instructions: '', codeMode: false, createdAt: 6 },
       b7: { id: 'b7', sessionId: 'b7', name: 'Seven', role: '', instructions: '', codeMode: 'bogus', createdAt: 7 },
+      b8: { id: 'b8', sessionId: 'b8', name: 'Eight', role: '', instructions: '', codeMode: 'on', createdAt: 8 },
     },
     rooms: {},
     exchanges: [],
@@ -1004,28 +1005,21 @@ test('store.js migrates legacy multi-mode bot.codeMode values and roster.js acce
   const rt = createRuntime(ctx, { home, diagnosticsFile: false, github: false })
   await rt.load()
 
-  assert.equal(rt.state.bots.b1.codeMode, 'on')
-  assert.equal(rt.state.bots.b2.codeMode, 'on')
-  assert.equal(rt.state.bots.b3.codeMode, 'on')
-  assert.equal(rt.state.bots.b4.codeMode, 'on')
-  assert.equal(rt.state.bots.b5.codeMode, 'off')
-  assert.equal(rt.state.bots.b6.codeMode, 'off')
-  assert.equal('codeMode' in rt.state.bots.b7, false)
+  // All legacy persisted per-Bot overrides are stripped so no Bot is stranded off or defeats host config.codeMode.enabled: false.
+  for (const id of ['b1', 'b2', 'b3', 'b4', 'b5', 'b6', 'b7', 'b8']) {
+    assert.equal('codeMode' in rt.state.bots[id], false, `${id} should inherit host default`)
+  }
 
-  // roster.updateBot accepts boolean, 'on'/'off', and null (reset to default), and rejects old multi-mode names.
-  await rt.updateBot('b1', { codeMode: false })
-  assert.equal(rt.state.bots.b1.codeMode, 'off')
-  await rt.updateBot('b1', { codeMode: true })
-  assert.equal(rt.state.bots.b1.codeMode, 'on')
-  await rt.updateBot('b1', { codeMode: null })
-  assert.equal('codeMode' in rt.state.bots.b1, false)
-  await rt.updateBot('b1', { codeMode: 'off' })
-  assert.equal(rt.state.bots.b1.codeMode, 'off')
-  await rt.updateBot('b1', { codeMode: 'on' })
-  assert.equal(rt.state.bots.b1.codeMode, 'on')
-
-  for (const legacy of ['hybrid', 'script', 'code-only', 'layered', 'invalid']) {
-    await assert.rejects(() => rt.updateBot('b1', { codeMode: legacy }), /Choose codeMode true\/false or "on"\/"off"/)
+  // roster.updateBot tolerates legacy active/reset values by clearing bot.codeMode, and explicitly rejects per-Bot off/invalid values.
+  for (const compat of [true, 'on', null, '', 'layered', 'hybrid', 'script', 'code-only']) {
+    await rt.updateBot('b1', { codeMode: compat })
+    assert.equal('codeMode' in rt.state.bots.b1, false)
+  }
+  for (const rejected of [false, 'off', 'invalid']) {
+    await assert.rejects(
+      () => rt.updateBot('b1', { codeMode: rejected }),
+      /config\.codeMode\.enabled: false/,
+    )
   }
   await assert.rejects(() => rt.updateBot('b1', { codeMode: false }, 'b2'), /Only the user can change code mode/)
 })

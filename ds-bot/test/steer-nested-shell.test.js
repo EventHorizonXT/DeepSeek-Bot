@@ -292,7 +292,7 @@ async function startNestedShellHarness(t, { backgroundAfterSec = 30, mode = 'hyb
         ctx: child,
         plugin: codeMode,
         config: codeMode.Config({ mode, foregroundWaitMs: 60_000, dryRunPreflight: false }),
-        defaultEnabled: false,
+        defaultEnabled: true,
       })
     },
   })
