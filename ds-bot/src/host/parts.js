@@ -4565,7 +4565,10 @@ export function install(rt) {
       .map(list => list?.find(entry => entry?.sessionId === segment.sessionId))
       .find(stored => stored !== undefined)
     let budgeted = fit()
-    if (Number.isInteger(meta.restSeq) && segment.sessionId === oldSessionId && segment.fallback === undefined && !noteReaches(meta.restSeq, budgeted)) {
+    // How far a note reaches belongs to the part it closes, which in a stack of unfinished
+    // switches need not be the newest.
+    const { restSeq } = (segment.sessionId === oldSessionId ? owner : entries.find(entry => entry.sessionId === segment.sessionId)?.owner)?.handoffMeta ?? {}
+    if (Number.isInteger(restSeq) && segment.fallback === undefined && !noteReaches(restSeq, budgeted)) {
       const at = parts.findIndex(part => part?.sessionId === segment.sessionId)
       const previous = parts.slice(0, Math.max(0, at)).findLast(part => part?.endedAt !== undefined && !Number.isInteger(part.throughSeq))
       const note = segmentNoteOf(previous)
@@ -4703,8 +4706,6 @@ export function install(rt) {
         engine,
         preset,
         rested,
-        // The note is the newest part's, and so is how far it reaches.
-        ...(newestMeta.restSeq !== undefined ? { restSeq: newestMeta.restSeq } : {}),
         bare,
         ...(whose !== undefined ? { whose } : {}),
         ...(failed !== undefined ? { failed } : {}),
@@ -6149,6 +6150,7 @@ export function install(rt) {
     const whose = !resume ? undefined : rt.userSaidIn?.(agent.id) === true ? { byUser: true } : rt.givenBy?.(agent.id)
     const job = { ...place, carry: [...carry], carriedIds: new Set(carriedIds ?? []), info, joined, resume, whose, resumeOrigin, overflow, contentBlocked, blockedInboxIds, blockedRoomSeq, blockedRoomCursor, manualClean, allowStalled, runtimeLost, toolHistoryRepair, failed, bare, folder, engine, preset, rested, hard, cutoff, since: Date.now() }
     switches.set(agent.id, job)
+    cancelRestNote(agent.id)
     const done = runSwitch(agent, job)
       .catch(error => {
         job.error = error
@@ -7441,7 +7443,7 @@ export function install(rt) {
       ctx.logger.info('ds-bot: %s%s started a clean part on request (part %d at %d tokens)%s', name, bot !== undefined && room !== undefined ? ` in ${room.name}` : '', number + 1, tokens ?? -1, folder === undefined ? '' : `; now works in ${folder}`)
     } else {
       ctx.logger.info('ds-bot: %s%s moved on to part %d at %d tokens (check line %d, hard line %d); %s; %d latest and %d earlier messages carried%s', name, bot !== undefined && room !== undefined ? ` in ${room.name}` : '', number + 1, tokens ?? -1, lines?.check ?? -1, lines?.hard ?? -1,
-        segment.fallback === undefined && written !== undefined ? (job.rested ? 'note written ahead' : `note written in ${written.attempts} attempt(s)`) : `note put together by DS Bot (${segment.fallback}${noteBody !== undefined ? `, carries part ${noted.noteFrom}'s` : ', nothing to carry'})`,
+        segment.fallback === undefined && written !== undefined ? (job.rested ? 'note written ahead' : `note written in ${written.attempts} attempt(s)`) : `note put together by DS Bot (${segment.fallback}${segment.noteFrom !== undefined ? `, carries part ${segment.noteFrom}'s` : ', nothing to carry'})`,
         budgeted.recent.length, budgeted.earlier.length, folder === undefined ? '' : `; now works in ${folder}`)
     }
   }
@@ -8487,15 +8489,23 @@ export function install(rt) {
     && (lines.kept ?? []).every(line => line.seq < seq || lines.recent.includes(line.entry))
 
   // The old part is closed by a note that turned out not to reach: the note of the part
-  // before it takes its place, as when none was written ahead.
+  // before it takes its place, as when none was written ahead. The state says so before the
+  // file changes: a stop in between must not leave the earlier note looking like the new one.
   async function dropRestNote(segments, { note, noteFrom }) {
     const { sessionId } = segments[0]
-    const persisted = note !== undefined && await rt.writeSegmentNote?.(sessionId, note) === true
-    if (!persisted) await rt.deleteSegmentNotes?.([sessionId])
     for (const segment of segments) {
       delete segment.hasNote
       delete segment.note
-      Object.assign(segment, { fallback: 'rested' }, note === undefined ? {} : { noteFrom, ...(persisted ? { hasNote: true } : { note }) })
+      Object.assign(segment, { fallback: 'rested' }, note === undefined ? {} : { noteFrom, note })
+    }
+    await rt.save()
+    if (note === undefined || await rt.writeSegmentNote?.(sessionId, note) !== true) {
+      await rt.deleteSegmentNotes?.([sessionId])
+      return
+    }
+    for (const segment of segments) {
+      delete segment.note
+      segment.hasNote = true
     }
     await rt.save()
   }

@@ -2,7 +2,7 @@
 // fresh part, with the note written while the conversation was still warm. Runs on the
 // real DSH loop, token meter and compaction engine.
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -347,6 +347,94 @@ for (const reaches of [true, false]) {
     }
   })
 }
+
+// What stacked switches leave behind when the app stops before a package went out.
+async function stopMidSwitch(bot, { segments, switching }) {
+  const { rt, agents } = bot
+  const [target] = Object.values(switching).map(entry => entry.freshId).slice(-1)
+  for (const id of new Set([...segments.map(segment => segment.sessionId), target])) {
+    if (agents.get(id) === undefined) await agents.create({ sessionId: id, agentOptions: { provider: 'mock', model: 'm', maxTokens: 8_000 }, meta: { cwd: bot.home } })
+  }
+  Object.assign(rt.botOf('m1'), { sessionId: target, segments })
+  rt.chatOwners.set(target, 'm1')
+  for (const { sessionId } of segments) {
+    rt.chatOwners.delete(sessionId)
+    rt.pastOwners.set(sessionId, { botId: 'm1' })
+  }
+  rt.state.switching = switching
+  await rt.save()
+  await rt.heldBack()
+  const { session, inbox } = agents.get(target)
+  const sent = () => [...inbox.nextTurn, ...inbox.nextStep, ...session.deriveMessages()].find(message => message.source?.handoff === true)
+  let found
+  await waitFor(() => (found = sent()) !== undefined, 'the package')
+  return textOf(found)
+}
+
+test('a stop while the earlier note takes over never leaves it looking like the one written ahead', async (t) => {
+  const bot = await boot(t, { prefs: { restHours: 8 } })
+  await bot.say('Write the quarterly report.')
+  await bot.noted()
+  const { rt } = bot
+  const earlier = NOTE.replace('NOTE-MARK', 'EARLIER-MARK')
+  await rt.writeSegmentNote('m0', earlier)
+  await rt.writeSegmentNote('m1', NOTE)
+  const { writeSegmentNote } = rt
+  let onDisk
+  rt.writeSegmentNote = (id, note) => {
+    if (id === 'm1') onDisk = JSON.parse(readFileSync(join(bot.home, 'state.json'), 'utf8')).bots.m1.segments.find(segment => segment.sessionId === 'm1')
+    return writeSegmentNote(id, note)
+  }
+  const handoff = await stopMidSwitch(bot, {
+    segments: [{ sessionId: 'm0', endedAt: 1, hasNote: true }, { sessionId: 'm1', endedAt: 2, hasNote: true }],
+    switching: { m1: { botId: 'm1', freshId: 'part-9', handoffPending: true, handoffMeta: { rested: true, restSeq: 0 } } },
+  })
+  assert.deepEqual([onDisk?.fallback, onDisk?.hasNote, onDisk?.note], ['rested', undefined, earlier], 'the state is right before the file changes')
+  assert.match(handoff, /EARLIER-MARK/)
+  assert.doesNotMatch(handoff, /NOTE-MARK/)
+  const segment = rt.botOf('m1').segments.find(entry => entry.sessionId === 'm1')
+  assert.deepEqual([segment.fallback, segment.hasNote, segment.note, segment.noteFrom], ['rested', true, undefined, 1])
+})
+
+test('two unfinished switches in a row do not bring back a note that misses the end', async (t) => {
+  const bot = await boot(t, { prefs: { restHours: 8 } })
+  await bot.say('Write the quarterly report.')
+  await bot.noted()
+  await bot.rt.writeSegmentNote('m1', NOTE)
+  const handoff = await stopMidSwitch(bot, {
+    segments: [{ sessionId: 'm1', endedAt: 1, hasNote: true }, { sessionId: 'part-8', endedAt: 2 }],
+    switching: {
+      m1: { botId: 'm1', freshId: 'part-8', handoffPending: true, handoffMeta: { rested: true, resume: true, restSeq: 0 } },
+      'part-8': { botId: 'm1', freshId: 'part-9', handoffPending: true, handoffMeta: { folder: true } },
+    },
+  })
+  assert.match(handoff, /Write the quarterly report\./)
+  assert.doesNotMatch(handoff, /NOTE-MARK/)
+})
+
+test('a switch for another reason stops a note being written ahead', async (t) => {
+  let ahead
+  const bot = await boot(t, { prefs: { restHours: 8 }, note: async ({ signal }) => {
+    if (ahead !== undefined) return NOTE
+    ahead = signal
+    await new Promise(resolve => signal.addEventListener('abort', resolve, { once: true }))
+    return NOTE
+  } })
+  await bot.say('Write the quarterly report.')
+  await waitFor(() => ahead !== undefined, 'the note is being written')
+  let during
+  const { createSession } = bot.rt
+  bot.rt.createSession = (...args) => {
+    during = ahead.aborted
+    return createSession(...args)
+  }
+  const folder = join(bot.home, 'elsewhere')
+  mkdirSync(folder)
+  bot.rt.botOf('m1').workDir = folder
+  await bot.rt.followFolder({ botId: 'm1' })
+  await waitFor(() => bot.current() === 'part-1' && [...bot.rt.switchJobs()].length === 0, 'the move')
+  assert.equal(during, true)
+})
 
 test('no note is written for a turn that failed, or once the part is unloaded or the setting is off', async (t) => {
   for (const [name, stop] of [
