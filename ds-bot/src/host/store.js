@@ -371,6 +371,24 @@ export function install(rt, { shutdownDrainTimeoutMs: explicitDrainTimeoutMs } =
     }
     return list
   }
+
+  // The note a part that is still in use keeps ready for the day it moves on. It lives
+  // beside the segment notes under a name of its own, so that no reader takes it for the
+  // note that closed a part. `seq` is where the part stood when it was written.
+  const restNoteId = sessionId => `${sessionId}~rest`
+  const readRestNote = async (sessionId) => {
+    if (sessionIdOf(sessionId) === undefined) return undefined
+    const text = await readSegmentNoteAsync(restNoteId(sessionId))
+    const found = /^seq (\d+)\n([\s\S]+)$/.exec(text ?? '')
+    return found === null ? undefined : { seq: Number(found[1]), note: found[2] }
+  }
+  const writeRestNote = (sessionId, { seq, note }) => (sessionIdOf(sessionId) === undefined
+    ? Promise.resolve(false)
+    : writeSegmentNote(restNoteId(sessionId), `seq ${seq}\n${note}`))
+  const deleteRestNote = sessionId => (sessionIdOf(sessionId) === undefined
+    ? Promise.resolve()
+    : deleteSegmentNotes([restNoteId(sessionId)]))
+
   // Migrates inline `segment.note` bodies out of `state.json` into `<home>/segment-notes/`.
   // Fail-closed: if a disk write fails, the inline note stays intact on the segment.
   async function migrateSegmentNotes() {
@@ -2255,7 +2273,7 @@ export function install(rt, { shutdownDrainTimeoutMs: explicitDrainTimeoutMs } =
     onLoad, onRefresh, onSaved, onAdopted, onStoreSync, onStoreLoaded, onSessionsIndexed, onSessionForgotten, onRoomMemberDropped, onCardClosed, onBeforeLockRelease, onLockTakeover,
     registerAdoptMigration, registerStorageMigration, registerPartRetirementHook, registerShutdownDrain,
     closeCard,
-    readSegmentNote, readSegmentNoteAsync, preloadSegmentNotes, writeSegmentNote, deleteSegmentNotes,
+    readSegmentNote, readSegmentNoteAsync, preloadSegmentNotes, writeSegmentNote, deleteSegmentNotes, readRestNote, writeRestNote, deleteRestNote,
     teamWriteAccess, teamWriteLease, assertTeamWriteLease,
     botOf, roomOf, isMain, chatOf, sessionOfRoom, selfOf, isBotSession, isTeamSession,
     ownershipRevision, bumpOwnershipRevision,

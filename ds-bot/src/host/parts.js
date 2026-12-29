@@ -27,12 +27,14 @@ import { AUTO_SWITCH_RESUME_LIMIT, DISPATCH_ACTIVATION_CANCEL_TIMEOUT_MS, DISPAT
 import { BLOCKING_CODES, PAUSED_CODES } from './turns.js'
 import { INPUT_CONTENT_BLOCKED, RATE_OR_QUOTA_LIMIT, httpStatusOfError, isContentModerationFailure, isContextOverflowMessage, isImageUrlRejection, isOffEffortRefusal, isOutputConfigLimitMessage, isRequestTooLargeMessage, normalizeFailureCode, REQUEST_TOO_LARGE, TOOL_HISTORY_INVALID } from './overload.js'
 import { isConsecutiveRecoverableCode } from '../shared/failure-recovery.js'
+import { restHoursOf } from '../shared/rest-hours.js'
 import { DEFAULT_BYTES_PER_TOKEN, DEFAULT_MIN_WORK_RESERVE_BYTES, DEFAULT_WORK_RESERVE_RATIO, computeHandoffBudget, countMessageAttachments, fitHandoffHistory, measureMessagesBytes, utf8Bytes } from './handoff-budget.js'
 import { FORWARDED_UNKNOWN_SOURCE_KIND, imChannelNameOfSource, isContextOnlyMessage, isContextOnlySource, isSilentBotSource, isSnapshotContextSource } from './context-messages.js'
 import { buildCheckpointPack, clipHeadTail as packClipHeadTail, extractToolTrail, toolArgSummary as summarizeToolArg } from './context-pack.js'
 import { install as ensureContextRuntime } from './context-runtime.js'
 import { assembleLlmStream } from './models.js'
 import {
+  DEFAULT_WARM_CACHE_WINDOW_MS,
   assessPruneCacheImpact,
   calibratedRetainTokens,
   isSessionPrefixWarm,
@@ -46,7 +48,7 @@ import { collectCandidateSkillNames, compactColdCacheSurface, renderCanonicalSki
 import { installSkillCatalogDiff } from './skill-catalog-diff.js'
 import { installToolResultNormalizer } from './tool-result-normalize.js'
 import { compressedRelayPreview, parseReplies, presentedFileName, presentedFiles, relayRange, stackReplies } from '../shared/group-replies.js'
-import { CHECKPOINT_PROMPT, DEFAULT_CHECK_RATIO, STEWARD_SYSTEM, checkpointCount, checkpointTail, checkpointTailNote, checkpointText, extractOpenThreads, linesFor, parseDecision, selectRetainedRange, stewardRequest } from './steward.js'
+import { CHECKPOINT_PROMPT, DEFAULT_CHECK_RATIO, RETURN_SYSTEM, STEWARD_SYSTEM, checkpointCount, checkpointTail, checkpointTailNote, checkpointText, extractOpenThreads, linesFor, parseDecision, returnRequest, selectRetainedRange, stewardRequest } from './steward.js'
 import { RESUME_DELAY_MS } from './resume.js'
 import { isRelayToolCall } from './room-message.js'
 import { onAgentRequestFailure, readSessionEventsPage, serviceOf } from './services.js'
@@ -521,6 +523,11 @@ export function install(rt) {
   const STEWARD_MAX_TOKENS = 4_096
   const STEWARD_TIMEOUT_MS = 120_000
   const STEWARD_LINES = 40
+  // The user is waiting for this answer, so it gets less time than the steward's.
+  const RETURN_TIMEOUT_MS = 20_000
+  // Late enough that the conversation has really gone quiet, early enough that the note
+  // is still written on a prefix the provider has cached.
+  const REST_NOTE_DELAY_MS = config.restNoteDelayMs ?? Math.floor(DEFAULT_WARM_CACHE_WINDOW_MS * 0.8)
   const FOLDER_RETRY_MS = 300_000
   const PAUSE_NOTE = 'DS Bot paused your turn for a context check. Go on with it now from where you stopped.'
 
@@ -641,6 +648,41 @@ export function install(rt) {
     if (source?.kind === 'skill-catalog' && source?.update !== true && source?.archived !== true) return 'skill-catalog'
     return undefined
   }
+  const messageSize = message => ctx.get?.('tokenMeter')?.estimateMessage?.(message) ?? fallbackMessageTokens(message)
+  // What a fresh part would leave behind.
+  // Resident context snapshots (own/group memory, runtime/time context) are re-injected
+  // verbatim on Part N+1 turn 1, so only the latest snapshot per kind stays fixed while
+  // genuine conversation history and superseded snapshots are replaceable.
+  function replaceableTokens(session, messages, measured) {
+    let replaceableHistory = 0
+    if (measured?.nodes === undefined) {
+      const latestResidentIndex = new Map()
+      for (let i = 0; i < messages.length; i += 1) {
+        const key = snapshotResidentKeyOf(messages[i]?.source)
+        if (key !== undefined) latestResidentIndex.set(key, i)
+      }
+      const residentIndices = new Set(latestResidentIndex.values())
+      for (let i = 0; i < messages.length; i += 1) {
+        if (messages[i]?.role === 'system' || residentIndices.has(i)) continue
+        replaceableHistory += messageSize(messages[i])
+      }
+    } else {
+      const latestResidentSeq = new Map()
+      for (const node of measured.nodes) {
+        const event = session.eventAt?.(node.seq)
+        if (event?.type !== 'user/message') continue
+        const key = snapshotResidentKeyOf(event.data?.source ?? event.data?.message?.source)
+        if (key !== undefined) latestResidentSeq.set(key, node.seq)
+      }
+      const residentSeqs = new Set(latestResidentSeq.values())
+      for (const node of measured.nodes) {
+        const event = session.eventAt?.(node.seq)
+        if (event?.type === 'system/message' || residentSeqs.has(node.seq)) continue
+        replaceableHistory += node.tokens
+      }
+    }
+    return replaceableHistory
+  }
   // Replacing a handoff must shrink the request, not just create another Session.
   async function canMakeRoom(agent, carry = [], { activeTurn = false } = {}) {
     const session = agent.session
@@ -676,39 +718,9 @@ export function install(rt) {
       resume: activeTurn,
       overflow: true,
     })
-    const meter = ctx.get?.('tokenMeter')
-    const size = message => meter?.estimateMessage?.(message) ?? fallbackMessageTokens(message)
+    const size = messageSize
     const measured = measureOf(session)
-    // Resident context snapshots (own/group memory, runtime/time context) are re-injected
-    // verbatim on Part N+1 turn 1, so only the latest snapshot per kind stays fixed while
-    // genuine conversation history and superseded snapshots are replaceable.
-    let replaceableHistory = 0
-    if (measured?.nodes === undefined) {
-      const latestResidentIndex = new Map()
-      for (let i = 0; i < messages.length; i += 1) {
-        const key = snapshotResidentKeyOf(messages[i]?.source)
-        if (key !== undefined) latestResidentIndex.set(key, i)
-      }
-      const residentIndices = new Set(latestResidentIndex.values())
-      for (let i = 0; i < messages.length; i += 1) {
-        if (messages[i]?.role === 'system' || residentIndices.has(i)) continue
-        replaceableHistory += size(messages[i])
-      }
-    } else {
-      const latestResidentSeq = new Map()
-      for (const node of measured.nodes) {
-        const event = session.eventAt?.(node.seq)
-        if (event?.type !== 'user/message') continue
-        const key = snapshotResidentKeyOf(event.data?.source ?? event.data?.message?.source)
-        if (key !== undefined) latestResidentSeq.set(key, node.seq)
-      }
-      const residentSeqs = new Set(latestResidentSeq.values())
-      for (const node of measured.nodes) {
-        const event = session.eventAt?.(node.seq)
-        if (event?.type === 'system/message' || residentSeqs.has(node.seq)) continue
-        replaceableHistory += node.tokens
-      }
-    }
+    const replaceableHistory = replaceableTokens(session, messages, measured)
     const pending = [...carry, ...held].reduce((total, message) => total + size(message), 0)
     const handoffOnly = size({ role: 'user', content: [{ type: 'text', text }] })
     const replacement = handoffOnly + pending
@@ -1825,6 +1837,7 @@ export function install(rt) {
   ].join('\n')
   const HANDOFF_PROMPT = handoffPrompt('Your conversation is long')
   const FOLDER_PROMPT = handoffPrompt('Your working folder changed')
+  const REST_PROMPT = handoffPrompt('Your conversation has gone quiet')
   const NOTE_RETRY_SHORTER = 'Your last note was cut off at the output limit, so it was not used. Write the whole note again, shorter: at most about 800 words, with minimal internal thinking/reasoning and terse bullets only. Keep every heading; drop detail before you drop facts.'
   const CHECKPOINT_RETRY_SHORTER = 'Your last checkpoint summary was cut off at the output limit. Write it again, much shorter (at most about 500 words): keep thinking minimal, skip prose, use terse bullets only, and keep exact identifiers, decisions, and remaining work.'
   const CHECKPOINT_PARTIAL_MIN = 200
@@ -2360,13 +2373,13 @@ export function install(rt) {
   // A note is written on the Session's own route — the provider the user chose for this
   // conversation. No other route is tried, so the conversation never leaves that
   // provider. Anything unusable is dropped, never used as a note.
-  async function writeNote(agent, signal, { folder = false, withoutTools = false } = {}) {
+  async function writeNote(agent, signal, { folder = false, rested = false, withoutTools = false } = {}) {
     const session = agent.session
     const header = session.requestHeader()
     const route = header?.config
     if (!route?.provider || !route?.model) throw new Error('the Session has not called a model yet')
     const messages = session.deriveMessages()
-    const base = folder ? FOLDER_PROMPT : HANDOFF_PROMPT
+    const base = folder ? FOLDER_PROMPT : rested ? REST_PROMPT : HANDOFF_PROMPT
     const written = await noteThrough(session, header, messages, route, base, signal, { withoutTools })
     if (written.note !== undefined) return { note: rt.redactGroupVault?.(session.id, written.note) ?? written.note, attempts: written.attempts }
     throw new Error(`no usable note in ${NOTE_ATTEMPTS} attempts on ${route.provider}/${route.model}; the last one: ${written.problem}`)
@@ -2825,14 +2838,8 @@ export function install(rt) {
     return false
   }
 
-  // The steward's call: the latest messages of this part, and nothing of the Bot's
-  // own prefix, so it stays small. Undefined when its answer names no action.
-  async function askSteward(agent, { midTurn }) {
-    const session = agent.session
-    const local = localPart(session)
-    const own = session.requestHeader()?.config
-    if (!own?.provider || !own?.model) return undefined
-    const group = placeOf(agent.id)?.roomId !== undefined
+  // The latest messages of this part, newest first, as the steward reads them.
+  async function stewardLines(agent, group) {
     const lines = []
     // Scan up to HISTORY_SCAN_PAGES so a long tool-heavy turn still reaches the user's
     // request, while normal turns stop on page 1 as soon as STEWARD_LINES are collected.
@@ -2840,6 +2847,16 @@ export function install(rt) {
       lines.push({ who: line.who, text: line.who === 'you' || line.who === 'user' ? line.text.replace(/^(?:You|User): /, '') : line.text })
       if (lines.length >= STEWARD_LINES) break
     }
+    return lines
+  }
+
+  // The steward's call: the latest messages of this part, and nothing of the Bot's
+  // own prefix, so it stays small. Undefined when its answer names no action.
+  async function askSteward(agent, { midTurn }) {
+    const session = agent.session
+    const local = localPart(session)
+    const group = placeOf(agent.id)?.roomId !== undefined
+    const lines = await stewardLines(agent, group)
     // A CLI's own compactions are this part's checkpoints.
     const derived = local ? [] : session.deriveMessages()
     const checkpoints = local ? rt.localAgentContext?.(agent.id)?.compactions ?? 0 : checkpointCount(derived)
@@ -2847,21 +2864,34 @@ export function install(rt) {
     const toolSummary = typeof rt.eventsBackwards === 'function'
       ? await recentToolActivity(agent.id, { maxCalls: 6, maxTokens: 450, pages: 1 }).catch(() => [])
       : []
-    const request = stewardRequest({ lines, midTurn, checkpoints, group, openThreads, toolSummary })
+    return askStewardModel(agent, {
+      system: STEWARD_SYSTEM,
+      request: stewardRequest({ lines, midTurn, checkpoints, group, openThreads, toolSummary }),
+      actions: ['switch', 'compact'],
+    })
+  }
+
+  // One small question to the auxiliary model, else the Bot's own. `signal` ends the
+  // whole call, both attempts included.
+  async function askStewardModel(agent, { system, request, actions, budgetMs = STEWARD_TIMEOUT_MS, signal }) {
+    const session = agent.session
+    const own = session.requestHeader()?.config
+    if (!own?.provider || !own?.model) return undefined
+    const within = ms => (signal === undefined ? AbortSignal.timeout(ms) : AbortSignal.any([signal, AbortSignal.timeout(ms)]))
     // A part on a local agent CLI asks its own CLI and model, in a one-off session.
-    if (local) return parseDecision(stripReasoning(await rt.localAgentAsk(agent.id, { system: STEWARD_SYSTEM, prompt: request, signal: AbortSignal.timeout(STEWARD_TIMEOUT_MS) })))
+    if (localPart(session)) return parseDecision(stripReasoning(await rt.localAgentAsk(agent.id, { system, prompt: request, signal: within(budgetMs) })), actions)
     const auxParsed = splitRef(state.prefs?.auxiliaryModel)
     const auxAllowed = Boolean(auxParsed?.model)
       && rt.isLocalAgentRoute?.(auxParsed.provider) !== true
       && (auxParsed.provider === own.provider || stewardAllowsCrossProvider(agent))
-    const askStewardOn = async (route, timeoutMs = STEWARD_TIMEOUT_MS) => {
+    const askStewardOn = async (route, timeoutMs = budgetMs) => {
       const askOnce = async (plan) => {
         const { effort, limit } = plan
         const callOptions = {
           provider: route.provider,
           model: route.model,
           ...(effort === undefined ? {} : { reasoningEffort: effort }),
-          system: STEWARD_SYSTEM,
+          system,
           messages: rt.tagUsage([{ role: 'user', content: [{ type: 'text', text: request }] }], { sessionId: agent.id, kind: 'compaction' }),
           maxTokens: Math.min(STEWARD_MAX_TOKENS, limit),
           sessionId: session.id,
@@ -2869,14 +2899,14 @@ export function install(rt) {
           // checkpoint itself, so gateways that refuse 'compaction' still answer it,
           // while its usage stays in the "Compaction and handoff" bucket through the tag.
           purpose: 'steward',
-          signal: AbortSignal.timeout(timeoutMs),
+          signal: within(timeoutMs),
         }
         const assembler = await (rt.assembleLlm ? rt.assembleLlm(callOptions) : assembleLlmStream(ctx, callOptions, { backoff: rt.config?.llmRetryBackoff }))
         const finish = assembler.finish
         if (finish.kind === 'error' || finish.kind === 'aborted') {
           throw finishFailureError(finish)
         }
-        return parseDecision(stripReasoning(assembler.blocks().filter(block => block.type === 'text').map(block => block.text).join('\n')))
+        return parseDecision(stripReasoning(assembler.blocks().filter(block => block.type === 'text').map(block => block.text).join('\n')), actions)
       }
       const firstPlan = await notePlan(route, { skipOff: false })
       try {
@@ -2892,7 +2922,7 @@ export function install(rt) {
     if (auxAllowed && (auxParsed.provider !== own.provider || auxParsed.model !== own.model)) {
       // Cap the optional auxiliary attempt to half the steward budget so a hung
       // auxiliary provider never doubles total steward latency before fallback.
-      const auxTimeoutMs = Math.min(STEWARD_TIMEOUT_MS, Math.max(5_000, Math.floor(STEWARD_TIMEOUT_MS / 2)))
+      const auxTimeoutMs = Math.min(budgetMs, Math.max(5_000, Math.floor(budgetMs / 2)))
       try {
         const decision = await askStewardOn(auxParsed, auxTimeoutMs)
         if (decision !== undefined) return decision
@@ -3435,6 +3465,7 @@ export function install(rt) {
               : segment.fallback === 'engine' ? 'what you run on changed'
                 : segment.fallback === 'trimmed' ? 'the handoff had to be trimmed to fit the model\'s window'
                 : segment.fallback === 'manual' ? 'a fresh conversation was started'
+                  : segment.fallback === 'rested' ? 'the conversation had been quiet for a long while'
                   : 'the model did not write a usable note'
     const head = `(DS Bot put this note together without the model, because ${why}.`
     return note === undefined
@@ -3445,7 +3476,7 @@ export function install(rt) {
   const handoffHeading = number => `[Handoff · part ${number}]`
   const namesReceivingPart = (content, number) => textOf(content).startsWith(`${handoffHeading(number)}\n`)
 
-  function handoffPackage({ room, self = false, segment, lines, number, resume, overflow, cutoff, runtimeLost = false, toolHistoryRepair = false, failed, bare, folder, engine, preset }) {
+  function handoffPackage({ room, self = false, segment, lines, number, resume, overflow, cutoff, runtimeLost = false, toolHistoryRepair = false, failed, bare, folder, engine, preset, rested = false }) {
     const where = room === undefined ? 'your own chat with the user'
       : self ? `the group chat "${room.name}"` : `your conversation in the group chat "${room.name}"`
     const lookup = room === undefined
@@ -3460,6 +3491,7 @@ export function install(rt) {
               : cutoff ? 'the previous part kept being cut off at the output limit'
                 : folder !== undefined ? `${self ? 'the group\'s' : 'your'} working folder changed to ${folder}`
                   : preset ? 'your agent preset changed'
+                    : rested ? 'the conversation had been quiet for a long while and something new came in'
                     : 'the previous part grew long'
     const { recent, earlier, tools = [], unlisted, complete } = lines
     const omitted = [
@@ -3474,6 +3506,7 @@ export function install(rt) {
       ...(engine !== undefined ? [`You now run on ${engine}. Your memory, instructions, team and folder stay yours, but your own tools and how they work may differ from the ones in the messages below: look at what you have before you repeat a step.`] : []),
       ...(folder !== undefined ? [`You now work in ${folder}: commands and file tools start there. Relative paths in the messages below meant the previous folder.`] : []),
       ...(failed !== undefined || lines.hasImages === true ? ['Images from the previous part are not in this conversation; if one matters, ask the user to send it again.'] : []),
+      ...(rested && segment?.fallback === undefined ? ['The note was written when the conversation went quiet. Anything newer is in the messages below, and read_own_chat finds the rest.'] : []),
       '',
       '## Handoff note',
       noteText(segment) ?? '(none)',
@@ -3799,7 +3832,7 @@ export function install(rt) {
     const priorWaking = committed.slice(since).filter(message => message?.role === 'user' && isWakingSource(message.source))
     return priorWaking.every(message => message.source?.kind === SOURCE_KIND && message.source?.handoff === true && message.source?.resume !== true)
   }
-  const isContextSwitchJob = job => !job?.folder && !job?.engine && !job?.preset && !job?.manualClean && !job?.contentBlocked && !job?.runtimeLost && !job?.toolHistoryRepair
+  const isContextSwitchJob = job => !job?.folder && !job?.engine && !job?.preset && !job?.rested && !job?.manualClean && !job?.contentBlocked && !job?.runtimeLost && !job?.toolHistoryRepair
   const isAgentIdle = agent => agent.status === 'idle' && rt.live?.get(agent.id)?.turn === undefined
 
   // Collects per-message transfer identities already pending in the target inbox,
@@ -4541,6 +4574,7 @@ export function install(rt) {
       folder,
       engine,
       preset: meta.preset === true,
+      rested: meta.rested === true,
     })
     freshParts.set(targetId, estimateTokens(text))
     const recoveredJob = {
@@ -4599,6 +4633,7 @@ export function install(rt) {
       let folder = newestMeta.folder === true
       let engine = newestMeta.engine === true
       let preset = newestMeta.preset === true
+      let rested = newestMeta.rested === true
       let bare = newestMeta.bare === true
       let failed = newestMeta.failed
       let whose
@@ -4619,6 +4654,7 @@ export function install(rt) {
         if (meta.folder === true) folder = true
         if (meta.engine === true) engine = true
         if (meta.preset === true) preset = true
+        if (meta.rested === true) rested = true
         if (meta.whose !== undefined) whose = meta.whose
         if (meta.failed !== undefined) failed = meta.failed
         if (meta.info !== undefined) primaryInfo = meta.info
@@ -4645,6 +4681,7 @@ export function install(rt) {
         folder,
         engine,
         preset,
+        rested,
         bare,
         ...(whose !== undefined ? { whose } : {}),
         ...(failed !== undefined ? { failed } : {}),
@@ -6050,7 +6087,7 @@ export function install(rt) {
     autoSwitchChains.delete(id)
   }
 
-  function startSwitch(agent, { idle = false, resume = false, carry = [], carriedIds, info, joined, overflow = false, contentBlocked = false, blockedRoomSeq: recoveryRoomSeq, blockedRoomCursor: recoveryRoomCursor, manualClean = false, allowStalled = false, runtimeLost = false, toolHistoryRepair = false, failed, bare = false, folder = false, cutoff = false, engine = false, preset = false, hard = overflow || contentBlocked || manualClean || runtimeLost || toolHistoryRepair || folder || engine || cutoff || preset } = {}) {
+  function startSwitch(agent, { idle = false, resume = false, carry = [], carriedIds, info, joined, overflow = false, contentBlocked = false, blockedRoomSeq: recoveryRoomSeq, blockedRoomCursor: recoveryRoomCursor, manualClean = false, allowStalled = false, runtimeLost = false, toolHistoryRepair = false, failed, bare = false, folder = false, cutoff = false, engine = false, preset = false, rested = false, hard = overflow || contentBlocked || manualClean || runtimeLost || toolHistoryRepair || folder || engine || cutoff || preset } = {}) {
     const place = placeOf(agent.id)
     if (place === undefined || switches.has(agent.id) || readOnly()) return false
     if (!manualClean && !allowStalled && isStalledSwitchingEntry(agent.id)) return false
@@ -6087,7 +6124,7 @@ export function install(rt) {
     }
     // Whose turn goes on in the new part: the Bot's own (initiative.js), or one the user wrote in.
     const whose = !resume ? undefined : rt.userSaidIn?.(agent.id) === true ? { byUser: true } : rt.givenBy?.(agent.id)
-    const job = { ...place, carry: [...carry], carriedIds: new Set(carriedIds ?? []), info, joined, resume, whose, resumeOrigin, overflow, contentBlocked, blockedInboxIds, blockedRoomSeq, blockedRoomCursor, manualClean, allowStalled, runtimeLost, toolHistoryRepair, failed, bare, folder, engine, preset, hard, cutoff, since: Date.now() }
+    const job = { ...place, carry: [...carry], carriedIds: new Set(carriedIds ?? []), info, joined, resume, whose, resumeOrigin, overflow, contentBlocked, blockedInboxIds, blockedRoomSeq, blockedRoomCursor, manualClean, allowStalled, runtimeLost, toolHistoryRepair, failed, bare, folder, engine, preset, rested, hard, cutoff, since: Date.now() }
     switches.set(agent.id, job)
     const done = runSwitch(agent, job)
       .catch(error => {
@@ -6150,7 +6187,7 @@ export function install(rt) {
         }
         if (folder) folderRetry.set(agent.id, Date.now() + FOLDER_RETRY_MS)
         if (job.engine) engineRetry.set(agent.id, Date.now() + FOLDER_RETRY_MS)
-        if (!job.noteFailed && !job.overflow && !job.hard) partBase.set(agent.id, sizeOf(agent.session) ?? 0)
+        if (!job.noteFailed && !job.overflow && !job.hard && !job.rested) partBase.set(agent.id, sizeOf(agent.session) ?? 0)
         const preCommitError = job.error !== undefined && job.unloaded !== true && job.noteFailed !== true ? job.error : undefined
         let preCommitExhausted = false
         if (preCommitError !== undefined) {
@@ -6502,6 +6539,7 @@ export function install(rt) {
           : job.engine ? 'engine'
           : job.cutoff ? 'cutoff'
           : job.preset ? 'preset'
+          : job.rested ? 'rested'
           : job.failed !== undefined ? 'failure'
           : job.hard ? 'context-full' : 'switch'
         try {
@@ -6699,7 +6737,12 @@ export function install(rt) {
     // A tool-history repair rotation starts with tool blocks stripped into plain text so
     // the handoff note succeeds even when the session contains orphan tool_use blocks.
     const tryToolRepairNote = job.toolHistoryRepair === true && !local && !job.bare && bot !== undefined
-    if (tryToolRepairNote || (!job.bare && !job.preset && !job.engine && !job.overflow && job.cutoff !== true && job.runtimeLost !== true && job.failed === undefined && !whole && bot !== undefined)) {
+    if (job.rested) {
+      // The user is waiting and the prefix is long cold: only a note written beforehand
+      // is used. Without one, the messages themselves go over.
+      const ready = await rt.readRestNote?.(agent.id)
+      if (ready !== undefined) written = { note: ready.note }
+    } else if (tryToolRepairNote || (!job.bare && !job.preset && !job.engine && !job.overflow && job.cutoff !== true && job.runtimeLost !== true && job.failed === undefined && !whole && bot !== undefined)) {
       try {
         const timeoutMs = tryToolRepairNote ? TOOL_REPAIR_NOTE_TIMEOUT_MS : NOTE_TIMEOUT_MS
         const noteSignal = AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)])
@@ -6716,7 +6759,7 @@ export function install(rt) {
     // ever reached the CLI (busy/pending call/process exit/resume failed) also stays
     // with the same backoff instead of tearing down an active or suspended turn; only
     // a prompt that actually reached the CLI moves on with the deterministic package.
-    const stayOnNoteFailure = !job.hard && !job.engine && !job.runtimeLost && (!local || failure?.reachedCli === false)
+    const stayOnNoteFailure = !job.hard && !job.engine && !job.rested && !job.runtimeLost && (!local || failure?.reachedCli === false)
     if (written === undefined && stayOnNoteFailure) {
       const count = (noteFailures.get(agent.id)?.count ?? 0) + 1
       const wait = NOTE_COOLDOWN_MS[Math.min(count, NOTE_COOLDOWN_MS.length) - 1]
@@ -6730,7 +6773,7 @@ export function install(rt) {
       : job.engine ? 'engine'
       : job.toolHistoryRepair === true ? 'tool-history'
       : job.runtimeLost === true ? 'runtime-lost'
-      : whole ? 'whole' : job.failed !== undefined ? 'failure' : job.overflow ? 'overflow' : job.cutoff === true ? 'cutoff' : job.preset ? 'preset' : 'failed'
+      : whole ? 'whole' : job.failed !== undefined ? 'failure' : job.overflow ? 'overflow' : job.cutoff === true ? 'cutoff' : job.preset ? 'preset' : job.rested ? 'rested' : 'failed'
     const noteBody = written !== undefined ? written.note : earlierNote.note
     const noteFrom = written !== undefined ? undefined : earlierNote.noteFrom
     carried ??= await readLines()
@@ -6847,6 +6890,7 @@ export function install(rt) {
         folder: job.folder === true,
         engine: job.engine === true,
         preset: job.preset === true,
+        rested: job.rested === true,
         ...(job.whose !== undefined ? { whose: job.whose } : {}),
         ...(sanitizedInfo !== undefined ? { info: sanitizedInfo } : {}),
         ...(resume && job.joined?.length ? { joined: job.joined } : {}),
@@ -7273,7 +7317,7 @@ export function install(rt) {
             pinCurrentTurn: !hasRuntimeLostUnread,
           })
         }
-        const text = handoffPackage({ room: effectiveRoom, self: bot === undefined, segment, lines: budgeted, number: number + 1, resume: handoffResume, overflow: job.overflow, cutoff: job.cutoff === true, runtimeLost: job.runtimeLost === true, toolHistoryRepair: job.toolHistoryRepair === true, failed: job.failed, bare: job.bare, folder, engine, preset: job.preset })
+        const text = handoffPackage({ room: effectiveRoom, self: bot === undefined, segment, lines: budgeted, number: number + 1, resume: handoffResume, overflow: job.overflow, cutoff: job.cutoff === true, runtimeLost: job.runtimeLost === true, toolHistoryRepair: job.toolHistoryRepair === true, failed: job.failed, bare: job.bare, folder, engine, preset: job.preset, rested: job.rested })
         freshParts.set(freshId, estimateTokens(text))
         const handoffSrc = handoffSource(job, handoffResume, { from: agent.id, omitOrigin: hasRuntimeLostUnread })
         const matchesHandoff = (m) => m?.source?.handoff === true
@@ -7581,6 +7625,7 @@ export function install(rt) {
     // part's initial system/tools/memory surface; let it finish cleanly so checkContext
     // can calibrate partBase against the full committed surface instead of re-switching.
     if (bareHandoffStep) return next()
+    if (!readOnly() && !isStalledSwitchingEntry(agent.id) && await returnsWithNewWork(agent, payload)) return switchBeforeStep(agent, payload, { rested: true })
     // A local agent CLI condenses on its own inside a running turn, and DS Bot cannot
     // step in between its model calls: a part on one is checked when its turn ends.
     if (localPart(agent.session)) return next()
@@ -8282,6 +8327,128 @@ export function install(rt) {
     return startSwitch(agent, { hard: afterRoom.effectiveHard, ...(overflow ? { overflow: true } : {}), idle: true }) !== false
   }
 
+  // Coming back after a long quiet (#122). The provider's cache of the part is long gone
+  // by then, so going on in it reads all of it again, for a message that may have
+  // nothing to do with it. Time only raises the question; the message decides.
+  const restHours = () => restHoursOf(state.prefs)
+  // Parts that came back with a message that did not say yet what it is about.
+  const restUndecided = new Set()
+  /** @type {Map<string, { controller: AbortController, timer: ReturnType<typeof setTimeout> }>} */
+  const restNotes = new Map()
+
+  // A fresh part pays off when it leaves more behind than the most it carries over.
+  async function restMakesRoom(session) {
+    const lines = await contextLines(session).catch(() => undefined)
+    const carried = Math.min(RECENT_TOKENS, Math.floor((lines?.check ?? 4 * RECENT_TOKENS) / 4))
+    // What a CLI holds of its part, which is less than the record once it has condensed.
+    const history = localPart(session)
+      ? Math.min(sizeOf(session) ?? Infinity, tokensOf(session) ?? 0)
+      : replaceableTokens(session, session.deriveMessages(), measureOf(session))
+    return { carried, pays: history > 2 * (carried + LIST_TOKENS + TOOL_TRAIL_TOKENS) }
+  }
+
+  // Someone asks for something: not a reply, a report or an answer to a card, which
+  // belong to work that is already under way here.
+  const asksAnew = (sessionId, message) => {
+    const kind = message?.source?.kind
+    return kind === 'user' || kind === 'schedule' || isFreshUserGroupRelay(sessionId, message)
+  }
+
+  async function returnsWithNewWork(agent, payload) {
+    const id = agent.id
+    const hours = restHours()
+    if (payload.step !== 1 || !(hours > 0)) return false
+    const quietMs = Date.now() - (lastTurnEnd(agent)?.time ?? NaN)
+    if (!restUndecided.has(id) && !(quietMs >= hours * 3_600_000)) return false
+    if (rt.liveOf(id).carried === true || rt.taskOwners?.has(id) === true) return false
+    const opened = (payload.messages ?? []).filter(message => isWakingSource(message?.source))
+    if (opened.length === 0 || !opened.every(message => asksAnew(id, message))) return false
+    restUndecided.delete(id)
+    const { reasons } = activeWorkSignals(agent)
+    if (reasons.length > 0 || isUnworkedHandoffPart(agent.session) || !(await restMakesRoom(agent.session)).pays) return false
+    try {
+      const group = placeOf(id)?.roomId !== undefined
+      const lines = await stewardLines(agent, group)
+      // Nothing readable to hold the message against.
+      if (lines.length === 0) return false
+      const action = await askStewardModel(agent, {
+        system: RETURN_SYSTEM,
+        request: returnRequest({
+          lines,
+          message: opened.map(message => textOf(message.content)).join('\n\n'),
+          quietHours: quietMs / 3_600_000,
+          group,
+          openThreads: localPart(agent.session) ? [] : extractOpenThreads(agent.session.deriveMessages()),
+        }),
+        actions: ['same', 'new', 'unclear'],
+        budgetMs: RETURN_TIMEOUT_MS,
+        signal: AbortSignal.any([AbortSignal.timeout(RETURN_TIMEOUT_MS), ...(payload.signal === undefined ? [] : [payload.signal])]),
+      })
+      ctx.logger.info('ds-bot: %s came back after %d h with a message the steward calls %s', id, Math.round(quietMs / 3_600_000), action ?? 'nothing usable')
+      if (action === 'unclear') restUndecided.add(id)
+      // Work may have started here while the steward was reading.
+      return action === 'new' && payload.signal?.aborted !== true && activeWorkSignals(agent).reasons.length === 0
+    } catch (error) {
+      if (payload.signal?.aborted !== true) rt.warn('ds-bot: could not tell whether %s came back with something new; it goes on in the same part: %s', id, error)
+      return false
+    }
+  }
+
+  function cancelRestNote(sessionId) {
+    const entry = restNotes.get(sessionId)
+    if (entry === undefined) return
+    restNotes.delete(sessionId)
+    clearTimeout(entry.timer)
+    entry.controller.abort(new Error('the conversation went on'))
+  }
+
+  // Once a conversation goes quiet, its note is written while the provider still has the
+  // prefix cached, and kept for the day the user comes back with something else.
+  function planRestNote(agent) {
+    cancelRestNote(agent.id)
+    // A local agent CLI can only write a note as a turn of its own conversation.
+    if (!(restHours() > 0) || placeOf(agent.id)?.botId === undefined || rt.taskOwners?.has(agent.id) === true || localPart(agent.session)) return
+    const controller = new AbortController()
+    const entry = { controller, timer: setTimeout(() => {
+      void writeAhead(agent, controller.signal)
+        .catch((error) => {
+          if (!controller.signal.aborted && !unloaded(error)) rt.warn('ds-bot: no handoff note written ahead for %s: %s', agent.id, error)
+        })
+        .finally(() => { if (restNotes.get(agent.id) === entry) restNotes.delete(agent.id) })
+    }, REST_NOTE_DELAY_MS) }
+    entry.timer.unref?.()
+    restNotes.set(agent.id, entry)
+  }
+
+  async function writeAhead(agent, signal) {
+    const { id, session } = agent
+    const inUse = () => {
+      const place = placeOf(id)
+      return place !== undefined && currentOf(place) === id && !switches.has(id)
+    }
+    if (readOnly() || !(restHours() > 0) || !inUse() || !isAgentIdle(agent) || isUnworkedHandoffPart(session) || activeWorkSignals(agent).hasLiveActivity) return
+    if (!(rt.prefixTracker?.isSessionPrefixWarm ?? isSessionPrefixWarm)(session)) return
+    const { carried, pays } = await restMakesRoom(session)
+    if (!pays) return
+    // A kept note stays good for as long as everything after it goes over word for word.
+    const kept = await rt.readRestNote?.(id)
+    if (kept !== undefined && tokensSince(session, kept.seq) <= carried) return
+    if (signal.aborted) return
+    const { seq } = session
+    const { note } = await writeNote(agent, AbortSignal.any([signal, AbortSignal.timeout(NOTE_TIMEOUT_MS)]), { rested: true })
+    if (inUse()) await rt.writeRestNote?.(id, { seq, note })
+  }
+
+  const tokensSince = (session, seq) => {
+    const nodes = measureOf(session)?.nodes
+    if (nodes === undefined) return session.seq > seq ? Infinity : 0
+    return nodes.reduce((total, node) => total + (node.seq >= seq ? node.tokens : 0), 0)
+  }
+
+  ctx.effect?.(() => () => {
+    for (const id of [...restNotes.keys()]) cancelRestNote(id)
+  }, 'ds-bot: notes written ahead')
+
   // At the end of a turn past the check line, the steward decides once. Either way
   // the part ends up below the line, and nothing is decided again until it grows
   // past it.
@@ -8594,6 +8761,8 @@ export function install(rt) {
   })
 
   ctx.on('agent/status', ({ agent, status }) => {
+    if (status === 'idle') planRestNote(agent)
+    else cancelRestNote(agent.id)
     if (status === 'idle') {
       inFlightRouteEpoch.delete(agent.id)
       rt.retireSettledTasksAfterIdle?.(agent.id)
@@ -10877,6 +11046,9 @@ export function install(rt) {
       rt.forgetLocalAgentSession?.(sessionId)
     }
     rt.forgetChatIndexSession?.(sessionId)
+    cancelRestNote(sessionId)
+    restUndecided.delete(sessionId)
+    void rt.deleteRestNote?.(sessionId)
     condensedUnmeasured.delete(sessionId)
     inFlightRouteEpoch.delete(sessionId)
     handoffClaimedTargets.delete(sessionId)

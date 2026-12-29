@@ -508,6 +508,8 @@ export interface HostRuntime {
   deleteEmptySection: any
   /** @owner src/host/resolved-views.js */
   deleteResolvedViews: any
+  /** @owner src/host/store.js */
+  deleteRestNote: any
   /** @owner src/host/roster.js */
   deleteRoom: any
   /** @owner src/host/roster.js */
@@ -1506,6 +1508,8 @@ export interface HostRuntime {
   questionImWithheld: any
   /** @owner src/host/store.js */
   readOnly: any
+  /** @owner src/host/store.js */
+  readRestNote: any
   /** @owner src/host/handoffs.js */
   readResultFile: any
   /** @owner src/host/store.js */
@@ -2236,6 +2240,8 @@ export interface HostRuntime {
   workStateOf: any
   /** @owner src/host/turns.js */
   workView: any
+  /** @owner src/host/store.js */
+  writeRestNote: any
   /** @owner src/host/store.js */
   writeSegmentNote: any
   /** @owner src/host/xai-plan.js */

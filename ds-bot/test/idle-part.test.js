@@ -1,0 +1,299 @@
+// Coming back to a Bot after a long quiet (#122): a message about something new opens a
+// fresh part, with the note written while the conversation was still warm. Runs on the
+// real DSH loop, token meter and compaction engine.
+import assert from 'node:assert/strict'
+import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { format } from 'node:util'
+import { Context } from '@deepseek-ai/cordis'
+import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { BasicCompactionEngine } from '@deepseek-ai/dsh-compaction-basic'
+import { createUserMessage, LlmAdapter } from '@deepseek-ai/dsh-llm'
+import { TokenMeter } from '@deepseek-ai/dsh-token-meter'
+import { createRuntime } from '../index.js'
+import { SOURCE_KIND } from '../src/host/constants.js'
+import { returnRequest, parseDecision } from '../src/host/steward.js'
+
+const NOTE = [
+  '## Goals', '- Finish the quarterly report',
+  '## Constraints and preferences', '- (none)',
+  '## Progress', '- Done: the report\n- In progress: none\n- Blocked: none',
+  '## Decisions', '- (none)',
+  '## Facts to keep', '- NOTE-MARK',
+  '## Open threads', '- (none)',
+  '## Next step', '- (none)',
+  '## Where to look', '- report.md',
+].join('\n')
+const LONG = 'The quarterly report covers sales, costs and staffing. '.repeat(5_000)
+const pause = ms => new Promise(resolve => setTimeout(resolve, ms))
+const waitFor = async (check, label, ms = 8_000) => {
+  const end = Date.now() + ms
+  while (!check()) {
+    if (Date.now() > end) throw new Error(`waitFor timed out: ${label}`)
+    await pause(10)
+  }
+}
+const textOf = message => (message?.content ?? []).filter(block => block.type === 'text').map(block => block.text).join('')
+
+// `prefs.restHours` is a sliver of an hour here, so that the quiet is real but short.
+const SOON = 100 / 3_600_000
+
+async function boot(t, { prefs = { restHours: SOON }, noteDelay = 5, steward = () => 'new', note = () => NOTE, group = false, first = LONG, unreadable = false } = {}) {
+  const home = mkdtempSync(join(tmpdir(), 'dsb-idle-part-'))
+  const root = new Context()
+  await mountAgentLoopTestDependencies(root)
+  await root.plugin(TokenMeter)
+  await root.plugin(BasicCompactionEngine)
+  const calls = []
+  let rt
+  let made = 0
+  class Adapter extends LlmAdapter {
+    providerInfo() { return { id: 'mock', name: 'mock' } }
+    async listModels() { return [{ provider: 'mock', id: 'm', name: 'm', inputModalities: ['text'] }] }
+    async resolveModel(provider, id) { return { provider, id, name: id, inputModalities: ['text'], context: { contextWindow: 1_000_000 }, defaultMaxTokens: 8_000 } }
+    async *stream(req) {
+      const sessionId = String(rt?.originalSessionId?.(req) ?? req.sessionId)
+      const since = req.messages.findLastIndex(message => message.role === 'assistant') + 1
+      const asked = req.messages.slice(since).filter(message => message.role === 'user').map(textOf).join('\n')
+      const kind = req.purpose === 'steward' ? 'steward' : req.purpose === 'handoff' ? 'note' : 'turn'
+      const call = { kind, sessionId, asked, signal: req.signal, system: req.system }
+      calls.push(call)
+      const text = kind === 'steward' ? JSON.stringify({ action: await steward(asked), reason: 'r' })
+        : kind === 'note' ? await note(call)
+          : calls.filter(entry => entry.kind === 'turn').length === 1 ? first : 'Done.'
+      yield { type: 'block-start', index: 0, blockType: 'text' }
+      yield { type: 'text-delta', index: 0, text }
+      yield { type: 'block-end', index: 0, block: { type: 'text', text } }
+      if (kind === 'turn') yield { type: 'usage', usage: { inputTokens: 70_000, outputTokens: 50 } }
+      yield { type: 'finish', reason: { kind: 'stop' } }
+    }
+  }
+  root.llm.registerAdapter(['mock'], new Adapter())
+  await mountAgentLoopTestHarness(root)
+  const { agents } = await new Promise(resolve => root.inject(['agents', 'tokenMeter'], resolve))
+  const workspace = { id: 'ws-1', rootPath: home }
+  root.provide('sessionTitle', { setTitle: async () => {}, rename: async () => {} })
+  root.provide('workspaceRegistry', { archiveSession: async () => {}, unarchiveSession: async () => {}, resolveByPath: async () => workspace, create: async () => workspace, get: async () => workspace, listAll: async () => [workspace] })
+  root.provide('connection', { fetch: { register: () => () => {} } })
+  root.provide('sessionController', {
+    resolveAgent: async id => ({ agent: agents.get(id) }),
+    selectModel: async () => {},
+    page: async ({ address: { sessionId } }) => {
+      const session = unreadable ? undefined : agents.get(sessionId)?.session
+      return { records: Array.from({ length: session?.seq ?? 0 }, (_, seq) => ({ event: session.eventAt(seq) })), hasMore: false }
+    },
+    create: async ({ cwd }) => {
+      const id = `part-${made += 1}`
+      const created = await agents.create({ sessionId: id, agentOptions: { provider: 'mock', model: 'm', maxTokens: 8_000 }, meta: { cwd } })
+      return { sessionId: id, agent: created.agent }
+    },
+  })
+  await new Promise(resolve => root.inject(['sessionTitle', 'workspaceRegistry', 'connection', 'sessionController'], resolve))
+  const firstId = group ? 'g1-m1' : 'm1'
+  writeFileSync(join(home, 'state.json'), JSON.stringify({
+    version: 1, mainBotIds: ['m1'], revision: 1, prefs,
+    bots: { m1: { id: 'm1', sessionId: 'm1', name: 'Chief', role: 'Chief', instructions: '', createdAt: 1, model: 'mock/m' } },
+    rooms: group ? { r1: { id: 'r1', name: 'Team Room', sessionId: 'r1-self', members: ['m1'], sessions: { m1: 'g1-m1' }, segments: { m1: [] }, seen: {}, seq: 0, createdAt: 1 } } : {},
+    exchanges: [], exchangeTurns: {}, questions: {},
+  }))
+  const warnings = []
+  rt = createRuntime(root, { home, checkRatio: 0.8, restNoteDelayMs: noteDelay })
+  rt.warn = (...args) => warnings.push(format(...args))
+  await rt.load()
+  await agents.create({ sessionId: firstId, agentOptions: { provider: 'mock', model: 'm', maxTokens: 8_000 }, meta: { cwd: home } })
+  t.after(async () => {
+    await root.fiber.dispose()
+    rmSync(home, { recursive: true, force: true, maxRetries: 5 })
+  })
+  const current = () => (group ? rt.roomOf('r1').sessions.m1 : rt.chatOf('m1'))
+  const count = kind => calls.filter(call => call.kind === kind).length
+  const send = (text, source = { kind: 'user' }) => {
+    agents.get(current()).followup(createUserMessage({ content: [{ type: 'text', text }], source }))
+  }
+  const answered = text => calls.some(call => call.kind === 'turn' && call.asked.includes(text))
+  // Sends, and waits until the model has read it and every part is quiet again.
+  const say = async (text, source) => {
+    send(text, source)
+    await waitFor(() => answered(text) && agents.get(current()).status === 'idle' && [...rt.switchJobs()].length === 0, `an answer to ${text}`)
+  }
+  const noted = () => waitFor(() => existsSync(join(home, 'segment-notes')) && readdirSync(join(home, 'segment-notes')).some(name => name.endsWith('.md')), 'the note written ahead')
+  return { root, rt, agents, calls, warnings, home, current, count, send, say, answered, noted }
+}
+
+test('something new after a long quiet opens a fresh part with the note written beforehand', async (t) => {
+  const bot = await boot(t)
+  await bot.say('Write the quarterly report.')
+  await bot.noted()
+  assert.equal(bot.count('note'), 1, 'the note is written while the conversation is quiet')
+  await pause(150)
+  await bot.say('Plan a trip to Kyoto.')
+  assert.equal(bot.current(), 'part-1')
+  assert.equal(bot.count('note'), 1, 'nothing is written while the user waits')
+  const asked = bot.calls.find(call => call.kind === 'steward').asked
+  assert.match(asked, /User: Write the quarterly report\./)
+  assert.match(asked, /The message that has just come in:\nPlan a trip to Kyoto\./)
+  const messages = bot.agents.get('part-1').session.deriveMessages()
+  const handoff = textOf(messages.find(message => message.source?.handoff === true))
+  assert.match(handoff, /had been quiet for a long while and something new came in/)
+  assert.match(handoff, /NOTE-MARK/)
+  assert.match(handoff, /written when the conversation went quiet/)
+  assert.equal(messages.filter(message => textOf(message) === 'Plan a trip to Kyoto.').length, 1, 'the message goes over once')
+  assert.ok(!bot.agents.get('m1').session.deriveMessages().some(message => message.role === 'assistant' && textOf(message).includes('Kyoto')))
+  assert.equal(bot.rt.botOf('m1').segments.length, 1)
+  await waitFor(() => readdirSync(join(bot.home, 'segment-notes')).length === 1, 'the note kept ready is gone; the closing note stays')
+})
+
+test('going on with earlier work stays in the same part', async (t) => {
+  const bot = await boot(t, { steward: () => 'same' })
+  await bot.say('Write the quarterly report.')
+  await pause(150)
+  await bot.say('Make the costs section shorter.')
+  assert.equal(bot.current(), 'm1')
+  assert.equal(bot.count('steward'), 1)
+})
+
+test('a greeting leaves the question open for the next message', async (t) => {
+  const bot = await boot(t, { steward: asked => (asked.endsWith('Morning') ? 'unclear' : 'new') })
+  await bot.say('Write the quarterly report.')
+  await bot.noted()
+  await pause(150)
+  await bot.say('Morning')
+  assert.equal(bot.current(), 'm1')
+  bot.rt.state.prefs.restHours = 8
+  await bot.say('Plan a trip to Kyoto.')
+  assert.equal(bot.current(), 'part-1')
+  // The answer was used up: the fresh part is not asked about again.
+  await bot.say('For three days.')
+  assert.equal(bot.current(), 'part-1')
+  assert.equal(bot.count('steward'), 2)
+})
+
+test('nobody is asked after a short break, when it is off, or when little would be left behind', async (t) => {
+  for (const [name, options] of Object.entries({
+    short: { prefs: {} },
+    off: { prefs: { restHours: 0 } },
+    small: { first: 'Short report.' },
+  })) {
+    await t.test(name, async (t) => {
+      const bot = await boot(t, options)
+      await bot.say('Write the quarterly report.')
+      await pause(150)
+      await bot.say('Plan a trip to Kyoto.')
+      assert.equal(bot.current(), 'm1')
+      assert.equal(bot.count('steward'), 0)
+      assert.equal(bot.count('note'), name === 'short' ? 1 : 0)
+    })
+  }
+})
+
+test('without a note at hand the messages go over and nobody waits for one', async (t) => {
+  const bot = await boot(t, { noteDelay: 60_000 })
+  await bot.say('Write the quarterly report.')
+  await pause(150)
+  await bot.say('Plan a trip to Kyoto.')
+  assert.equal(bot.current(), 'part-1')
+  assert.equal(bot.count('note'), 0)
+  const handoff = textOf(bot.agents.get('part-1').session.deriveMessages().find(message => message.source?.handoff === true))
+  assert.match(handoff, /without the model, because the conversation had been quiet/)
+  assert.match(handoff, /Write the quarterly report\./)
+})
+
+test('a part whose earlier messages cannot be read stays as it is', async (t) => {
+  const bot = await boot(t, { unreadable: true })
+  await bot.say('Write the quarterly report.')
+  await pause(150)
+  await bot.say('Plan a trip to Kyoto.')
+  assert.equal(bot.current(), 'm1')
+  assert.equal(bot.count('steward'), 0)
+})
+
+test('a question the user has not answered keeps the part', async (t) => {
+  const bot = await boot(t)
+  await bot.say('Write the quarterly report.')
+  await pause(150)
+  bot.rt.state.questions.m1 = { callId: 'q', questions: [{ question: 'Which quarter?' }], askedAt: Date.now() }
+  await bot.say('Plan a trip to Kyoto.')
+  assert.equal(bot.current(), 'm1')
+  assert.equal(bot.count('steward'), 0)
+})
+
+test('a reply from another Bot belongs to work under way here', async (t) => {
+  const bot = await boot(t)
+  await bot.say('Write the quarterly report.')
+  await pause(150)
+  await bot.say('The figures you asked for.', { kind: SOURCE_KIND, form: 'relay', role: 'reply', from: 'x', exchangeId: 'e1' })
+  assert.equal(bot.current(), 'm1')
+  assert.equal(bot.count('steward'), 0)
+})
+
+test('an unusable or failed answer keeps the part, and the message is still answered', async (t) => {
+  for (const steward of [() => 'whatever', () => { throw new Error('down') }]) {
+    const bot = await boot(t, { steward })
+    await bot.say('Write the quarterly report.')
+    await pause(150)
+    await bot.say('Plan a trip to Kyoto.')
+    assert.equal(bot.current(), 'm1')
+  }
+})
+
+test('a message stops the note being written, and a note that still covers the part is kept', async (t) => {
+  let release
+  const held = new Promise((resolve) => { release = resolve })
+  let writes = 0
+  const bot = await boot(t, { prefs: { restHours: 8 }, note: async ({ signal }) => {
+    writes += 1
+    if (writes > 1) return NOTE
+    await Promise.race([held, new Promise(resolve => signal.addEventListener('abort', resolve, { once: true }))])
+    return NOTE
+  } })
+  t.after(() => release())
+  await bot.say('Write the quarterly report.')
+  await waitFor(() => bot.count('note') === 1, 'the note is under way')
+  const stopped = bot.calls.find(call => call.kind === 'note').signal
+  await bot.say('Add a summary.')
+  assert.equal(stopped.aborted, true)
+  await bot.noted()
+  assert.equal(bot.count('note'), 2)
+  await bot.say('Thanks.')
+  await pause(150)
+  assert.equal(bot.count('note'), 2, 'what came after the note goes over word for word')
+})
+
+test('in a group, a member coming back to something new moves on by itself', async (t) => {
+  const bot = await boot(t, { group: true })
+  const ask = exchangeId => ({ kind: SOURCE_KIND, form: 'relay', role: 'room', roomId: 'r1', exchangeId, userOriginated: true })
+  await bot.say('Write the quarterly report.', ask('e1'))
+  await bot.noted()
+  await pause(150)
+  await bot.say('Plan a trip to Kyoto.', ask('e2'))
+  assert.equal(bot.current(), 'part-1')
+  assert.equal(bot.rt.roomOf('r1').segments.m1.length, 1)
+  assert.equal(bot.rt.chatOf('m1'), 'm1', 'its own chat stays')
+})
+
+test('a part on a local agent CLI asks its CLI, and writes no note as a turn of its own', async (t) => {
+  const bot = await boot(t)
+  await bot.say('Write the quarterly report.', undefined)
+  const asked = []
+  bot.rt.contextRuntime.isLocal = session => session.id === 'm1'
+  bot.rt.localAgentContext = id => (id === 'm1' ? { used: 70_000, window: 1_000_000, compactions: 0 } : undefined)
+  bot.rt.localAgentAsk = async (id, request) => { asked.push(request); return '{"action":"new"}' }
+  bot.rt.localAgentNote = async () => assert.fail('no note while the user waits')
+  await pause(150)
+  await bot.say('Plan a trip to Kyoto.')
+  assert.equal(bot.current(), 'part-1')
+  assert.equal(asked.length, 1)
+  assert.match(asked[0].prompt, /Plan a trip to Kyoto\./)
+})
+
+test('the question shows both sides of the quiet, and only the offered answers count', () => {
+  const request = returnRequest({ lines: [{ who: 'you', text: 'Done.' }, { who: 'user', text: 'Fix it' }], message: 'Hi', quietHours: 9.4, group: true, openThreads: ['- ship it'] })
+  assert.match(request, /Quiet for: about 9 hours\./)
+  assert.match(request, /- ship it/)
+  assert.ok(request.indexOf('User: Fix it') < request.indexOf('Assistant: Done.'))
+  assert.equal(parseDecision('{"action":"new"}', ['same', 'new', 'unclear']), 'new')
+  assert.equal(parseDecision('{"action":"switch"}', ['same', 'new', 'unclear']), undefined)
+  assert.equal(parseDecision('{"action":"new"}'), undefined)
+})
