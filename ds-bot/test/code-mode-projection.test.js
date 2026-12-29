@@ -1058,8 +1058,9 @@ test('installBotCodeMode projects legacy direct tool history in layered mode and
   })
   // Next real llm/stream call carries the reminder; if that attempt hits a transient error and retries
   // on the same (turn, step), the reminder stays attached until the step completes or advances.
-  await drainStream({ sessionId: 'bot-layered-legacy', messages: cleanHistory, tools: declaredTools })
+  await drainStream({ sessionId: 'bot-layered-legacy', messages: cleanHistory, tools: [...declaredTools, { name: 'message_bot' }] })
   offDownstream()
+  assert.equal(downstreamReentered, true)
   assert.equal(seenRequests.length, 3)
   assert.equal(seenRequests[2].messages.length, 2, 'downstream llm/stream re-entry must NOT duplicate the empty-stop retry reminder')
   assert.match(seenRequests[2].messages[1].content[0].text, /call them inside run_code/i)
@@ -1139,5 +1140,76 @@ test('installBotCodeMode projects legacy direct tool history in layered mode and
   assert.equal(hasUndeclaredToolCalls(emptyNameOnly, declaredTools), false)
   assert.strictEqual(projectDirectToolCallsForCodeMode(emptyNameOnly, declaredTools), emptyNameOnly)
 
+  await fiber.dispose()
+})
+
+test('only a legacy Code Mode turn whose tool call was lost is retried (#4868)', async () => {
+  const ctx = new Context()
+  ctx.provide('llm')
+  const sent = []
+  const llm = {
+    stream: options => ctx.waterfall(llm, 'llm/stream', options, () => {
+      sent.push(options)
+      return (async function* () { yield { type: 'finish', reason: { kind: 'stop' } } })()
+    }),
+  }
+  ctx.set('llm', llm)
+  const bot = { id: 'b', codeMode: 'layered' }
+  const fiber = ctx.plugin({
+    name: 'test-dropped-call-retry',
+    apply(child) {
+      installBotCodeMode({
+        ctx: child, isBotSession: id => id !== undefined, selfOf: id => id, botOf: () => bot, onSaved: () => () => {}, warn: () => {},
+      }, { ctx: child, plugin: { apply: () => ({ disposeSync() {} }) }, config: { mode: 'layered' }, defaultEnabled: true })
+    },
+  })
+  await fiber
+
+  const tools = [{ name: 'run_code' }, { name: 'tool_search' }]
+  const legacy = [makeUser('go'), makeAssistant([{ type: 'tool-call', id: 'p1', name: 'pwsh', arguments: '{}' }]), makeToolResult('p1', 'ok'), makeUser('again')]
+  const native = [makeUser('go'), makeAssistant([{ type: 'tool-call', id: 'n1', name: 'run_code', arguments: '{"code":"return 1"}' }]), makeToolResult('n1', 'ok')]
+  const send = async (options) => {
+    const chunks = []
+    for await (const chunk of llm.stream(options)) chunks.push(chunk)
+  }
+  let seq = 0
+  const finish = async (messages, chunks, usage) => {
+    const id = `s${++seq}`
+    const agent = { id }
+    await send({ sessionId: id, messages, tools })
+    ctx.emit('agent/assistant-stream', { agent, frame: { type: 'start', attemptId: 'a', turn: 1, step: 1 } })
+    for (const chunk of chunks) ctx.emit('agent/assistant-stream', { agent, frame: { type: 'chunk', attemptId: 'a', chunk } })
+    const action = await ctx.waterfall(null, 'agent/request-finish', {
+      agent, attemptId: 'a', turn: 1, step: 1, reason: { kind: 'stop' }, usage, signal: new AbortController().signal,
+    }, () => Promise.resolve(undefined))
+    return { id, retried: action?.kind === 'retry' }
+  }
+  const text = value => [{ type: 'text-delta', text: value }, { type: 'block-end', block: { type: 'text', text: value } }]
+  const usage = (outputTokens, reasoningTokens) => ({ inputTokens: 10, outputTokens, reasoningTokens })
+  const opener = '我先看一下当前目录的情况。'
+  const longReply = 'The build passed and every check is green. '.repeat(40)
+
+  for (const [name, messages, chunks, count, expected] of [
+    ['opener, call dropped', legacy, text(opener), usage(160, 100), true],
+    ['empty, call dropped', legacy, [], usage(150, 100), true],
+    ['empty, provider reports no reasoning count', legacy, [], usage(150), true],
+    ['empty, no usage at all', legacy, [], undefined, true],
+    ['short reply, nothing missing', legacy, text(opener), usage(112, 100), false],
+    ['long reply, nothing missing', legacy, text(longReply), usage(480, 60), false],
+    ['reply, hidden reasoning cannot be told apart', legacy, text('Done.'), usage(500), false],
+    ['deliberate silent end', legacy, [], usage(102, 100), false],
+    ['tool call arrived', legacy, [...text(opener), { type: 'tool-call-delta', id: 'x' }], usage(160, 100), false],
+    ['no legacy history, silent end', native, [], undefined, false],
+    ['no legacy history, unexplained tokens', native, text(opener), usage(160, 100), false],
+  ]) {
+    assert.equal((await finish(messages, chunks, count)).retried, expected, name)
+  }
+
+  const { id } = await finish(legacy, text(opener), usage(160, 100))
+  await send({ sessionId: id, messages: legacy, tools })
+  const reminder = sent.at(-1).messages.at(-1)
+  assert.equal(reminder.source?.emptyStopRetry, true)
+  assert.match(reminder.content[0].text, /inside run_code/)
+  assert.doesNotMatch(reminder.content[0].text, /reply directly to the user/, 'the reminder must not ask for text a silent end left out on purpose')
   await fiber.dispose()
 })

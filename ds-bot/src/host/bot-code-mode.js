@@ -15,6 +15,7 @@ import {
 } from './code-mode/projection.js'
 import { hasPtcExecutorSection, isPtcToolRoot } from './dsh-tools-compat.js'
 import { serviceOf } from './services.js'
+import { estimateTokens } from './text.js'
 import { isHiddenPeerTurnFor } from './steer.js'
 import { currentSession, isActiveTask } from './threads.js'
 
@@ -40,26 +41,46 @@ function emptyStopRetryReminder(mode, declaredTools) {
   const discoverHint = hasToolSearch
     ? 'or use tool_search / searchTools(...) inside run_code to find them'
     : 'or use searchTools(...) inside run_code to find them'
-  if (mode === 'hybrid' || mode === 'script') {
-    return `[code-mode] Your previous response ended empty with no tool call. Non-top-level tools must be called inside run_code via tools.<name>(args) (${discoverHint}), or reply directly to the user.`
-  }
-  return `[code-mode] Your previous response ended empty with no tool call. Workspace, shell, chat-history, and MCP tools are not top-level tools here — call them inside run_code via tools.<name>(args) (${discoverHint}), or reply directly to the user.`
+  const scope = mode === 'hybrid' || mode === 'script'
+    ? 'Tools that are not top-level must be called'
+    : 'Workspace, shell, chat-history, and MCP tools are not top-level tools here — call them'
+  return `[code-mode] Your previous response ended and no tool call arrived. ${scope} inside run_code via tools.<name>(args) (${discoverHint}). If you did not mean to call a tool, finish as you intended.`
 }
 
-function chunkHasVisibleOrToolOutput(chunk) {
-  if (chunk == null || typeof chunk !== 'object') return false
-  if (chunk.type === 'tool-call-delta') return true
-  if (chunk.type === 'text-delta') return typeof chunk.text === 'string' && chunk.text.trim() !== ''
-  if (chunk.type === 'block-start') {
-    return typeof chunk.blockType === 'string' && chunk.blockType !== 'text' && chunk.blockType !== 'reasoning'
-  }
-  if (chunk.type === 'block-end') {
+// Fewest unexplained output tokens that count as a tool call the provider dropped.
+const MIN_DROPPED_CALL_TOKENS = 16
+
+// What an attempt that ended with `stop` and no tool call lost on the way, judged by the
+// provider's own count: output tokens that are neither reasoning nor received text.
+// Undefined when the provider does not report reasoning apart, so nothing can be told.
+export function droppedOutputEvidence(usage, text) {
+  const output = usage?.outputTokens
+  const reasoning = usage?.reasoningTokens
+  if (!Number.isFinite(output) || !Number.isFinite(reasoning)) return undefined
+  let received = estimateTokens(text)
+  // Scripts below CJK (Cyrillic, Arabic, Thai…) can take a token per character.
+  for (const char of text) if (char > '\u007f' && char <= '\u2e7f') received += 0.66
+  const visible = output - reasoning
+  return visible - received >= MIN_DROPPED_CALL_TOKENS && visible >= received * 2
+}
+
+// Adds a stream chunk to what the attempt delivered: its text, or any other output.
+function recordAttemptChunk(attempt, chunk) {
+  if (chunk == null || typeof chunk !== 'object') return
+  if (chunk.type === 'text-delta') {
+    if (typeof chunk.text === 'string') attempt.text += chunk.text
+  } else if (chunk.type === 'tool-call-delta') {
+    attempt.hasOtherOutput = true
+  } else if (chunk.type === 'block-start') {
+    if (typeof chunk.blockType === 'string' && chunk.blockType !== 'text' && chunk.blockType !== 'reasoning') attempt.hasOtherOutput = true
+  } else if (chunk.type === 'block-end') {
     const block = chunk.block
-    if (block == null || typeof block !== 'object' || block.type === 'reasoning') return false
-    if (block.type === 'text') return typeof block.text === 'string' && block.text.trim() !== ''
-    return true
+    if (block == null || typeof block !== 'object' || block.type === 'reasoning') return
+    // A finished block repeats the text of its deltas.
+    if (block.type === 'text') {
+      if (typeof block.text === 'string' && !attempt.text.includes(block.text)) attempt.text += block.text
+    } else attempt.hasOtherOutput = true
   }
-  return false
 }
 
 export function deliverCodeModeNotice(agent, text, warn, images = []) {
@@ -136,6 +157,8 @@ export function installBotCodeMode(rt, { ctx: scopeCtx = rt.ctx, plugin, config 
   const retriedEmptyStop = new Map()
   const pendingEmptyStopRetries = new Map()
   const stepHadRunCode = new Map()
+  // Sessions whose turn in progress still carries direct calls from before Code Mode.
+  const legacyCallTurns = new Set()
   const fallbacks = fallbackMap()
   let sharedPool
 
@@ -669,6 +692,7 @@ export function installBotCodeMode(rt, { ctx: scopeCtx = rt.ctx, plugin, config 
     retriedEmptyStop.delete(id)
     pendingEmptyStopRetries.delete(id)
     stepHadRunCode.delete(id)
+    legacyCallTurns.delete(id)
   }
 
   const toolNamesFingerprint = tools => (
@@ -702,6 +726,8 @@ export function installBotCodeMode(rt, { ctx: scopeCtx = rt.ctx, plugin, config 
     let nextMessages = incoming
     if (hasRunCode && hasUndeclaredToolCalls(incoming, declaredTools)) {
       nextMessages = projectDirectToolCallsForCodeMode(incoming, declaredTools)
+      // Kept for the turn: a downstream rewriter re-enters with the calls already projected.
+      if (!isCompaction) legacyCallTurns.add(sessionId)
     }
     if (!isCompaction && hasRunCode && pendingEmptyStopRetries.has(sessionId)) {
       const reminderText = emptyStopRetryReminder(mode, declaredTools)
@@ -786,7 +812,8 @@ export function installBotCodeMode(rt, { ctx: scopeCtx = rt.ctx, plugin, config 
             attemptId: frame.attemptId,
             turn: frame.turn,
             step: frame.step,
-            hasVisibleOrTool: false,
+            text: '',
+            hasOtherOutput: false,
           })
           const pendingStep = pendingEmptyStopRetries.get(id)
           if (pendingStep !== undefined && pendingStep !== `${frame.turn}:${frame.step}`) {
@@ -794,11 +821,9 @@ export function installBotCodeMode(rt, { ctx: scopeCtx = rt.ctx, plugin, config 
           }
           return
         }
-        if (frame.type === 'chunk' && chunkHasVisibleOrToolOutput(frame.chunk)) {
+        if (frame.type === 'chunk') {
           const current = attemptOutput.get(id)
-          if (current !== undefined && current.attemptId === frame.attemptId) {
-            current.hasVisibleOrTool = true
-          }
+          if (current !== undefined && current.attemptId === frame.attemptId) recordAttemptChunk(current, frame.chunk)
           return
         }
         if (frame.type === 'end' && frame.outcome?.kind === 'committed' && frame.outcome?.eventType === 'assistant/message') {
@@ -826,6 +851,7 @@ export function installBotCodeMode(rt, { ctx: scopeCtx = rt.ctx, plugin, config 
           || !rt.isBotSession?.(id)
           || effectiveModeFor(id) === 'off'
           || stepHadRunCode.get(id) !== true
+          || !legacyCallTurns.has(id)
         ) {
           return undefined
         }
@@ -835,15 +861,19 @@ export function installBotCodeMode(rt, { ctx: scopeCtx = rt.ctx, plugin, config 
           || seen.attemptId !== payload.attemptId
           || seen.turn !== payload.turn
           || seen.step !== payload.step
-          || seen.hasVisibleOrTool === true
+          || seen.hasOtherOutput === true
         ) {
           return undefined
         }
+        // Text with nothing missing is a reply. An empty stop with nothing missing is a Bot
+        // that chose to end silently; one that cannot be told is retried.
+        const dropped = droppedOutputEvidence(payload.usage, seen.text)
+        if (dropped !== true && (dropped === false || seen.text.trim() !== '')) return undefined
         const stepKey = `${payload.turn}:${payload.step}`
         if (retriedEmptyStop.get(id) === stepKey) return undefined
         retriedEmptyStop.set(id, stepKey)
         pendingEmptyStopRetries.set(id, stepKey)
-        rt.warn?.('ds-bot: code-mode step ended empty with stop for %s (turn %d step %d); retrying once with run_code reminder', id, payload.turn, payload.step)
+        rt.warn?.('ds-bot: code-mode step stopped without its tool call for %s (turn %d step %d); retrying once with run_code reminder', id, payload.turn, payload.step)
         return { kind: 'retry' }
       })
     : undefined
@@ -983,6 +1013,7 @@ export function installBotCodeMode(rt, { ctx: scopeCtx = rt.ctx, plugin, config 
     retriedEmptyStop.clear()
     pendingEmptyStopRetries.clear()
     stepHadRunCode.clear()
+    legacyCallTurns.clear()
     fallbackKeys.clear()
     if (rt.scopeCodeMode === scopeCodeMode) rt.scopeCodeMode = undefined
     if (rt.codeModeFor === effectiveModeFor) rt.codeModeFor = undefined
