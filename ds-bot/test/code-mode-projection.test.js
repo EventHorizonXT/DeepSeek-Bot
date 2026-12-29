@@ -1021,6 +1021,12 @@ test('installBotCodeMode projects legacy direct tool history in layered mode and
     agent, attemptId: 'att-1', turn: 2, step: 1, reason: { kind: 'stop' }, signal: new AbortController().signal,
   }, () => Promise.resolve(undefined))
   assert.deepEqual(retry1, { kind: 'retry' })
+  // Real DSH settles a retried attempt as `assistant/attempt` (not `assistant/message`);
+  // that end frame must NOT clear the pending empty-stop retry reminder.
+  ctx.emit('agent/assistant-stream', {
+    agent,
+    frame: { type: 'end', attemptId: 'att-1', outcome: { kind: 'committed', eventType: 'assistant/attempt', seq: 9 } },
+  })
 
   // A prefix-reusable compaction request with purpose:'compaction' MUST still project legacy
   // direct tool history (preserving prompt-cache prefix reuse) and must NOT steal the pending reminder.
@@ -1036,12 +1042,28 @@ test('installBotCodeMode projects legacy direct tool history in layered mode and
   const compactedCall = seenRequests[1].messages[1].content.find(b => b.type === 'tool-call')
   assert.equal(compactedCall.name, 'run_code', 'prefix-reusable compaction with purpose set must still project legacy direct calls')
 
+  // Simulate a downstream llm/stream rewriter (e.g. tools/secrets/images) cloning options.messages
+  // and altering options.tools before re-entering llm.stream: reminder must be attached once (never duplicated).
+  let downstreamReentered = false
+  const offDownstream = ctx.on('llm/stream', (options, next) => {
+    if (!downstreamReentered && options.tools?.some(t => t?.name === 'message_bot')) {
+      downstreamReentered = true
+      return ctx.llm.stream({
+        ...options,
+        messages: [...options.messages],
+        tools: options.tools.filter(t => t?.name !== 'message_bot'),
+      })
+    }
+    return next()
+  })
   // Next real llm/stream call carries the reminder; if that attempt hits a transient error and retries
   // on the same (turn, step), the reminder stays attached until the step completes or advances.
   await drainStream({ sessionId: 'bot-layered-legacy', messages: cleanHistory, tools: declaredTools })
+  offDownstream()
   assert.equal(seenRequests.length, 3)
-  assert.equal(seenRequests[2].messages.length, 2)
+  assert.equal(seenRequests[2].messages.length, 2, 'downstream llm/stream re-entry must NOT duplicate the empty-stop retry reminder')
   assert.match(seenRequests[2].messages[1].content[0].text, /call them inside run_code/i)
+  assert.equal(seenRequests[2].messages[1].source?.emptyStopRetry, true)
   await ctx.waterfall(null, 'agent/request-finish', {
     agent, attemptId: 'att-1b', turn: 2, step: 1, reason: { kind: 'error' }, signal: new AbortController().signal,
   }, () => Promise.resolve(undefined))
@@ -1104,6 +1126,18 @@ test('installBotCodeMode projects legacy direct tool history in layered mode and
   const syntheticBlock = malformedBlocks.find(b => b.name === 'run_code')
   assert.ok(syntheticBlock)
   assert.doesNotMatch(JSON.parse(syntheticBlock.arguments).code, /tools\[""\]/)
+
+  // An empty-string tool-call name alone must NOT trigger projection or strip replayState.
+  const emptyNameOnly = [
+    makeUser('empty-name'),
+    {
+      role: 'assistant',
+      content: [{ type: 'tool-call', id: 'empty-1', name: '', arguments: '{}' }],
+      source: { provider: 'mock', replayState: { sig: 'keep-me' } },
+    },
+  ]
+  assert.equal(hasUndeclaredToolCalls(emptyNameOnly, declaredTools), false)
+  assert.strictEqual(projectDirectToolCallsForCodeMode(emptyNameOnly, declaredTools), emptyNameOnly)
 
   await fiber.dispose()
 })

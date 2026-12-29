@@ -445,7 +445,7 @@ export function hasUndeclaredToolCalls(messages, declaredToolNames) {
   for (const message of messages) {
     if (message?.role !== 'assistant' || !Array.isArray(message.content)) continue
     for (const block of message.content) {
-      if (block?.type === 'tool-call' && typeof block.name === 'string' && !isDeclaredForCodeMode(block.name, declared)) {
+      if (block?.type === 'tool-call' && typeof block.name === 'string' && block.name !== '' && !isDeclaredForCodeMode(block.name, declared)) {
         return true
       }
     }
@@ -592,7 +592,7 @@ export function projectDirectToolCallsForCodeMode(messages, declaredToolNames) {
     }
 
     const hasHiddenInMessage = message.content.some(
-      block => block?.type === 'tool-call' && typeof block.name === 'string' && !isDeclaredForCodeMode(block.name, declared),
+      block => block?.type === 'tool-call' && typeof block.name === 'string' && block.name !== '' && !isDeclaredForCodeMode(block.name, declared),
     )
     if (!hasHiddenInMessage) {
       projected.push(message)

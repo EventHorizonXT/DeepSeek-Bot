@@ -704,13 +704,27 @@ export function installBotCodeMode(rt, { ctx: scopeCtx = rt.ctx, plugin, config 
       nextMessages = projectDirectToolCallsForCodeMode(incoming, declaredTools)
     }
     if (!isCompaction && hasRunCode && pendingEmptyStopRetries.has(sessionId)) {
-      nextMessages = [
-        ...nextMessages,
-        createUserMessage({
-          content: [{ type: 'text', text: emptyStopRetryReminder(mode, declaredTools) }],
-          source: { kind: 'code-mode', internal: true },
-        }),
-      ]
+      const reminderText = emptyStopRetryReminder(mode, declaredTools)
+      const tail = nextMessages.at(-1)
+      if (tail?.source?.kind === 'code-mode' && tail?.source?.emptyStopRetry === true) {
+        if (tail.content?.[0]?.text !== reminderText) {
+          nextMessages = [
+            ...nextMessages.slice(0, -1),
+            createUserMessage({
+              content: [{ type: 'text', text: reminderText }],
+              source: { kind: 'code-mode', internal: true, emptyStopRetry: true },
+            }),
+          ]
+        }
+      } else {
+        nextMessages = [
+          ...nextMessages,
+          createUserMessage({
+            content: [{ type: 'text', text: reminderText }],
+            source: { kind: 'code-mode', internal: true, emptyStopRetry: true },
+          }),
+        ]
+      }
     }
     if (nextMessages === incoming) return undefined
     projectedMessages.set(nextMessages, toolsKey)
@@ -787,7 +801,7 @@ export function installBotCodeMode(rt, { ctx: scopeCtx = rt.ctx, plugin, config 
           }
           return
         }
-        if (frame.type === 'end' && frame.outcome?.kind === 'committed') {
+        if (frame.type === 'end' && frame.outcome?.kind === 'committed' && frame.outcome?.eventType === 'assistant/message') {
           const current = attemptOutput.get(id)
           if (current !== undefined && current.attemptId === frame.attemptId) {
             pendingEmptyStopRetries.delete(id)
