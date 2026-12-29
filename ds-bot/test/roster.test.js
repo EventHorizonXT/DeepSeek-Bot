@@ -3432,6 +3432,7 @@ test('set-all-work-mode switches idle model Bots, skips local agents and busy Bo
   const alpha = (await call('create-bot', { name: 'Alpha' })).value
   const beta = (await call('create-bot', { name: 'Beta', workMode: 'router' })).value
   const busy = (await call('create-bot', { name: 'BusyBot' })).value
+  const unpicked = await rt.createBot({ name: 'UnpickedBot', pickModel: true, createdBy: null })
   const localRes = await call('create-bot', { name: 'LocalBot', model: cli })
   assert.equal(localRes.ok, true, JSON.stringify(localRes.error))
   const local = localRes.value
@@ -3460,8 +3461,14 @@ test('set-all-work-mode switches idle model Bots, skips local agents and busy Bo
   assert.equal(rt.botOf('chief').workMode, 'router')
   assert.equal(rt.botOf(beta.id).workMode, 'router')
   assert.equal(rt.botOf(busy.id).workMode, undefined, 'busy Bot stays untouched')
+  assert.equal(rt.botOf(unpicked.id).workMode, undefined, 'unpicked-model Bot is never switched to router')
   assert.equal(rt.botOf(local.id).workMode, undefined, 'local-agent Bot is never switched')
   assert.deepEqual([...rotated].sort(), [alpha.id, 'chief'].sort())
+
+  // UnpickedBot can still bind a local agent after a team-wide switch to Router.
+  const boundUnpicked = await call('update-bot', { id: unpicked.id, model: cli, changeEngine: true })
+  assert.equal(boundUnpicked.ok, true, JSON.stringify(boundUnpicked.error))
+  assert.equal(rt.botOf(unpicked.id).model, cli)
 
   // Once BusyBot is idle, switching all back to direct flips every Router Bot cleanly.
   busyId = null
@@ -3470,7 +3477,7 @@ test('set-all-work-mode switches idle model Bots, skips local agents and busy Bo
   assert.deepEqual(toDirect.value.switched.map(b => b.id).sort(), [alpha.id, beta.id, 'chief'].sort())
   assert.equal(toDirect.value.unchanged, 1, 'BusyBot was already direct')
   assert.deepEqual(toDirect.value.skipped, [])
-  for (const id of ['chief', alpha.id, beta.id, busy.id, local.id]) {
+  for (const id of ['chief', alpha.id, beta.id, busy.id, unpicked.id, local.id]) {
     assert.equal(rt.botOf(id).workMode, undefined)
   }
 
@@ -3542,4 +3549,41 @@ test('set-all-work-mode serializes concurrent runs, supersedes stale loops, and 
   for (const id of ['chief', botA.id, botB.id, botC.id]) {
     assert.equal(rt.botOf(id).workMode, 'router', `${id} should be router after bulk switch`)
   }
+
+  // A refused read-only request arriving while another bulk switch is in flight must not
+  // supersede the running call, and mid-loop lock loss must surface bot/read-only.
+  let roReason
+  const origReadOnly = rt.readOnly
+  rt.readOnly = () => roReason ?? origReadOnly?.()
+  const enteredRo = Promise.withResolvers()
+  const releaseRo = Promise.withResolvers()
+  let throwOnBotC = false
+  rt.switchWorkModeParts = async (bot) => {
+    if (bot.id === botA.id && !enteredRo.settled) {
+      enteredRo.settled = true
+      enteredRo.resolve()
+      await releaseRo.promise
+    } else if (bot.id === botC.id && throwOnBotC) {
+      roReason = 'The team is open elsewhere'
+      throw new Error('Bot changed during work mode switch')
+    }
+  }
+  const bulkToDirect = call('set-all-work-mode', { workMode: 'direct', changeWorkMode: true })
+  await enteredRo.promise
+  roReason = 'The team is open elsewhere'
+  const refusedWhileRunning = await call('set-all-work-mode', { workMode: 'router', changeWorkMode: true })
+  assert.equal(refusedWhileRunning.ok, false)
+  assert.equal(refusedWhileRunning.error.code, 'bot/read-only')
+  roReason = undefined
+  releaseRo.resolve()
+  const finishedCleanly = await bulkToDirect
+  assert.equal(finishedCleanly.ok, true, JSON.stringify(finishedCleanly.error))
+  assert.equal(finishedCleanly.value.superseded, undefined, 'refused read-only call must not supersede in-flight switch')
+  assert.deepEqual(finishedCleanly.value.skipped, [])
+
+  throwOnBotC = true
+  const abortedByLock = await call('set-all-work-mode', { workMode: 'router', changeWorkMode: true })
+  assert.equal(abortedByLock.ok, false)
+  assert.equal(abortedByLock.error.code, 'bot/read-only')
+  assert.match(abortedByLock.error.message, /open elsewhere/)
 })

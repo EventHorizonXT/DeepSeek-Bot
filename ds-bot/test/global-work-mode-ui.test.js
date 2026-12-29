@@ -173,13 +173,16 @@ const applyPrefPatch = (patch) => {
   rerender()
 }
 
-test('WorkerRoutingSection saves defaultWorkMode immediately when no existing model Bots differ (ignoring local-agent Bots)', async () => {
+test('WorkerRoutingSection saves defaultWorkMode immediately when no switchable model Bots differ (ignoring local-agent and unpicked-model Bots)', async () => {
   const savedPrefs = []
   const bulkCalls = []
   render({
     roster: {
       models: [{ ref: 'ds/flash', name: 'Flash', providerName: 'DS' }],
-      bots: [{ id: 'local1', name: 'Claude', model: 'local-claude-cli/default', engine: 'local-claude-cli' }],
+      bots: [
+        { id: 'local1', name: 'Claude', model: 'local-claude-cli/default', engine: 'local-claude-cli' },
+        { id: 'unpicked', name: 'Main' },
+      ],
       prefs: {},
     },
     actions: {
@@ -201,6 +204,7 @@ test('WorkerRoutingSection saves defaultWorkMode immediately when no existing mo
   assert.deepEqual(bulkCalls, [])
   assert.equal(button('Router').props['aria-pressed'], true)
   assert.equal(collect(n => n.props?.['data-global-work-mode-confirm'] !== undefined).length, 0)
+  assert.equal(collect(n => n.props?.['data-work-mode-sync'] !== undefined).length, 0)
   resetSlots()
 })
 
@@ -493,6 +497,30 @@ test('WorkerRoutingSection handles reverse router -> direct switch, setPrefs fai
   assert.equal(button('Work directly').props.disabled, true)
   assert.equal(button('Router').props.disabled, true)
   assert.equal(collect(n => n.props?.['data-work-mode-sync'] !== undefined).length, 0)
+
+  // Cancelling a confirmation and later failing a direct saveDefaultOnly must render only one alert.
+  render({
+    roster: {
+      models: [{ ref: 'ds/flash', name: 'Flash', providerName: 'DS' }],
+      bots: [{ id: 'chief', name: 'Chief', model: 'ds/flash' }],
+      prefs: {},
+    },
+    actions: {
+      setPrefs: async () => { throw new Error('Save failed') },
+      setAllWorkMode: async () => ({ switched: [], skipped: [], unchanged: 0 }),
+    },
+  })
+  button('Router').props.onClick()
+  assert.equal(collect(n => n.props?.['data-global-work-mode-confirm'] === 'router').length, 1)
+  button('Cancel').props.onClick()
+  // Even before Collapse finishes unmounting, failing a direct save must never duplicate role="alert".
+  props = { ...props, roster: { ...props.roster, bots: [{ id: 'chief', name: 'Chief', model: 'ds/flash', workMode: 'router' }] } }
+  rerender()
+  button('Router').props.onClick()
+  await flush()
+  const alerts = collect(n => n.props?.role === 'alert')
+  assert.equal(alerts.length, 1)
+  assert.match(flatten(alerts[0]).join(' '), /Save failed/)
   resetSlots()
 })
 

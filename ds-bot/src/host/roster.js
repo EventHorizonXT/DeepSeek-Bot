@@ -952,6 +952,8 @@ export function install(rt) {
   async function setAllWorkMode(workMode, { changeWorkMode = false } = {}) {
     if (!['direct', 'router'].includes(workMode)) throw new Error('Unknown Bot work mode')
     if (changeWorkMode !== true) throw new Error('Confirm the work mode change in Settings')
+    const initialReadOnly = rt.readOnly?.()
+    if (initialReadOnly !== undefined) throw Object.assign(new Error(initialReadOnly), { code: 'bot/read-only' })
     const seq = ++bulkWorkModeSeq
     const prev = bulkWorkModeTail
     let release
@@ -969,9 +971,13 @@ export function install(rt) {
         const inFlight = switchingModes.get(id)
         if (inFlight !== undefined) await inFlight
         if (seq !== bulkWorkModeSeq) break
+        const loopReadOnly = rt.readOnly?.()
+        if (loopReadOnly !== undefined) throw Object.assign(new Error(loopReadOnly), { code: 'bot/read-only' })
         const bot = liveBot(id)
         if (bot === undefined) continue
-        if (rt.isLocalAgentRef?.(bot.model ?? bot.appliedModel) === true) continue
+        const ref = bot.model ?? bot.appliedModel
+        if (rt.isLocalAgentRef?.(ref) === true) continue
+        if (workMode === 'router' && !ref) continue
         const current = bot.workMode === 'router' ? 'router' : 'direct'
         if (current === workMode) {
           unchanged += 1
@@ -981,7 +987,8 @@ export function install(rt) {
           await updateBot(id, { workMode, changeWorkMode: true })
           switched.push({ id: bot.id, name: bot.name })
         } catch (error) {
-          if (rt.readOnly?.() !== undefined) throw error
+          const catchReadOnly = rt.readOnly?.()
+          if (catchReadOnly !== undefined) throw Object.assign(new Error(catchReadOnly), { code: 'bot/read-only' })
           skipped.push({ id: bot.id, name: bot.name, reason: error?.message ?? String(error) })
         }
       }

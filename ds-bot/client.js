@@ -116325,6 +116325,11 @@ init_controls();
 init_i18n();
 var PROFILE_ID_RE2 = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 var workModeOf = (bot) => bot?.workMode === "router" ? "router" : "direct";
+var isSwitchableTo = (bot, targetMode) => {
+  if (botEngineOf(bot)) return false;
+  if (targetMode === "router" && !(bot?.model ?? bot?.appliedModel)) return false;
+  return workModeOf(bot) !== targetMode;
+};
 function confirmText(mode, count) {
   if (mode === "router") {
     return count === 1 ? t("1 model Bot currently works directly. Switching starts a fresh part in its chats.") : t("{count} model Bots currently work directly. Switching starts a fresh part in their chats.", { count });
@@ -116411,17 +116416,14 @@ function WorkerRoutingSection({ roster, actions, run: run2, readOnly = false }) 
   const lastPending = (0, import_react117.useRef)(null);
   const lastPendingCount = (0, import_react117.useRef)(0);
   const activePendingRef = (0, import_react117.useRef)(null);
-  const modelBots = (0, import_react117.useMemo)(
-    () => (roster?.bots ?? []).filter((bot) => !botEngineOf(bot)),
-    [roster?.bots]
-  );
+  const bots = (0, import_react117.useMemo)(() => roster?.bots ?? [], [roster?.bots]);
   const differing = (0, import_react117.useMemo)(
-    () => modelBots.filter((bot) => workModeOf(bot) !== defaultWorkMode),
-    [modelBots, defaultWorkMode]
+    () => bots.filter((bot) => isSwitchableTo(bot, defaultWorkMode)),
+    [bots, defaultWorkMode]
   );
   const pendingDiffering = (0, import_react117.useMemo)(
-    () => pendingMode ? modelBots.filter((bot) => workModeOf(bot) !== pendingMode.mode) : [],
-    [modelBots, pendingMode]
+    () => pendingMode ? bots.filter((bot) => isSwitchableTo(bot, pendingMode.mode)) : [],
+    [bots, pendingMode]
   );
   const activePending = !pendingMode ? null : savingMode ? pendingMode : pendingMode.changeDefault ? pendingMode.mode === defaultWorkMode ? null : pendingMode : pendingMode.mode === defaultWorkMode && pendingDiffering.length > 0 ? pendingMode : null;
   activePendingRef.current = activePending;
@@ -116459,7 +116461,7 @@ function WorkerRoutingSection({ roster, actions, run: run2, readOnly = false }) 
       setPendingMode(null);
       return;
     }
-    const toSwitch = modelBots.filter((bot) => workModeOf(bot) !== nextMode);
+    const toSwitch = bots.filter((bot) => isSwitchableTo(bot, nextMode));
     if (toSwitch.length === 0 || typeof actions?.setAllWorkMode !== "function") {
       setPendingMode(null);
       void saveDefaultOnly(nextMode);
@@ -116476,7 +116478,7 @@ function WorkerRoutingSection({ roster, actions, run: run2, readOnly = false }) 
         await actions.setPrefs({ defaultWorkMode: target.mode });
         setPendingMode({ mode: target.mode, changeDefault: false });
       }
-      if (typeof actions?.setAllWorkMode === "function" && modelBots.some((bot) => workModeOf(bot) !== target.mode)) {
+      if (typeof actions?.setAllWorkMode === "function" && bots.some((bot) => isSwitchableTo(bot, target.mode))) {
         const res = await actions.setAllWorkMode(target.mode, { changeWorkMode: true });
         setModeResult({
           switched: Array.isArray(res?.switched) ? res.switched : [],
@@ -116618,7 +116620,7 @@ function WorkerRoutingSection({ roster, actions, run: run2, readOnly = false }) 
             "div",
             { className: "bt-runmode-confirm", role: "group", "aria-label": t("Work mode") },
             shownCount > 0 ? (0, import_react117.createElement)("div", { className: "bt-runmode-note" }, confirmText(shownPending.mode, shownCount)) : null,
-            modeError ? (0, import_react117.createElement)("div", { className: "bt-note bt-danger", role: "alert" }, hostText(modeError)) : null,
+            confirmOpen && modeError ? (0, import_react117.createElement)("div", { className: "bt-note bt-danger", role: "alert" }, hostText(modeError)) : null,
             (0, import_react117.createElement)(
               "div",
               { className: "bt-runmode-actions" },
