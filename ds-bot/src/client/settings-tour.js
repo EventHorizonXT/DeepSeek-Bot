@@ -1,7 +1,7 @@
 // Interactive step-by-step spotlight walkthrough for Settings.
 // Highlights actual controls inside `.bt-settings` (`[data-tour="..."]`) with concentric
 // framing, a directional coach card, clickable progress dots, and detailed actionable cues.
-// Runs once automatically on first open, replays from Overview or About DS Bot, and every
+// Runs once automatically on first open, replays from About DS Bot, and every
 // Settings page has its own dedicated section guide.
 import { createElement as h, Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
@@ -10,7 +10,8 @@ import {
   MonitorIcon, OverviewIcon, PaletteIcon, PeopleIcon, PersonIcon, PhoneIcon, PuzzleIcon,
   SearchIcon, SendIcon, ShieldIcon, SlidersIcon, TerminalIcon, WaveIcon,
 } from './icons.js'
-import { ESCAPE_PRIORITY, acquireInert, hasRelevantModalMutation, releaseInert, settingsOwnsKeyboard } from './overlay-hooks.js'
+import { hasRelevantModalMutation } from './focus-trap.js'
+import { ESCAPE_PRIORITY, acquireInert, releaseInert, settingsOwnsKeyboard } from './overlay-hooks.js'
 import { Dialog } from './ui/dialog.js'
 import { useScrollFade } from './ui/scroll-fade.js'
 import { isImeComposing } from './enter-key.js'
