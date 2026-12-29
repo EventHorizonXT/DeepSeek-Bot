@@ -22,6 +22,7 @@ export const ZH = {
   'Inspect': '查看过程',
   'Follow-up message': '追问内容',
   'Work mode': '工作模式',
+  'Default work mode': '默认工作模式',
   'Execution history': '执行记录',
   'Worker reported': '工作会话自述',
   'Work directly': '直接执行',

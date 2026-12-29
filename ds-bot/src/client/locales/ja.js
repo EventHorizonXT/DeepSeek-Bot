@@ -22,6 +22,7 @@ export const JA = {
   "Inspect": "詳細を見る",
   "Follow-up message": "追加指示",
   'Work mode': '作業モード',
+  'Default work mode': 'デフォルト作業モード',
   'Execution history': '実行履歴',
   'Worker reported': '実行側の報告',
   'Work directly': '直接実行',

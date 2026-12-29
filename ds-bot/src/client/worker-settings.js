@@ -1,4 +1,4 @@
-import { createElement as h, useMemo, useRef, useState } from 'react'
+import { createElement as h, useEffect, useMemo, useRef, useState } from 'react'
 import { SelectMenu } from './select-menu.js'
 import { Collapse } from './ui/collapse.js'
 import { Choice, MiddleEllipsis, SettingRow, SettingSection } from './ui/controls.js'
@@ -121,14 +121,29 @@ export function WorkerRoutingSection({ roster, actions, run, readOnly = false })
     () => (pendingMode ? modelBots.filter(bot => workModeOf(bot) !== pendingMode.mode) : []),
     [modelBots, pendingMode],
   )
-  const confirmOpen = Boolean(pendingMode && (pendingMode.changeDefault || pendingDiffering.length > 0))
+  // Drop stale confirmations synchronously if defaultWorkMode flipped externally
+  // or all differing Bots already moved into the target mode.
+  const activePending = !pendingMode ? null
+    : pendingMode.changeDefault
+      ? (pendingMode.mode === defaultWorkMode ? null : pendingMode)
+      : pendingDiffering.length === 0
+        ? null
+        : (pendingMode.mode === defaultWorkMode || pendingMode.awaitingDefault === true ? pendingMode : null)
+  useEffect(() => {
+    if (pendingMode && !activePending) {
+      setPendingMode(null)
+    } else if (pendingMode?.awaitingDefault && defaultWorkMode === pendingMode.mode) {
+      setPendingMode(prev => (prev?.awaitingDefault && prev.mode === defaultWorkMode ? { ...prev, awaitingDefault: false } : prev))
+    }
+  }, [pendingMode, activePending, defaultWorkMode])
+  const confirmOpen = Boolean(activePending)
   if (confirmOpen) {
-    lastPending.current = pendingMode
+    lastPending.current = activePending
     lastPendingCount.current = pendingDiffering.length
   }
-  const shownPending = confirmOpen ? pendingMode : lastPending.current
+  const shownPending = confirmOpen ? activePending : lastPending.current
   const shownCount = confirmOpen ? pendingDiffering.length : lastPendingCount.current
-  const stagedMode = confirmOpen && pendingMode.changeDefault ? pendingMode.mode : defaultWorkMode
+  const stagedMode = confirmOpen && activePending.changeDefault ? activePending.mode : defaultWorkMode
 
   const saveDefaultOnly = async (targetMode) => {
     if (readOnly || savingMode) return false
@@ -162,7 +177,7 @@ export function WorkerRoutingSection({ roster, actions, run, readOnly = false })
   }
 
   const switchExisting = async (target) => {
-    if (readOnly || savingMode || !target) return
+    if (readOnly || savingMode || !target || !activePending) return
     setSavingMode(true)
     setModeError('')
     let defaultSaved = !target.changeDefault
@@ -182,7 +197,9 @@ export function WorkerRoutingSection({ roster, actions, run, readOnly = false })
       setPendingMode(null)
     } catch (failure) {
       setModeError(failure?.message ?? String(failure))
-      if (defaultSaved && target.changeDefault) setPendingMode({ mode: target.mode, changeDefault: false })
+      if (defaultSaved && target.changeDefault) {
+        setPendingMode({ mode: target.mode, changeDefault: false, awaitingDefault: defaultWorkMode !== target.mode })
+      }
     } finally { setSavingMode(false) }
   }
 
@@ -303,28 +320,28 @@ export function WorkerRoutingSection({ roster, actions, run, readOnly = false })
             h('button', {
               type: 'button',
               className: 'bt-soft bt-soft-sm',
-              disabled: savingMode,
+              disabled: savingMode || !confirmOpen,
               onClick: () => { setPendingMode(null); setModeError('') },
             }, t('Cancel')),
             shownPending.changeDefault && shownCount > 0 ? h('button', {
               type: 'button',
               className: 'bt-soft bt-soft-sm',
-              disabled: readOnly || savingMode,
-              onClick: () => void saveDefaultOnly(shownPending.mode),
+              disabled: readOnly || savingMode || !confirmOpen,
+              onClick: () => { if (confirmOpen) void saveDefaultOnly(shownPending.mode) },
             }, t('New Bots only')) : null,
             shownCount > 0
               ? h('button', {
                 type: 'button',
                 className: 'bt-send bt-soft-sm',
-                disabled: readOnly || savingMode,
+                disabled: readOnly || savingMode || !confirmOpen,
                 onClick: () => void switchExisting(shownPending),
               }, savingMode ? t('Switching…') : switchLabel(shownCount))
               : shownPending.changeDefault
                 ? h('button', {
                   type: 'button',
                   className: 'bt-send bt-soft-sm',
-                  disabled: readOnly || savingMode,
-                  onClick: () => void saveDefaultOnly(shownPending.mode),
+                  disabled: readOnly || savingMode || !confirmOpen,
+                  onClick: () => { if (confirmOpen) void saveDefaultOnly(shownPending.mode) },
                 }, t('Save'))
                 : null))) : null)),
   h(SettingRow, { label: t('Default worker executor'), settingId: 'worker-default-executor' },

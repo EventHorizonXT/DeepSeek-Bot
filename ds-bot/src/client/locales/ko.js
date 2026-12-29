@@ -22,6 +22,7 @@ export const KO = {
   "Inspect": "상세 보기",
   "Follow-up message": "후속 메시지",
   'Work mode': '작업 모드',
+  'Default work mode': '기본 작업 모드',
   'Execution history': '실행 기록',
   'Worker reported': '작업 세션 보고',
   'Work directly': '직접 실행',

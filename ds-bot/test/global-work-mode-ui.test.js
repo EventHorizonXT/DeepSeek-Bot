@@ -257,13 +257,106 @@ test('WorkerRoutingSection shows mismatch sync bar when defaultWorkMode is alrea
   assert.deepEqual(bulkCalls, [{ mode: 'router', opts: { changeWorkMode: true } }])
 })
 
-test('settingControls exposes default-work-mode choice spec for Settings Intent', () => {
+test('WorkerRoutingSection handles reverse router -> direct switch, setPrefs failure retention, readOnly, and stale pendingMode reset', async () => {
+  const bulkCalls = []
+  let failPrefs = true
+  render({
+    roster: {
+      models: [{ ref: 'ds/flash', name: 'Flash', providerName: 'DS' }],
+      bots: [
+        { id: 'chief', name: 'Chief', model: 'ds/flash', workMode: 'router' },
+        { id: 'coder', name: 'Coder', model: 'ds/flash', workMode: 'router' },
+      ],
+      prefs: { defaultWorkMode: 'router' },
+    },
+    actions: {
+      setPrefs: async () => {
+        if (failPrefs) throw new Error('Prefs save failed')
+        return {}
+      },
+      setAllWorkMode: async (mode, opts) => {
+        bulkCalls.push({ mode, opts: JSON.parse(JSON.stringify(opts)) })
+        return { workMode: mode, switched: [{ id: 'chief', name: 'Chief' }, { id: 'coder', name: 'Coder' }], skipped: [], unchanged: 0 }
+      },
+    },
+  })
+
+  // Reverse switch router -> direct stages confirm with router-mode copy.
+  button('Work directly').props.onClick()
+  const confirm = collect(n => n.props?.['data-global-work-mode-confirm'] === 'direct')
+  assert.equal(confirm.length, 1)
+  assert.match(flatten(confirm[0]).join(' '), /2 model Bots currently run in Router mode/)
+
+  // If setPrefs rejects, confirmation stays open with error alert and New Bots only still retryable.
+  button('Switch 2 Bots').props.onClick()
+  await flush()
+  assert.equal(bulkCalls.length, 0)
+  assert.ok(button('New Bots only'))
+  assert.match(flatten(collect(n => n.props?.role === 'alert')[0]).join(' '), /Prefs save failed/)
+
+  // Retrying after setPrefs recovers completes reverse bulk switch cleanly.
+  failPrefs = false
+  button('Switch 2 Bots').props.onClick()
+  await flush()
+  assert.deepEqual(bulkCalls, [{ mode: 'direct', opts: { changeWorkMode: true } }])
+  assert.match(flatten(collect(n => n.props?.['data-work-mode-result'] !== undefined)[0]).join(' '), /Switched 2 Bots\./)
+
+  // Stale pendingMode guard: opening Apply for router, then external flip of defaultWorkMode -> direct
+  // must immediately drop confirmation so stale buttons cannot bulk-switch in the wrong direction.
+  bulkCalls.length = 0
+  render({
+    roster: {
+      models: [{ ref: 'ds/flash', name: 'Flash', providerName: 'DS' }],
+      bots: [{ id: 'coder', name: 'Coder', model: 'ds/flash' }],
+      prefs: { defaultWorkMode: 'router' },
+    },
+    actions: {
+      setPrefs: async () => ({}),
+      setAllWorkMode: async (mode, opts) => {
+        bulkCalls.push({ mode, opts })
+        return { workMode: mode, switched: [], skipped: [], unchanged: 0 }
+      },
+    },
+  })
+  button('Apply to 1 Bot').props.onClick()
+  assert.equal(collect(n => n.props?.['data-global-work-mode-confirm'] === 'router').length, 1)
+  // Simulate external pref change to direct while component stays mounted.
+  props = { ...props, roster: { ...props.roster, prefs: {} } }
+  rerender()
+  assert.equal(button('Work directly').props['aria-pressed'], true)
+  const staleConfirm = collect(n => n.props?.['data-global-work-mode-confirm'] !== undefined)
+  if (staleConfirm.length > 0) {
+    // Even if lingering inside Collapse, buttons are disabled and cannot trigger bulk switch.
+    const switchBtn = button('Switch 1 Bot')
+    assert.equal(switchBtn.props.disabled, true)
+    switchBtn.props.onClick()
+    await flush()
+    assert.equal(bulkCalls.length, 0)
+  }
+
+  // readOnly disables Choice buttons and hides the mismatch sync bar.
+  render({
+    readOnly: true,
+    roster: {
+      models: [{ ref: 'ds/flash', name: 'Flash', providerName: 'DS' }],
+      bots: [{ id: 'coder', name: 'Coder', model: 'ds/flash' }],
+      prefs: { defaultWorkMode: 'router' },
+    },
+  })
+  assert.equal(button('Work directly').props.disabled, true)
+  assert.equal(button('Router').props.disabled, true)
+  assert.equal(collect(n => n.props?.['data-work-mode-sync'] !== undefined).length, 0)
+})
+
+test('settingControls exposes default-work-mode choice spec for Settings Intent under New Bots', () => {
   const directSpecs = mod.exports.settingControls({
     roster: { prefs: {}, bots: [], models: [] },
     actions: { setPrefs: async () => ({}) },
   })
   const direct = directSpecs.get('default-work-mode')
   assert.ok(direct)
+  assert.equal(direct.source, 'Default work mode')
+  assert.equal(direct.group, 'New Bots')
   assert.equal(direct.kind, 'choice')
   assert.equal(direct.value, 'direct')
   assert.deepEqual(Array.from(direct.options, ([id]) => id), ['direct', 'router'])

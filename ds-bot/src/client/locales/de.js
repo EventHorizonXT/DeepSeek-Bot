@@ -22,6 +22,7 @@ export const DE = {
   "Inspect": "Details",
   "Follow-up message": "Nachfrage",
   'Work mode': 'Arbeitsmodus',
+  'Default work mode': 'Standard-Arbeitsmodus',
   'Execution history': 'Ausführungsverlauf',
   'Worker reported': 'Rückmeldung',
   'Work directly': 'Direkt ausführen',

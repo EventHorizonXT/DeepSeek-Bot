@@ -946,31 +946,55 @@ export function install(rt) {
   rt.isSwitchingWorkMode = id => switchingModes.has(id)
   rt.workModeTransition = id => switchingModes.get(id)
 
+  let bulkWorkModeSeq = 0
+  let bulkWorkModeTail = Promise.resolve()
+
   async function setAllWorkMode(workMode, { changeWorkMode = false } = {}) {
     if (!['direct', 'router'].includes(workMode)) throw new Error('Unknown Bot work mode')
     if (changeWorkMode !== true) throw new Error('Confirm the work mode change in Settings')
-    const ids = Object.values(state.bots).map(bot => bot.id)
-    const switched = []
-    const skipped = []
-    let unchanged = 0
-    for (const id of ids) {
-      const bot = liveBot(id)
-      if (bot === undefined) continue
-      if (rt.isLocalAgentRef?.(bot.model ?? bot.appliedModel) === true) continue
-      const current = bot.workMode === 'router' ? 'router' : 'direct'
-      if (current === workMode) {
-        unchanged += 1
-        continue
+    const seq = ++bulkWorkModeSeq
+    const prev = bulkWorkModeTail
+    let release
+    bulkWorkModeTail = new Promise((resolve) => { release = resolve })
+    try {
+      await prev
+      const readOnlyReason = rt.readOnly?.()
+      if (readOnlyReason !== undefined) throw Object.assign(new Error(readOnlyReason), { code: 'bot/read-only' })
+      const ids = Object.values(state.bots).map(bot => bot.id)
+      const switched = []
+      const skipped = []
+      let unchanged = 0
+      for (const id of ids) {
+        if (seq !== bulkWorkModeSeq) break
+        const inFlight = switchingModes.get(id)
+        if (inFlight !== undefined) await inFlight
+        if (seq !== bulkWorkModeSeq) break
+        const bot = liveBot(id)
+        if (bot === undefined) continue
+        if (rt.isLocalAgentRef?.(bot.model ?? bot.appliedModel) === true) continue
+        const current = bot.workMode === 'router' ? 'router' : 'direct'
+        if (current === workMode) {
+          unchanged += 1
+          continue
+        }
+        try {
+          await updateBot(id, { workMode, changeWorkMode: true })
+          switched.push({ id: bot.id, name: bot.name })
+        } catch (error) {
+          if (rt.readOnly?.() !== undefined) throw error
+          skipped.push({ id: bot.id, name: bot.name, reason: error?.message ?? String(error) })
+        }
       }
-      try {
-        await updateBot(id, { workMode, changeWorkMode: true })
-        switched.push({ id: bot.id, name: bot.name })
-      } catch (error) {
-        if (rt.readOnly?.() !== undefined) throw error
-        skipped.push({ id: bot.id, name: bot.name, reason: error?.message ?? String(error) })
+      return {
+        workMode,
+        switched,
+        skipped,
+        unchanged,
+        ...(seq !== bulkWorkModeSeq ? { superseded: true } : {}),
       }
+    } finally {
+      release()
     }
-    return { workMode, switched, skipped, unchanged }
   }
 
   async function updateBot(id, patch, actorId, fromSessionId, assertApiAccess) {

@@ -3473,3 +3473,66 @@ test('set-all-work-mode switches idle model Bots, skips local agents and busy Bo
   assert.equal(blocked.ok, false)
   assert.equal(blocked.error.code, 'bot/read-only')
 })
+
+test('set-all-work-mode serializes concurrent runs, supersedes stale loops, and awaits in-flight switchingModes', async (t) => {
+  const { call, stop } = start(TEAM_MODEL, { models: ['deepseek-v4-flash', 'deepseek-v4-pro'] })
+  t.after(stop)
+  await rt.load()
+
+  const botA = (await call('create-bot', { name: 'Alpha' })).value
+  const botB = (await call('create-bot', { name: 'Beta' })).value
+  const botC = (await call('create-bot', { name: 'Gamma' })).value
+
+  const enteredB = Promise.withResolvers()
+  const releaseB = Promise.withResolvers()
+  let pauseOnce = true
+  rt.switchWorkModeParts = async (bot) => {
+    if (bot.id === botB.id && pauseOnce) {
+      pauseOnce = false
+      enteredB.resolve()
+      await releaseB.promise
+    }
+  }
+
+  // Call 1 starts moving all Bots to router and pauses inside Beta's part rotation.
+  const toRouter = call('set-all-work-mode', { workMode: 'router', changeWorkMode: true })
+  await enteredB.promise
+
+  // Call 2 reverses back to direct while Call 1 is mid-flight on Beta.
+  const toDirect = call('set-all-work-mode', { workMode: 'direct', changeWorkMode: true })
+  releaseB.resolve()
+
+  const [first, second] = await Promise.all([toRouter, toDirect])
+  assert.equal(first.ok, true, JSON.stringify(first.error))
+  assert.equal(first.value.superseded, true, 'older bulk switch stops once superseded')
+  assert.equal(second.ok, true, JSON.stringify(second.error))
+  assert.deepEqual(second.value.skipped, [])
+  // Every Bot must end in direct mode, with neither Beta nor Gamma left stuck in router.
+  for (const id of ['chief', botA.id, botB.id, botC.id]) {
+    assert.equal(rt.botOf(id).workMode, undefined, `${id} should be direct after reversal`)
+  }
+
+  // Single-Bot updateBot in flight while a bulk switch arrives: bulk waits for it instead of colliding.
+  const enteredSingle = Promise.withResolvers()
+  const releaseSingle = Promise.withResolvers()
+  rt.switchWorkModeParts = async (bot) => {
+    if (bot.id === botA.id && !enteredSingle.settled) {
+      enteredSingle.settled = true
+      enteredSingle.resolve()
+      await releaseSingle.promise
+    }
+  }
+  const single = call('update-bot', { id: botA.id, workMode: 'router', changeWorkMode: true })
+  await enteredSingle.promise
+  const bulkSame = call('set-all-work-mode', { workMode: 'router', changeWorkMode: true })
+  releaseSingle.resolve()
+
+  const [singleRes, bulkRes] = await Promise.all([single, bulkSame])
+  assert.equal(singleRes.ok, true, JSON.stringify(singleRes.error))
+  assert.equal(bulkRes.ok, true, JSON.stringify(bulkRes.error))
+  assert.deepEqual(bulkRes.value.skipped, [], 'concurrent single-Bot transition must not cause a spurious skip')
+  assert.equal(bulkRes.value.unchanged, 1, 'Alpha already landed in router mode when bulk awaited its transition')
+  for (const id of ['chief', botA.id, botB.id, botC.id]) {
+    assert.equal(rt.botOf(id).workMode, 'router', `${id} should be router after bulk switch`)
+  }
+})

@@ -22,6 +22,7 @@ export const ES = {
   "Inspect": "Inspeccionar",
   "Follow-up message": "Mensaje de seguimiento",
   'Work mode': 'Modo de trabajo',
+  'Default work mode': 'Modo de trabajo predeterminado',
   'Execution history': 'Historial de ejecución',
   'Worker reported': 'Resultado declarado',
   'Work directly': 'Ejecución directa',

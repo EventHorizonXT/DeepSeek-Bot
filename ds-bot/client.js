@@ -71,6 +71,7 @@ var init_zh = __esm({
       "Inspect": "查看过程",
       "Follow-up message": "追问内容",
       "Work mode": "工作模式",
+      "Default work mode": "默认工作模式",
       "Execution history": "执行记录",
       "Worker reported": "工作会话自述",
       "Work directly": "直接执行",
@@ -4558,6 +4559,7 @@ var init_ja = __esm({
       "Inspect": "詳細を見る",
       "Follow-up message": "追加指示",
       "Work mode": "作業モード",
+      "Default work mode": "デフォルト作業モード",
       "Execution history": "実行履歴",
       "Worker reported": "実行側の報告",
       "Work directly": "直接実行",
@@ -9454,6 +9456,7 @@ var init_ko = __esm({
       "Inspect": "상세 보기",
       "Follow-up message": "후속 메시지",
       "Work mode": "작업 모드",
+      "Default work mode": "기본 작업 모드",
       "Execution history": "실행 기록",
       "Worker reported": "작업 세션 보고",
       "Work directly": "직접 실행",
@@ -14395,6 +14398,7 @@ var init_es = __esm({
       "Inspect": "Inspeccionar",
       "Follow-up message": "Mensaje de seguimiento",
       "Work mode": "Modo de trabajo",
+      "Default work mode": "Modo de trabajo predeterminado",
       "Execution history": "Historial de ejecución",
       "Worker reported": "Resultado declarado",
       "Work directly": "Ejecución directa",
@@ -19336,6 +19340,7 @@ var init_fr = __esm({
       "Inspect": "Inspecter",
       "Follow-up message": "Message de suivi",
       "Work mode": "Mode de travail",
+      "Default work mode": "Mode de travail par défaut",
       "Execution history": "Historique d’exécution",
       "Worker reported": "Résultat déclaré",
       "Work directly": "Exécution directe",
@@ -24232,6 +24237,7 @@ var init_de = __esm({
       "Inspect": "Details",
       "Follow-up message": "Nachfrage",
       "Work mode": "Arbeitsmodus",
+      "Default work mode": "Standard-Arbeitsmodus",
       "Execution history": "Ausführungsverlauf",
       "Worker reported": "Rückmeldung",
       "Work directly": "Direkt ausführen",
@@ -99579,7 +99585,7 @@ function CreateBot({ roster, actions, start, brief = "", onBack, canGoBack, onCr
     setBusy(true);
     try {
       const payload = createPayload({ name: finalName, look, image, model: chosen, effort: chosenEffort, brief, role, instructions, workDir, extraDirs, agentPreset: local ? void 0 : pickedPreset, ownLook, sectionId: start?.sectionId });
-      const workPatch = local ? null : workMode === "router" ? { workMode: "router", ...routing.workerModel ? { workerModel: routing.workerModel } : {} } : defaultWorkMode === "router" ? { workMode: "direct" } : null;
+      const workPatch = local ? null : routing.workMode !== void 0 ? routing.workMode === "router" ? { workMode: "router", ...routing.workerModel ? { workerModel: routing.workerModel } : {} } : { workMode: "direct" } : workMode === "router" && routing.workerModel ? { workMode: "router", workerModel: routing.workerModel } : null;
       const bot = await actions.createBot(workPatch ? { ...payload, ...workPatch } : payload);
       onCreated(bot);
     } catch (failure) {
@@ -116397,14 +116403,22 @@ function WorkerRoutingSection({ roster, actions, run: run2, readOnly = false }) 
     () => pendingMode ? modelBots.filter((bot) => workModeOf(bot) !== pendingMode.mode) : [],
     [modelBots, pendingMode]
   );
-  const confirmOpen = Boolean(pendingMode && (pendingMode.changeDefault || pendingDiffering.length > 0));
+  const activePending = !pendingMode ? null : pendingMode.changeDefault ? pendingMode.mode === defaultWorkMode ? null : pendingMode : pendingDiffering.length === 0 ? null : pendingMode.mode === defaultWorkMode || pendingMode.awaitingDefault === true ? pendingMode : null;
+  (0, import_react117.useEffect)(() => {
+    if (pendingMode && !activePending) {
+      setPendingMode(null);
+    } else if (pendingMode?.awaitingDefault && defaultWorkMode === pendingMode.mode) {
+      setPendingMode((prev) => prev?.awaitingDefault && prev.mode === defaultWorkMode ? { ...prev, awaitingDefault: false } : prev);
+    }
+  }, [pendingMode, activePending, defaultWorkMode]);
+  const confirmOpen = Boolean(activePending);
   if (confirmOpen) {
-    lastPending.current = pendingMode;
+    lastPending.current = activePending;
     lastPendingCount.current = pendingDiffering.length;
   }
-  const shownPending = confirmOpen ? pendingMode : lastPending.current;
+  const shownPending = confirmOpen ? activePending : lastPending.current;
   const shownCount = confirmOpen ? pendingDiffering.length : lastPendingCount.current;
-  const stagedMode = confirmOpen && pendingMode.changeDefault ? pendingMode.mode : defaultWorkMode;
+  const stagedMode = confirmOpen && activePending.changeDefault ? activePending.mode : defaultWorkMode;
   const saveDefaultOnly = async (targetMode) => {
     if (readOnly || savingMode) return false;
     setSavingMode(true);
@@ -116437,7 +116451,7 @@ function WorkerRoutingSection({ roster, actions, run: run2, readOnly = false }) 
     setPendingMode({ mode: nextMode, changeDefault: true });
   };
   const switchExisting = async (target) => {
-    if (readOnly || savingMode || !target) return;
+    if (readOnly || savingMode || !target || !activePending) return;
     setSavingMode(true);
     setModeError("");
     let defaultSaved = !target.changeDefault;
@@ -116457,7 +116471,9 @@ function WorkerRoutingSection({ roster, actions, run: run2, readOnly = false }) 
       setPendingMode(null);
     } catch (failure) {
       setModeError(failure?.message ?? String(failure));
-      if (defaultSaved && target.changeDefault) setPendingMode({ mode: target.mode, changeDefault: false });
+      if (defaultSaved && target.changeDefault) {
+        setPendingMode({ mode: target.mode, changeDefault: false, awaitingDefault: defaultWorkMode !== target.mode });
+      }
     } finally {
       setSavingMode(false);
     }
@@ -116595,7 +116611,7 @@ function WorkerRoutingSection({ roster, actions, run: run2, readOnly = false }) 
               (0, import_react117.createElement)("button", {
                 type: "button",
                 className: "bt-soft bt-soft-sm",
-                disabled: savingMode,
+                disabled: savingMode || !confirmOpen,
                 onClick: () => {
                   setPendingMode(null);
                   setModeError("");
@@ -116604,19 +116620,23 @@ function WorkerRoutingSection({ roster, actions, run: run2, readOnly = false }) 
               shownPending.changeDefault && shownCount > 0 ? (0, import_react117.createElement)("button", {
                 type: "button",
                 className: "bt-soft bt-soft-sm",
-                disabled: readOnly || savingMode,
-                onClick: () => void saveDefaultOnly(shownPending.mode)
+                disabled: readOnly || savingMode || !confirmOpen,
+                onClick: () => {
+                  if (confirmOpen) void saveDefaultOnly(shownPending.mode);
+                }
               }, t("New Bots only")) : null,
               shownCount > 0 ? (0, import_react117.createElement)("button", {
                 type: "button",
                 className: "bt-send bt-soft-sm",
-                disabled: readOnly || savingMode,
+                disabled: readOnly || savingMode || !confirmOpen,
                 onClick: () => void switchExisting(shownPending)
               }, savingMode ? t("Switching…") : switchLabel(shownCount)) : shownPending.changeDefault ? (0, import_react117.createElement)("button", {
                 type: "button",
                 className: "bt-send bt-soft-sm",
-                disabled: readOnly || savingMode,
-                onClick: () => void saveDefaultOnly(shownPending.mode)
+                disabled: readOnly || savingMode || !confirmOpen,
+                onClick: () => {
+                  if (confirmOpen) void saveDefaultOnly(shownPending.mode);
+                }
               }, t("Save")) : null
             )
           )
@@ -120363,7 +120383,7 @@ function settingControls({ roster, actions, dsh, dark = false, device = {} }) {
   }
   pref("settings-expanded", "Always open full settings", "General", { kind: "switch", value: prefs.settingsExpanded !== false }, (settingsExpanded) => ({ settingsExpanded }));
   pref("default-model", "Default model", "New Bots", { kind: "model", value: prefs.defaultBotModel ?? null, nullable: true, fallback: roster.defaultModel }, (defaultBotModel) => ({ defaultBotModel }));
-  pref("default-work-mode", "Work mode", "Worker routing", { kind: "choice", value: prefs.defaultWorkMode === "router" ? "router" : "direct", options: [["direct", t("Work directly")], ["router", t("Router")]] }, (defaultWorkMode) => ({ defaultWorkMode }));
+  pref("default-work-mode", "Default work mode", "New Bots", { kind: "choice", value: prefs.defaultWorkMode === "router" ? "router" : "direct", options: [["direct", t("Work directly")], ["router", t("Router")]] }, (defaultWorkMode) => ({ defaultWorkMode }));
   pref("approval-model", "Approval model", "Approvals", { kind: "model", value: prefs.approvalModel ?? null, nullable: true, fallback: prefs.defaultBotModel ?? roster.defaultModel }, (approvalModel) => ({ approvalModel }));
   pref("memory", "Bring up related memory", "Memory", { kind: "switch", value: prefs.memoryAutoRecall !== false }, (memoryAutoRecall) => ({ memoryAutoRecall }));
   if (roster.memoryReviewAvailable === true) {

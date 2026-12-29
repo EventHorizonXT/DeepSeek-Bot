@@ -76,10 +76,14 @@ export function CreateBot({ roster, actions, start, brief = '', onBack, canGoBac
     setBusy(true)
     try {
       const payload = createPayload({ name: finalName, look, image, model: chosen, effort: chosenEffort, brief, role, instructions, workDir, extraDirs, agentPreset: local ? undefined : pickedPreset, ownLook, sectionId: start?.sectionId })
+      // Omit workMode when untouched (and no custom workerModel) so the host resolves
+      // prefs.defaultWorkMode against the final model; send explicit overrides as chosen.
       const workPatch = local ? null
-        : workMode === 'router'
-          ? { workMode: 'router', ...(routing.workerModel ? { workerModel: routing.workerModel } : {}) }
-          : defaultWorkMode === 'router' ? { workMode: 'direct' } : null
+        : routing.workMode !== undefined
+          ? (routing.workMode === 'router'
+            ? { workMode: 'router', ...(routing.workerModel ? { workerModel: routing.workerModel } : {}) }
+            : { workMode: 'direct' })
+          : (workMode === 'router' && routing.workerModel ? { workMode: 'router', workerModel: routing.workerModel } : null)
       const bot = await actions.createBot(workPatch ? { ...payload, ...workPatch } : payload)
       onCreated(bot)
     } catch (failure) {

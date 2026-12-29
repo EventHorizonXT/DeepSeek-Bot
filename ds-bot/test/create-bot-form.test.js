@@ -328,11 +328,22 @@ test('CreateBot inherits prefs.defaultWorkMode, allows explicit Direct override,
   assert.equal(button('Router').props['aria-pressed'], true)
   assert.equal(button('Work directly').props['aria-pressed'], false)
 
-  // Creating without overriding sends explicit router workMode.
+  // Leaving Work mode untouched omits workMode so host buildBot inherits prefs.defaultWorkMode cleanly.
   button('Create').props.onClick()
   await new Promise(resolve => setImmediate(resolve))
   assert.equal(created.length, 1)
-  assert.equal(created[0].workMode, 'router')
+  assert.equal('workMode' in created[0], false)
+
+  // Picking a custom Worker model while inheriting Router sends explicit workMode + workerModel.
+  render({ models: MODELS, prefs: { defaultWorkMode: 'router' } })
+  props.actions = { createBot: async payload => { created.push(payload); return { id: 'new1b' } }, agentModels() {} }
+  rerender()
+  workerMenuProps.onStageEngineSwitch({ target: 'local-codex-cli/default' })
+  button('Create').props.onClick()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(created.length, 2)
+  assert.equal(created[1].workMode, 'router')
+  assert.equal(created[1].workerModel, 'local-codex-cli/default')
 
   // Overriding back to Work directly sends explicit workMode: 'direct' and drops any staged workerModel.
   render({ models: MODELS, prefs: { defaultWorkMode: 'router' } })
@@ -343,9 +354,9 @@ test('CreateBot inherits prefs.defaultWorkMode, allows explicit Direct override,
   assert.equal(button('Work directly').props['aria-pressed'], true)
   button('Create').props.onClick()
   await new Promise(resolve => setImmediate(resolve))
-  assert.equal(created.length, 2)
-  assert.equal(created[1].workMode, 'direct')
-  assert.equal('workerModel' in created[1], false)
+  assert.equal(created.length, 3)
+  assert.equal(created[2].workMode, 'direct')
+  assert.equal('workerModel' in created[2], false)
 
   // Switching to Local agent omits workMode even when global default is router.
   render({ models: MODELS, prefs: { defaultWorkMode: 'router' } })
@@ -355,6 +366,6 @@ test('CreateBot inherits prefs.defaultWorkMode, allows explicit Direct override,
   cliListProps.onPick({ route: 'local-codex-cli' })
   button('Create').props.onClick()
   await new Promise(resolve => setImmediate(resolve))
-  assert.equal(created.length, 3)
-  assert.equal('workMode' in created[2], false)
+  assert.equal(created.length, 4)
+  assert.equal('workMode' in created[3], false)
 })
