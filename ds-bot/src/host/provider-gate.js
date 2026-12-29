@@ -7,6 +7,7 @@
 // group fan-out, restart-resumed turns, and background auxiliary calls. Cold
 // restart-resumed turns also pace one at a time per provider so startup recovery
 // never reproduces a multi-Bot thundering herd.
+import { carryPrefixReusableCompaction } from './cache-prefix.js'
 import { SOURCE_KIND } from './constants.js'
 import { isContextOnlySource } from './context-messages.js'
 import { isOverloadFailure, normalizeFailureCode } from './overload.js'
@@ -22,6 +23,59 @@ const CONGESTION_CODES = new Set(['TIMEOUT', 'RATE_LIMIT', 'SERVER', 'TRANSPORT'
 // in-place plugin reloads without mutating DSH services.
 const GATE_STORES_KEY = Symbol.for('ds-bot:provider-gate-stores')
 const gateStores = () => (globalThis[GATE_STORES_KEY] ??= new WeakMap())
+// Mark signal-rewritten requests dispatched through `ctx.llm.stream` so neither
+// `provider-gate` nor earlier DS Bot `llm/stream` hooks re-process them on re-entry.
+const REWRITTEN_REQUESTS_KEY = Symbol.for('ds-bot:provider-gate-rewritten')
+const rewrittenRequests = () => (globalThis[REWRITTEN_REQUESTS_KEY] ??= new WeakMap())
+
+export const isProviderGateRewritten = options => (
+  options !== null && typeof options === 'object' && rewrittenRequests().has(options)
+)
+
+export const providerGateOriginalOf = options => (
+  options !== null && typeof options === 'object' ? rewrittenRequests().get(options) : undefined
+)
+
+function combineAbortSignals(turnSignal, idleSignal) {
+  if (turnSignal === undefined || turnSignal === null) {
+    return { signal: idleSignal, cleanup: () => {} }
+  }
+  if (turnSignal instanceof AbortSignal && typeof AbortSignal.any === 'function') {
+    return { signal: AbortSignal.any([turnSignal, idleSignal]), cleanup: () => {} }
+  }
+  // Duck-typed AbortSignal (used by unit test doubles): forward via a linked controller.
+  const bridge = new AbortController()
+  if (turnSignal.aborted) {
+    bridge.abort(turnSignal.reason)
+    return { signal: bridge.signal, cleanup: () => {} }
+  }
+  if (idleSignal.aborted) {
+    bridge.abort(idleSignal.reason)
+    return { signal: bridge.signal, cleanup: () => {} }
+  }
+  const cleanup = () => {
+    turnSignal.removeEventListener?.('abort', onTurn)
+    idleSignal.removeEventListener('abort', onIdle)
+  }
+  const onTurn = () => {
+    cleanup()
+    if (!bridge.signal.aborted) bridge.abort(turnSignal.reason)
+  }
+  const onIdle = () => {
+    cleanup()
+    if (!bridge.signal.aborted) bridge.abort(idleSignal.reason)
+  }
+  turnSignal.addEventListener?.('abort', onTurn, { once: true })
+  idleSignal.addEventListener('abort', onIdle, { once: true })
+  return { signal: bridge.signal, cleanup }
+}
+
+function canMutateSignal(options) {
+  if (options === null || typeof options !== 'object' || Object.isFrozen(options)) return false
+  const desc = Object.getOwnPropertyDescriptor(options, 'signal')
+  if (desc === undefined) return Object.isExtensible(options)
+  return desc.writable === true
+}
 
 // Prefer the application root context so all plugin fibers share one gate store.
 // Under Cordis strict inject (DSH 0.2.3+) reading `ctx.root` throws, so fall back
@@ -374,6 +428,7 @@ export function install(rt) {
   }
 
   ctx.on?.('llm/stream', function gateSharedProvider(options, next) {
+    if (isProviderGateRewritten(options)) return next()
     const provider = typeof options?.provider === 'string' ? options.provider.trim() : ''
     if (provider === '' || rt.isLocalAgentRoute?.(provider) === true) return next()
     // Follow only the turn's own AbortSignal so in-place plugin reloads never abort
@@ -395,6 +450,8 @@ export function install(rt) {
       let sawFinish = false
       let idleTimer
       let armedIdleMs = 0
+      let cleanupCombinedSignal
+      let restoreMutableSignal
       const idleAbort = new AbortController()
 
       const clearIdle = () => {
@@ -402,6 +459,17 @@ export function install(rt) {
           clearTimeout(idleTimer)
           idleTimer = undefined
         }
+      }
+      const restoreSignal = () => {
+        const restore = restoreMutableSignal
+        restoreMutableSignal = undefined
+        if (restore !== undefined) restore()
+      }
+      const cleanupTransportSignal = () => {
+        restoreSignal()
+        const cleanup = cleanupCombinedSignal
+        cleanupCombinedSignal = undefined
+        if (cleanup !== undefined) cleanup()
       }
       const releaseSlot = () => {
         clearIdle()
@@ -421,13 +489,46 @@ export function install(rt) {
         // generator teardown pending past cancellation, which would leak this slot.
         try { void Promise.resolve(victim.return?.(undefined)).catch(() => {}) } catch {}
       }
+      const dispatchDownstream = () => {
+        const timeoutMs = idleTimeoutMs()
+        if (!(timeoutMs > 0)) return next()
+        const combined = combineAbortSignals(signal, idleAbort.signal)
+        cleanupCombinedSignal = combined.cleanup
+        const llm = serviceOf(ctx, 'llm')
+        if (typeof llm?.stream === 'function') {
+          // DSH freezes `llm/stream` requests, so pass a fresh request with the linked
+          // downstream signal through DSH's official re-entry path. The caller's turn
+          // `options.signal` is never mutated and stays un-aborted on idle TIMEOUT.
+          const copy = { ...options, signal: combined.signal }
+          const rewritten = Object.isFrozen(options) ? Object.freeze(copy) : copy
+          rewrittenRequests().set(rewritten, options)
+          carryPrefixReusableCompaction(options, rewritten)
+          return llm.stream(rewritten)
+        }
+        // Unit test doubles without `ctx.llm.stream`: temporarily bind `options.signal`
+        // when mutable so downstream iterators still receive the linked idle signal.
+        if (canMutateSignal(options)) {
+          const hadOwn = Object.hasOwn(options, 'signal')
+          const previous = options.signal
+          options.signal = combined.signal
+          restoreMutableSignal = () => {
+            if (hadOwn) options.signal = previous
+            else delete options.signal
+          }
+        }
+        return next()
+      }
       const expireIdle = () => {
         if (timedOut || completed || slot.entry === undefined) return
         idleTimer = undefined
         if (signal?.aborted) {
-          releaseSlot()
-          abandon()
-          idleAbort.abort()
+          try {
+            idleAbort.abort(signal.reason)
+            restoreSignal()
+            abandon()
+          } finally {
+            releaseSlot()
+          }
           return
         }
         timedOut = true
@@ -443,9 +544,15 @@ export function install(rt) {
             recordFailure(state, entry, { code: 'TIMEOUT', message: `provider stream idle for ${armedIdleMs}ms` })
           }
         }
-        releaseSlot()
-        abandon()
-        idleAbort.abort()
+        // Abort the downstream HTTP/SSE transport before draining the next waiter so
+        // the zombie connection and downstream `usage.js` meter tear down immediately.
+        try {
+          idleAbort.abort(new Error(`provider stream idle timeout: no chunks for ${armedIdleMs}ms`))
+          restoreSignal()
+          abandon()
+        } finally {
+          releaseSlot()
+        }
       }
       const armIdle = () => {
         clearIdle()
@@ -466,12 +573,13 @@ export function install(rt) {
       try {
         await acquire(state, classification, signal, slot)
         if (slot.entry === undefined || signal?.aborted) {
+          releaseSlot()
           yield abortedChunk('Request aborted while waiting for provider capacity')
           return
         }
         const entry = slot.entry
         store.activeRt?.noteProviderStreamDispatch?.(classification.logicalSessionId)
-        const inner = next()
+        const inner = dispatchDownstream()
         iterator = inner[Symbol.asyncIterator]()
         armIdle()
         while (true) {
@@ -480,12 +588,13 @@ export function install(rt) {
             return
           }
           const step = await nextWithAbort(iterator, signal, idleAbort.signal)
-          if (step.timedOut) {
+          if (timedOut || step.timedOut) {
             if (!sawFinish) yield timeoutChunk()
             return
           }
           if (step.aborted) {
             abandon()
+            cleanupTransportSignal()
             releaseSlot()
             if (!sawFinish) yield abortedChunk('Request aborted')
             return
@@ -513,13 +622,25 @@ export function install(rt) {
           yield value
         }
       } catch (error) {
-        if (!signal?.aborted && !recorded && slot.entry !== undefined) {
+        if (timedOut) {
+          if (!sawFinish) yield timeoutChunk()
+          return
+        }
+        if (signal?.aborted) {
+          abandon()
+          cleanupTransportSignal()
+          releaseSlot()
+          if (!sawFinish) yield abortedChunk('Request aborted')
+          return
+        }
+        if (!recorded && slot.entry !== undefined) {
           recorded = true
           recordFailure(state, slot.entry, error?.failure ?? error)
         }
         throw error
       } finally {
         if (!completed) abandon()
+        cleanupTransportSignal()
         releaseSlot()
       }
     })()

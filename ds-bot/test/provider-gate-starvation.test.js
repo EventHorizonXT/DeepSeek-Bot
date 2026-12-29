@@ -1,7 +1,16 @@
 import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { format } from 'node:util'
 import { test } from 'node:test'
-import { install } from '../src/host/provider-gate.js'
+import { Context } from '@deepseek-ai/cordis'
+import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { LlmAdapter } from '@deepseek-ai/dsh-llm'
+import { installAutoReviewNormalizer } from '../src/host/auto-review-json.js'
+import { install as installChatgpt } from '../src/host/chatgpt.js'
+import { install, isProviderGateRewritten } from '../src/host/provider-gate.js'
+import { install as installUsage } from '../src/host/usage.js'
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 const signal = () => new AbortController().signal
@@ -32,7 +41,10 @@ function createGate({ config = {}, chatOwners = new Map() } = {}) {
   return {
     rt,
     warnings,
-    stream: (options, next) => handler({ provider: 'relay', sessionId: 's', signal: signal(), ...options }, next),
+    stream: (options, next) => {
+      const req = { provider: 'relay', sessionId: 's', signal: signal(), ...options }
+      return handler(req, () => next(req))
+    },
   }
 }
 
@@ -468,7 +480,237 @@ test('nextWithAbort removes abort listeners cleanly when iterator.next() throws 
   }))
 
   await assert.rejects(() => failing.next(), err => err === syncBoom)
-  assert.equal(added, 1, 'must have attached abort listener before calling iterator.next()')
-  assert.equal(removed, 1, 'must remove abort listener even when iterator.next() throws synchronously')
+  assert.ok(added >= 1, 'must have attached abort listener before calling iterator.next()')
+  assert.equal(removed, added, 'must remove all attached abort listeners even when iterator.next() throws synchronously')
   assert.equal(rt.providerGateSnapshot().relay.inFlight, 0, 'slot must be released after synchronous iterator.next() throw')
+})
+
+test('real DSH LlmRuntime + frozen options + usage meter: expireIdle aborts downstream transport and cleans up usage activeMeters while keeping turn signal intact', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'dsb-pg-abort-'))
+  const ctx = new Context()
+  t.after(async () => {
+    await ctx.fiber.dispose()
+    rmSync(home, { recursive: true, force: true })
+  })
+  await mountAgentLoopTestDependencies(ctx)
+
+  let transportEntered = Promise.withResolvers()
+  let transportAborted = false
+  let transportCleanedUp = Promise.withResolvers()
+  let adapterStreamCalls = 0
+  let downstreamSignalSeen
+
+  class HungTransportAdapter extends LlmAdapter {
+    async resolveModel(provider, id) {
+      return { provider, id, name: id, inputModalities: ['text'], context: { contextWindow: 100_000 } }
+    }
+    async *stream(options) {
+      adapterStreamCalls += 1
+      downstreamSignalSeen = options.signal
+      transportEntered.resolve()
+      // Emit partial usage before hanging, simulating a real mid-stream socket stall
+      // inside an auxiliary/tagged call metered by `usage.js`.
+      yield {
+        type: 'usage',
+        usage: { inputTokens: 120, outputTokens: 15, cacheReadTokens: 0, cacheWriteTokens: 0 },
+      }
+      try {
+        await new Promise((resolve, reject) => {
+          if (options.signal?.aborted) {
+            transportAborted = true
+            reject(Object.assign(new Error('aborted'), { name: 'AbortError' }))
+            return
+          }
+          options.signal?.addEventListener('abort', () => {
+            transportAborted = true
+            reject(Object.assign(new Error('aborted'), { name: 'AbortError' }))
+          }, { once: true })
+        })
+      } finally {
+        transportCleanedUp.resolve()
+      }
+    }
+  }
+
+  ctx.llm.registerAdapter(['relay'], new HungTransportAdapter())
+
+  // Track earlier hooks to prove provider-gate re-entry never double-runs them.
+  let earlierHookCalls = 0
+  let autoReviewOuterCalls = 0
+  const warnings = []
+  const rt = {
+    ctx,
+    home,
+    dshHome: home,
+    config: { providerGateIdleTimeoutMs: 60, providerGateRecoveryMs: 60_000 },
+    state: { bots: {}, rooms: {}, prefs: {} },
+    chatOwners: new Map(),
+    groupOwners: new Map(),
+    taskOwners: new Map(),
+    isLocalAgentRoute: () => false,
+    isBotSession: () => false,
+    warn: (...args) => warnings.push(format(...args)),
+    prefixTracker: { noteSentRequest: () => {} },
+    load: async () => {},
+  }
+  ctx.on('llm/stream', (options, next) => {
+    if (!rt.isCacheAffinityRewritten?.(options)) earlierHookCalls += 1
+    return next()
+  })
+  installAutoReviewNormalizer(ctx)
+  ctx.on('llm/stream', (options, next) => {
+    if (options.purpose === 'auto-review' && !isProviderGateRewritten(options)) autoReviewOuterCalls += 1
+    return next()
+  })
+  installChatgpt(rt)
+  install(rt)
+  installUsage(rt)
+
+  // Real DSH agent-loop requests arrive deeply frozen; tag messages so usage.js wraps
+  // this stream in `meter()` and adds an entry to `activeMeters`.
+  const turnAc = new AbortController()
+  const messages = [{ role: 'user', content: [{ type: 'text', text: 'hello' }] }]
+  rt.tagUsage(messages, { kind: 'compaction', sessionId: 'sess-1' })
+  const frozenOptions = Object.freeze({
+    provider: 'relay',
+    model: 'relay-model',
+    sessionId: 'sess-1',
+    purpose: 'handoff',
+    messages,
+    signal: turnAc.signal,
+  })
+
+  const stream = ctx.llm.stream(frozenOptions)
+  const first = await stream.next()
+  assert.equal(first.value?.type, 'usage', 'first usage chunk passes through')
+  await transportEntered.promise
+  assert.equal(adapterStreamCalls, 1, 'adapter stream invoked exactly once')
+  assert.equal(earlierHookCalls, 1, 'earlier DS Bot llm/stream hook must not double-run on re-entry')
+  assert.equal(autoReviewOuterCalls, 0)
+  assert.notEqual(downstreamSignalSeen, turnAc.signal, 'downstream adapter must receive a linked idle-abort signal')
+  assert.equal(downstreamSignalSeen.aborted, false)
+
+  // Wait for the idle lease to expire while awaiting the next chunk.
+  const timedOutStep = await Promise.race([
+    stream.next(),
+    sleep(800).then(() => { throw new Error('frozen DSH stream did not time out within idle lease') }),
+  ])
+  assert.equal(timedOutStep.value?.type, 'finish')
+  assert.equal(timedOutStep.value?.reason?.kind, 'error')
+  assert.equal(timedOutStep.value?.reason?.failure?.code, 'TIMEOUT')
+  assert.equal(turnAc.signal.aborted, false, 'caller turn AbortSignal must remain un-aborted so retries work')
+  assert.equal(frozenOptions.signal, turnAc.signal, 'frozen options object remains untouched')
+
+  // Downstream transport MUST have been actively aborted and exited its finally block immediately.
+  await Promise.race([
+    transportCleanedUp.promise,
+    sleep(300).then(() => { throw new Error('hung downstream transport was never aborted on idle eviction') }),
+  ])
+  assert.equal(transportAborted, true, 'downstream HTTP/SSE transport must receive abort on expireIdle')
+  assert.equal(downstreamSignalSeen.aborted, true)
+  assert.equal(rt.providerGateSnapshot().relay.inFlight, 0)
+
+  // Drain the timed-out stream and verify usage.js meter() ran its finally block (flushed & deleted activeMeter).
+  assert.equal((await stream.next()).done, true)
+  await sleep(20)
+  // Flush active meters into a spy target: if activeMeters leaked, flush() would write a duplicate row.
+  const spyAdds = []
+  await rt.usageFlush?.({ add: row => spyAdds.push(row) })
+  assert.equal(spyAdds.length, 0, 'usage.js activeMeters must be empty after downstream abort teardown')
+})
+
+test('abort landing right after acquire() admission releases slot before yielding abortedChunk (no permanent slot leak)', async () => {
+  const { rt, stream } = createGate({ config: { providerGateIdleTimeoutMs: 200, providerGateRecoveryMs: 60_000 } })
+  await tightenToLimitOne(stream)
+  assert.equal(rt.providerGateSnapshot().relay.limit, 1)
+
+  const releaseFirst = Promise.withResolvers()
+  const firstEntered = Promise.withResolvers()
+  const first = stream({ sessionId: 'hold-slot' }, async function* () {
+    firstEntered.resolve()
+    await releaseFirst.promise
+    yield { type: 'finish', reason: { kind: 'stop' } }
+  })
+  const firstDone = collect(first)
+  await firstEntered.promise
+  assert.equal(rt.providerGateSnapshot().relay.inFlight, 1)
+
+  const waiterAc = new AbortController()
+  let abortOnAdmit = false
+  // Deterministic hook: acquire() removes its abort listener synchronously inside drain()
+  // right as slot.entry is populated and before `await acquire(...)` resumes.
+  const raceSignal = {
+    get aborted() { return waiterAc.signal.aborted },
+    get reason() { return waiterAc.signal.reason },
+    addEventListener(type, fn, opts) { return waiterAc.signal.addEventListener(type, fn, opts) },
+    removeEventListener(type, fn, opts) {
+      const res = waiterAc.signal.removeEventListener(type, fn, opts)
+      if (abortOnAdmit && type === 'abort' && !waiterAc.signal.aborted) {
+        abortOnAdmit = false
+        waiterAc.abort()
+      }
+      return res
+    },
+  }
+  let waiterDispatched = false
+  const waiter = stream({ sessionId: 'abort-after-admit', signal: raceSignal }, async function* () {
+    waiterDispatched = true
+    yield { type: 'finish', reason: { kind: 'stop' } }
+  })
+  const waiterNext = waiter.next()
+  await sleep(10)
+  assert.equal(rt.providerGateSnapshot().relay.queued, 1)
+
+  // Arm the deterministic post-admission abort and finish the first stream.
+  abortOnAdmit = true
+  releaseFirst.resolve()
+  await firstDone
+
+  const abortedStep = await waiterNext
+  assert.equal(abortedStep.value?.reason?.kind, 'aborted')
+  assert.equal(waiterDispatched, false)
+  // Consumer stops pulling after receiving abortedChunk: slot MUST ALREADY be released!
+  assert.equal(rt.providerGateSnapshot().relay.inFlight, 0, 'post-acquire abort must release slot before yielding abortedChunk')
+  assert.equal(rt.providerGateSnapshot().relay.queued, 0)
+})
+
+test('unit-test mutable fallback aborts options.signal on expireIdle and restores caller signal cleanly', async () => {
+  const { rt, stream } = createGate({ config: { providerGateIdleTimeoutMs: 50 } })
+  const turnAc = new AbortController()
+  let reqRef
+  let observedSignal
+  let abortedDownstream = false
+  const iter = stream({ sessionId: 'mutable-fallback', signal: turnAc.signal }, (req) => {
+    reqRef = req
+    observedSignal = req.signal
+    return {
+      [Symbol.asyncIterator]() {
+        return {
+          next() {
+            return new Promise((_resolve, reject) => {
+              observedSignal.addEventListener('abort', () => {
+                abortedDownstream = true
+                reject(Object.assign(new Error('aborted'), { name: 'AbortError' }))
+              }, { once: true })
+            })
+          },
+          return() {
+            return Promise.resolve({ done: true })
+          },
+        }
+      },
+    }
+  })
+
+  const res = await Promise.race([
+    iter.next(),
+    sleep(500).then(() => { throw new Error('mutable fallback stream did not time out') }),
+  ])
+  assert.equal(res.value?.reason?.failure?.code, 'TIMEOUT')
+  assert.notEqual(observedSignal, turnAc.signal, 'downstream next() must observe a linked idle signal')
+  assert.equal(abortedDownstream, true, 'downstream signal must abort on expireIdle')
+  assert.equal(turnAc.signal.aborted, false, 'caller turn signal must remain un-aborted')
+  assert.equal(reqRef.signal, turnAc.signal, 'mutable options.signal must be restored to original caller signal')
+  assert.equal((await iter.next()).done, true)
+  assert.equal(rt.providerGateSnapshot().relay.inFlight, 0)
 })
