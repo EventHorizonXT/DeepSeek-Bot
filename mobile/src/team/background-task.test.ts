@@ -21,6 +21,7 @@ interface BgMocks {
   statusTexts: string[]
   liveUpdates: any[]
   liveClears: number
+  cloudSession: { issuer: string; refreshToken: string } | null
   openImpl: () => Promise<any>
   callBotImpl: (client: any, endpoint: string, payload: any) => Promise<any>
   deliverImpl?: (notice: any, options: any) => Promise<boolean>
@@ -40,6 +41,7 @@ const mocks: BgMocks = {
   statusTexts: [],
   liveUpdates: [],
   liveClears: 0,
+  cloudSession: null,
   openImpl: async () => ({
     onClose: () => () => {},
     onEvent: () => () => {},
@@ -56,6 +58,7 @@ before(async () => {
         || specifier === '../connection.ts'
         || specifier === '../store.ts'
         || specifier === '../ui/i18n.ts'
+        || specifier === './cloud-auth.ts'
         || specifier === './dsh-auth.ts'
         || specifier === './notice-cursor-store.ts'
         || specifier === './notification-bridge.ts'
@@ -101,6 +104,15 @@ before(async () => {
               activeId: globalThis.__bgActiveId ?? globalThis.__bgComputer.hostDeviceId,
               computers: globalThis.__bgComputers ?? [globalThis.__bgComputer],
             })
+          `,
+        }
+      }
+      if (url === 'mock:bg:./cloud-auth.ts') {
+        return {
+          format: 'module',
+          shortCircuit: true,
+          source: `
+            export const loadCloudSession = async () => globalThis.__bgMocks.cloudSession
           `,
         }
       }
@@ -761,8 +773,10 @@ test('keepalive serializes overlapping settle timer and state poll Live Activity
 })
 
 test('keepalive exits immediately on ANDROID_RELAY_TLS_REQUIRED and terminal account auth errors without looping to Reconnecting', async () => {
+  // 1. Custom relay without a local cloud session stops immediately on terminal auth errors.
   for (const authCode of ['ANDROID_RELAY_TLS_REQUIRED', 'ACCOUNT_AUTH_REQUIRED', 'ACCOUNT_AUTH_EXPIRED', 'ACCOUNT_AUTH_INVALID'] as const) {
     resetMocks()
+    mocks.cloudSession = null
     mocks.prefs = { notifyEnabled: 'on', notifyBgMode: 'instant' }
     mocks.savedCursor = { boot: 'boot-1', seq: 1 }
 
@@ -773,8 +787,73 @@ test('keepalive exits immediately on ANDROID_RELAY_TLS_REQUIRED and terminal acc
     }
 
     await bgMod.runBackgroundTask({ kind: 'keepalive' })
-    assert.equal(openCount, 1, `keepalive must not retry ${authCode}`)
+    assert.equal(openCount, 1, `keepalive must not retry ${authCode} when signed out`)
     assert.ok(!mocks.statusTexts.includes('Reconnecting…'), `keepalive must not cycle notification to Reconnecting… on ${authCode}`)
+  }
+
+  // 2. Signed-in custom relay user keeps retrying when transient token refresh failure (e.g. HTTP 503)
+  //    preserves the local cloud session and the relay returns ACCOUNT_AUTH_REQUIRED.
+  resetMocks()
+  mocks.cloudSession = { issuer: 'https://auth.dsbot.app', refreshToken: 'still-valid-refresh' }
+  mocks.prefs = { notifyEnabled: 'on', notifyBgMode: 'instant' }
+  mocks.savedCursor = { boot: 'boot-1', seq: 1 }
+  let customAttempts = 0
+  const origSetTimeout = globalThis.setTimeout
+  globalThis.setTimeout = ((fn: (...args: unknown[]) => void, ms?: number, ...rest: unknown[]) => (
+    origSetTimeout(fn, ms === 5_000 ? 5 : ms, ...rest)
+  )) as typeof setTimeout
+  try {
+    mocks.openImpl = async () => {
+      customAttempts += 1
+      if (customAttempts === 1) {
+        throw Object.assign(new Error('Relay requires sign-in'), { code: 'ACCOUNT_AUTH_REQUIRED' })
+      }
+      return {
+        onClose: () => () => {},
+        onEvent: () => () => {},
+        close: async () => {},
+      }
+    }
+    mocks.callBotImpl = async (_client, endpoint) => {
+      if (endpoint === 'hello') return { api: 1, boot: 'boot-1', seq: 1 }
+      bgMod.stopHeadlessKeepalive()
+      return { boot: 'boot-1', seq: 1, notices: [] }
+    }
+    await bgMod.runBackgroundTask({ kind: 'keepalive' })
+    assert.equal(customAttempts, 2, 'signed-in custom relay must retry ACCOUNT_AUTH_REQUIRED after transient refresh error')
+    assert.ok(mocks.statusTexts.includes('Reconnecting…'))
+  } finally {
+    globalThis.setTimeout = origSetTimeout
+    mocks.cloudSession = null
+  }
+
+  // 3. Official DSH Remote stops immediately on terminal auth errors even if an unrelated cloudSession exists.
+  const prevComputer = (globalThis as any).__bgComputer
+  ;(globalThis as any).__bgComputer = {
+    protocol: 'dsh-remote',
+    server: 'https://dsh.r2049.cn',
+    hostDeviceId: dshDeviceIdFor(hostKeys.publicKey),
+    hostKey: hostKeys.publicKey,
+    name: 'DSH Mac',
+  }
+  try {
+    for (const authCode of ['ACCOUNT_AUTH_REQUIRED', 'ACCOUNT_AUTH_EXPIRED', 'ACCOUNT_AUTH_INVALID', 'DEVICE_REVOKED'] as const) {
+      resetMocks()
+      mocks.cloudSession = { issuer: 'https://auth.dsbot.app', refreshToken: 'unrelated-cloud-session' }
+      mocks.prefs = { notifyEnabled: 'on', notifyBgMode: 'instant' }
+      mocks.savedCursor = { boot: 'boot-1', seq: 1 }
+      let dshOpenCount = 0
+      mocks.openImpl = async () => {
+        dshOpenCount += 1
+        throw Object.assign(new Error(`Stop DSH keepalive: ${authCode}`), { code: authCode })
+      }
+      await bgMod.runBackgroundTask({ kind: 'keepalive' })
+      assert.equal(dshOpenCount, 1, `DSH keepalive must stop immediately on ${authCode}`)
+      assert.ok(!mocks.statusTexts.includes('Reconnecting…'))
+    }
+  } finally {
+    mocks.cloudSession = null
+    ;(globalThis as any).__bgComputer = prevComputer
   }
 })
 

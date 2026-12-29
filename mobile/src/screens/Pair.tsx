@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import * as Clipboard from 'expo-clipboard'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { parsePhonePairingInput, parseWebPairingInput } from '../team/pair-input.ts'
+import { parsePhonePairingInput, parseWebPairingInput, resolvePairSignInCard } from '../team/pair-input.ts'
 import {
   beginCloudSignIn,
   CLOUD_AUTH_PROVIDERS,
@@ -116,6 +116,8 @@ export function Pair({ identity, offer, onPaired, onCancel }: { identity: PhoneI
           needsSignInRef.current = false
           setNeedsSignIn(false)
         } else {
+          dshNeedsSignInRef.current = false
+          setDshNeedsSignIn(false)
           needsSignInRef.current = true
           setNeedsSignIn(true)
           if (parsedServer) {
@@ -271,10 +273,21 @@ export function Pair({ identity, offer, onPaired, onCancel }: { identity: PhoneI
     if (offer === null || offer === undefined) return
     needsSignInRef.current = false
     setNeedsSignIn(false)
+    dshNeedsSignInRef.current = false
+    setDshNeedsSignIn(false)
     lastOfferRef.current = offer
     setLink(offer)
     void pair(offer)
   }, [offer, pair])
+
+  const signInCard = resolvePairSignInCard({
+    isWeb,
+    dshNeedsSignIn,
+    hasDshPending: dshPending !== null,
+    needsSignIn,
+    hasCloudSession: cloudSession !== null,
+    hasCloudPending: pendingSignIn !== null,
+  })
 
   return (
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1, backgroundColor: p.main }}>
@@ -294,7 +307,7 @@ export function Pair({ identity, offer, onPaired, onCancel }: { identity: PhoneI
         </View>
         {busy ? <ActivityIndicator style={{ marginTop: 20 }} color={p.accent} /> : null}
         {error ? <Text style={[typeScale.settingsRow, { color: p.danger, marginTop: 12, textAlign: 'center' }]} accessibilityRole="alert">{error}</Text> : null}
-        {dshNeedsSignIn || (!isWeb && dshPending !== null) ? (
+        {signInCard === 'dsh' ? (
           <View style={[styles.cloudCard, { backgroundColor: p.hover }]}>
             <Text style={[typeScale.small, { color: p.ink2, fontWeight: '600' }]}>{t('DS Bot')}</Text>
             {dshSession ? (
@@ -353,7 +366,7 @@ export function Pair({ identity, offer, onPaired, onCancel }: { identity: PhoneI
             )}
           </View>
         ) : null}
-        {!(dshNeedsSignIn || (!isWeb && dshPending !== null)) && (needsSignIn || cloudSession !== null || (!isWeb && pendingSignIn !== null)) ? (
+        {signInCard === 'cloud' ? (
           <View style={[styles.cloudCard, { backgroundColor: p.hover }]}>
             <Text style={[typeScale.small, { color: p.ink2, fontWeight: '600' }]}>{t('DS Bot')}</Text>
             {cloudSession ? (

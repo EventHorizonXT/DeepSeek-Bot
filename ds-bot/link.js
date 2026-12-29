@@ -4391,16 +4391,23 @@ var DshCredentialManager = class {
         );
       });
     };
+    const resolveOutcome = async (outcome) => {
+      if (outcome.kind === "creds") return outcome.value;
+      if (attempt < 1) {
+        return await this.getValidCredentialsInternal({ forceRefresh: false, signal: options.signal }, attempt + 1);
+      }
+      throw new DshApiError("ACCOUNT_AUTH_INVALID", "Your DS Bot session changed during refresh.", { retryable: false });
+    };
     const sessionKey = `${current.deviceId}\0${current.refreshToken}`;
     if (this.inFlight !== void 0 && this.inFlight.key === sessionKey) {
-      return waitWithSignal(this.inFlight.promise);
+      return await resolveOutcome(await waitWithSignal(this.inFlight.promise));
     }
     const task = (async () => {
       const loaded = await this.options.load();
-      if (loaded === null || loaded === void 0) return null;
+      if (loaded === null || loaded === void 0) return { kind: "creds", value: null };
       const latest = loaded;
       if (options.forceRefresh !== true && latest.accessTokenExpiresAt - this.now() > this.refreshLeadMs) {
-        return latest;
+        return { kind: "creds", value: latest };
       }
       let refreshed;
       try {
@@ -4426,15 +4433,15 @@ var DshCredentialManager = class {
         }
         if (after.deviceId !== latest.deviceId || after.refreshToken !== latest.refreshToken) {
           if (after.accessTokenExpiresAt - this.now() > this.refreshLeadMs) {
-            return after;
+            return { kind: "creds", value: after };
           }
-          if (attempt < 1 && after.refreshTokenExpiresAt > this.now()) {
-            return await this.getValidCredentialsInternal({ forceRefresh: false }, attempt + 1);
+          if (after.refreshTokenExpiresAt > this.now()) {
+            return { kind: "retry" };
           }
         }
         throw new DshApiError("ACCOUNT_AUTH_INVALID", "Your DS Bot session changed during refresh.", { retryable: false });
       }
-      return updated;
+      return { kind: "creds", value: updated };
     })();
     const entry = { key: sessionKey, promise: task };
     this.inFlight = entry;
@@ -4442,7 +4449,7 @@ var DshCredentialManager = class {
       if (this.inFlight === entry) this.inFlight = void 0;
     };
     task.then(cleanup, cleanup);
-    return waitWithSignal(task);
+    return await resolveOutcome(await waitWithSignal(task));
   }
 };
 
@@ -7362,6 +7369,7 @@ var DshRemoteTransport = class extends BaseTransport {
   abortPreConnect;
   lastControlHeard = 0;
   lastDataHeard = 0;
+  dataWakeGraceUntil = 0;
   controlProbeAt = 0;
   pingSentAt = 0;
   probeDeadline = 0;
@@ -7512,6 +7520,7 @@ var DshRemoteTransport = class extends BaseTransport {
       const startedAt = this.now();
       this.lastControlHeard = startedAt;
       this.lastDataHeard = startedAt;
+      this.dataWakeGraceUntil = 0;
       this.clearProbe();
       socket.onmessage = (event) => {
         if (stale()) return;
@@ -7594,9 +7603,14 @@ var DshRemoteTransport = class extends BaseTransport {
         lastTick = now;
         if (this.connectionId === void 0) return;
         const hasDataPlane = this.dataReady && this.dataSocket?.readyState === 1;
+        const dataSilentLimitMs = Math.max(75e3, silenceMs * 2.5);
         const stalledWhileProbing = this.controlProbeAt > 0 && tickGap >= wakeGapMs;
         if ((tickGap >= suspendJumpMs || stalledWhileProbing) && !suspendGraceUsed) {
           suspendGraceUsed = true;
+          if (hasDataPlane && this.lastDataHeard > 0) {
+            const dataWakeGraceMs = Math.min(dataSilentLimitMs, Math.max(35e3, silenceMs));
+            this.dataWakeGraceUntil = Math.max(this.dataWakeGraceUntil, now + dataWakeGraceMs);
+          }
           if (this.probeTimer === void 0 || now >= this.probeDeadline || stalledWhileProbing) {
             this.clearProbe();
             this.probe(probeTimeoutMs);
@@ -7604,8 +7618,7 @@ var DshRemoteTransport = class extends BaseTransport {
           return;
         }
         const controlTimedOut = this.controlProbeAt > 0 && now - Math.max(this.lastControlHeard, this.controlProbeAt) >= probeTimeoutMs;
-        const dataSilentLimitMs = Math.max(75e3, silenceMs * 2.5);
-        const dataTimedOut = hasDataPlane && this.lastDataHeard > 0 && now - this.lastDataHeard >= dataSilentLimitMs;
+        const dataTimedOut = hasDataPlane && this.lastDataHeard > 0 && now >= this.dataWakeGraceUntil && now - this.lastDataHeard >= dataSilentLimitMs;
         if (controlTimedOut || dataTimedOut) {
           endSocket(Object.assign(new Error("The Server stopped answering"), { code: "SERVER_UNREACHABLE" }));
           return;
@@ -7909,6 +7922,7 @@ var DshRemoteTransport = class extends BaseTransport {
       socket.onmessage = (event) => {
         if (this.dataSocket !== socket) return;
         this.lastDataHeard = this.now();
+        this.dataWakeGraceUntil = 0;
         try {
           if (typeof event.data !== "string") throw new Error("Relay data frames must be text JSON");
           const frame = decodeDshFrame(event.data, this.controlFrameLimits, "relay-data");
@@ -7918,6 +7932,7 @@ var DshRemoteTransport = class extends BaseTransport {
             }
             this.dataReady = true;
             this.lastDataHeard = this.now();
+            this.dataWakeGraceUntil = 0;
             settle();
             return;
           }
@@ -14628,6 +14643,7 @@ function isNormalSocketClose(accepted, info) {
 
 // src/dsh-host.ts
 var SERVER_SILENCE_MS = 75e3;
+var HOST_DATA_WAKE_GRACE_MS = 35e3;
 var HOST_WATCHDOG_INTERVAL_MS = 1e4;
 var HOST_PROBE_SILENCE_MS = 35e3;
 var HOST_PROBE_TIMEOUT_MS = 15e3;
@@ -14944,6 +14960,8 @@ var DshHostLink = class {
           closeAndEnd();
         }
       };
+      const watchdogIntervalMs = this.options.watchdogIntervalMs ?? HOST_WATCHDOG_INTERVAL_MS;
+      const suspendJumpMs = Math.max(HOST_WATCHDOG_INTERVAL_MS * 3, watchdogIntervalMs * 3);
       watchdog = setInterval(() => {
         const now = this.now();
         const tickGap = now - lastTick;
@@ -14957,8 +14975,13 @@ var DshHostLink = class {
           }
           return;
         }
-        if (tickGap >= HOST_WATCHDOG_INTERVAL_MS * 3 && !suspendGraceUsed) {
+        if (tickGap >= suspendJumpMs && !suspendGraceUsed) {
           suspendGraceUsed = true;
+          const wakeGraceUntil = now + HOST_DATA_WAKE_GRACE_MS;
+          for (const tunnel of [...this.tunnels.readyTunnels.values(), ...this.tunnels.pendingTunnels.values()]) {
+            if (!tunnel.dataReady || tunnel.dataSocket === void 0) continue;
+            tunnel.dataWakeGraceUntil = Math.max(tunnel.dataWakeGraceUntil, wakeGraceUntil);
+          }
           probeServer(now);
           return;
         }
@@ -14975,11 +14998,12 @@ var DshHostLink = class {
         }
         for (const tunnel of [...this.tunnels.readyTunnels.values(), ...this.tunnels.pendingTunnels.values()]) {
           if (!tunnel.dataReady || tunnel.dataSocket === void 0) continue;
-          if (tunnel.dataSocket.readyState !== 1 || now - tunnel.lastDataHeard >= SERVER_SILENCE_MS) {
+          const silentExpired = now >= tunnel.dataWakeGraceUntil && now - tunnel.lastDataHeard >= SERVER_SILENCE_MS;
+          if (tunnel.dataSocket.readyState !== 1 || silentExpired) {
             this.dropTunnel(tunnel, void 0);
           }
         }
-      }, HOST_WATCHDOG_INTERVAL_MS);
+      }, watchdogIntervalMs);
       watchdog.unref?.();
       socket.onopen = () => {
         if (this.socket !== socket || socket.readyState !== 1) return;
@@ -15299,7 +15323,8 @@ var DshHostLink = class {
       calls: /* @__PURE__ */ new Map(),
       relayAssignment,
       dataReady: false,
-      lastDataHeard: this.now()
+      lastDataHeard: this.now(),
+      dataWakeGraceUntil: 0
     };
     const handshakeTimeoutMs = this.options.handshakeTimeoutMs ?? HANDSHAKE_TIMEOUT_MS;
     if (Number.isFinite(handshakeTimeoutMs) && handshakeTimeoutMs > 0) {
@@ -15353,6 +15378,7 @@ var DshHostLink = class {
     dataSocket.onmessage = (event) => {
       if (tunnel.dataSocket !== dataSocket || this.tunnels.tunnelFor(tunnel.connectionId) !== tunnel) return;
       tunnel.lastDataHeard = this.now();
+      tunnel.dataWakeGraceUntil = 0;
       try {
         if (typeof event.data !== "string") throw new TunnelError("INVALID_MESSAGE", "Relay data frames must be text.");
         const frame = decodeDshFrame(event.data, this.limits, "relay-data");

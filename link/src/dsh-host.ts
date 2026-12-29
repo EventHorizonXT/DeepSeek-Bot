@@ -79,6 +79,7 @@ export interface DshHostLinkOptions {
   maxPendingTunnels?: number
   maxPendingTunnelsPerDevice?: number
   handshakeTimeoutMs?: number
+  watchdogIntervalMs?: number
   retryMs?: readonly [number, number]
   onStatus?: (status: HostLinkStatus) => void
   onError?: (diagnostic: HostLinkDiagnostic) => void
@@ -92,10 +93,12 @@ interface DshHostTunnel extends HostTunnel {
   dataReady: boolean
   dataAttachTimer?: ReturnType<typeof setTimeout>
   lastDataHeard: number
+  dataWakeGraceUntil: number
   pendingHandshake?: SecureHandshakePayload
 }
 
 const SERVER_SILENCE_MS = 75_000
+const HOST_DATA_WAKE_GRACE_MS = 35_000
 const HOST_WATCHDOG_INTERVAL_MS = 10_000
 const HOST_PROBE_SILENCE_MS = 35_000
 const HOST_PROBE_TIMEOUT_MS = 15_000
@@ -442,6 +445,8 @@ export class DshHostLink {
         }
       }
 
+      const watchdogIntervalMs = this.options.watchdogIntervalMs ?? HOST_WATCHDOG_INTERVAL_MS
+      const suspendJumpMs = Math.max(HOST_WATCHDOG_INTERVAL_MS * 3, watchdogIntervalMs * 3)
       watchdog = setInterval(() => {
         const now = this.now()
         const tickGap = now - lastTick
@@ -455,8 +460,16 @@ export class DshHostLink {
           }
           return
         }
-        if (tickGap >= HOST_WATCHDOG_INTERVAL_MS * 3 && !suspendGraceUsed) {
+        if (tickGap >= suspendJumpMs && !suspendGraceUsed) {
           suspendGraceUsed = true
+          // Grant active Data WS tunnels a wake grace window (~35s, covering one ~25s
+          // server heartbeat plus jitter) before enforcing SERVER_SILENCE_MS so a
+          // still-live data channel is not dropped immediately on host resume.
+          const wakeGraceUntil = now + HOST_DATA_WAKE_GRACE_MS
+          for (const tunnel of [...this.tunnels.readyTunnels.values(), ...this.tunnels.pendingTunnels.values()]) {
+            if (!tunnel.dataReady || tunnel.dataSocket === undefined) continue
+            tunnel.dataWakeGraceUntil = Math.max(tunnel.dataWakeGraceUntil, wakeGraceUntil)
+          }
           probeServer(now)
           return
         }
@@ -477,11 +490,12 @@ export class DshHostLink {
         // SERVER_SILENCE_MS (75s) as a dead tunnel without sending unsolicited client pings.
         for (const tunnel of [...this.tunnels.readyTunnels.values(), ...this.tunnels.pendingTunnels.values()]) {
           if (!tunnel.dataReady || tunnel.dataSocket === undefined) continue
-          if (tunnel.dataSocket.readyState !== 1 || now - tunnel.lastDataHeard >= SERVER_SILENCE_MS) {
+          const silentExpired = now >= tunnel.dataWakeGraceUntil && now - tunnel.lastDataHeard >= SERVER_SILENCE_MS
+          if (tunnel.dataSocket.readyState !== 1 || silentExpired) {
             this.dropTunnel(tunnel, undefined)
           }
         }
-      }, HOST_WATCHDOG_INTERVAL_MS)
+      }, watchdogIntervalMs)
       ;(watchdog as { unref?: () => void }).unref?.()
 
       socket.onopen = () => {
@@ -793,6 +807,7 @@ export class DshHostLink {
       relayAssignment,
       dataReady: false,
       lastDataHeard: this.now(),
+      dataWakeGraceUntil: 0,
     }
     const handshakeTimeoutMs = this.options.handshakeTimeoutMs ?? HANDSHAKE_TIMEOUT_MS
     if (Number.isFinite(handshakeTimeoutMs) && handshakeTimeoutMs > 0) {
@@ -847,6 +862,7 @@ export class DshHostLink {
     dataSocket.onmessage = event => {
       if (tunnel.dataSocket !== dataSocket || this.tunnels.tunnelFor(tunnel.connectionId) !== tunnel) return
       tunnel.lastDataHeard = this.now()
+      tunnel.dataWakeGraceUntil = 0
       try {
         if (typeof event.data !== 'string') throw new TunnelError('INVALID_MESSAGE', 'Relay data frames must be text.')
         const frame = decodeDshFrame(event.data, this.limits, 'relay-data')

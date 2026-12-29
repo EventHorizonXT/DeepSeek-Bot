@@ -15,9 +15,11 @@ import {
   clearDshClientRouteCache,
   createDshFrame,
   decodeDshFrame,
+  deviceIdFor,
   dshDeviceIdFor,
   encodeDshFrame,
   generateKeyPair,
+  openPushEnvelope,
   parsePairingUri,
 } from '../link.js'
 import { DEFAULT_SERVER, install as installPhone, remoteState } from '../src/host/phone.js'
@@ -182,6 +184,14 @@ async function startMockDshRelay() {
     })
     ws.on('close', () => {
       if (role === 'host' && deviceId && onlineHosts.get(deviceId) === ws) onlineHosts.delete(deviceId)
+      for (const [connectionId, t] of tunnels) {
+        if (t.clientWs !== ws && t.hostWs !== ws) continue
+        const peer = t.clientWs === ws ? t.hostWs : t.clientWs
+        if (peer?.readyState === 1) {
+          peer.send(encodeDshFrame(createDshFrame('error', { connectionId, code: 'PEER_DISCONNECTED', message: 'Peer disconnected' })))
+        }
+        tunnels.delete(connectionId)
+      }
     })
   })
 
@@ -205,6 +215,13 @@ async function startMockDshRelay() {
         const peer = devId === t?.hostId ? t?.clientDataWs : t?.hostDataWs
         if (peer?.readyState === 1) peer.send(encodeDshFrame(frame))
       }
+    })
+    ws.on('close', () => {
+      if (!connId) return
+      const t = tunnels.get(connId)
+      if (!t) return
+      const peer = devId === t.hostId ? t.clientDataWs : t.hostDataWs
+      if (peer?.readyState === 1) peer.send(encodeDshFrame(createDshFrame('relay.detach', { connectionId: connId })))
     })
   })
 
@@ -378,4 +395,121 @@ test('legacy phone.json with wss://relay.dsbot.app/v1/link migrates cleanly into
   assert.equal(res.value.phone.mode, 'official')
   assert.equal(res.value.phone.server, DEFAULT_SERVER)
   assert.equal(res.value.phone.webSupported, false)
+})
+
+test('dual-mode pairings sharing a UnifiedPush endpoint suppress offline pushes while one alias is connected and deduplicate while offline', async (t) => {
+  clearDshClientRouteCache()
+  const mock = await startMockDshRelay()
+  t.after(() => mock.close())
+
+  const home = mkdtempSync(join(tmpdir(), 'dsb-phone-push-dedupe-'))
+  writeFileSync(join(home, 'state.json'), JSON.stringify(TEAM))
+  const hostKeys = generateKeyPair()
+  const phoneKeys = generateKeyPair()
+  const legacyPhoneId = deviceIdFor(phoneKeys.publicKey)
+  const dshPhoneId = dshDeviceIdFor(phoneKeys.publicKey)
+  const sharedEndpoint = 'https://push.example.test/up/shared-phone-token'
+
+  writeFileSync(join(home, 'phone.json'), JSON.stringify({
+    mode: 'official',
+    on: false,
+    identity: { deviceId: deviceIdFor(hostKeys.publicKey), ...hostKeys },
+    accessToken: 'legacy-host-token',
+    devices: [
+      {
+        deviceId: legacyPhoneId,
+        identityKey: phoneKeys.publicKey,
+        name: 'Pixel (Custom)',
+        pairedAt: 1,
+        kind: 'phone',
+        push: { kind: 'unifiedpush', endpoint: sharedEndpoint, updatedAt: 1 },
+      },
+      {
+        deviceId: dshPhoneId,
+        identityKey: phoneKeys.publicKey,
+        name: 'Pixel (Official)',
+        pairedAt: 2,
+        kind: 'phone',
+        push: { kind: 'unifiedpush', endpoint: sharedEndpoint, updatedAt: 2 },
+      },
+    ],
+  }))
+
+  let feedListener = null
+  const pushedBodies = []
+  const ctx = fakeContext()
+  ctx.workspaceRegistry = { get: () => undefined, list: () => [] }
+  const rt = {
+    home,
+    ctx,
+    config: { dshRemoteServer: mock.serverUrl },
+    version: '0.5.0',
+    state: { revision: 1, bots: [{ id: 'm1', name: 'Chief' }] },
+    load: async () => {},
+    readOnly: () => undefined,
+    noticeCursor: () => ({ boot: 'boot-push-1', seq: 1 }),
+    feedTap: (fn) => {
+      feedListener = fn
+      return () => { if (feedListener === fn) feedListener = null }
+    },
+    pushFetch: async (url, init) => {
+      pushedBodies.push({ url, body: JSON.parse(String(init?.body ?? '{}')) })
+      return new Response('', { status: 201 })
+    },
+  }
+  installPhone(rt, { dshPollIntervalMs: 25, relayRetryMs: [50, 200] })
+  rt.phoneServe(async () => ({ ok: true, value: { ok: true } }))
+  t.after(async () => { await ctx.dispose(); rmSync(home, { recursive: true, force: true, maxRetries: 5 }) })
+
+  // Sign in and bring official DSH host online.
+  await rt.phoneEndpoint('phone-auth-start', {})
+  mock.setQrComplete()
+  await until(async () => rt.phoneView(), v => v.dshAuth.signedIn === true)
+  await rt.phoneEndpoint('phone-set', { mode: 'official', on: true })
+  await until(async () => rt.phoneView(), v => v.status === 'online')
+
+  // Register and connect the phone over official DSH Remote (UUIDv8 alias).
+  const api = new DshApiClient(mock.serverUrl)
+  const clientTokens = await api.registerDevice({
+    deviceId: dshPhoneId,
+    name: 'Pixel',
+    role: 'client',
+    platform: 'android',
+    identityKey: phoneKeys.publicKey,
+    clientVersion: '0.5.0',
+  }, 'acct-token-desktop-e2e-123456')
+
+  const hostDshId = dshDeviceIdFor(hostKeys.publicKey)
+  const transport = new DshRemoteTransport(mock.serverUrl, {
+    deviceId: dshPhoneId,
+    identityKey: phoneKeys.publicKey,
+    targetDeviceId: hostDshId,
+    getAccessToken: () => clientTokens.accessToken,
+  })
+  const secure = new SecureTransport(
+    transport,
+    { deviceId: dshPhoneId, ...phoneKeys },
+    { deviceId: hostDshId, identityKey: hostKeys.publicKey },
+  )
+  const rpc = new RpcClient(secure)
+  t.after(() => rpc.close())
+  await rpc.connect()
+  await until(async () => rt.phoneView().phones.filter(p => p.connected).length, c => c === 1)
+  assert.ok(typeof feedListener === 'function', 'feed listener should be tapped when push devices exist')
+
+  // 1. While the phone is connected via official DSH, the inactive legacy alias sharing the
+  //    same UnifiedPush endpoint must NOT trigger an offline push notification.
+  feedListener('notice', { seq: 2, kind: 'done', botId: 'm1', name: 'Chief', text: 'Online reply', time: Date.now() })
+  await new Promise(resolve => setTimeout(resolve, 120))
+  assert.equal(pushedBodies.length, 0, 'connected phone must not receive offline push via inactive relay alias')
+
+  // 2. Once the phone disconnects, offline push deduplicates by shared endpoint and delivers once.
+  await rpc.close()
+  await until(async () => rt.phoneView().phones.filter(p => p.connected).length, c => c === 0)
+  feedListener('notice', { seq: 3, kind: 'done', botId: 'm1', name: 'Chief', text: 'Offline reply', time: Date.now() })
+  await until(async () => pushedBodies.length, n => n >= 1)
+  await new Promise(resolve => setTimeout(resolve, 120))
+  assert.equal(pushedBodies.length, 1, 'offline dual-mode aliases sharing an endpoint must receive only one push')
+  const opened = openPushEnvelope(phoneKeys.privateKey, phoneKeys.publicKey, hostKeys.publicKey, pushedBodies[0].body)
+  assert.equal(opened.payload.notice.text, 'Offline reply')
 })

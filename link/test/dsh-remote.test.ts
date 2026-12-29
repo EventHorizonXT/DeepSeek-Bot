@@ -1194,5 +1194,141 @@ describe('DshHostLink <-> DshRemoteTransport end-to-end', () => {
     await terminal401Client.close()
     assert.equal(client401TokenCalls, 1, 'HTTP 401 with structured TOKEN_REVOKED must not waste a refresh retry')
     assert.equal(client401TerminalErrs, 1)
+
+    // 12. CAS conflict retry propagates caller AbortSignal without breaking un-aborted concurrent callers.
+    let casRetryCount = 0
+    let releaseFirstRefresh!: () => void
+    const firstRefreshGate = new Promise<void>(resolve => { releaseFirstRefresh = resolve })
+    let releaseSecondRefresh!: () => void
+    const secondRefreshGate = new Promise<void>(resolve => { releaseSecondRefresh = resolve })
+    let storeState: DshCredentials = {
+      ...staleCreds,
+      refreshToken: ['cas', 'sig', 'r1', '00001'].join('-'),
+    }
+    const replacementNearExpiry: DshCredentials = {
+      ...staleCreds,
+      accessToken: ['cas', 'sig', 'a2', '00001'].join('-'),
+      accessTokenExpiresAt: Date.now() + 1_000, // inside refresh lead window -> triggers retry
+      refreshToken: ['cas', 'sig', 'r2', '00001'].join('-'),
+      refreshTokenExpiresAt: Date.now() + 86_400_000,
+    }
+    const casSigApi = new DshApiClient('https://dsh.r2049.cn', {
+      fetch: (async () => {
+        casRetryCount += 1
+        const idx = casRetryCount
+        if (idx === 1) await firstRefreshGate
+        else await secondRefreshGate
+        return new Response(JSON.stringify({
+          accessToken: [`cas-sig-fresh-${idx}`, 'tok', '0001'].join('-'),
+          accessTokenExpiresAt: Date.now() + 3_600_000,
+          refreshToken: [`cas-sig-fresh-ref-${idx}`, '0001'].join('-'),
+          refreshTokenExpiresAt: Date.now() + 86_400_000,
+        }), { status: 200, headers: { 'content-type': 'application/json' } })
+      }) as unknown as typeof fetch,
+    })
+    const casSigManager = new DshCredentialManager({
+      api: casSigApi,
+      load: () => storeState,
+      save: (next, previous) => {
+        if (storeState.refreshToken !== previous.refreshToken) return false
+        storeState = next
+        return true
+      },
+    })
+    const sigA = new AbortController()
+    const sigB = new AbortController()
+    const callA = casSigManager.getValidCredentials({ signal: sigA.signal })
+    const callB = casSigManager.getValidCredentials({ signal: sigB.signal })
+    await new Promise(resolve => setTimeout(resolve, 15))
+    // Swap stored credentials to another near-expiry session so first save returns false -> CAS retry.
+    storeState = replacementNearExpiry
+    releaseFirstRefresh()
+    // Wait until second refresh starts, then abort ONLY caller A.
+    const waitSecond = Date.now() + 2_000
+    while (casRetryCount < 2 && Date.now() < waitSecond) {
+      await new Promise(resolve => setTimeout(resolve, 10))
+    }
+    assert.equal(casRetryCount, 2)
+    sigA.abort()
+    await assert.rejects(() => callA, (err: unknown) => err instanceof DshApiError && err.code === 'LINK_ABORTED')
+    releaseSecondRefresh()
+    const resB = await callB
+    assert.equal(resB?.accessToken, 'cas-sig-fresh-2-tok-0001')
+  })
+
+  it('grants Data WS wake grace after device/host sleep jump on both DshRemoteTransport and DshHostLink', async (t) => {
+    clearDshClientRouteCache()
+    const validTok = ['wake', 'grace', 'tok', '00001'].join('-')
+    const mock = await startMockDshServer({ useDataSocket: true, requireRefreshedToken: validTok })
+    t.after(() => mock.close())
+
+    const hostKeys = generateKeyPair()
+    const hostId = dshDeviceIdFor(hostKeys.publicKey)
+    const clientKeys = generateKeyPair()
+    const clientId = dshDeviceIdFor(clientKeys.publicKey)
+    mock.devices.set(hostId, { deviceId: hostId, identityKey: hostKeys.publicKey, role: 'host', accessToken: validTok })
+    mock.devices.set(clientId, { deviceId: clientId, identityKey: clientKeys.publicKey, role: 'client', accessToken: validTok })
+
+    let fakeNow = Date.now()
+    const registry = new DeviceRegistry([{ deviceId: clientId, identityKey: clientKeys.publicKey, name: 'Phone', pairedAt: fakeNow, kind: 'phone' }])
+    const host = new DshHostLink({
+      serverUrl: mock.serverUrl,
+      identity: { deviceId: hostId, ...hostKeys },
+      getCredentials: () => ({ deviceId: hostId, accessToken: validTok }),
+      admits: (id, key) => registry.admits(id, key),
+      authorize: (id, key, hello) => registry.authorize(id, key, hello),
+      handle: async (_method, params) => ({ ok: true, echo: params }),
+      watchdogIntervalMs: 25,
+      now: () => fakeNow,
+    })
+    t.after(() => host.stop())
+    host.start()
+    await host.waitOnline(5_000)
+
+    const transport = new DshRemoteTransport(mock.serverUrl, {
+      deviceId: clientId,
+      identityKey: clientKeys.publicKey,
+      targetDeviceId: hostId,
+      getAccessToken: () => validTok,
+      watchdogIntervalMs: 25,
+      watchdogSilenceMs: 30_000,
+      probeTimeoutMs: 10_000,
+      now: () => fakeNow,
+    })
+    let closedCount = 0
+    transport.onClose(() => { closedCount += 1 })
+    const secure = new SecureTransport(
+      transport,
+      { deviceId: clientId, ...clientKeys },
+      { deviceId: hostId, identityKey: hostKeys.publicKey },
+    )
+    const rpc = new RpcClient(secure)
+    t.after(() => rpc.close())
+    await rpc.connect()
+    assert.deepEqual(await rpc.rpc('bot', { step: 1 }), { ok: true, echo: { step: 1 } })
+
+    // Simulate a 120s host+device sleep jump: both watchdogs enter suspend grace, probe Control WS,
+    // and grant Data WS a 35s wake grace window so the next tick does NOT drop the live Data WS.
+    fakeNow += 120_000
+    await new Promise(resolve => setTimeout(resolve, 90))
+    // Advance 5s within the 35s wake grace window; Data WS must remain open and usable!
+    fakeNow += 5_000
+    await new Promise(resolve => setTimeout(resolve, 90))
+    assert.equal(closedCount, 0, 'sleep resume must not drop a live Data WS before wake grace elapses')
+    assert.equal(host.connectedDevices().length, 1, 'host must not drop a live Data WS tunnel during wake grace')
+
+    // Sending real traffic over Data WS refreshes lastDataHeard and keeps the session alive cleanly.
+    assert.deepEqual(await rpc.rpc('bot', { step: 2 }), { ok: true, echo: { step: 2 } })
+
+    // Now simulate a genuinely dead Data WS after another sleep: wake up, then advance normal
+    // 5s ticks past the 35s wake grace without any Data WS traffic and verify the half-open
+    // channel still times out cleanly.
+    fakeNow += 120_000
+    await new Promise(resolve => setTimeout(resolve, 80))
+    for (let i = 0; i < 8 && closedCount === 0 && host.connectedDevices().length > 0; i += 1) {
+      fakeNow += 5_000
+      await new Promise(resolve => setTimeout(resolve, 60))
+    }
+    assert.ok(closedCount > 0 || host.connectedDevices().length === 0, 'half-open Data WS must still time out once wake grace expires')
   })
 })

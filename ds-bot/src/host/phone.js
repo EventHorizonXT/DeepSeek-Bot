@@ -973,6 +973,23 @@ export function install(rt, {
     }
   }
 
+  const connectedPushState = (connectedNow) => {
+    const connectedEndpoints = new Set()
+    const connectedKeys = new Set()
+    for (const entry of registry?.list() ?? []) {
+      if (entry.kind !== 'phone' || !connectedNow.has(entry.deviceId)) continue
+      if (entry.push?.endpoint) connectedEndpoints.add(entry.push.endpoint)
+      if (entry.identityKey) connectedKeys.add(entry.identityKey)
+    }
+    return { connectedEndpoints, connectedKeys }
+  }
+
+  const isPushBlockedByConnectedPeer = (device, connectedNow, state = connectedPushState(connectedNow)) => (
+    connectedNow.has(device.deviceId)
+    || (device.push?.endpoint !== undefined && state.connectedEndpoints.has(device.push.endpoint))
+    || (device.identityKey !== undefined && state.connectedKeys.has(device.identityKey))
+  )
+
   const drainPushQueue = (deviceId) => {
     if (pushDraining.has(deviceId)) return
     pushDraining.add(deviceId)
@@ -991,7 +1008,7 @@ export function install(rt, {
             return
           }
           const connectedNow = new Set(link.connectedDevices())
-          if (connectedNow.has(deviceId)) continue
+          if (isPushBlockedByConnectedPeer(current, connectedNow)) continue
           try {
             await deliverPush(current, item.notice, item.urgency, pushAbort.signal)
           } catch {
@@ -1007,9 +1024,23 @@ export function install(rt, {
   const enqueueOfflinePushes = (notice) => {
     if (link === null || notice === null || typeof notice !== 'object') return
     const connectedNow = new Set(link.connectedDevices())
+    const peerState = connectedPushState(connectedNow)
     const urgency = isUrgentNoticeKind(notice.kind) ? 'high' : 'normal'
-    for (const device of registry?.list() ?? []) {
-      if (device.kind !== 'phone' || device.push === undefined || connectedNow.has(device.deviceId)) continue
+    const preferDsh = effectiveMode() === 'official'
+    // A phone paired in both official DSH Remote and custom-relay/direct modes can register
+    // the same UnifiedPush endpoint on both device IDs. Skip any endpoint whose peer alias is
+    // currently connected, and deduplicate offline aliases sharing an endpoint (preferring the
+    // pairing matching the active transport mode).
+    const candidates = (registry?.list() ?? [])
+      .filter(device => device.kind === 'phone' && device.push !== undefined && !isPushBlockedByConnectedPeer(device, connectedNow, peerState))
+      .sort((a, b) => Number(isDshDeviceId(b.deviceId) === preferDsh) - Number(isDshDeviceId(a.deviceId) === preferDsh))
+    const seenEndpoints = new Set()
+    for (const device of candidates) {
+      const endpoint = device.push.endpoint
+      if (endpoint) {
+        if (seenEndpoints.has(endpoint)) continue
+        seenEndpoints.add(endpoint)
+      }
       let queue = pushQueues.get(device.deviceId)
       if (queue === undefined) {
         queue = []

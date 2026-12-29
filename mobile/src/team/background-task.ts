@@ -9,6 +9,8 @@ import {
   isDialableComputerServer,
   openPushFromCandidates,
 } from './background-helpers.ts'
+import { loadCloudSession } from './cloud-auth.ts'
+import { isDshComputer } from './dsh-auth-core.ts'
 import { resolveDshClientIdentity } from './dsh-auth.ts'
 import {
   emptyLiveActivitySnapshot,
@@ -452,7 +454,13 @@ async function handleKeepalive(): Promise<void> {
           }
         }
       } catch (failure) {
-        if ((failure as { code?: unknown })?.code === 'ANDROID_RELAY_TLS_REQUIRED' || isBackgroundAuthStopError(failure)) {
+        if (signal.aborted) break
+        if ((failure as { code?: unknown })?.code === 'ANDROID_RELAY_TLS_REQUIRED') {
+          break
+        }
+        const isDsh = isDshComputer(computer)
+        const hasCloudSession = isDsh ? false : (await loadCloudSession().catch(() => null)) !== null
+        if (isBackgroundAuthStopError(failure, { isDsh, hasCloudSession })) {
           break
         }
         /* backoff before retry */

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { deviceIdFor, dshDeviceIdFor, generateKeyPair, pairingUri } from '../../../link/src/index.ts'
-import { parsePairingInput, parsePhonePairingInput, parseWebPairingInput } from './pair-input.ts'
+import { parsePairingInput, parsePhonePairingInput, parseWebPairingInput, resolvePairSignInCard } from './pair-input.ts'
 import { takePairingFragment } from './pair-fragment.ts'
 import { getLang, setLang, t } from '../ui/i18n.ts'
 
@@ -90,4 +90,54 @@ test('pair input accepts dsh-remote official pairing URIs for native phones and 
   const craftedBrowserDshUri = `${dshUri}&device=browser`
   assert.throws(() => parseWebPairingInput(craftedBrowserDshUri))
   assert.throws(() => parsePairingInput(craftedBrowserDshUri))
+})
+
+test('resolvePairSignInCard lets explicit pairing auth requirement override lingering pending flow from the other relay protocol', () => {
+  // Official DSH pairing error shows the DSH card.
+  assert.equal(resolvePairSignInCard({
+    isWeb: false,
+    dshNeedsSignIn: true,
+    hasDshPending: false,
+    needsSignIn: false,
+    hasCloudSession: false,
+    hasCloudPending: false,
+  }), 'dsh')
+
+  // Switching to an auth-required custom relay (with or without a lingering DSH pending flow) shows the custom cloud card.
+  assert.equal(resolvePairSignInCard({
+    isWeb: false,
+    dshNeedsSignIn: false,
+    hasDshPending: true,
+    needsSignIn: true,
+    hasCloudSession: false,
+    hasCloudPending: false,
+  }), 'cloud')
+
+  // Switching back to an official DSH pairing error overrides a saved cloud session / pending flow.
+  assert.equal(resolvePairSignInCard({
+    isWeb: false,
+    dshNeedsSignIn: true,
+    hasDshPending: false,
+    needsSignIn: false,
+    hasCloudSession: true,
+    hasCloudPending: true,
+  }), 'dsh')
+
+  // Without an explicit requirement, native resumes pending DSH sign-in before cloud card; web ignores DSH pending.
+  assert.equal(resolvePairSignInCard({
+    isWeb: false,
+    dshNeedsSignIn: false,
+    hasDshPending: true,
+    needsSignIn: false,
+    hasCloudSession: true,
+    hasCloudPending: false,
+  }), 'dsh')
+  assert.equal(resolvePairSignInCard({
+    isWeb: true,
+    dshNeedsSignIn: false,
+    hasDshPending: true,
+    needsSignIn: false,
+    hasCloudSession: true,
+    hasCloudPending: false,
+  }), 'cloud')
 })

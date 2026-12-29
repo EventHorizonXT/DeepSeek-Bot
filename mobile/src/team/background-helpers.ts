@@ -15,14 +15,32 @@ const BACKGROUND_AUTH_STOP_CODES = new Set([
   'DEVICE_REVOKED',
 ])
 
+export interface BackgroundAuthStopContext {
+  /** True when the target computer uses the official DSH Remote transport. */
+  isDsh?: boolean
+  /**
+   * For custom/legacy relay computers, whether a local cloud session is still saved.
+   * On transient 5xx/network refresh failures `getCloudAccessToken()` keeps the session
+   * and returns `undefined`, so an auth-required custom relay replies `ACCOUNT_AUTH_REQUIRED`
+   * — which must be retried rather than terminating Android keepalive permanently.
+   */
+  hasCloudSession?: boolean
+}
+
 /**
  * True when background keepalive failed because the user is signed out or their
  * relay session expired/was revoked, so retrying every 5s would only drain battery
  * and flicker the notification until the user signs in again.
  */
-export function isBackgroundAuthStopError(error: unknown): boolean {
+export function isBackgroundAuthStopError(error: unknown, context?: BackgroundAuthStopContext): boolean {
   const code = (error as { code?: unknown } | null | undefined)?.code
-  return typeof code === 'string' && BACKGROUND_AUTH_STOP_CODES.has(code)
+  if (typeof code !== 'string' || !BACKGROUND_AUTH_STOP_CODES.has(code)) return false
+  if (context?.isDsh === true) return true
+  if (context?.isDsh === false) {
+    if (code === 'ACCOUNT_AUTH_INVALID' || code === 'DEVICE_REVOKED') return true
+    return context.hasCloudSession === false
+  }
+  return true
 }
 
 export function isDialableComputerServer(computer: Pick<SavedComputer, 'protocol' | 'server'> | null | undefined): boolean {

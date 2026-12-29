@@ -488,7 +488,7 @@ export class DshCredentialManager {
   private readonly options: DshCredentialProviderOptions
   private readonly now: () => number
   private readonly refreshLeadMs: number
-  private inFlight?: { key: string; promise: Promise<DshCredentials | null> }
+  private inFlight?: { key: string; promise: Promise<{ kind: 'creds'; value: DshCredentials | null } | { kind: 'retry' }> }
 
   constructor(options: DshCredentialProviderOptions) {
     this.options = options
@@ -514,11 +514,12 @@ export class DshCredentialManager {
       await this.options.clear?.(current)
       throw new DshApiError('ACCOUNT_AUTH_EXPIRED', 'Your DS Bot session expired. Sign in again.')
     }
-    const waitWithSignal = async (promise: Promise<DshCredentials | null>): Promise<DshCredentials | null> => {
+    type InFlightResult = { kind: 'creds'; value: DshCredentials | null } | { kind: 'retry' }
+    const waitWithSignal = async (promise: Promise<InFlightResult>): Promise<InFlightResult> => {
       const signal = options.signal
       if (signal === undefined) return promise
       if (signal.aborted) throw new DshApiError('LINK_ABORTED', 'Request aborted.', { retryable: false })
-      return await new Promise<DshCredentials | null>((resolve, reject) => {
+      return await new Promise<InFlightResult>((resolve, reject) => {
         const onAbort = () => reject(new DshApiError('LINK_ABORTED', 'Request aborted.', { retryable: false }))
         signal.addEventListener('abort', onAbort, { once: true })
         promise.then(
@@ -527,16 +528,23 @@ export class DshCredentialManager {
         )
       })
     }
+    const resolveOutcome = async (outcome: InFlightResult): Promise<DshCredentials | null> => {
+      if (outcome.kind === 'creds') return outcome.value
+      if (attempt < 1) {
+        return await this.getValidCredentialsInternal({ forceRefresh: false, signal: options.signal }, attempt + 1)
+      }
+      throw new DshApiError('ACCOUNT_AUTH_INVALID', 'Your DS Bot session changed during refresh.', { retryable: false })
+    }
     const sessionKey = `${current.deviceId}\0${current.refreshToken}`
     if (this.inFlight !== undefined && this.inFlight.key === sessionKey) {
-      return waitWithSignal(this.inFlight.promise)
+      return await resolveOutcome(await waitWithSignal(this.inFlight.promise))
     }
-    const task = (async (): Promise<DshCredentials | null> => {
+    const task = (async (): Promise<InFlightResult> => {
       const loaded = await this.options.load()
-      if (loaded === null || loaded === undefined) return null
+      if (loaded === null || loaded === undefined) return { kind: 'creds', value: null }
       const latest = loaded
       if (options.forceRefresh !== true && latest.accessTokenExpiresAt - this.now() > this.refreshLeadMs) {
-        return latest
+        return { kind: 'creds', value: latest }
       }
       let refreshed: DshDeviceTokenPair
       try {
@@ -566,20 +574,20 @@ export class DshCredentialManager {
         }
         if (after.deviceId !== latest.deviceId || after.refreshToken !== latest.refreshToken) {
           if (after.accessTokenExpiresAt - this.now() > this.refreshLeadMs) {
-            return after
+            return { kind: 'creds', value: after }
           }
-          if (attempt < 1 && after.refreshTokenExpiresAt > this.now()) {
-            return await this.getValidCredentialsInternal({ forceRefresh: false }, attempt + 1)
+          if (after.refreshTokenExpiresAt > this.now()) {
+            return { kind: 'retry' }
           }
         }
         throw new DshApiError('ACCOUNT_AUTH_INVALID', 'Your DS Bot session changed during refresh.', { retryable: false })
       }
-      return updated
+      return { kind: 'creds', value: updated }
     })()
     const entry = { key: sessionKey, promise: task }
     this.inFlight = entry
     const cleanup = () => { if (this.inFlight === entry) this.inFlight = undefined }
     task.then(cleanup, cleanup)
-    return waitWithSignal(task)
+    return await resolveOutcome(await waitWithSignal(task))
   }
 }

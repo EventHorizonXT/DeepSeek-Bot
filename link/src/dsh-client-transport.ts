@@ -151,6 +151,7 @@ export class DshRemoteTransport extends BaseTransport implements SecureHandshake
   private abortPreConnect?: () => void
   private lastControlHeard = 0
   private lastDataHeard = 0
+  private dataWakeGraceUntil = 0
   private controlProbeAt = 0
   private pingSentAt = 0
   private probeDeadline = 0
@@ -312,6 +313,7 @@ export class DshRemoteTransport extends BaseTransport implements SecureHandshake
       const startedAt = this.now()
       this.lastControlHeard = startedAt
       this.lastDataHeard = startedAt
+      this.dataWakeGraceUntil = 0
       this.clearProbe()
 
       socket.onmessage = event => {
@@ -406,9 +408,20 @@ export class DshRemoteTransport extends BaseTransport implements SecureHandshake
         lastTick = now
         if (this.connectionId === undefined) return
         const hasDataPlane = this.dataReady && this.dataSocket?.readyState === 1
+        // Relay Data WS nodes send server-initiated `ping` frames (~25s) rather than
+        // answering client-initiated `ping`; treat 3 missed server heartbeats (75s+)
+        // as a half-open data-plane drop without sending non-standard client pings.
+        const dataSilentLimitMs = Math.max(75_000, silenceMs * 2.5)
         const stalledWhileProbing = this.controlProbeAt > 0 && tickGap >= wakeGapMs
         if ((tickGap >= suspendJumpMs || stalledWhileProbing) && !suspendGraceUsed) {
           suspendGraceUsed = true
+          // Grant an active Data WS a wake grace window (~35s, covering one ~25s server
+          // heartbeat plus jitter) before enforcing dataSilentLimitMs so a still-live data
+          // channel is not dropped immediately after device sleep/resume.
+          if (hasDataPlane && this.lastDataHeard > 0) {
+            const dataWakeGraceMs = Math.min(dataSilentLimitMs, Math.max(35_000, silenceMs))
+            this.dataWakeGraceUntil = Math.max(this.dataWakeGraceUntil, now + dataWakeGraceMs)
+          }
           if (this.probeTimer === undefined || now >= this.probeDeadline || stalledWhileProbing) {
             this.clearProbe()
             this.probe(probeTimeoutMs)
@@ -416,11 +429,10 @@ export class DshRemoteTransport extends BaseTransport implements SecureHandshake
           return
         }
         const controlTimedOut = this.controlProbeAt > 0 && now - Math.max(this.lastControlHeard, this.controlProbeAt) >= probeTimeoutMs
-        // Relay Data WS nodes send server-initiated `ping` frames (~25s) rather than
-        // answering client-initiated `ping`; treat 3 missed server heartbeats (75s+)
-        // as a half-open data-plane drop without sending non-standard client pings.
-        const dataSilentLimitMs = Math.max(75_000, silenceMs * 2.5)
-        const dataTimedOut = hasDataPlane && this.lastDataHeard > 0 && now - this.lastDataHeard >= dataSilentLimitMs
+        const dataTimedOut = hasDataPlane
+          && this.lastDataHeard > 0
+          && now >= this.dataWakeGraceUntil
+          && now - this.lastDataHeard >= dataSilentLimitMs
         if (controlTimedOut || dataTimedOut) {
           endSocket(Object.assign(new Error('The Server stopped answering'), { code: 'SERVER_UNREACHABLE' }))
           return
@@ -765,6 +777,7 @@ export class DshRemoteTransport extends BaseTransport implements SecureHandshake
       socket.onmessage = event => {
         if (this.dataSocket !== socket) return
         this.lastDataHeard = this.now()
+        this.dataWakeGraceUntil = 0
         try {
           if (typeof event.data !== 'string') throw new Error('Relay data frames must be text JSON')
           const frame = decodeDshFrame(event.data, this.controlFrameLimits, 'relay-data')
@@ -775,6 +788,7 @@ export class DshRemoteTransport extends BaseTransport implements SecureHandshake
             }
             this.dataReady = true
             this.lastDataHeard = this.now()
+            this.dataWakeGraceUntil = 0
             settle()
             return
           }
