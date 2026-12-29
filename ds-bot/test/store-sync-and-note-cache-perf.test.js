@@ -1,5 +1,5 @@
 import { Context } from '@deepseek-ai/cordis'
-import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createTestAgent, mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { LlmAdapter } from '@deepseek-ai/dsh-llm'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import assert from 'node:assert/strict'
@@ -725,7 +725,7 @@ test('W2-7: real DSH Cordis Agent preserves fingerprint stability while Classic 
     for (const fn of host.ctx.listeners.get('tools/change') ?? []) fn()
   })
 
-  const realAgent = await cordisRoot.agentLoop.create(SessionId('b0'), { provider: 'w27-test', model: 'test' })
+  const realAgent = await createTestAgent(cordisRoot, SessionId('b0'), { provider: 'w27-test', model: 'test' })
   host.liveAgents.set('b0', realAgent)
   host.ensureAgent('plain-classic-candidate')
 
@@ -743,26 +743,43 @@ test('W2-7: real DSH Cordis Agent preserves fingerprint stability while Classic 
   }
 
   rt.syncScopedTools({ force: true })
-  const visible = () => new Set(cordisRoot.tools.definitions(realAgent).map(d => d.name))
+  const rawToolsOf = (agent) => (
+    typeof cordisRoot.tools.getAll === 'function'
+      ? cordisRoot.tools.getAll(agent)
+      : cordisRoot.tools.definitions(agent)
+  )
+  const visible = () => new Set(rawToolsOf(realAgent).map(d => d.name))
   assert.equal(visible().has('create_bot'), true)
   assert.equal(visible().has('mcp__notion__search'), false)
 
-  // Spy on real DSH ToolsService prototype definitions/schemas to prove zero schema reads on unrelated rt.save().
+  // Spy on real DSH ToolsService prototype getAll/definitions/schemas to prove zero schema reads on unrelated rt.save().
   let protoEnumCalls = 0
   const toolsProto = Object.getPrototypeOf(cordisRoot.tools)
+  const origGetAll = toolsProto.getAll
   const origDefs = toolsProto.definitions
   const origSchemas = toolsProto.schemas
-  toolsProto.definitions = function (...args) {
-    protoEnumCalls += 1
-    return origDefs.apply(this, args)
+  if (typeof origGetAll === 'function') {
+    toolsProto.getAll = function (...args) {
+      protoEnumCalls += 1
+      return origGetAll.apply(this, args)
+    }
   }
-  toolsProto.schemas = function (...args) {
-    protoEnumCalls += 1
-    return origSchemas.apply(this, args)
+  if (typeof origDefs === 'function') {
+    toolsProto.definitions = function (...args) {
+      protoEnumCalls += 1
+      return origDefs.apply(this, args)
+    }
+  }
+  if (typeof origSchemas === 'function') {
+    toolsProto.schemas = function (...args) {
+      protoEnumCalls += 1
+      return origSchemas.apply(this, args)
+    }
   }
   t.after(() => {
-    toolsProto.definitions = origDefs
-    toolsProto.schemas = origSchemas
+    if (origGetAll !== undefined) toolsProto.getAll = origGetAll
+    if (origDefs !== undefined) toolsProto.definitions = origDefs
+    if (origSchemas !== undefined) toolsProto.schemas = origSchemas
   })
 
   // Unrelated rt.save() MUST hit the fast path even on a real DSH Cordis Agent!
@@ -797,7 +814,10 @@ test('W2-7: real DSH Cordis Agent preserves fingerprint stability while Classic 
     execute: async () => 'ok',
   })
   await Promise.resolve()
-  assert.equal(origDefs.call(cordisRoot.tools, realAgent).some(d => d.name === 'mcp__notion__pages'), false, 'newly registered off-connector tool is masked')
+  const listedAfter = typeof origGetAll === 'function'
+    ? origGetAll.call(cordisRoot.tools, realAgent)
+    : origDefs.call(cordisRoot.tools, realAgent)
+  assert.equal(listedAfter.some(d => d.name === 'mcp__notion__pages'), false, 'newly registered off-connector tool is masked')
   await rt.save()
   assert.equal(codeModeCalls.includes('b0'), true, 'external tools/change invalidates fingerprint for next sync')
 })
@@ -1352,4 +1372,253 @@ test('W2-7: transient tool enumeration failure sets prefixMaskIncomplete so next
   await rt.save()
   assert.equal(host.restrictedTools.get('b2').has('acme_ping'), false, 'clearing Set-based prefix rule lifts mask')
   assert.equal(host.restrictedTools.get('b2').has('mcp__notion__search'), false, 'clearing Set-based exact rule lifts mask')
+})
+
+test('W2-7: readSegmentNoteAsync drains all back-to-back noteOps and never overwrites cache with stale content', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'dsb-cw-note-back2back-'))
+  const disposers = []
+  const rt = {
+    ctx: {
+      effect: (fn) => {
+        const d = fn()
+        if (typeof d === 'function') disposers.push(d)
+      },
+    },
+    home,
+    statePath: join(home, 'state.json'),
+    warn: () => {},
+  }
+  installStore(rt)
+  t.after(async () => {
+    await Promise.allSettled(disposers.map(fn => fn()))
+    rmSync(home, { recursive: true, force: true, maxRetries: 5 })
+  })
+  await rt.load()
+
+  // Scenario A: w1 in flight -> r1 starts awaiting noteOps -> w2 queued before w1 settles ->
+  // w1 settles (skips cache because seq moved) -> w3 queued before w2 settles ->
+  // r1 & r2 must drain through w3 without reading stale v1 from disk or overwriting cache.
+  const sidA = 'b2b-chain-seg'
+  const notePathA = join(home, 'segment-notes', segmentNoteFile(sidA))
+  const gateW1 = Promise.withResolvers()
+  const gateW2 = Promise.withResolvers()
+  const gateW3 = Promise.withResolvers()
+  const startedW1 = Promise.withResolvers()
+  const startedW2 = Promise.withResolvers()
+  const startedW3 = Promise.withResolvers()
+  let readFileCallsA = 0
+
+  const restoreWrite = patchFsp('writeFile', original => async (path, data, ...rest) => {
+    if (String(path).startsWith(`${notePathA}.`)) {
+      if (data === 'note-v1') {
+        startedW1.resolve()
+        await gateW1.promise
+      } else if (data === 'note-v2') {
+        startedW2.resolve()
+        await gateW2.promise
+      } else if (data === 'note-v3') {
+        startedW3.resolve()
+        await gateW3.promise
+      }
+    }
+    return original(path, data, ...rest)
+  })
+  const restoreRead = patchFsp('readFile', original => async (path, ...rest) => {
+    if (String(path) === notePathA) readFileCallsA += 1
+    return original(path, ...rest)
+  })
+
+  try {
+    const w1 = rt.writeSegmentNote(sidA, 'note-v1')
+    await startedW1.promise
+    // r1 arrives while w1 is in flight and sidA is not yet cached.
+    const r1 = rt.readSegmentNoteAsync(sidA)
+    // Back-to-back w2 is queued BEFORE w1 completes.
+    const w2 = rt.writeSegmentNote(sidA, 'note-v2')
+    gateW1.resolve()
+    assert.equal(await w1, true)
+    await startedW2.promise
+    // While w2 is paused (disk still has 'note-v1', cache is empty), r1 must NOT have
+    // fallen through to readFile 'note-v1' and cache it.
+    const r2 = rt.readSegmentNoteAsync(sidA)
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(readFileCallsA, 0, 'readers must stay in drain loop while w2 is still queued')
+
+    // Enqueue a third back-to-back write w3 before releasing w2.
+    const w3 = rt.writeSegmentNote(sidA, 'note-v3')
+    gateW2.resolve()
+    assert.equal(await w2, true)
+    await startedW3.promise
+    gateW3.resolve()
+    const [ok3, got1, got2] = await Promise.all([w3, r1, r2])
+    assert.equal(ok3, true)
+    assert.equal(got1, 'note-v3')
+    assert.equal(got2, 'note-v3')
+    assert.equal(readFileCallsA, 0, 'drained readers served directly from w3 cache without stale disk read')
+  } finally {
+    gateW1.resolve()
+    gateW2.resolve()
+    gateW3.resolve()
+    restoreWrite()
+    restoreRead()
+  }
+
+  const syncReadsA = []
+  const restoreSyncA = patchFsSync(['readFileSync'], (_method, target) => {
+    if (String(target) === notePathA) syncReadsA.push(target)
+  })
+  try {
+    assert.equal(rt.readSegmentNote(sidA), 'note-v3')
+    assert.deepEqual(syncReadsA, [], 'noteCache retains latest v3 with zero stale overwrite')
+  } finally {
+    restoreSyncA()
+  }
+
+  // Scenario B: readSegmentNoteAsync is ALREADY mid-readFile('note-v0') when back-to-back
+  // wA ('note-vA') + wB (>4 MiB uncached 'big-vB') land; the stale v0 read must drain both
+  // writes, re-read big-vB from disk, and NEVER populate noteCache with v0 or vA.
+  const sidB = 'b2b-midread-seg'
+  const notePathB = join(home, 'segment-notes', segmentNoteFile(sidB))
+  mkdirSync(join(home, 'segment-notes'), { recursive: true })
+  writeFileSync(notePathB, 'note-v0')
+  const bigVB = `BIG-VB:${'q'.repeat(MAX_NOTE_CACHE_BYTES + 64)}`
+  const gateRead1 = Promise.withResolvers()
+  const read1Started = Promise.withResolvers()
+  const gateWA = Promise.withResolvers()
+  const startedWA = Promise.withResolvers()
+  let readCountB = 0
+
+  const restoreReadB = patchFsp('readFile', original => async (path, ...rest) => {
+    if (String(path) === notePathB) {
+      readCountB += 1
+      if (readCountB === 1) {
+        read1Started.resolve()
+        await gateRead1.promise
+        return 'note-v0'
+      }
+    }
+    return original(path, ...rest)
+  })
+  const restoreWriteB = patchFsp('writeFile', original => async (path, data, ...rest) => {
+    if (String(path).startsWith(`${notePathB}.`) && data === 'note-vA') {
+      startedWA.resolve()
+      await gateWA.promise
+    }
+    return original(path, data, ...rest)
+  })
+  try {
+    const rMid = rt.readSegmentNoteAsync(sidB)
+    await read1Started.promise
+    const wA = rt.writeSegmentNote(sidB, 'note-vA')
+    await startedWA.promise
+    const wB = rt.writeSegmentNote(sidB, bigVB)
+    // Release the stale v0 read while wA and wB are still in flight.
+    gateRead1.resolve()
+    await new Promise(resolve => setImmediate(resolve))
+    gateWA.resolve()
+    const [okA, okB, gotMid] = await Promise.all([wA, wB, rMid])
+    assert.equal(okA, true)
+    assert.equal(okB, true)
+    assert.equal(gotMid, bigVB, 'in-flight reader drains back-to-back writes and returns latest >4 MiB note')
+    assert.equal(rt.readSegmentNote(sidB), bigVB, 'stale v0/vA was never cached over uncached >4 MiB write')
+  } finally {
+    gateRead1.resolve()
+    gateWA.resolve()
+    restoreReadB()
+    restoreWriteB()
+  }
+
+  // Scenario C: even when an older version is already cached, readSegmentNoteAsync waits
+  // for a queued writeSegmentNote rather than returning the stale cached version.
+  const sidC = 'b2b-cached-update-seg'
+  const notePathC = join(home, 'segment-notes', segmentNoteFile(sidC))
+  assert.equal(await rt.writeSegmentNote(sidC, 'cached-v1'), true)
+  const gateWC = Promise.withResolvers()
+  const startedWC = Promise.withResolvers()
+  const restoreWriteC = patchFsp('writeFile', original => async (path, data, ...rest) => {
+    if (String(path).startsWith(`${notePathC}.`) && data === 'cached-v2') {
+      startedWC.resolve()
+      await gateWC.promise
+    }
+    return original(path, data, ...rest)
+  })
+  try {
+    const wC = rt.writeSegmentNote(sidC, 'cached-v2')
+    await startedWC.promise
+    const rC = rt.readSegmentNoteAsync(sidC)
+    gateWC.resolve()
+    const [okC, gotC] = await Promise.all([wC, rC])
+    assert.equal(okC, true)
+    assert.equal(gotC, 'cached-v2', 'async reader awaits queued update even when v1 was cached')
+    assert.equal(rt.readSegmentNote(sidC), 'cached-v2')
+  } finally {
+    gateWC.resolve()
+    restoreWriteC()
+  }
+})
+
+test('W2-7: router/worker mode transitions, router global mask recovery, and async scopeCodeMode rejections invalidate sync fingerprint', async (t) => {
+  const host = createPerfHost(t, { botCount: 2 })
+  const { rt } = host
+  await rt.load()
+  await rt.onPluginsStoreSync?.()
+  await rt.adoptLiveWork?.({ lazy: true })
+
+  host.ensureAgent('b0')
+  host.ensureAgent('b1')
+
+  let enumAvailable = true
+  const origGetAll = host.ctx.tools.getAll
+  host.ctx.tools.getAll = (agent) => (enumAvailable ? origGetAll(agent) : undefined)
+  host.ctx.tools.definitions = agent => host.ctx.tools.getAll(agent)
+
+  const routerBots = new Set()
+  rt.isRouterPrimarySession = id => routerBots.has(id)
+  rt.workerToolAllowed = (id, name) => (!routerBots.has(id) || name === 'ask_user_question')
+
+  let failAsyncCodeMode = false
+  let scopeCalls = 0
+  rt.codeModeFor = () => 'off'
+  rt.scopeCodeMode = (agent) => {
+    if (agent?.session?.id === 'b1') {
+      scopeCalls += 1
+      if (failAsyncCodeMode) {
+        failAsyncCodeMode = false
+        return Promise.reject(new Error('transient async scope failure'))
+      }
+    }
+    return undefined
+  }
+
+  rt.syncScopedTools({ force: true })
+  assert.equal(host.restrictedTools.get('b0').has('acme_ping'), false)
+
+  // 1) Enabling router mode while enumeration is unavailable invalidates b0's fingerprint
+  //    and marks routerGlobalMaskIncomplete so the next rt.save() retries once enumeration recovers.
+  enumAvailable = false
+  routerBots.add('b0')
+  rt.botOf('b0').workMode = 'router'
+  await rt.save()
+  assert.equal(host.restrictedTools.get('b0').has('acme_ping'), false, 'cannot enumerate arbitrary global tools while enumeration is unavailable')
+
+  enumAvailable = true
+  rt.state.prefs.sidebarCollapsed = true
+  await rt.save()
+  assert.equal(host.restrictedTools.get('b0').has('acme_ping'), true, 'rt.save() retries router global tool masking once enumeration recovers')
+
+  // Once router masking succeeds, subsequent unrelated rt.save() fast-paths cleanly.
+  host.resetCounters()
+  rt.state.prefs.sidebarCollapsed = false
+  await rt.save()
+  assert.deepEqual(host.getCounts(), { schemaReads: 0, registerCalls: 0, restrictCalls: 0 })
+
+  // 2) Asynchronous scopeCodeMode rejection invalidates b1 so the next rt.save() retries b1.
+  scopeCalls = 0
+  failAsyncCodeMode = true
+  rt.syncScopedTools({ force: true })
+  assert.equal(scopeCalls, 1)
+  await new Promise(resolve => setImmediate(resolve))
+  rt.state.prefs.sidebarCollapsed = true
+  await rt.save()
+  assert.equal(scopeCalls, 2, 'async scopeCodeMode rejection invalidated b1 fingerprint so next rt.save() retried it')
 })
