@@ -7,7 +7,7 @@ import { Context } from '@deepseek-ai/cordis'
 import { createScope } from '@deepseek-ai/dsh-scope'
 import { createRuntime } from '../index.js'
 import { installBotCodeMode } from '../src/host/bot-code-mode.js'
-import { ScriptOutputLedger } from '../src/host/code-mode/output.js'
+import { ScriptOutputLedger, sanitizeLogSegment } from '../src/host/code-mode/output.js'
 import { ScriptSessionStore } from '../src/host/code-mode/session-store.js'
 import { manifestEntry } from '../src/host/storage-manifest.js'
 import { fakeContext } from './fake-ctx.js'
@@ -228,6 +228,19 @@ test('script-logs directories are cleaned on permanent session release (not idle
   delete rt.state.bots.b2
   await rt.save()
   assert.deepEqual(listLogs(), ['README.txt', 'm1'])
+
+  // 4. Long (>255-byte) sessionIds use the same hashed directory segment as ScriptOutputLedger,
+  //    staying protected while live and getting deleted on permanent session release (#4884).
+  const longSessionId = `session-${'z'.repeat(300)}`
+  const longLogSeg = sanitizeLogSegment(longSessionId, 'session')
+  rt.state.bots.m1.tasks = [{ id: 't-long', sessionId: longSessionId, status: 'done' }]
+  const longLedger = new ScriptOutputLedger({ logDir: logRoot, sessionId: longSessionId, callId: `call_${'c'.repeat(400)}` })
+  longLedger.writeLogSection('result', 'ok')
+  assert.equal(existsSync(join(logRoot, longLogSeg)), true)
+  await rt.save()
+  assert.equal(existsSync(join(logRoot, longLogSeg)), true, 'active long sessionId script-logs must survive prune')
+  rt.releaseSession(longSessionId, { reason: 'task-archived', force: true })
+  assert.equal(existsSync(join(logRoot, longLogSeg)), false, 'permanent release must delete hashed long sessionId script-logs')
 })
 
 test('read-only hosts and lost-lease hosts never delete script-logs directories', async (t) => {

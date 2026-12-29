@@ -4,6 +4,7 @@ import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { createScope, scopeOf } from '@deepseek-ai/dsh-scope'
 import { carryPrefixReusableCompaction } from './cache-prefix.js'
 import { ScriptRunManager } from './code-mode/manager.js'
+import { sanitizeLogSegment } from './code-mode/output.js'
 import { ScriptWorkerPool } from './code-mode/sandbox-host.js'
 import { ScriptSessionStore } from './code-mode/session-store.js'
 import { renderDeltaBindings } from './code-mode/sdk-gen.js'
@@ -279,10 +280,7 @@ export function installBotCodeMode(rt, { ctx: scopeCtx = rt.ctx, plugin, config 
   const storeDir = rt.home ? join(rt.home, 'script-stores') : undefined
   const logDir = rt.home ? join(rt.home, 'script-logs') : undefined
   const storeFileName = key => `${sanitizeStoreKey(key)}.json`
-  const sanitizeLogSession = id => {
-    const clean = String(id ?? '').replace(/[^a-zA-Z0-9._-]/g, '_')
-    return /^\.*$/.test(clean) ? 'session' : clean
-  }
+  const sanitizeLogSession = id => sanitizeLogSegment(id, 'session')
   // Task and unowned Sessions lose their store when they are released, so it never reaches the disk.
   const isDurableStoreKey = key => key.startsWith('bot-') || key.startsWith('group-')
   // Writes here are synchronous, so holding the lease when one starts is enough.
