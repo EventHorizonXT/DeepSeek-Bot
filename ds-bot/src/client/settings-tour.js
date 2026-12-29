@@ -98,7 +98,7 @@ const SECTION_TOURS = {
       cue: 'See your Bots at a glance, spot any missing API keys, and jump straight into a Bot profile.',
       points: [
         'Click any Bot card to edit its model, instructions, workspace folder, work mode, and permissions.',
-        'Click "+ New Bot" to add a specialist, or use the top-right link to open full Team settings.',
+        'Click "+ New Bot" to add a specialist, or use the top-right link to open the Team page.',
       ],
     },
     {
@@ -124,6 +124,16 @@ const SECTION_TOURS = {
         'Pick a sign-in provider to authenticate in your browser, or paste the callback link if your browser does not return automatically.',
         'Once signed in, manage linked providers or sign out cleanly from this card.',
       ],
+      fallback: {
+        target: 'account-dsh',
+        icon: 'account',
+        badge: 'Account',
+        title: 'Engine account',
+        cue: 'Sign in and manage your connected DeepSeek Harness account from this section.',
+        points: [
+          'Check your sign-in status, switch accounts, or open Models to configure API keys directly.',
+        ],
+      },
     },
   ],
   general: [
@@ -827,7 +837,7 @@ export function stepsForTour(mode, { hasProviders = true, hasVoice = false } = {
           points: [
             'Click any provider row to enter its API key, customize its endpoint, or manage available models.',
             'Click "+ Add a provider" below to connect another vendor or any OpenAI / Anthropic / Gemini-compatible endpoint.',
-            'Use the tabs above for Local agents (Claude Code, Codex, Antigravity), batch Bot models, and DeepSeek OCR / voice services.',
+            'Other tabs in this section cover Local agents (Claude Code, Codex, Antigravity), batch Bot models, and DeepSeek OCR / voice services.',
           ],
           tip: 'You can interact with the highlighted controls directly while this guide stays open.',
         }
@@ -853,7 +863,7 @@ export function stepsForTour(mode, { hasProviders = true, hasVoice = false } = {
         points: [
           'Click "+ New Bot" to add a specialist, or click any Bot row to edit its role, model, Code Mode, and privacy.',
           'Main Bots (above) can create and change other Bots and run group chats.',
-          'Switch tabs above to create multi-Bot Group chats and automated Scheduled tasks.',
+          'Other tabs in this section cover multi-Bot Group chats and automated Scheduled tasks.',
         ],
       },
       {
@@ -864,9 +874,9 @@ export function stepsForTour(mode, { hasProviders = true, hasVoice = false } = {
         title: 'Plugins & Connectors',
         cue: 'Give your team browser control, external memory plugins, and one-click connections to everyday apps.',
         points: [
-          'Toggle Bot Browser here, browse recommended plugins below, or click "+ Custom" to add a package or registry.',
-          'Switch to the Connectors tab to sign in to Mail, GitHub, Slack, Notion, or custom MCP servers in one dialog.',
-          'Click any plugin to inspect its security tier and choose which Bots can access it.',
+          'Toggle Bot Browser here, or explore recommended plugins and "+ Custom" packages on this page.',
+          'The Connectors tab lets you sign in to Mail, GitHub, Slack, Notion, or custom MCP servers in one dialog.',
+          'Click the plugin card to inspect its security tier and choose which Bots can access it.',
         ],
         fallback: {
           target: 'plugins-bar',
@@ -876,7 +886,7 @@ export function stepsForTour(mode, { hasProviders = true, hasVoice = false } = {
           cue: 'Install browser and memory plugins or connect external apps and MCP servers for your Bots.',
           points: [
             'Browse plugins by category, inspect Installed plugins, or click "+ Custom" to install a package or registry.',
-            'Switch to the Connectors tab to connect Mail, GitHub, Slack, Notion, or your own MCP server.',
+            'The Connectors tab connects Mail, GitHub, Slack, Notion, or your own MCP server.',
           ],
         },
       },
@@ -889,8 +899,8 @@ export function stepsForTour(mode, { hasProviders = true, hasVoice = false } = {
         cue: 'Talk to your Bots from your favorite messaging apps, your phone, or external local tools.',
         points: [
           'Click any IM platform below (Telegram, Discord, Slack, Feishu, QQ, and more) to bind a Bot step by step.',
-          'Open the Phone tab to pair the DS Bot mobile app via one-time QR code over Official relay, Custom relay, Tailscale, or SSH.',
-          'Open the API tab to issue scoped tokens so other local agents or scripts can call your Bots.',
+          'The Phone tab pairs the DS Bot mobile app via one-time QR code over Official relay, Custom relay, Tailscale, or SSH.',
+          'The API tab issues scoped tokens so other local agents or scripts can call your Bots.',
         ],
       },
       {
@@ -919,7 +929,7 @@ export function stepsForTour(mode, { hasProviders = true, hasVoice = false } = {
           ? [
             'Pick the default model, agent preset, worker routing, and default team workspace folder.',
             'Choose Enter behavior and whether Settings opens in full view or compact command bar by default.',
-            'Switch tabs above to configure Voice (microphone, dictation, read-aloud, live voice) and keyboard Shortcuts.',
+            'Other tabs in this section configure Voice (microphone, dictation, read-aloud, live voice) and keyboard Shortcuts.',
           ]
           : [
             'Pick the default model, agent preset, worker routing, and default team workspace folder.',
@@ -978,12 +988,23 @@ function findTourTarget(dialogEl, targetKey) {
   }) ?? null
 }
 
+const MERGED_FALLBACKS = new WeakMap()
+
+function mergedFallbackStep(step) {
+  let merged = MERGED_FALLBACKS.get(step)
+  if (!merged) {
+    merged = { ...step, ...step.fallback }
+    MERGED_FALLBACKS.set(step, merged)
+  }
+  return merged
+}
+
 function resolveStep(dialogEl, step) {
   if (!step) return { step: null, targetEl: null }
   const primary = findTourTarget(dialogEl, step.target)
   if (primary || !step.fallback) return { step, targetEl: primary }
   const fallback = findTourTarget(dialogEl, step.fallback.target)
-  return fallback ? { step: { ...step, ...step.fallback }, targetEl: fallback } : { step, targetEl: null }
+  return fallback ? { step: mergedFallbackStep(step), targetEl: fallback } : { step, targetEl: null }
 }
 
 function isTopAskBar(el, rect, dialogRect) {
@@ -1090,16 +1111,27 @@ export function computeCardLayout(spot, cardW, cardH) {
   const right = left + width
   const bottom = top + height
 
-  // Narrow / mobile viewport: dock cleanly at bottom (or top if spotlight covers bottom).
+  // Narrow / mobile viewport: dock cleanly on whichever vertical side clears the spotlight;
+  // when a tall spotlight spans most of the viewport, cap height and dock at the bottom so
+  // the top rows of the spotlighted section remain visible and tappable.
   if (dialogW <= 640) {
-    const fitsBottom = bottom + GAP + cardH <= dialogH - EDGE
-    return {
-      style: fitsBottom
-        ? { left: 12, right: 12, bottom: 12 }
-        : { left: 12, right: 12, top: 12 },
-      side: 'dock',
-      caretPos: null,
+    const spaceBelow = dialogH - EDGE - (bottom + GAP)
+    const spaceAbove = top - GAP - EDGE
+    if (spaceBelow >= cardH) {
+      return { style: { left: 12, right: 12, bottom: 12 }, side: 'dock', caretPos: null }
     }
+    if (spaceAbove >= cardH) {
+      return { style: { left: 12, right: 12, top: 12 }, side: 'dock', caretPos: null }
+    }
+    const MIN_MOBILE_CONSTRAINED_H = 240
+    if (spaceBelow >= spaceAbove && spaceBelow >= MIN_MOBILE_CONSTRAINED_H) {
+      return { style: { left: 12, right: 12, bottom: 12, maxHeight: Math.round(spaceBelow) }, side: 'dock', caretPos: null }
+    }
+    if (spaceAbove >= MIN_MOBILE_CONSTRAINED_H) {
+      return { style: { left: 12, right: 12, top: 12, maxHeight: Math.round(spaceAbove) }, side: 'dock', caretPos: null }
+    }
+    const compactMaxH = Math.min(Math.max(120, dialogH - 2 * EDGE), Math.max(220, Math.min(320, Math.round(dialogH * 0.38))))
+    return { style: { left: 12, right: 12, bottom: 12, maxHeight: compactMaxH }, side: 'dock', caretPos: null }
   }
 
   const maxLeft = Math.max(EDGE, dialogW - cardW - EDGE)
@@ -1156,7 +1188,7 @@ export function computeCardLayout(spot, cardW, cardH) {
   // side offers more room (with bounded maxHeight) so the card never covers the spotlight.
   const spaceBelow = dialogH - EDGE - (bottom + GAP)
   const spaceAbove = top - GAP - EDGE
-  const MIN_CONSTRAINED_H = 180
+  const MIN_CONSTRAINED_H = 220
   if (spaceBelow >= spaceAbove && spaceBelow >= MIN_CONSTRAINED_H) {
     const cardLeft = alignedLeft()
     const cardTop = Math.round(bottom + GAP)
@@ -1177,8 +1209,10 @@ export function computeCardLayout(spot, cardW, cardH) {
       caretPos: caretXFor(cardLeft),
     }
   }
-  // Fallback inside dialog bottom-right.
-  return { style: { left: Math.round(maxLeft), top: Math.round(maxTop) }, side: 'dock', caretPos: null }
+  // Fallback inside dialog bottom-right, bounded so short desktop viewports stay scrollable.
+  const fallbackMaxH = Math.max(120, dialogH - 2 * EDGE)
+  const fallbackTop = Math.round(Math.max(EDGE, dialogH - Math.min(cardH, fallbackMaxH) - EDGE))
+  return { style: { left: Math.round(maxLeft), top: fallbackTop, maxHeight: fallbackMaxH }, side: 'dock', caretPos: null }
 }
 
 export function placeCard(spot, cardW, cardH) {
@@ -1203,7 +1237,7 @@ function naturalCardSize(box) {
   return { width: box.offsetWidth, height: box.offsetHeight + overflow }
 }
 
-export function SettingsTour({ tour, currentPage, dialogRef, hasProviders, hasVoice = false, onNavigate, onDismiss }) {
+export function SettingsTour({ tour, currentPage, mountedPages = null, dialogRef, hasProviders, hasVoice = false, onNavigate, onDismiss }) {
   const steps = useMemo(
     () => (tour ? stepsForTour(tour.mode, { hasProviders, hasVoice }) : []),
     [tour?.mode, hasProviders, hasVoice],
@@ -1218,6 +1252,7 @@ export function SettingsTour({ tour, currentPage, dialogRef, hasProviders, hasVo
   const layerRef = useRef(null)
   const cardRef = useRef(null)
   const bodyRef = useRef(null)
+  const dotRefs = useRef([])
   const scrolledRef = useRef('')
   const currentPageRef = useRef(currentPage)
   currentPageRef.current = currentPage
@@ -1227,6 +1262,10 @@ export function SettingsTour({ tour, currentPage, dialogRef, hasProviders, hasVo
   const active = Boolean(tour && steps.length > 0)
   const step = active ? steps[Math.min(index, steps.length - 1)] : null
   const isLast = active && index >= steps.length - 1
+  if (dotRefs.current.length > steps.length) dotRefs.current.length = steps.length
+  const pageMounted = !step?.page
+    || step.page === currentPage
+    || (Array.isArray(mountedPages) && mountedPages.includes(step.page))
 
   useScrollFade(bodyRef, { axis: 'y', active, syncKey: `${tourKey}:${index}:${cardSize.height}` })
 
@@ -1301,7 +1340,7 @@ export function SettingsTour({ tour, currentPage, dialogRef, hasProviders, hasVo
         interactive = [card]
         return
       }
-      const target = !step.page || step.page === currentPage ? resolveStep(dialog, step).targetEl : null
+      const target = pageMounted ? resolveStep(dialog, step).targetEl : null
       interactive = [target, card].filter(Boolean)
       interactive.push(...ownedPopups(interactive))
       const roots = [layer, ...interactive]
@@ -1374,7 +1413,7 @@ export function SettingsTour({ tour, currentPage, dialogRef, hasProviders, hasVo
       doc.removeEventListener('keydown', onTab, true)
       restore()
     }
-  }, [active, tourKey, step, currentPage, dialogRef])
+  }, [active, tourKey, step, pageMounted, currentPage, dialogRef])
 
   useEffect(() => {
     if (!active || typeof window === 'undefined') return undefined
@@ -1382,8 +1421,10 @@ export function SettingsTour({ tour, currentPage, dialogRef, hasProviders, hasVo
       if (event.defaultPrevented || isImeComposing(event) || event.metaKey || event.ctrlKey || event.altKey) return
       const dialog = dialogRef?.current ?? layerRef.current?.closest?.('.bt-settings')
       if (!settingsOwnsKeyboard(dialog, dialog?.ownerDocument)) return
-      const tag = event.target?.tagName
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || event.target?.isContentEditable) return
+      const targetEl = event.target
+      const tag = targetEl?.tagName
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || targetEl?.isContentEditable) return
+      if (targetEl?.closest?.('[role="menu"],[role="listbox"],[role="tablist"],[role="slider"],[role="radiogroup"],[role="combobox"],.bt-seg,.bt-menu')) return
       if (event.key === 'ArrowRight') { event.preventDefault(); next() }
       else if (event.key === 'ArrowLeft') { event.preventDefault(); prev() }
     }
@@ -1400,7 +1441,7 @@ export function SettingsTour({ tour, currentPage, dialogRef, hasProviders, hasVo
   // Measure target element & keep spotlight glued on scroll, resize, animations, and async page mounts.
   useEffect(() => {
     if (!active || !step) { scrolledRef.current = ''; setSpot(null); setResolvedStep(null); return undefined }
-    if (step.page && step.page !== currentPage) { setSpot(null); setResolvedStep(null); return undefined }
+    if (!pageMounted) { setSpot(null); setResolvedStep(null); return undefined }
     const dialogEl = dialogRef?.current ?? layerRef.current?.closest?.('.bt-settings')
     if (!dialogEl) { setSpot(null); return undefined }
 
@@ -1459,13 +1500,13 @@ export function SettingsTour({ tour, currentPage, dialogRef, hasProviders, hasVo
       observer?.disconnect()
       resizeObserver?.disconnect()
     }
-  }, [active, step, currentPage, dialogRef, tourKey, index])
+  }, [active, step, pageMounted, currentPage, dialogRef, tourKey, index])
 
   if (!active || !step) return null
 
   const stepKey = `${tourKey}:${index}`
   const shownStep = resolvedStep?.key === stepKey ? resolvedStep.step : step
-  const activeSpot = step.page && step.page !== currentPage ? null : spot
+  const activeSpot = pageMounted ? spot : null
   const narrowViewport = typeof window !== 'undefined' && typeof window.innerWidth === 'number' && window.innerWidth <= 640
   const fallbackStyle = narrowViewport ? { left: 12, right: 12, bottom: 12 } : { right: 20, bottom: 20 }
   const layout = computeCardLayout(activeSpot, cardSize.width, cardSize.height)
@@ -1514,7 +1555,9 @@ export function SettingsTour({ tour, currentPage, dialogRef, hasProviders, hasVo
     className: 'bt-tour-caret',
     'data-side': caretSide,
     'aria-hidden': true,
-    style: { '--bt-tour-caret-pos': `${layout.caretPos}px` },
+    style: caretSide === 'top' || caretSide === 'bottom'
+      ? { left: `${layout.caretPos}px` }
+      : { top: `${layout.caretPos}px` },
   }) : null,
   h('div', { className: 'bt-tour-meta' },
     h('span', { className: 'bt-tour-kicker' },
@@ -1531,9 +1574,26 @@ export function SettingsTour({ tour, currentPage, dialogRef, hasProviders, hasVo
     examples.length > 0 ? h('div', { className: 'bt-tour-examples', 'aria-label': t('Try typing') },
       examples.map((sample, i) => h('span', { key: i, className: 'bt-tour-example' }, `“${t(sample)}”`))) : null,
     shownStep.tip ? h('p', { className: 'bt-tour-tip' }, renderTip(shownStep.tip)) : null),
-  steps.length > 1 ? h('div', { className: 'bt-tour-steps', role: 'group', 'aria-label': t('Guide steps') },
+  steps.length > 1 ? h('div', {
+    className: 'bt-tour-steps',
+    role: 'group',
+    'aria-label': t('Guide steps'),
+    onKeyDown: (event) => {
+      let nextIdx = -1
+      if (event.key === 'ArrowRight') nextIdx = Math.min(steps.length - 1, index + 1)
+      else if (event.key === 'ArrowLeft') nextIdx = Math.max(0, index - 1)
+      else if (event.key === 'Home') nextIdx = 0
+      else if (event.key === 'End') nextIdx = steps.length - 1
+      if (nextIdx < 0) return
+      event.preventDefault()
+      event.stopPropagation()
+      if (nextIdx !== index) goTo(nextIdx)
+      dotRefs.current[nextIdx]?.focus?.({ preventScroll: true })
+    },
+  },
     steps.map((item, i) => h('button', {
       key: `${item.page ?? tour.mode}:${item.target}:${i}`,
+      ref: (el) => { dotRefs.current[i] = el },
       type: 'button',
       tabIndex: i === index ? 0 : -1,
       className: 'bt-tour-dot',
@@ -1553,10 +1613,10 @@ export function SettingsTour({ tour, currentPage, dialogRef, hasProviders, hasVo
 export const SETTINGS_TOUR_CSS = `
 .bt-tour-card{position:absolute;width:416px;max-width:calc(100% - 24px);max-height:calc(100% - 24px);padding:13px 16px 11px;border-radius:16px;border:.5px solid var(--bt-glass-rim);background:var(--bt-tour-card-bg);box-shadow:var(--bt-tour-card-shadow);color:var(--bt-ink);pointer-events:auto;box-sizing:border-box;display:flex;flex-direction:column;gap:7px;outline:none;transition:${spring(SPRING_SLIDE, 'left')},${spring(SPRING_SLIDE, 'top')};animation:bt-q-in ${SPRING_SHAPE.duration}ms ${SPRING_SHAPE.easing},bt-veil-in .18s ease-out}
 .bt-tour-caret{position:absolute;width:10px;height:10px;background:var(--bt-tour-card-bg);pointer-events:none;box-sizing:border-box}
-.bt-tour-caret[data-side=top]{top:-5px;left:var(--bt-tour-caret-pos,50%);translate:-50% 0;rotate:45deg;border-top:.5px solid var(--bt-glass-rim);border-left:.5px solid var(--bt-glass-rim)}
-.bt-tour-caret[data-side=bottom]{bottom:-5px;left:var(--bt-tour-caret-pos,50%);translate:-50% 0;rotate:45deg;border-right:.5px solid var(--bt-glass-rim);border-bottom:.5px solid var(--bt-glass-rim)}
-.bt-tour-caret[data-side=left]{left:-5px;top:var(--bt-tour-caret-pos,50%);translate:0 -50%;rotate:45deg;border-left:.5px solid var(--bt-glass-rim);border-bottom:.5px solid var(--bt-glass-rim)}
-.bt-tour-caret[data-side=right]{right:-5px;top:var(--bt-tour-caret-pos,50%);translate:0 -50%;rotate:45deg;border-top:.5px solid var(--bt-glass-rim);border-right:.5px solid var(--bt-glass-rim)}
+.bt-tour-caret[data-side=top]{top:-5px;translate:-50% 0;rotate:45deg;border-top:.5px solid var(--bt-glass-rim);border-left:.5px solid var(--bt-glass-rim)}
+.bt-tour-caret[data-side=bottom]{bottom:-5px;translate:-50% 0;rotate:45deg;border-right:.5px solid var(--bt-glass-rim);border-bottom:.5px solid var(--bt-glass-rim)}
+.bt-tour-caret[data-side=left]{left:-5px;translate:0 -50%;rotate:45deg;border-left:.5px solid var(--bt-glass-rim);border-bottom:.5px solid var(--bt-glass-rim)}
+.bt-tour-caret[data-side=right]{right:-5px;translate:0 -50%;rotate:45deg;border-top:.5px solid var(--bt-glass-rim);border-right:.5px solid var(--bt-glass-rim)}
 .bt-tour-meta{flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:26px}
 .bt-tour-kicker{display:inline-flex;align-items:center;gap:5px;min-width:0;height:22px;padding:0 9px 0 7px;border-radius:999px;background:var(--bt-accent-soft);color:var(--bt-accent);font-size:11px;line-height:16px;font-weight:500}
 .bt-tour-kicker svg{width:13px;height:13px;flex:none}

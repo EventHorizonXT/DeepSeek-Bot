@@ -3673,7 +3673,7 @@ var init_zh = __esm({
       "Team snapshot": "团队速览",
       "See your Bots at a glance, spot any missing API keys, and jump straight into a Bot profile.": "一眼查看所有 Bot 状态、快速发现缺失的 API 密钥，并直达对应 Bot 详情页。",
       "Click any Bot card to edit its model, instructions, workspace folder, work mode, and permissions.": "点击任意 Bot 卡片，即可编辑其模型、指令、工作区文件夹、工作模式与权限。",
-      'Click "+ New Bot" to add a specialist, or use the top-right link to open full Team settings.': "点击「+ 新 Bot」添加专职成员，或通过右上角链接打开完整团队设置。",
+      'Click "+ New Bot" to add a specialist, or use the top-right link to open the Team page.': "点击「+ 新 Bot」添加专职成员，或通过右上角链接打开「团队」页面。",
       "Status cards": "状态卡片",
       "Each card summarizes live counts and health across models, extensions, connections, tools, schedules, appearance, and 7-day usage.": "每张卡片实时汇总模型、扩展、连接、工具、定时任务、外观与 7 天用量的数量和状态。",
       "Click any card to open that domain directly — amber chips highlight items that need attention.": "点击任意卡片即可直达对应板块，琥珀色标签会标出需要关注的项目。",
@@ -3682,6 +3682,9 @@ var init_zh = __esm({
       "Sign in with your DS Bot account to use Official relay for mobile pairing and synced cloud services.": "登录 DS Bot 账号，即可使用官方中转进行手机配对与云端同步服务。",
       "Pick a sign-in provider to authenticate in your browser, or paste the callback link if your browser does not return automatically.": "选择登录方式在浏览器中完成认证；若浏览器未能自动跳回，可粘贴回调链接完成登录。",
       "Once signed in, manage linked providers or sign out cleanly from this card.": "登录后，可在此卡片管理已关联的登录方式或安全退出账号。",
+      "Engine account": "引擎账号",
+      "Sign in and manage your connected DeepSeek Harness account from this section.": "在此登录并管理当前连接的 DeepSeek Harness 账号。",
+      "Check your sign-in status, switch accounts, or open Models to configure API keys directly.": "查看当前登录状态、切换账号，或前往「模型」页面直接配置 API 密钥。",
       "Choose the default model and agent preset that newly created Bots start with.": "为新建的 Bot 指定默认模型与 Agent 预设。",
       'Pick any configured cloud model for new Bots, or click "Reset" to follow the engine default.': "为新 Bot 选择任意已配置的云端模型，或点击「恢复默认」以沿用引擎默认设置。",
       "Use the Worker routing section below to choose which model or local agent handles delegated work.": "在下方 Worker 路由区域，指定由哪个模型或本地 Agent 处理委派任务。",
@@ -3872,7 +3875,7 @@ var init_zh = __esm({
       "Connect cloud model providers here so your Bots can run on DeepSeek, OpenAI, Anthropic, Gemini, or custom APIs.": "在此接入云端模型服务商，让你的 Bot 使用 DeepSeek、OpenAI、Anthropic、Gemini 或自定义 API 运行。",
       "Click any provider row to enter its API key, customize its endpoint, or manage available models.": "点击任意服务商行，填写 API 密钥、自定义端点地址或管理可用模型。",
       'Click "+ Add a provider" below to connect another vendor or any OpenAI / Anthropic / Gemini-compatible endpoint.': "点击下方「+ 添加服务商」，接入其他厂商或任意兼容 OpenAI / Anthropic / Gemini 的端点。",
-      "Use the tabs above for Local agents (Claude Code, Codex, Antigravity), batch Bot models, and DeepSeek OCR / voice services.": "使用上方标签页可切换本地 Agent（Claude Code、Codex、Antigravity）、批量配置 Bot 模型以及 DeepSeek OCR / 语音服务。",
+      "Other tabs in this section cover Local agents (Claude Code, Codex, Antigravity), batch Bot models, and DeepSeek OCR / voice services.": "此分组的其他标签页涵盖本地 Agent（Claude Code、Codex、Antigravity）、批量 Bot 模型配置及 DeepSeek OCR / 语音服务。",
       "You can interact with the highlighted controls directly while this guide stays open.": "在引导打开期间，你可以直接操作页面上高亮显示的控件。",
       "Assign or batch-switch the models powering your Bots from one bar.": "在一个操作栏里为 Bot 分配或批量切换所用的模型。",
       'Check individual Bots below or click "Select all" to update the whole team together.': "在下方逐个勾选 Bot，或点击「全选」一次更新整个团队。",
@@ -3881,20 +3884,20 @@ var init_zh = __esm({
       "Every Bot is a long-lived teammate with its own instructions, model, workspace folder, work mode, and permissions.": "每个 Bot 都是长期协作的队友，拥有独立的指令、模型、工作区文件夹、工作模式与权限。",
       'Click "+ New Bot" to add a specialist, or click any Bot row to edit its role, model, Code Mode, and privacy.': "点击「+ 新 Bot」添加专职成员，或点击任意 Bot 行编辑其角色、模型、Code Mode 与隐私设置。",
       "Main Bots (above) can create and change other Bots and run group chats.": "上方的主 Bot 可以创建和修改其他 Bot，并主导群聊协作。",
-      "Switch tabs above to create multi-Bot Group chats and automated Scheduled tasks.": "切换上方标签页，即可创建多 Bot 群聊和自动化定时任务。",
+      "Other tabs in this section cover multi-Bot Group chats and automated Scheduled tasks.": "此分组的其他标签页涵盖多 Bot 群聊与自动化定时任务。",
       "Plugins & Connectors": "插件与连接器",
       "Give your team browser control, external memory plugins, and one-click connections to everyday apps.": "为团队赋予浏览器操控、外部记忆插件，以及一键接入日常应用的能力。",
-      'Toggle Bot Browser here, browse recommended plugins below, or click "+ Custom" to add a package or registry.': "可在此开关 Bot Browser、在下方浏览推荐插件，或点击「+ 自定义」添加插件包或自定义源。",
-      "Switch to the Connectors tab to sign in to Mail, GitHub, Slack, Notion, or custom MCP servers in one dialog.": "切换到「连接器」标签页，即可在一个弹窗中登录邮件、GitHub、Slack、Notion 或接入自定义 MCP 服务。",
-      "Click any plugin to inspect its security tier and choose which Bots can access it.": "点击任意插件，即可查看其安全等级并选择允许哪些 Bot 使用。",
+      'Toggle Bot Browser here, or explore recommended plugins and "+ Custom" packages on this page.': "可在此直接开关 Bot Browser，也可在同一页面浏览推荐插件或通过「+ 自定义」安装扩展包。",
+      "The Connectors tab lets you sign in to Mail, GitHub, Slack, Notion, or custom MCP servers in one dialog.": "「连接器」标签页支持在一个弹窗中登录邮件、GitHub、Slack、Notion 或接入自定义 MCP 服务。",
+      "Click the plugin card to inspect its security tier and choose which Bots can access it.": "点击插件卡片可查看安全等级，并选择允许哪些 Bot 使用。",
       "Install browser and memory plugins or connect external apps and MCP servers for your Bots.": "为你的 Bot 安装浏览器与记忆插件，或连接外部应用及 MCP 服务。",
       'Browse plugins by category, inspect Installed plugins, or click "+ Custom" to install a package or registry.': "按分类浏览插件、查看已安装插件，或点击「+ 自定义」安装插件包或自定义源。",
-      "Switch to the Connectors tab to connect Mail, GitHub, Slack, Notion, or your own MCP server.": "切换到「连接器」标签页，接入邮件、GitHub、Slack、Notion 或你自己的 MCP 服务。",
+      "The Connectors tab connects Mail, GitHub, Slack, Notion, or your own MCP server.": "「连接器」标签页用于接入邮件、GitHub、Slack、Notion 或你自己的 MCP 服务。",
       "IM, phone & local API": "IM、手机与本地 API",
       "Talk to your Bots from your favorite messaging apps, your phone, or external local tools.": "通过常用的聊天软件、手机端或外部本地工具，随时与你的 Bot 对话。",
       "Click any IM platform below (Telegram, Discord, Slack, Feishu, QQ, and more) to bind a Bot step by step.": "点击下方任意 IM 平台（Telegram、Discord、Slack、飞书、QQ 等），按步骤绑定 Bot。",
-      "Open the Phone tab to pair the DS Bot mobile app via one-time QR code over Official relay, Custom relay, Tailscale, or SSH.": "打开「手机」标签页，通过官方中转、自定义中转、Tailscale 或 SSH 生成一次性二维码，配对 DS Bot 手机端。",
-      "Open the API tab to issue scoped tokens so other local agents or scripts can call your Bots.": "打开「API」标签页签发限定权限范围的令牌，让其他本地 Agent 或脚本可以调用你的 Bot。",
+      "The Phone tab pairs the DS Bot mobile app via one-time QR code over Official relay, Custom relay, Tailscale, or SSH.": "「手机」标签页支持通过官方中转、自定义中转、Tailscale 或 SSH 生成一次性二维码，配对 DS Bot 手机端。",
+      "The API tab issues scoped tokens so other local agents or scripts can call your Bots.": "「API」标签页可签发限定权限范围的令牌，让其他本地 Agent 或脚本调用你的 Bot。",
       "Tools & safety": "工具与安全",
       "Tools, browser & secrets": "工具、浏览器与密钥",
       "Enable desktop and browser control with explicit per-Bot permissions and encrypted secret storage.": "开启桌面与浏览器操控，同时配合细粒度的按 Bot 权限控制和加密密钥存储。",
@@ -3907,7 +3910,7 @@ var init_zh = __esm({
       "Set defaults for new Bots, your team workspace folder, input behavior, and advanced limits.": "配置新 Bot 默认项、总工作区文件夹、输入行为以及高级限制。",
       "Pick the default model, agent preset, worker routing, and default team workspace folder.": "选择默认模型、Agent 预设、Worker 路由以及默认总工作区文件夹。",
       "Choose Enter behavior and whether Settings opens in full view or compact command bar by default.": "设置 Enter 键发送行为，以及打开设置时默认进入完整视图还是精简命令栏。",
-      "Switch tabs above to configure Voice (microphone, dictation, read-aloud, live voice) and keyboard Shortcuts.": "切换上方标签页，配置声音（麦克风、听写、朗读、实时语音）与快捷键。",
+      "Other tabs in this section configure Voice (microphone, dictation, read-aloud, live voice) and keyboard Shortcuts.": "此分组的其他标签页用于配置声音（麦克风、听写、朗读、实时语音）与快捷键。",
       "Expand Advanced below to tune memory budgets and background command timeouts.": "展开下方「高级」设置，微调记忆容量上限和后台命令超时时间。",
       "Appearance & usage": "外观与用量",
       "Personalize themes, accent colors, fonts, message layout, and motion — and check Usage anytime.": "自由定制主题、强调色、字体、消息排版和动效，并可随时查看用量。",
@@ -8878,7 +8881,7 @@ var init_ja = __esm({
       "Team snapshot": "チーム概要",
       "See your Bots at a glance, spot any missing API keys, and jump straight into a Bot profile.": "チーム内の Bot を一覧で確認し、不足している API キーを見つけて Bot の詳細画面へすぐ移動できます。",
       "Click any Bot card to edit its model, instructions, workspace folder, work mode, and permissions.": "任意の Bot カードをクリックすると、モデル、指示、ワークスペースフォルダ、作業モード、権限を編集できます。",
-      'Click "+ New Bot" to add a specialist, or use the top-right link to open full Team settings.': "「+ 新しい Bot」をクリックして専門 Bot を追加するか、右上のリンクからチーム設定のフル画面を開けます。",
+      'Click "+ New Bot" to add a specialist, or use the top-right link to open the Team page.': "「+ 新しい Bot」をクリックして専門 Bot を追加するか、右上のリンクから「チーム」ページを開けます。",
       "Status cards": "ステータスカード",
       "Each card summarizes live counts and health across models, extensions, connections, tools, schedules, appearance, and 7-day usage.": "各カードに、モデル、拡張機能、接続、ツール、定期タスク、外観、7 日間の使用量の件数と状態がリアルタイムでまとまっています。",
       "Click any card to open that domain directly — amber chips highlight items that need attention.": "任意のカードをクリックすると該当セクションを直接開けます。琥珀色のチップは確認が必要な項目を示します。",
@@ -8887,6 +8890,9 @@ var init_ja = __esm({
       "Sign in with your DS Bot account to use Official relay for mobile pairing and synced cloud services.": "DS Bot アカウントにサインインすると、モバイルペアリング用の公式リレーやクラウド同期サービスを利用できます。",
       "Pick a sign-in provider to authenticate in your browser, or paste the callback link if your browser does not return automatically.": "サインイン方法を選んでブラウザで認証します。自動でアプリに戻らない場合はコールバックリンクを貼り付けてください。",
       "Once signed in, manage linked providers or sign out cleanly from this card.": "サインイン後は、このカードから連携済みプロバイダーの管理やサインアウトを行えます。",
+      "Engine account": "エンジンアカウント",
+      "Sign in and manage your connected DeepSeek Harness account from this section.": "このセクションから接続中の DeepSeek Harness アカウントへのサインインや管理を行えます。",
+      "Check your sign-in status, switch accounts, or open Models to configure API keys directly.": "サインイン状態の確認やアカウント切り替えのほか、「モデル」から API キーを直接設定できます。",
       "Choose the default model and agent preset that newly created Bots start with.": "新しく作成する Bot の既定モデルとエージェントプリセットを選択します。",
       'Pick any configured cloud model for new Bots, or click "Reset" to follow the engine default.': "新しい Bot 用に設定済みのクラウドモデルを選ぶか、「リセット」をクリックしてエンジンの既定に従います。",
       "Use the Worker routing section below to choose which model or local agent handles delegated work.": "下のワーカー振り分けセクションで、委任タスクを処理するモデルやローカルエージェントを選べます。",
@@ -9077,7 +9083,7 @@ var init_ja = __esm({
       "Connect cloud model providers here so your Bots can run on DeepSeek, OpenAI, Anthropic, Gemini, or custom APIs.": "ここでクラウドモデルプロバイダーを接続すると、Bot を DeepSeek、OpenAI、Anthropic、Gemini、またはカスタム API で動かせるようになります。",
       "Click any provider row to enter its API key, customize its endpoint, or manage available models.": "任意のプロバイダー行をクリックして、API キーの入力、エンドポイントの調整、利用可能なモデルの管理ができます。",
       'Click "+ Add a provider" below to connect another vendor or any OpenAI / Anthropic / Gemini-compatible endpoint.': "下の「+ プロバイダーを追加」をクリックして、別のプロバイダーや OpenAI / Anthropic / Gemini 互換エンドポイントを接続できます。",
-      "Use the tabs above for Local agents (Claude Code, Codex, Antigravity), batch Bot models, and DeepSeek OCR / voice services.": "上のタブから、ローカルエージェント（Claude Code、Codex、Antigravity）、Bot モデルの一括設定、DeepSeek OCR・音声サービスへ切り替えられます。",
+      "Other tabs in this section cover Local agents (Claude Code, Codex, Antigravity), batch Bot models, and DeepSeek OCR / voice services.": "このセクションの他のタブでは、ローカルエージェント（Claude Code、Codex、Antigravity）、Bot モデルの一括設定、DeepSeek OCR・音声サービスを管理できます。",
       "You can interact with the highlighted controls directly while this guide stays open.": "このガイドを開いたまま、強調表示されている操作項目をそのまま試せます。",
       "Assign or batch-switch the models powering your Bots from one bar.": "ひとつの操作バーから、各 Bot のモデル割り当てや一括切り替えを行えます。",
       'Check individual Bots below or click "Select all" to update the whole team together.': "下で個別の Bot にチェックを入れるか、「すべて選択」をクリックしてチーム全体をまとめて更新できます。",
@@ -9086,20 +9092,20 @@ var init_ja = __esm({
       "Every Bot is a long-lived teammate with its own instructions, model, workspace folder, work mode, and permissions.": "すべての Bot は、独自の指示、モデル、ワークスペースフォルダ、作業モード、権限を備えた長期的なチームメイトです。",
       'Click "+ New Bot" to add a specialist, or click any Bot row to edit its role, model, Code Mode, and privacy.': "「+ 新しい Bot」をクリックして専門 Bot を追加するか、任意の Bot 行をクリックして役割、モデル、Code Mode、プライバシー設定を編集できます。",
       "Main Bots (above) can create and change other Bots and run group chats.": "上のメイン Bot は、他の Bot の作成・変更やグループチャットの進行を行えます。",
-      "Switch tabs above to create multi-Bot Group chats and automated Scheduled tasks.": "上のタブを切り替えて、複数 Bot でのグループチャットや自動化された定期タスクを作成できます。",
+      "Other tabs in this section cover multi-Bot Group chats and automated Scheduled tasks.": "このセクションの他のタブでは、複数 Bot でのグループチャットや自動化されたスケジュールタスクを管理できます。",
       "Plugins & Connectors": "プラグインとコネクタ",
       "Give your team browser control, external memory plugins, and one-click connections to everyday apps.": "チームにブラウザ操作、外部メモリプラグイン、日常アプリへのワンクリック接続を追加します。",
-      'Toggle Bot Browser here, browse recommended plugins below, or click "+ Custom" to add a package or registry.': "ここで Bot Browser を切り替えたり、下でおすすめプラグインを探したり、「+ カスタム」からパッケージやレジストリを追加したりできます。",
-      "Switch to the Connectors tab to sign in to Mail, GitHub, Slack, Notion, or custom MCP servers in one dialog.": "「コネクタ」タブに切り替えると、メール、GitHub、Slack、Notion やカスタム MCP サーバーへのサインインをひとつのダイアログで行えます。",
-      "Click any plugin to inspect its security tier and choose which Bots can access it.": "任意のプラグインをクリックして、セキュリティ階層を確認し、アクセスを許可する Bot を選べます。",
+      'Toggle Bot Browser here, or explore recommended plugins and "+ Custom" packages on this page.': "ここで Bot Browser を切り替えられるほか、同じページでおすすめプラグインの閲覧や「+ カスタム」パッケージの追加もできます。",
+      "The Connectors tab lets you sign in to Mail, GitHub, Slack, Notion, or custom MCP servers in one dialog.": "「コネクター」タブでは、メール、GitHub、Slack、Notion やカスタム MCP サーバーへのサインインを 1 つのダイアログで行えます。",
+      "Click the plugin card to inspect its security tier and choose which Bots can access it.": "プラグインカードをクリックするとセキュリティレベルを確認でき、アクセスを許可する Bot を選べます。",
       "Install browser and memory plugins or connect external apps and MCP servers for your Bots.": "Bot 用にブラウザ・メモリプラグインを導入したり、外部アプリや MCP サーバーを接続したりできます。",
       'Browse plugins by category, inspect Installed plugins, or click "+ Custom" to install a package or registry.': "カテゴリ別にプラグインを探したり、インストール済みプラグインを確認したり、「+ カスタム」からパッケージやレジストリをインストールできます。",
-      "Switch to the Connectors tab to connect Mail, GitHub, Slack, Notion, or your own MCP server.": "「コネクタ」タブに切り替えて、メール、GitHub、Slack、Notion、または独自の MCP サーバーを接続できます。",
+      "The Connectors tab connects Mail, GitHub, Slack, Notion, or your own MCP server.": "「コネクター」タブでは、メール、GitHub、Slack、Notion や独自の MCP サーバーを接続できます。",
       "IM, phone & local API": "IM、スマートフォン、ローカル API",
       "Talk to your Bots from your favorite messaging apps, your phone, or external local tools.": "普段のメッセージングアプリ、スマートフォン、または外部のローカルツールから Bot とやり取りできます。",
       "Click any IM platform below (Telegram, Discord, Slack, Feishu, QQ, and more) to bind a Bot step by step.": "下の IM プラットフォーム（Telegram、Discord、Slack、Feishu、QQ など）をクリックして、手順に沿って Bot を連携できます。",
-      "Open the Phone tab to pair the DS Bot mobile app via one-time QR code over Official relay, Custom relay, Tailscale, or SSH.": "「スマートフォン」タブを開くと、公式リレー、カスタムリレー、Tailscale、または SSH 経由で使い捨て QR コードを使い、DS Bot モバイルアプリとペアリングできます。",
-      "Open the API tab to issue scoped tokens so other local agents or scripts can call your Bots.": "「API」タブでスコープ付きトークンを発行すると、他のローカルエージェントやスクリプトから Bot を呼び出せます。",
+      "The Phone tab pairs the DS Bot mobile app via one-time QR code over Official relay, Custom relay, Tailscale, or SSH.": "「モバイル」タブでは、公式リレー、カスタムリレー、Tailscale、SSH 経由のワンタイム QR コードで DS Bot モバイルアプリをペアリングできます。",
+      "The API tab issues scoped tokens so other local agents or scripts can call your Bots.": "「API」タブではスコープ付きトークンを発行し、他のローカルエージェントやスクリプトから Bot を呼び出せます。",
       "Tools & safety": "ツールと安全性",
       "Tools, browser & secrets": "ツール、ブラウザ、シークレット",
       "Enable desktop and browser control with explicit per-Bot permissions and encrypted secret storage.": "Bot ごとの明示的な権限設定と暗号化されたシークレット保管のもとで、デスクトップやブラウザ操作を有効にできます。",
@@ -9112,7 +9118,7 @@ var init_ja = __esm({
       "Set defaults for new Bots, your team workspace folder, input behavior, and advanced limits.": "新しい Bot の既定設定、チームワークスペースフォルダ、入力動作、詳細上限を設定します。",
       "Pick the default model, agent preset, worker routing, and default team workspace folder.": "既定モデル、エージェントプリセット、ワーカー振り分け、既定のチームワークスペースフォルダを選択します。",
       "Choose Enter behavior and whether Settings opens in full view or compact command bar by default.": "Enter キーの動作や、設定を既定でフル表示とコンパクトコマンドバーのどちらで開くかを選べます。",
-      "Switch tabs above to configure Voice (microphone, dictation, read-aloud, live voice) and keyboard Shortcuts.": "上のタブを切り替えて、音声（マイク、音声入力、読み上げ、ライブ音声）やキーボードショートカットを設定できます。",
+      "Other tabs in this section configure Voice (microphone, dictation, read-aloud, live voice) and keyboard Shortcuts.": "このセクションの他のタブでは、音声（マイク、音声入力、読み上げ、ライブ音声）やキーボードショートカットを設定できます。",
       "Expand Advanced below to tune memory budgets and background command timeouts.": "下の「詳細」を展開すると、メモリ上限やバックグラウンドコマンドのタイムアウトを調整できます。",
       "Appearance & usage": "外観と使用量",
       "Personalize themes, accent colors, fonts, message layout, and motion — and check Usage anytime.": "テーマ、アクセントカラー、フォント、メッセージレイアウト、モーションをカスタマイズし、いつでも使用量を確認できます。",
@@ -14052,7 +14058,7 @@ var init_ko = __esm({
       "Team snapshot": "팀 현황",
       "See your Bots at a glance, spot any missing API keys, and jump straight into a Bot profile.": "Bot 목록을 한눈에 보고 누락된 API 키를 파악하며 Bot 프로필로 바로 이동하세요.",
       "Click any Bot card to edit its model, instructions, workspace folder, work mode, and permissions.": "Bot 카드를 클릭해 모델, 지침, 작업 공간 폴더, 작업 모드 및 권한을 편집하세요.",
-      'Click "+ New Bot" to add a specialist, or use the top-right link to open full Team settings.': '"+ 새 Bot"을 클릭해 전문 Bot을 추가하거나 오른쪽 상단 링크로 전체 팀 설정을 여세요.',
+      'Click "+ New Bot" to add a specialist, or use the top-right link to open the Team page.': '"+ 새 Bot"을 클릭해 전문 Bot을 추가하거나 오른쪽 상단 링크로 팀 페이지를 여세요.',
       "Status cards": "상태 카드",
       "Each card summarizes live counts and health across models, extensions, connections, tools, schedules, appearance, and 7-day usage.": "각 카드는 모델, 확장, 연결, 도구, 예약 작업, 모양 및 7일 사용량의 실시간 수와 상태를 요약합니다.",
       "Click any card to open that domain directly — amber chips highlight items that need attention.": "카드를 클릭하면 해당 영역이 바로 열립니다 — 황색 배지는 확인이 필요한 항목을 표시합니다.",
@@ -14061,6 +14067,9 @@ var init_ko = __esm({
       "Sign in with your DS Bot account to use Official relay for mobile pairing and synced cloud services.": "모바일 페어링용 공식 릴레이와 동기화된 클라우드 서비스를 사용하려면 DS Bot 계정으로 로그인하세요.",
       "Pick a sign-in provider to authenticate in your browser, or paste the callback link if your browser does not return automatically.": "로그인 공급자를 선택해 브라우저에서 인증하거나, 브라우저가 자동으로 돌아오지 않으면 콜백 링크를 붙여넣으세요.",
       "Once signed in, manage linked providers or sign out cleanly from this card.": "로그인한 뒤 이 카드에서 연결된 공급자를 관리하거나 깔끔하게 로그아웃할 수 있습니다.",
+      "Engine account": "엔진 계정",
+      "Sign in and manage your connected DeepSeek Harness account from this section.": "이 섹션에서 연결된 DeepSeek Harness 계정에 로그인하고 관리할 수 있습니다.",
+      "Check your sign-in status, switch accounts, or open Models to configure API keys directly.": "로그인 상태를 확인하고 계정을 전환하거나, 모델 페이지에서 API 키를 직접 구성할 수 있습니다.",
       "Choose the default model and agent preset that newly created Bots start with.": "새로 만드는 Bot이 기본으로 사용할 모델과 Agent 프리셋을 선택하세요.",
       'Pick any configured cloud model for new Bots, or click "Reset" to follow the engine default.': '새 Bot에 사용할 설정된 클라우드 모델을 고르거나 "기본값 복원"을 클릭해 엔진 기본값을 따르세요.',
       "Use the Worker routing section below to choose which model or local agent handles delegated work.": "아래 워커 라우팅 섹션에서 위임된 작업을 처리할 모델이나 로컬 Agent를 선택하세요.",
@@ -14251,7 +14260,7 @@ var init_ko = __esm({
       "Connect cloud model providers here so your Bots can run on DeepSeek, OpenAI, Anthropic, Gemini, or custom APIs.": "여기에서 클라우드 모델 제공자를 연결해 Bot이 DeepSeek, OpenAI, Anthropic, Gemini 또는 사용자 지정 API로 실행되게 하세요.",
       "Click any provider row to enter its API key, customize its endpoint, or manage available models.": "제공자 행을 클릭해 API 키를 입력하고, 엔드포인트를 지정하거나, 사용 가능한 모델을 관리하세요.",
       'Click "+ Add a provider" below to connect another vendor or any OpenAI / Anthropic / Gemini-compatible endpoint.': '아래 "+ 제공자 추가"를 클릭해 다른 공급자나 OpenAI / Anthropic / Gemini 호환 엔드포인트를 연결하세요.',
-      "Use the tabs above for Local agents (Claude Code, Codex, Antigravity), batch Bot models, and DeepSeek OCR / voice services.": "위 탭에서 로컬 Agent(Claude Code, Codex, Antigravity), 일괄 Bot 모델 및 DeepSeek OCR / 음성 서비스를 설정하세요.",
+      "Other tabs in this section cover Local agents (Claude Code, Codex, Antigravity), batch Bot models, and DeepSeek OCR / voice services.": "이 섹션의 다른 탭에서는 로컬 Agent(Claude Code, Codex, Antigravity), 일괄 Bot 모델 및 DeepSeek OCR / 음성 서비스를 관리할 수 있습니다.",
       "You can interact with the highlighted controls directly while this guide stays open.": "이 가이드가 열려 있는 동안에도 강조 표시된 컨트롤을 바로 조작할 수 있습니다.",
       "Assign or batch-switch the models powering your Bots from one bar.": "하나의 바에서 Bot을 구동하는 모델을 지정하거나 일괄 전환하세요.",
       'Check individual Bots below or click "Select all" to update the whole team together.': '아래에서 개별 Bot을 선택하거나 "모두 선택"을 클릭해 팀 전체를 함께 업데이트하세요.',
@@ -14260,20 +14269,20 @@ var init_ko = __esm({
       "Every Bot is a long-lived teammate with its own instructions, model, workspace folder, work mode, and permissions.": "모든 Bot은 고유한 지침, 모델, 작업 공간 폴더, 작업 모드 및 권한을 가진 상주 팀원입니다.",
       'Click "+ New Bot" to add a specialist, or click any Bot row to edit its role, model, Code Mode, and privacy.': '"+ 새 Bot"을 클릭해 전문 Bot을 추가하거나, Bot 행을 클릭해 역할, 모델, Code Mode 및 비공개 설정을 편집하세요.',
       "Main Bots (above) can create and change other Bots and run group chats.": "메인 Bot(위)은 다른 Bot을 만들고 수정하며 그룹 채팅을 운영할 수 있습니다.",
-      "Switch tabs above to create multi-Bot Group chats and automated Scheduled tasks.": "위 탭을 전환해 여러 Bot이 함께하는 그룹 채팅과 자동화된 예약 작업을 만드세요.",
+      "Other tabs in this section cover multi-Bot Group chats and automated Scheduled tasks.": "이 섹션의 다른 탭에서는 여러 Bot이 함께하는 그룹 채팅과 자동화된 예약 작업을 관리할 수 있습니다.",
       "Plugins & Connectors": "플러그인 및 커넥터",
       "Give your team browser control, external memory plugins, and one-click connections to everyday apps.": "팀에 브라우저 제어, 외부 메모리 플러그인, 그리고 일상 앱과의 원클릭 연결을 제공하세요.",
-      'Toggle Bot Browser here, browse recommended plugins below, or click "+ Custom" to add a package or registry.': '여기에서 Bot Browser를 켜거나 끄고, 아래 추천 플러그인을 둘러보거나, "+ 사용자 지정"으로 패키지 또는 레지스트리를 추가하세요.',
-      "Switch to the Connectors tab to sign in to Mail, GitHub, Slack, Notion, or custom MCP servers in one dialog.": "커넥터 탭으로 전환해 하나의 대화상자에서 메일, GitHub, Slack, Notion 또는 사용자 지정 MCP 서버에 로그인하세요.",
-      "Click any plugin to inspect its security tier and choose which Bots can access it.": "플러그인을 클릭해 보안 등급을 확인하고 접근할 수 있는 Bot을 선택하세요.",
+      'Toggle Bot Browser here, or explore recommended plugins and "+ Custom" packages on this page.': '여기에서 Bot Browser를 켜거나 끌 수 있으며, 이 페이지에서 추천 플러그인과 "+ 사용자 지정" 패키지도 둘러볼 수 있습니다.',
+      "The Connectors tab lets you sign in to Mail, GitHub, Slack, Notion, or custom MCP servers in one dialog.": "커넥터 탭에서는 하나의 대화상자에서 메일, GitHub, Slack, Notion 또는 사용자 지정 MCP 서버에 로그인할 수 있습니다.",
+      "Click the plugin card to inspect its security tier and choose which Bots can access it.": "플러그인 카드를 클릭해 보안 등급을 확인하고 어떤 Bot이 접근할 수 있는지 선택하세요.",
       "Install browser and memory plugins or connect external apps and MCP servers for your Bots.": "Bot을 위해 브라우저·메모리 플러그인을 설치하거나 외부 앱과 MCP 서버를 연결하세요.",
       'Browse plugins by category, inspect Installed plugins, or click "+ Custom" to install a package or registry.': '카테고리별로 플러그인을 탐색하고 설치된 플러그인을 확인하거나, "+ 사용자 지정"으로 패키지 또는 레지스트리를 설치하세요.',
-      "Switch to the Connectors tab to connect Mail, GitHub, Slack, Notion, or your own MCP server.": "커넥터 탭으로 전환해 메일, GitHub, Slack, Notion 또는 직접 운영하는 MCP 서버를 연결하세요.",
+      "The Connectors tab connects Mail, GitHub, Slack, Notion, or your own MCP server.": "커넥터 탭에서는 메일, GitHub, Slack, Notion 또는 직접 운영하는 MCP 서버를 연결할 수 있습니다.",
       "IM, phone & local API": "IM, 휴대폰 및 로컬 API",
       "Talk to your Bots from your favorite messaging apps, your phone, or external local tools.": "자주 쓰는 메신저 앱, 휴대폰 또는 외부 로컬 도구에서 Bot과 대화하세요.",
       "Click any IM platform below (Telegram, Discord, Slack, Feishu, QQ, and more) to bind a Bot step by step.": "아래 IM 플랫폼(Telegram, Discord, Slack, Feishu, QQ 등)을 클릭해 단계별로 Bot을 연동하세요.",
-      "Open the Phone tab to pair the DS Bot mobile app via one-time QR code over Official relay, Custom relay, Tailscale, or SSH.": "휴대폰 탭을 열어 공식 릴레이, 사용자 지정 릴레이, Tailscale 또는 SSH를 통해 일회용 QR 코드로 DS Bot 모바일 앱을 페어링하세요.",
-      "Open the API tab to issue scoped tokens so other local agents or scripts can call your Bots.": "API 탭을 열어 다른 로컬 Agent나 스크립트가 Bot을 호출할 수 있도록 범위가 지정된 토큰을 발급하세요.",
+      "The Phone tab pairs the DS Bot mobile app via one-time QR code over Official relay, Custom relay, Tailscale, or SSH.": "휴대폰 탭에서는 공식 릴레이, 사용자 지정 릴레이, Tailscale 또는 SSH를 통해 일회용 QR 코드로 DS Bot 모바일 앱을 페어링할 수 있습니다.",
+      "The API tab issues scoped tokens so other local agents or scripts can call your Bots.": "API 탭에서는 다른 로컬 Agent나 스크립트가 Bot을 호출할 수 있도록 범위가 지정된 토큰을 발급할 수 있습니다.",
       "Tools & safety": "도구 및 안전",
       "Tools, browser & secrets": "도구, 브라우저 및 시크릿",
       "Enable desktop and browser control with explicit per-Bot permissions and encrypted secret storage.": "명시적인 Bot별 권한과 암호화된 시크릿 저장소를 바탕으로 데스크톱 및 브라우저 제어를 활성화하세요.",
@@ -14286,7 +14295,7 @@ var init_ko = __esm({
       "Set defaults for new Bots, your team workspace folder, input behavior, and advanced limits.": "새 Bot 기본값, 팀 작업 공간 폴더, 입력 동작 및 고급 한도를 설정하세요.",
       "Pick the default model, agent preset, worker routing, and default team workspace folder.": "기본 모델, Agent 프리셋, 워커 라우팅 및 기본 팀 작업 공간 폴더를 선택하세요.",
       "Choose Enter behavior and whether Settings opens in full view or compact command bar by default.": "Enter 키 동작과 설정을 기본적으로 전체 화면으로 열지, 간결한 명령 바로 열지 선택하세요.",
-      "Switch tabs above to configure Voice (microphone, dictation, read-aloud, live voice) and keyboard Shortcuts.": "위 탭을 전환해 음성(마이크, 받아쓰기, 소리 내어 읽기, 라이브 음성)과 키보드 단축키를 설정하세요.",
+      "Other tabs in this section configure Voice (microphone, dictation, read-aloud, live voice) and keyboard Shortcuts.": "이 섹션의 다른 탭에서는 음성(마이크, 받아쓰기, 소리 내어 읽기, 라이브 음성)과 키보드 단축키를 설정할 수 있습니다.",
       "Expand Advanced below to tune memory budgets and background command timeouts.": "아래 고급을 펼쳐 메모리 한도와 백그라운드 명령 시간 제한을 조정하세요.",
       "Appearance & usage": "모양 및 사용량",
       "Personalize themes, accent colors, fonts, message layout, and motion — and check Usage anytime.": "테마, 강조 색상, 글꼴, 메시지 레이아웃 및 모션을 맞춤 설정하고 언제든 사용량을 확인하세요.",
@@ -19227,7 +19236,7 @@ var init_es = __esm({
       "Team snapshot": "Resumen del equipo",
       "See your Bots at a glance, spot any missing API keys, and jump straight into a Bot profile.": "Ve a tus Bots de un vistazo, detecta claves API faltantes y entra directo al perfil de un Bot.",
       "Click any Bot card to edit its model, instructions, workspace folder, work mode, and permissions.": "Haz clic en la tarjeta de cualquier Bot para editar su modelo, instrucciones, carpeta de trabajo, modo de trabajo y permisos.",
-      'Click "+ New Bot" to add a specialist, or use the top-right link to open full Team settings.': "Haz clic en «+ Nuevo Bot» para añadir un especialista, o usa el enlace superior derecho para abrir todos los ajustes de Equipo.",
+      'Click "+ New Bot" to add a specialist, or use the top-right link to open the Team page.': "Haz clic en «+ Nuevo Bot» para añadir un especialista, o usa el enlace superior derecho para abrir la página de Equipo.",
       "Status cards": "Tarjetas de estado",
       "Each card summarizes live counts and health across models, extensions, connections, tools, schedules, appearance, and 7-day usage.": "Cada tarjeta resume recuentos en tiempo real y el estado de modelos, extensiones, conexiones, herramientas, tareas programadas, apariencia y uso de 7 días.",
       "Click any card to open that domain directly — amber chips highlight items that need attention.": "Haz clic en cualquier tarjeta para abrir ese apartado directamente; las etiquetas ámbar señalan elementos que requieren atención.",
@@ -19236,6 +19245,9 @@ var init_es = __esm({
       "Sign in with your DS Bot account to use Official relay for mobile pairing and synced cloud services.": "Inicia sesión con tu cuenta de DS Bot para usar Relé oficial en la vinculación móvil y los servicios sincronizados en la nube.",
       "Pick a sign-in provider to authenticate in your browser, or paste the callback link if your browser does not return automatically.": "Elige un proveedor de inicio de sesión para autenticarte en tu navegador, o pega el enlace de retorno si no vuelve automáticamente.",
       "Once signed in, manage linked providers or sign out cleanly from this card.": "Una vez iniciada la sesión, gestiona los proveedores vinculados o cierra sesión de forma limpia desde esta tarjeta.",
+      "Engine account": "Cuenta del motor",
+      "Sign in and manage your connected DeepSeek Harness account from this section.": "Inicia sesión y gestiona desde esta sección tu cuenta conectada de DeepSeek Harness.",
+      "Check your sign-in status, switch accounts, or open Models to configure API keys directly.": "Consulta tu estado de sesión, cambia de cuenta o abre Modelos para configurar claves API directamente.",
       "Choose the default model and agent preset that newly created Bots start with.": "Elige el modelo y el preajuste de agente predeterminados con los que comienzan los Bots nuevos.",
       'Pick any configured cloud model for new Bots, or click "Reset" to follow the engine default.': "Elige cualquier modelo en la nube configurado para los Bots nuevos, o haz clic en «Restablecer» para usar el valor predeterminado del motor.",
       "Use the Worker routing section below to choose which model or local agent handles delegated work.": "Usa la sección de enrutamiento de workers de abajo para elegir qué modelo o agente local gestiona el trabajo delegado.",
@@ -19426,7 +19438,7 @@ var init_es = __esm({
       "Connect cloud model providers here so your Bots can run on DeepSeek, OpenAI, Anthropic, Gemini, or custom APIs.": "Conecta aquí proveedores de modelos en la nube para que tus Bots funcionen con DeepSeek, OpenAI, Anthropic, Gemini o API personalizadas.",
       "Click any provider row to enter its API key, customize its endpoint, or manage available models.": "Haz clic en la fila de cualquier proveedor para introducir su clave API, personalizar su endpoint o gestionar los modelos disponibles.",
       'Click "+ Add a provider" below to connect another vendor or any OpenAI / Anthropic / Gemini-compatible endpoint.': "Haz clic en «+ Añadir proveedor» abajo para conectar otro proveedor o cualquier endpoint compatible con OpenAI / Anthropic / Gemini.",
-      "Use the tabs above for Local agents (Claude Code, Codex, Antigravity), batch Bot models, and DeepSeek OCR / voice services.": "Usa las pestañas de arriba para Agentes locales (Claude Code, Codex, Antigravity), Modelos de los Bots por lotes y servicios de OCR / voz de DeepSeek.",
+      "Other tabs in this section cover Local agents (Claude Code, Codex, Antigravity), batch Bot models, and DeepSeek OCR / voice services.": "Las demás pestañas de esta sección abarcan Agentes locales (Claude Code, Codex, Antigravity), Modelos de los Bots por lotes y servicios de OCR / voz de DeepSeek.",
       "You can interact with the highlighted controls directly while this guide stays open.": "Puedes interactuar directamente con los controles resaltados mientras esta guía permanece abierta.",
       "Assign or batch-switch the models powering your Bots from one bar.": "Asigna o cambia por lotes los modelos que impulsan a tus Bots desde una sola barra.",
       'Check individual Bots below or click "Select all" to update the whole team together.': "Marca Bots concretos abajo o haz clic en «Seleccionar todos» para actualizar a todo el equipo junto.",
@@ -19435,20 +19447,20 @@ var init_es = __esm({
       "Every Bot is a long-lived teammate with its own instructions, model, workspace folder, work mode, and permissions.": "Cada Bot es un compañero persistente con sus propias instrucciones, modelo, carpeta de trabajo, modo de trabajo y permisos.",
       'Click "+ New Bot" to add a specialist, or click any Bot row to edit its role, model, Code Mode, and privacy.': "Haz clic en «+ Nuevo Bot» para añadir un especialista, o en la fila de cualquier Bot para editar su rol, modelo, Code Mode y privacidad.",
       "Main Bots (above) can create and change other Bots and run group chats.": "Los Bots principales (arriba) pueden crear y modificar otros Bots y dirigir chats grupales.",
-      "Switch tabs above to create multi-Bot Group chats and automated Scheduled tasks.": "Cambia de pestaña arriba para crear Chats grupales con varios Bots y Tareas programadas automáticas.",
+      "Other tabs in this section cover multi-Bot Group chats and automated Scheduled tasks.": "Las demás pestañas de esta sección abarcan Chats grupales con varios Bots y Tareas programadas automáticas.",
       "Plugins & Connectors": "Plugins y Conectores",
       "Give your team browser control, external memory plugins, and one-click connections to everyday apps.": "Dale a tu equipo control del navegador, plugins de memoria externa y conexiones en un clic con apps cotidianas.",
-      'Toggle Bot Browser here, browse recommended plugins below, or click "+ Custom" to add a package or registry.': "Activa o desactiva Bot Browser aquí, explora plugins recomendados abajo o haz clic en «+ Personalizado» para añadir un paquete o registro.",
-      "Switch to the Connectors tab to sign in to Mail, GitHub, Slack, Notion, or custom MCP servers in one dialog.": "Cambia a la pestaña Conectores para iniciar sesión en Correo, GitHub, Slack, Notion o servidores MCP personalizados desde un solo diálogo.",
-      "Click any plugin to inspect its security tier and choose which Bots can access it.": "Haz clic en cualquier plugin para revisar su nivel de seguridad y elegir qué Bots pueden acceder a él.",
+      'Toggle Bot Browser here, or explore recommended plugins and "+ Custom" packages on this page.': "Activa o desactiva Bot Browser aquí, o explora en esta página los plugins recomendados y los paquetes «+ Personalizado».",
+      "The Connectors tab lets you sign in to Mail, GitHub, Slack, Notion, or custom MCP servers in one dialog.": "La pestaña Conectores permite iniciar sesión en Correo, GitHub, Slack, Notion o servidores MCP personalizados desde un solo diálogo.",
+      "Click the plugin card to inspect its security tier and choose which Bots can access it.": "Haz clic en la tarjeta del plugin para revisar su nivel de seguridad y elegir qué Bots pueden acceder a él.",
       "Install browser and memory plugins or connect external apps and MCP servers for your Bots.": "Instala plugins de navegador y memoria o conecta apps externas y servidores MCP para tus Bots.",
       'Browse plugins by category, inspect Installed plugins, or click "+ Custom" to install a package or registry.': "Explora plugins por categoría, revisa Plugins instalados o haz clic en «+ Personalizado» para instalar un paquete o registro.",
-      "Switch to the Connectors tab to connect Mail, GitHub, Slack, Notion, or your own MCP server.": "Cambia a la pestaña Conectores para conectar Correo, GitHub, Slack, Notion o tu propio servidor MCP.",
+      "The Connectors tab connects Mail, GitHub, Slack, Notion, or your own MCP server.": "La pestaña Conectores conecta Correo, GitHub, Slack, Notion o tu propio servidor MCP.",
       "IM, phone & local API": "Mensajería, teléfono y API local",
       "Talk to your Bots from your favorite messaging apps, your phone, or external local tools.": "Habla con tus Bots desde tus apps de mensajería favoritas, tu teléfono o herramientas locales externas.",
       "Click any IM platform below (Telegram, Discord, Slack, Feishu, QQ, and more) to bind a Bot step by step.": "Haz clic en cualquier plataforma de mensajería abajo (Telegram, Discord, Slack, Feishu, QQ y más) para vincular un Bot paso a paso.",
-      "Open the Phone tab to pair the DS Bot mobile app via one-time QR code over Official relay, Custom relay, Tailscale, or SSH.": "Abre la pestaña Teléfono para vincular la app móvil de DS Bot mediante un código QR de un solo uso por Relé oficial, Relé personalizado, Tailscale o SSH.",
-      "Open the API tab to issue scoped tokens so other local agents or scripts can call your Bots.": "Abre la pestaña API para emitir tokens acotados y que otros agentes locales o scripts puedan llamar a tus Bots.",
+      "The Phone tab pairs the DS Bot mobile app via one-time QR code over Official relay, Custom relay, Tailscale, or SSH.": "La pestaña Teléfono vincula la app móvil de DS Bot mediante un código QR de un solo uso por Relé oficial, Relé personalizado, Tailscale o SSH.",
+      "The API tab issues scoped tokens so other local agents or scripts can call your Bots.": "La pestaña API emite tokens acotados para que otros agentes locales o scripts puedan llamar a tus Bots.",
       "Tools & safety": "Herramientas y seguridad",
       "Tools, browser & secrets": "Herramientas, navegador y secretos",
       "Enable desktop and browser control with explicit per-Bot permissions and encrypted secret storage.": "Activa el control del escritorio y del navegador con permisos explícitos por Bot y almacenamiento cifrado de secretos.",
@@ -19461,7 +19473,7 @@ var init_es = __esm({
       "Set defaults for new Bots, your team workspace folder, input behavior, and advanced limits.": "Define los valores predeterminados para nuevos Bots, la carpeta del espacio de trabajo del equipo, el comportamiento de entrada y los límites avanzados.",
       "Pick the default model, agent preset, worker routing, and default team workspace folder.": "Elige el modelo predeterminado, el preajuste de agente, el enrutamiento de workers y la carpeta predeterminada del espacio de trabajo del equipo.",
       "Choose Enter behavior and whether Settings opens in full view or compact command bar by default.": "Elige el comportamiento de Enter y si Ajustes se abre por defecto en vista completa o en la barra compacta de comandos.",
-      "Switch tabs above to configure Voice (microphone, dictation, read-aloud, live voice) and keyboard Shortcuts.": "Cambia de pestaña arriba para configurar Voz (micrófono, dictado, lectura en voz alta, voz en directo) y Atajos de teclado.",
+      "Other tabs in this section configure Voice (microphone, dictation, read-aloud, live voice) and keyboard Shortcuts.": "Las demás pestañas de esta sección configuran Voz (micrófono, dictado, lectura en voz alta, voz en directo) y Atajos de teclado.",
       "Expand Advanced below to tune memory budgets and background command timeouts.": "Despliega Avanzado abajo para ajustar los límites de memoria y los tiempos de espera de comandos en segundo plano.",
       "Appearance & usage": "Apariencia y uso",
       "Personalize themes, accent colors, fonts, message layout, and motion — and check Usage anytime.": "Personaliza temas, colores de acento, fuentes, diseño de mensajes y animaciones, y consulta Uso en cualquier momento.",
@@ -24358,7 +24370,7 @@ var init_fr = __esm({
       "Team snapshot": "Aperçu de l’équipe",
       "See your Bots at a glance, spot any missing API keys, and jump straight into a Bot profile.": "Visualisez vos Bots d’un coup d’œil, repérez les clés API manquantes et ouvrez directement le profil d’un Bot.",
       "Click any Bot card to edit its model, instructions, workspace folder, work mode, and permissions.": "Cliquez sur la carte d’un Bot pour modifier son modèle, ses instructions, son dossier d’espace de travail, son mode de travail et ses autorisations.",
-      'Click "+ New Bot" to add a specialist, or use the top-right link to open full Team settings.': "Cliquez sur « + Nouveau Bot » pour ajouter un spécialiste, ou utilisez le lien en haut à droite pour ouvrir tous les paramètres d’Équipe.",
+      'Click "+ New Bot" to add a specialist, or use the top-right link to open the Team page.': "Cliquez sur « + Nouveau Bot » pour ajouter un spécialiste, ou utilisez le lien en haut à droite pour ouvrir la page Équipe.",
       "Status cards": "Cartes d’état",
       "Each card summarizes live counts and health across models, extensions, connections, tools, schedules, appearance, and 7-day usage.": "Chaque carte résume en direct les compteurs et l’état des modèles, extensions, connexions, outils, tâches planifiées, apparence et utilisation sur 7 jours.",
       "Click any card to open that domain directly — amber chips highlight items that need attention.": "Cliquez sur une carte pour ouvrir directement ce domaine ; les pastilles ambre signalent les éléments à vérifier.",
@@ -24367,6 +24379,9 @@ var init_fr = __esm({
       "Sign in with your DS Bot account to use Official relay for mobile pairing and synced cloud services.": "Connectez-vous avec votre compte DS Bot afin d’utiliser Relais officiel pour l’association mobile et les services cloud synchronisés.",
       "Pick a sign-in provider to authenticate in your browser, or paste the callback link if your browser does not return automatically.": "Choisissez un fournisseur de connexion pour vous authentifier dans votre navigateur, ou collez le lien de rappel si le navigateur ne revient pas automatiquement.",
       "Once signed in, manage linked providers or sign out cleanly from this card.": "Une fois connecté, gérez les fournisseurs liés ou déconnectez-vous proprement depuis cette carte.",
+      "Engine account": "Compte du moteur",
+      "Sign in and manage your connected DeepSeek Harness account from this section.": "Connectez-vous et gérez votre compte DeepSeek Harness associé depuis cette section.",
+      "Check your sign-in status, switch accounts, or open Models to configure API keys directly.": "Vérifiez votre état de connexion, changez de compte ou ouvrez Modèles pour configurer directement vos clés API.",
       "Choose the default model and agent preset that newly created Bots start with.": "Choisissez le modèle et le préréglage d’agent par défaut utilisés par les nouveaux Bots.",
       'Pick any configured cloud model for new Bots, or click "Reset" to follow the engine default.': "Sélectionnez un modèle cloud configuré pour les nouveaux Bots, ou cliquez sur « Réinitialiser » pour suivre le choix par défaut du moteur.",
       "Use the Worker routing section below to choose which model or local agent handles delegated work.": "Utilisez la section Routage des workers ci-dessous pour choisir quel modèle ou agent local prend en charge les tâches déléguées.",
@@ -24557,7 +24572,7 @@ var init_fr = __esm({
       "Connect cloud model providers here so your Bots can run on DeepSeek, OpenAI, Anthropic, Gemini, or custom APIs.": "Connectez ici vos fournisseurs de modèles cloud pour que vos Bots tournent sur DeepSeek, OpenAI, Anthropic, Gemini ou des API personnalisées.",
       "Click any provider row to enter its API key, customize its endpoint, or manage available models.": "Cliquez sur la ligne d’un fournisseur pour saisir sa clé API, personnaliser son point de terminaison ou gérer les modèles disponibles.",
       'Click "+ Add a provider" below to connect another vendor or any OpenAI / Anthropic / Gemini-compatible endpoint.': "Cliquez sur « + Ajouter un fournisseur » ci-dessous pour connecter un autre fournisseur ou un point de terminaison compatible OpenAI / Anthropic / Gemini.",
-      "Use the tabs above for Local agents (Claude Code, Codex, Antigravity), batch Bot models, and DeepSeek OCR / voice services.": "Utilisez les onglets ci-dessus pour Agents locaux (Claude Code, Codex, Antigravity), Modèles des Bots en lot et les services DeepSeek OCR / voix.",
+      "Other tabs in this section cover Local agents (Claude Code, Codex, Antigravity), batch Bot models, and DeepSeek OCR / voice services.": "Les autres onglets de cette section regroupent les Agents locaux (Claude Code, Codex, Antigravity), les Modèles des Bots par lot et les services OCR / voix DeepSeek.",
       "You can interact with the highlighted controls directly while this guide stays open.": "Vous pouvez interagir directement avec les commandes mises en évidence pendant que ce guide reste ouvert.",
       "Assign or batch-switch the models powering your Bots from one bar.": "Attribuez ou changez en lot les modèles qui alimentent vos Bots depuis une seule barre.",
       'Check individual Bots below or click "Select all" to update the whole team together.': "Cochez des Bots ci-dessous ou cliquez sur « Tout sélectionner » pour mettre à jour toute l’équipe ensemble.",
@@ -24566,20 +24581,20 @@ var init_fr = __esm({
       "Every Bot is a long-lived teammate with its own instructions, model, workspace folder, work mode, and permissions.": "Chaque Bot est un équipier durable doté de ses propres instructions, modèle, dossier d’espace de travail, mode de travail et autorisations.",
       'Click "+ New Bot" to add a specialist, or click any Bot row to edit its role, model, Code Mode, and privacy.': "Cliquez sur « + Nouveau Bot » pour ajouter un spécialiste, ou sur la ligne d’un Bot pour modifier son rôle, son modèle, Code Mode et sa confidentialité.",
       "Main Bots (above) can create and change other Bots and run group chats.": "Les Bots principaux (ci-dessus) peuvent créer et modifier d’autres Bots et animer les discussions de groupe.",
-      "Switch tabs above to create multi-Bot Group chats and automated Scheduled tasks.": "Changez d’onglet ci-dessus pour créer des Discussions de groupe multi-Bots et des Tâches planifiées automatisées.",
+      "Other tabs in this section cover multi-Bot Group chats and automated Scheduled tasks.": "Les autres onglets de cette section couvrent les Discussions de groupe multi-Bots et les Tâches planifiées automatisées.",
       "Plugins & Connectors": "Plugins et Connecteurs",
       "Give your team browser control, external memory plugins, and one-click connections to everyday apps.": "Offrez à votre équipe le contrôle du navigateur, des plugins de mémoire externe et des connexions en un clic aux applications du quotidien.",
-      'Toggle Bot Browser here, browse recommended plugins below, or click "+ Custom" to add a package or registry.': "Activez ou désactivez Bot Browser ici, parcourez les plugins recommandés ci-dessous ou cliquez sur « + Personnalisé » pour ajouter un paquet ou un registre.",
-      "Switch to the Connectors tab to sign in to Mail, GitHub, Slack, Notion, or custom MCP servers in one dialog.": "Passez à l’onglet Connecteurs pour vous connecter à E-mail, GitHub, Slack, Notion ou à des serveurs MCP personnalisés dans une seule fenêtre.",
-      "Click any plugin to inspect its security tier and choose which Bots can access it.": "Cliquez sur un plugin pour consulter son niveau de sécurité et choisir quels Bots peuvent y accéder.",
+      'Toggle Bot Browser here, or explore recommended plugins and "+ Custom" packages on this page.': "Activez ou désactivez Bot Browser ici, ou explorez sur cette page les plugins recommandés et les paquets « + Personnalisé ».",
+      "The Connectors tab lets you sign in to Mail, GitHub, Slack, Notion, or custom MCP servers in one dialog.": "L’onglet Connecteurs permet de vous connecter à Mail, GitHub, Slack, Notion ou à des serveurs MCP personnalisés dans une seule fenêtre.",
+      "Click the plugin card to inspect its security tier and choose which Bots can access it.": "Cliquez sur la carte du plugin pour vérifier son niveau de sécurité et choisir quels Bots peuvent y accéder.",
       "Install browser and memory plugins or connect external apps and MCP servers for your Bots.": "Installez des plugins de navigateur et de mémoire ou connectez des applications externes et des serveurs MCP pour vos Bots.",
       'Browse plugins by category, inspect Installed plugins, or click "+ Custom" to install a package or registry.': "Parcourez les plugins par catégorie, consultez Extensions installées ou cliquez sur « + Personnalisé » pour installer un paquet ou un registre.",
-      "Switch to the Connectors tab to connect Mail, GitHub, Slack, Notion, or your own MCP server.": "Passez à l’onglet Connecteurs pour connecter E-mail, GitHub, Slack, Notion ou votre propre serveur MCP.",
+      "The Connectors tab connects Mail, GitHub, Slack, Notion, or your own MCP server.": "L’onglet Connecteurs permet de connecter Mail, GitHub, Slack, Notion ou votre propre serveur MCP.",
       "IM, phone & local API": "Messagerie, téléphone et API locale",
       "Talk to your Bots from your favorite messaging apps, your phone, or external local tools.": "Discutez avec vos Bots depuis vos applications de messagerie favorites, votre téléphone ou des outils locaux externes.",
       "Click any IM platform below (Telegram, Discord, Slack, Feishu, QQ, and more) to bind a Bot step by step.": "Cliquez sur une plateforme de messagerie ci-dessous (Telegram, Discord, Slack, Feishu, QQ et d’autres) pour associer un Bot étape par étape.",
-      "Open the Phone tab to pair the DS Bot mobile app via one-time QR code over Official relay, Custom relay, Tailscale, or SSH.": "Ouvrez l’onglet Téléphone pour associer l’application mobile DS Bot par code QR à usage unique via Relais officiel, Relais personnalisé, Tailscale ou SSH.",
-      "Open the API tab to issue scoped tokens so other local agents or scripts can call your Bots.": "Ouvrez l’onglet API pour émettre des jetons à portée restreinte afin que d’autres agents locaux ou scripts puissent appeler vos Bots.",
+      "The Phone tab pairs the DS Bot mobile app via one-time QR code over Official relay, Custom relay, Tailscale, or SSH.": "L’onglet Téléphone associe l’app mobile DS Bot par code QR à usage unique via Relais officiel, Relais personnalisé, Tailscale ou SSH.",
+      "The API tab issues scoped tokens so other local agents or scripts can call your Bots.": "L’onglet API délivre des jetons à portée limitée afin que d’autres agents locaux ou scripts puissent appeler vos Bots.",
       "Tools & safety": "Outils et sécurité",
       "Tools, browser & secrets": "Outils, navigateur et secrets",
       "Enable desktop and browser control with explicit per-Bot permissions and encrypted secret storage.": "Activez le contrôle du bureau et du navigateur avec des autorisations explicites par Bot et un stockage chiffré des secrets.",
@@ -24592,7 +24607,7 @@ var init_fr = __esm({
       "Set defaults for new Bots, your team workspace folder, input behavior, and advanced limits.": "Définissez les réglages par défaut des nouveaux Bots, le dossier d’espace de travail de l’équipe, le comportement de saisie et les limites avancées.",
       "Pick the default model, agent preset, worker routing, and default team workspace folder.": "Choisissez le modèle par défaut, le préréglage d’agent, le routage des workers et le dossier d’espace de travail par défaut de l’équipe.",
       "Choose Enter behavior and whether Settings opens in full view or compact command bar by default.": "Choisissez le comportement d’Entrée et si les Paramètres s’ouvrent par défaut en vue complète ou dans la barre de commande compacte.",
-      "Switch tabs above to configure Voice (microphone, dictation, read-aloud, live voice) and keyboard Shortcuts.": "Changez d’onglet ci-dessus pour configurer Voix (microphone, dictée, lecture vocale, voix en direct) et Raccourcis clavier.",
+      "Other tabs in this section configure Voice (microphone, dictation, read-aloud, live voice) and keyboard Shortcuts.": "Les autres onglets de cette section configurent la Voix (microphone, dictée, lecture à voix haute, voix en direct) et les Raccourcis clavier.",
       "Expand Advanced below to tune memory budgets and background command timeouts.": "Développez Avancé ci-dessous pour régler les budgets mémoire et les délais des commandes en arrière-plan.",
       "Appearance & usage": "Apparence et utilisation",
       "Personalize themes, accent colors, fonts, message layout, and motion — and check Usage anytime.": "Personnalisez thèmes, couleurs d’accent, polices, mise en page des messages et animations, et consultez Utilisation à tout moment.",
@@ -29532,7 +29547,7 @@ var init_de = __esm({
       "Team snapshot": "Team-Überblick",
       "See your Bots at a glance, spot any missing API keys, and jump straight into a Bot profile.": "Sieh deine Bots auf einen Blick, erkenne fehlende API-Schlüssel und springe direkt in ein Bot-Profil.",
       "Click any Bot card to edit its model, instructions, workspace folder, work mode, and permissions.": "Klicke auf eine Bot-Karte, um Modell, Anweisungen, Arbeitsordner, Arbeitsmodus und Berechtigungen zu bearbeiten.",
-      'Click "+ New Bot" to add a specialist, or use the top-right link to open full Team settings.': "Klicke auf „+ Neuer Bot“, um einen Spezialisten hinzuzufügen, oder öffne über den Link oben rechts die vollständigen Team-Einstellungen.",
+      'Click "+ New Bot" to add a specialist, or use the top-right link to open the Team page.': "Klicke auf „+ Neuer Bot“, um einen Spezialisten hinzuzufügen, oder öffne über den Link oben rechts die Team-Seite.",
       "Status cards": "Statuskarten",
       "Each card summarizes live counts and health across models, extensions, connections, tools, schedules, appearance, and 7-day usage.": "Jede Karte fasst Live-Zahlen und Status für Modelle, Erweiterungen, Verbindungen, Werkzeuge, Zeitpläne, Darstellung und 7-Tage-Nutzung zusammen.",
       "Click any card to open that domain directly — amber chips highlight items that need attention.": "Klicke auf eine Karte, um den Bereich direkt zu öffnen — bernsteinfarbene Markierungen weisen auf Punkte hin, die Aufmerksamkeit erfordern.",
@@ -29541,6 +29556,9 @@ var init_de = __esm({
       "Sign in with your DS Bot account to use Official relay for mobile pairing and synced cloud services.": "Melde dich mit deinem DS Bot-Konto an, um Offizielles Relay für die Mobilkopplung und synchronisierte Cloud-Dienste zu nutzen.",
       "Pick a sign-in provider to authenticate in your browser, or paste the callback link if your browser does not return automatically.": "Wähle einen Anmeldeanbieter für die Authentifizierung im Browser oder füge den Callback-Link ein, falls dein Browser nicht automatisch zurückkehrt.",
       "Once signed in, manage linked providers or sign out cleanly from this card.": "Nach der Anmeldung kannst du verknüpfte Anbieter verwalten oder dich direkt über diese Karte sauber abmelden.",
+      "Engine account": "Engine-Konto",
+      "Sign in and manage your connected DeepSeek Harness account from this section.": "Melde dich hier an und verwalte dein verbundenes DeepSeek Harness-Konto.",
+      "Check your sign-in status, switch accounts, or open Models to configure API keys directly.": "Prüfe deinen Anmeldestatus, wechsle das Konto oder öffne Modelle, um API-Schlüssel direkt zu konfigurieren.",
       "Choose the default model and agent preset that newly created Bots start with.": "Wähle das Standardmodell und die Agent-Voreinstellung, mit denen neu erstellte Bots starten.",
       'Pick any configured cloud model for new Bots, or click "Reset" to follow the engine default.': "Wähle ein konfiguriertes Cloud-Modell für neue Bots oder klicke auf „Zurücksetzen“, um dem Engine-Standard zu folgen.",
       "Use the Worker routing section below to choose which model or local agent handles delegated work.": "Lege im Abschnitt Worker-Routing unten fest, welches Modell oder welcher lokale Agent delegierte Aufgaben übernimmt.",
@@ -29731,7 +29749,7 @@ var init_de = __esm({
       "Connect cloud model providers here so your Bots can run on DeepSeek, OpenAI, Anthropic, Gemini, or custom APIs.": "Verbinde hier Cloud-Modellanbieter, damit deine Bots auf DeepSeek, OpenAI, Anthropic, Gemini oder eigenen APIs laufen.",
       "Click any provider row to enter its API key, customize its endpoint, or manage available models.": "Klicke auf einen Anbieter, um den API-Schlüssel einzugeben, den Endpunkt anzupassen oder verfügbare Modelle zu verwalten.",
       'Click "+ Add a provider" below to connect another vendor or any OpenAI / Anthropic / Gemini-compatible endpoint.': "Klicke unten auf „+ Anbieter hinzufügen“, um einen weiteren Anbieter oder einen OpenAI- / Anthropic- / Gemini-kompatiblen Endpunkt zu verbinden.",
-      "Use the tabs above for Local agents (Claude Code, Codex, Antigravity), batch Bot models, and DeepSeek OCR / voice services.": "Nutze die Tabs oben für Lokale Agenten (Claude Code, Codex, Antigravity), Bot-Modelle im Sammelwechsel und DeepSeek OCR- / Sprachdienste.",
+      "Other tabs in this section cover Local agents (Claude Code, Codex, Antigravity), batch Bot models, and DeepSeek OCR / voice services.": "Weitere Tabs in diesem Bereich umfassen Lokale Agenten (Claude Code, Codex, Antigravity), Bot-Modelle im Sammelwechsel und DeepSeek OCR- / Sprachdienste.",
       "You can interact with the highlighted controls directly while this guide stays open.": "Du kannst die hervorgehobenen Steuerelemente direkt bedienen, während diese Anleitung geöffnet bleibt.",
       "Assign or batch-switch the models powering your Bots from one bar.": "Weise die Modelle deiner Bots über eine einzige Leiste zu oder wechsle sie gesammelt.",
       'Check individual Bots below or click "Select all" to update the whole team together.': "Markiere unten einzelne Bots oder klicke auf „Alle auswählen“, um das ganze Team gemeinsam zu aktualisieren.",
@@ -29740,20 +29758,20 @@ var init_de = __esm({
       "Every Bot is a long-lived teammate with its own instructions, model, workspace folder, work mode, and permissions.": "Jeder Bot ist ein dauerhaftes Teammitglied mit eigenen Anweisungen, Modell, Arbeitsordner, Arbeitsmodus und Berechtigungen.",
       'Click "+ New Bot" to add a specialist, or click any Bot row to edit its role, model, Code Mode, and privacy.': "Klicke auf „+ Neuer Bot“, um einen Spezialisten hinzuzufügen, oder auf eine Bot-Zeile, um Rolle, Modell, Code Mode und Privatsphäre zu bearbeiten.",
       "Main Bots (above) can create and change other Bots and run group chats.": "Haupt-Bots (oben) können andere Bots erstellen und ändern sowie Gruppenchats leiten.",
-      "Switch tabs above to create multi-Bot Group chats and automated Scheduled tasks.": "Wechsle oben den Tab, um Gruppenchats mit mehreren Bots und automatisierte Geplante Aufgaben zu erstellen.",
+      "Other tabs in this section cover multi-Bot Group chats and automated Scheduled tasks.": "Weitere Tabs in diesem Bereich umfassen Gruppenchats mit mehreren Bots und automatisierte Geplante Aufgaben.",
       "Plugins & Connectors": "Plugins & Konnektoren",
       "Give your team browser control, external memory plugins, and one-click connections to everyday apps.": "Statte dein Team mit Browsersteuerung, externen Speicher-Plugins und Ein-Klick-Verbindungen zu alltäglichen Apps aus.",
-      'Toggle Bot Browser here, browse recommended plugins below, or click "+ Custom" to add a package or registry.': "Schalte Bot Browser hier um, stöbere unten in empfohlenen Plugins oder klicke auf „+ Benutzerdefiniert“, um ein Paket oder eine Registry hinzuzufügen.",
-      "Switch to the Connectors tab to sign in to Mail, GitHub, Slack, Notion, or custom MCP servers in one dialog.": "Wechsle zum Tab Konnektoren, um dich in einem Dialog bei E-Mail, GitHub, Slack, Notion oder eigenen MCP-Servern anzumelden.",
-      "Click any plugin to inspect its security tier and choose which Bots can access it.": "Klicke auf ein Plugin, um seine Sicherheitsstufe zu prüfen und festzulegen, welche Bots darauf zugreifen dürfen.",
+      'Toggle Bot Browser here, or explore recommended plugins and "+ Custom" packages on this page.': "Schalte Bot Browser hier ein oder aus und entdecke auf dieser Seite empfohlene Plugins sowie „+ Benutzerdefiniert“-Pakete.",
+      "The Connectors tab lets you sign in to Mail, GitHub, Slack, Notion, or custom MCP servers in one dialog.": "Über den Tab Konnektoren kannst du dich in einem Dialog bei E-Mail, GitHub, Slack, Notion oder eigenen MCP-Servern anmelden.",
+      "Click the plugin card to inspect its security tier and choose which Bots can access it.": "Klicke auf die Plugin-Karte, um die Sicherheitsstufe zu prüfen und festzulegen, welche Bots darauf zugreifen dürfen.",
       "Install browser and memory plugins or connect external apps and MCP servers for your Bots.": "Installiere Browser- und Speicher-Plugins oder verbinde externe Apps und MCP-Server für deine Bots.",
       'Browse plugins by category, inspect Installed plugins, or click "+ Custom" to install a package or registry.': "Durchsuche Plugins nach Kategorie, prüfe Installierte Plugins oder klicke auf „+ Benutzerdefiniert“, um ein Paket oder eine Registry zu installieren.",
-      "Switch to the Connectors tab to connect Mail, GitHub, Slack, Notion, or your own MCP server.": "Wechsle zum Tab Konnektoren, um E-Mail, GitHub, Slack, Notion oder deinen eigenen MCP-Server zu verbinden.",
+      "The Connectors tab connects Mail, GitHub, Slack, Notion, or your own MCP server.": "Über den Tab Konnektoren lassen sich E-Mail, GitHub, Slack, Notion oder dein eigener MCP-Server verbinden.",
       "IM, phone & local API": "IM, Telefon & lokale API",
       "Talk to your Bots from your favorite messaging apps, your phone, or external local tools.": "Sprich mit deinen Bots über deine bevorzugten Messenger-Apps, dein Telefon oder externe lokale Tools.",
       "Click any IM platform below (Telegram, Discord, Slack, Feishu, QQ, and more) to bind a Bot step by step.": "Klicke unten auf eine IM-Plattform (Telegram, Discord, Slack, Feishu, QQ und weitere), um Schritt für Schritt einen Bot zu verknüpfen.",
-      "Open the Phone tab to pair the DS Bot mobile app via one-time QR code over Official relay, Custom relay, Tailscale, or SSH.": "Öffne den Tab Telefon, um die DS Bot-Mobil-App per einmaligem QR-Code über Offizielles Relay, Eigenes Relay, Tailscale oder SSH zu koppeln.",
-      "Open the API tab to issue scoped tokens so other local agents or scripts can call your Bots.": "Öffne den Tab API, um Tokens mit beschränktem Umfang auszustellen, damit andere lokale Agenten oder Skripte deine Bots aufrufen können.",
+      "The Phone tab pairs the DS Bot mobile app via one-time QR code over Official relay, Custom relay, Tailscale, or SSH.": "Der Tab Telefon koppelt die DS Bot-Mobil-App per einmaligem QR-Code über Offizielles Relay, Eigenes Relay, Tailscale oder SSH.",
+      "The API tab issues scoped tokens so other local agents or scripts can call your Bots.": "Der Tab API stellt Tokens mit beschränktem Umfang aus, damit andere lokale Agenten oder Skripte deine Bots aufrufen können.",
       "Tools & safety": "Werkzeuge & Sicherheit",
       "Tools, browser & secrets": "Werkzeuge, Browser & Geheimnisse",
       "Enable desktop and browser control with explicit per-Bot permissions and encrypted secret storage.": "Aktiviere Desktop- und Browsersteuerung mit klaren Berechtigungen pro Bot und verschlüsselter Speicherung von Geheimnissen.",
@@ -29766,7 +29784,7 @@ var init_de = __esm({
       "Set defaults for new Bots, your team workspace folder, input behavior, and advanced limits.": "Lege Standards für neue Bots, deinen Team-Arbeitsordner, Eingabeverhalten und erweiterte Limits fest.",
       "Pick the default model, agent preset, worker routing, and default team workspace folder.": "Wähle das Standardmodell, die Agent-Voreinstellung, das Worker-Routing und den Standard-Team-Arbeitsordner.",
       "Choose Enter behavior and whether Settings opens in full view or compact command bar by default.": "Wähle das Verhalten der Enter-Taste und ob die Einstellungen standardmäßig vollständig oder als kompakte Befehlsleiste öffnen.",
-      "Switch tabs above to configure Voice (microphone, dictation, read-aloud, live voice) and keyboard Shortcuts.": "Wechsle oben den Tab, um Stimme (Mikrofon, Diktat, Vorlesen, Live-Stimme) und Tastenkürzel zu konfigurieren.",
+      "Other tabs in this section configure Voice (microphone, dictation, read-aloud, live voice) and keyboard Shortcuts.": "Weitere Tabs in diesem Bereich konfigurieren Stimme (Mikrofon, Diktat, Vorlesen, Live-Stimme) und Tastenkürzel.",
       "Expand Advanced below to tune memory budgets and background command timeouts.": "Klappe unten Erweitert aus, um Speicherbudgets und Zeitlimits für Hintergrundbefehle anzupassen.",
       "Appearance & usage": "Darstellung & Nutzung",
       "Personalize themes, accent colors, fonts, message layout, and motion — and check Usage anytime.": "Personalisiere Designs, Akzentfarben, Schriftarten, Nachrichtenlayout sowie Bewegung — und prüfe jederzeit die Nutzung.",
@@ -77452,14 +77470,17 @@ function SecretOptionsCard({ prefs, hasExternal, actions, run: run2, Section: Se
     ) : null
   );
 }
-function SecretsPage({ roster, actions, run: run2, Section: Section2 }) {
+function SecretsPage({ roster, actions, run: run2, Section: Section2, onDismissTour = null }) {
   const readOnly = Boolean(roster?.readOnly);
   const [open, setOpen] = (0, import_react51.useState)(null);
   const [adding, setAdding] = (0, import_react51.useState)(false);
   const secrets = roster.secrets ?? [];
   const hasExternal = secrets.some((secret) => secret.kind === "external");
   const addBtn = adding ? null : (0, import_react51.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm bt-with-icon", "data-tour": "secret-add", disabled: readOnly, onClick: () => {
-    if (!readOnly) setAdding(true);
+    if (!readOnly) {
+      onDismissTour?.();
+      setAdding(true);
+    }
   } }, (0, import_react51.createElement)(PlusIcon), t("Add a key"));
   return [
     (0, import_react51.createElement)(SecretStoreCard, { key: "store", store: roster.secretStore, actions, run: run2, Section: Section2, readOnly }),
@@ -80846,7 +80867,7 @@ function AutomationOff({ view, actions, readOnly, onEnabled, onRetry }) {
     (0, import_react57.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", "data-tour": "open-plugins", onClick: () => actions.openSettings("dsh", "plugins") }, t("Open Plugins"))
   );
 }
-function SchedulesPage({ roster, actions, start }) {
+function SchedulesPage({ roster, actions, start, onDismissTour = null }) {
   const readOnly = Boolean(roster?.readOnly);
   const { view, error: loadError, retry } = useSchedulesState(actions);
   const [owner, setOwner] = (0, import_react57.useState)(() => start?.startsWith("bot:") ? start.slice(4) : start?.startsWith("room:") ? start.slice(5) : null);
@@ -80882,7 +80903,10 @@ function SchedulesPage({ roster, actions, start }) {
     "div",
     { className: "bt-actions" },
     canCreate ? (0, import_react57.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm bt-with-icon", "data-tour": "new-task", disabled: readOnly, onClick: () => {
-      if (!readOnly) setAdding(true);
+      if (!readOnly) {
+        onDismissTour?.();
+        setAdding(true);
+      }
     } }, (0, import_react57.createElement)(PlusIcon), t("New task")) : null,
     owner !== null ? (0, import_react57.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: () => setOwner(null) }, t("Show all")) : null
   );
@@ -81210,7 +81234,7 @@ function CapabilityRow({ item, onEdit, onDelete, onApprove, confirming, disabled
     )
   );
 }
-function CapabilitiesPage({ roster, actions, run: run2 }) {
+function CapabilitiesPage({ roster, actions, run: run2, onDismissTour = null }) {
   const readOnly = Boolean(roster?.readOnly);
   const items = [...roster.capabilities ?? []].sort((a, b2) => a.name.localeCompare(b2.name));
   const [draft, setDraft] = (0, import_react58.useState)(null);
@@ -81221,7 +81245,10 @@ function CapabilitiesPage({ roster, actions, run: run2 }) {
     return () => clearTimeout(timer3);
   }, [confirming]);
   const startNew = () => {
-    if (!readOnly) setDraft(blank());
+    if (!readOnly) {
+      onDismissTour?.();
+      setDraft(blank());
+    }
   };
   const edit = (item) => {
     if (readOnly) return;
@@ -95918,7 +95945,7 @@ var SECTION_TOURS = {
       cue: "See your Bots at a glance, spot any missing API keys, and jump straight into a Bot profile.",
       points: [
         "Click any Bot card to edit its model, instructions, workspace folder, work mode, and permissions.",
-        'Click "+ New Bot" to add a specialist, or use the top-right link to open full Team settings.'
+        'Click "+ New Bot" to add a specialist, or use the top-right link to open the Team page.'
       ]
     },
     {
@@ -95943,7 +95970,17 @@ var SECTION_TOURS = {
       points: [
         "Pick a sign-in provider to authenticate in your browser, or paste the callback link if your browser does not return automatically.",
         "Once signed in, manage linked providers or sign out cleanly from this card."
-      ]
+      ],
+      fallback: {
+        target: "account-dsh",
+        icon: "account",
+        badge: "Account",
+        title: "Engine account",
+        cue: "Sign in and manage your connected DeepSeek Harness account from this section.",
+        points: [
+          "Check your sign-in status, switch accounts, or open Models to configure API keys directly."
+        ]
+      }
     }
   ],
   general: [
@@ -96644,7 +96681,7 @@ function stepsForTour(mode, { hasProviders = true, hasVoice = false } = {}) {
         points: [
           "Click any provider row to enter its API key, customize its endpoint, or manage available models.",
           'Click "+ Add a provider" below to connect another vendor or any OpenAI / Anthropic / Gemini-compatible endpoint.',
-          "Use the tabs above for Local agents (Claude Code, Codex, Antigravity), batch Bot models, and DeepSeek OCR / voice services."
+          "Other tabs in this section cover Local agents (Claude Code, Codex, Antigravity), batch Bot models, and DeepSeek OCR / voice services."
         ],
         tip: "You can interact with the highlighted controls directly while this guide stays open."
       } : {
@@ -96669,7 +96706,7 @@ function stepsForTour(mode, { hasProviders = true, hasVoice = false } = {}) {
         points: [
           'Click "+ New Bot" to add a specialist, or click any Bot row to edit its role, model, Code Mode, and privacy.',
           "Main Bots (above) can create and change other Bots and run group chats.",
-          "Switch tabs above to create multi-Bot Group chats and automated Scheduled tasks."
+          "Other tabs in this section cover multi-Bot Group chats and automated Scheduled tasks."
         ]
       },
       {
@@ -96680,9 +96717,9 @@ function stepsForTour(mode, { hasProviders = true, hasVoice = false } = {}) {
         title: "Plugins & Connectors",
         cue: "Give your team browser control, external memory plugins, and one-click connections to everyday apps.",
         points: [
-          'Toggle Bot Browser here, browse recommended plugins below, or click "+ Custom" to add a package or registry.',
-          "Switch to the Connectors tab to sign in to Mail, GitHub, Slack, Notion, or custom MCP servers in one dialog.",
-          "Click any plugin to inspect its security tier and choose which Bots can access it."
+          'Toggle Bot Browser here, or explore recommended plugins and "+ Custom" packages on this page.',
+          "The Connectors tab lets you sign in to Mail, GitHub, Slack, Notion, or custom MCP servers in one dialog.",
+          "Click the plugin card to inspect its security tier and choose which Bots can access it."
         ],
         fallback: {
           target: "plugins-bar",
@@ -96692,7 +96729,7 @@ function stepsForTour(mode, { hasProviders = true, hasVoice = false } = {}) {
           cue: "Install browser and memory plugins or connect external apps and MCP servers for your Bots.",
           points: [
             'Browse plugins by category, inspect Installed plugins, or click "+ Custom" to install a package or registry.',
-            "Switch to the Connectors tab to connect Mail, GitHub, Slack, Notion, or your own MCP server."
+            "The Connectors tab connects Mail, GitHub, Slack, Notion, or your own MCP server."
           ]
         }
       },
@@ -96705,8 +96742,8 @@ function stepsForTour(mode, { hasProviders = true, hasVoice = false } = {}) {
         cue: "Talk to your Bots from your favorite messaging apps, your phone, or external local tools.",
         points: [
           "Click any IM platform below (Telegram, Discord, Slack, Feishu, QQ, and more) to bind a Bot step by step.",
-          "Open the Phone tab to pair the DS Bot mobile app via one-time QR code over Official relay, Custom relay, Tailscale, or SSH.",
-          "Open the API tab to issue scoped tokens so other local agents or scripts can call your Bots."
+          "The Phone tab pairs the DS Bot mobile app via one-time QR code over Official relay, Custom relay, Tailscale, or SSH.",
+          "The API tab issues scoped tokens so other local agents or scripts can call your Bots."
         ]
       },
       {
@@ -96732,7 +96769,7 @@ function stepsForTour(mode, { hasProviders = true, hasVoice = false } = {}) {
         points: hasVoice ? [
           "Pick the default model, agent preset, worker routing, and default team workspace folder.",
           "Choose Enter behavior and whether Settings opens in full view or compact command bar by default.",
-          "Switch tabs above to configure Voice (microphone, dictation, read-aloud, live voice) and keyboard Shortcuts."
+          "Other tabs in this section configure Voice (microphone, dictation, read-aloud, live voice) and keyboard Shortcuts."
         ] : [
           "Pick the default model, agent preset, worker routing, and default team workspace folder.",
           "Choose Enter behavior and whether Settings opens in full view or compact command bar by default.",
@@ -96777,12 +96814,21 @@ function findTourTarget(dialogEl, targetKey) {
     return rect.width > 0 && rect.height > 0;
   }) ?? null;
 }
+var MERGED_FALLBACKS = /* @__PURE__ */ new WeakMap();
+function mergedFallbackStep(step) {
+  let merged = MERGED_FALLBACKS.get(step);
+  if (!merged) {
+    merged = { ...step, ...step.fallback };
+    MERGED_FALLBACKS.set(step, merged);
+  }
+  return merged;
+}
 function resolveStep(dialogEl, step) {
   if (!step) return { step: null, targetEl: null };
   const primary = findTourTarget(dialogEl, step.target);
   if (primary || !step.fallback) return { step, targetEl: primary };
   const fallback = findTourTarget(dialogEl, step.fallback.target);
-  return fallback ? { step: { ...step, ...step.fallback }, targetEl: fallback } : { step, targetEl: null };
+  return fallback ? { step: mergedFallbackStep(step), targetEl: fallback } : { step, targetEl: null };
 }
 function isTopAskBar(el, rect, dialogRect) {
   if (el.classList?.contains?.("bt-intent-ask")) return true;
@@ -96868,12 +96914,23 @@ function computeCardLayout(spot, cardW, cardH) {
   const right = left + width;
   const bottom = top + height;
   if (dialogW <= 640) {
-    const fitsBottom = bottom + GAP2 + cardH <= dialogH - EDGE2;
-    return {
-      style: fitsBottom ? { left: 12, right: 12, bottom: 12 } : { left: 12, right: 12, top: 12 },
-      side: "dock",
-      caretPos: null
-    };
+    const spaceBelow2 = dialogH - EDGE2 - (bottom + GAP2);
+    const spaceAbove2 = top - GAP2 - EDGE2;
+    if (spaceBelow2 >= cardH) {
+      return { style: { left: 12, right: 12, bottom: 12 }, side: "dock", caretPos: null };
+    }
+    if (spaceAbove2 >= cardH) {
+      return { style: { left: 12, right: 12, top: 12 }, side: "dock", caretPos: null };
+    }
+    const MIN_MOBILE_CONSTRAINED_H = 240;
+    if (spaceBelow2 >= spaceAbove2 && spaceBelow2 >= MIN_MOBILE_CONSTRAINED_H) {
+      return { style: { left: 12, right: 12, bottom: 12, maxHeight: Math.round(spaceBelow2) }, side: "dock", caretPos: null };
+    }
+    if (spaceAbove2 >= MIN_MOBILE_CONSTRAINED_H) {
+      return { style: { left: 12, right: 12, top: 12, maxHeight: Math.round(spaceAbove2) }, side: "dock", caretPos: null };
+    }
+    const compactMaxH = Math.min(Math.max(120, dialogH - 2 * EDGE2), Math.max(220, Math.min(320, Math.round(dialogH * 0.38))));
+    return { style: { left: 12, right: 12, bottom: 12, maxHeight: compactMaxH }, side: "dock", caretPos: null };
   }
   const maxLeft = Math.max(EDGE2, dialogW - cardW - EDGE2);
   const maxTop = Math.max(EDGE2, dialogH - cardH - EDGE2);
@@ -96917,7 +96974,7 @@ function computeCardLayout(spot, cardW, cardH) {
   }
   const spaceBelow = dialogH - EDGE2 - (bottom + GAP2);
   const spaceAbove = top - GAP2 - EDGE2;
-  const MIN_CONSTRAINED_H = 180;
+  const MIN_CONSTRAINED_H = 220;
   if (spaceBelow >= spaceAbove && spaceBelow >= MIN_CONSTRAINED_H) {
     const cardLeft = alignedLeft();
     const cardTop = Math.round(bottom + GAP2);
@@ -96938,7 +96995,9 @@ function computeCardLayout(spot, cardW, cardH) {
       caretPos: caretXFor(cardLeft)
     };
   }
-  return { style: { left: Math.round(maxLeft), top: Math.round(maxTop) }, side: "dock", caretPos: null };
+  const fallbackMaxH = Math.max(120, dialogH - 2 * EDGE2);
+  const fallbackTop = Math.round(Math.max(EDGE2, dialogH - Math.min(cardH, fallbackMaxH) - EDGE2));
+  return { style: { left: Math.round(maxLeft), top: fallbackTop, maxHeight: fallbackMaxH }, side: "dock", caretPos: null };
 }
 function placeCard(spot, cardW, cardH) {
   return computeCardLayout(spot, cardW, cardH)?.style ?? null;
@@ -96957,7 +97016,7 @@ function naturalCardSize(box) {
   const overflow = bodyEl ? Math.max(0, (bodyEl.scrollHeight ?? 0) - (bodyEl.clientHeight ?? 0)) : 0;
   return { width: box.offsetWidth, height: box.offsetHeight + overflow };
 }
-function SettingsTour({ tour, currentPage, dialogRef, hasProviders, hasVoice = false, onNavigate, onDismiss }) {
+function SettingsTour({ tour, currentPage, mountedPages = null, dialogRef, hasProviders, hasVoice = false, onNavigate, onDismiss }) {
   const steps = (0, import_react84.useMemo)(
     () => tour ? stepsForTour(tour.mode, { hasProviders, hasVoice }) : [],
     [tour?.mode, hasProviders, hasVoice]
@@ -96972,6 +97031,7 @@ function SettingsTour({ tour, currentPage, dialogRef, hasProviders, hasVoice = f
   const layerRef = (0, import_react84.useRef)(null);
   const cardRef = (0, import_react84.useRef)(null);
   const bodyRef = (0, import_react84.useRef)(null);
+  const dotRefs = (0, import_react84.useRef)([]);
   const scrolledRef = (0, import_react84.useRef)("");
   const currentPageRef = (0, import_react84.useRef)(currentPage);
   currentPageRef.current = currentPage;
@@ -96980,6 +97040,8 @@ function SettingsTour({ tour, currentPage, dialogRef, hasProviders, hasVoice = f
   const active2 = Boolean(tour && steps.length > 0);
   const step = active2 ? steps[Math.min(index, steps.length - 1)] : null;
   const isLast = active2 && index >= steps.length - 1;
+  if (dotRefs.current.length > steps.length) dotRefs.current.length = steps.length;
+  const pageMounted = !step?.page || step.page === currentPage || Array.isArray(mountedPages) && mountedPages.includes(step.page);
   useScrollFade(bodyRef, { axis: "y", active: active2, syncKey: `${tourKey}:${index}:${cardSize.height}` });
   (0, import_react84.useLayoutEffect)(() => {
     if (active2) ensureManagedStyle(SETTINGS_TOUR_CSS, "settings-tour", { afterLazy: true });
@@ -97040,7 +97102,7 @@ function SettingsTour({ tour, currentPage, dialogRef, hasProviders, hasVoice = f
         interactive = [card];
         return;
       }
-      const target = !step.page || step.page === currentPage ? resolveStep(dialog, step).targetEl : null;
+      const target = pageMounted ? resolveStep(dialog, step).targetEl : null;
       interactive = [target, card].filter(Boolean);
       interactive.push(...ownedPopups(interactive));
       const roots = [layer, ...interactive];
@@ -97111,15 +97173,17 @@ function SettingsTour({ tour, currentPage, dialogRef, hasProviders, hasVoice = f
       doc.removeEventListener("keydown", onTab, true);
       restore();
     };
-  }, [active2, tourKey, step, currentPage, dialogRef]);
+  }, [active2, tourKey, step, pageMounted, currentPage, dialogRef]);
   (0, import_react84.useEffect)(() => {
     if (!active2 || typeof window === "undefined") return void 0;
     const onKeyDown = (event) => {
       if (event.defaultPrevented || isImeComposing(event) || event.metaKey || event.ctrlKey || event.altKey) return;
       const dialog = dialogRef?.current ?? layerRef.current?.closest?.(".bt-settings");
       if (!settingsOwnsKeyboard(dialog, dialog?.ownerDocument)) return;
-      const tag = event.target?.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || event.target?.isContentEditable) return;
+      const targetEl = event.target;
+      const tag = targetEl?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || targetEl?.isContentEditable) return;
+      if (targetEl?.closest?.('[role="menu"],[role="listbox"],[role="tablist"],[role="slider"],[role="radiogroup"],[role="combobox"],.bt-seg,.bt-menu')) return;
       if (event.key === "ArrowRight") {
         event.preventDefault();
         next();
@@ -97142,7 +97206,7 @@ function SettingsTour({ tour, currentPage, dialogRef, hasProviders, hasVoice = f
       setResolvedStep(null);
       return void 0;
     }
-    if (step.page && step.page !== currentPage) {
+    if (!pageMounted) {
       setSpot(null);
       setResolvedStep(null);
       return void 0;
@@ -97204,11 +97268,11 @@ function SettingsTour({ tour, currentPage, dialogRef, hasProviders, hasVoice = f
       observer2?.disconnect();
       resizeObserver?.disconnect();
     };
-  }, [active2, step, currentPage, dialogRef, tourKey, index]);
+  }, [active2, step, pageMounted, currentPage, dialogRef, tourKey, index]);
   if (!active2 || !step) return null;
   const stepKey2 = `${tourKey}:${index}`;
   const shownStep = resolvedStep?.key === stepKey2 ? resolvedStep.step : step;
-  const activeSpot = step.page && step.page !== currentPage ? null : spot;
+  const activeSpot = pageMounted ? spot : null;
   const narrowViewport = typeof window !== "undefined" && typeof window.innerWidth === "number" && window.innerWidth <= 640;
   const fallbackStyle = narrowViewport ? { left: 12, right: 12, bottom: 12 } : { right: 20, bottom: 20 };
   const layout = computeCardLayout(activeSpot, cardSize.width, cardSize.height);
@@ -97259,7 +97323,7 @@ function SettingsTour({ tour, currentPage, dialogRef, hasProviders, hasVoice = f
         className: "bt-tour-caret",
         "data-side": caretSide,
         "aria-hidden": true,
-        style: { "--bt-tour-caret-pos": `${layout.caretPos}px` }
+        style: caretSide === "top" || caretSide === "bottom" ? { left: `${layout.caretPos}px` } : { top: `${layout.caretPos}px` }
       }) : null,
       (0, import_react84.createElement)(
         "div",
@@ -97296,9 +97360,28 @@ function SettingsTour({ tour, currentPage, dialogRef, hasProviders, hasVoice = f
       ),
       steps.length > 1 ? (0, import_react84.createElement)(
         "div",
-        { className: "bt-tour-steps", role: "group", "aria-label": t("Guide steps") },
+        {
+          className: "bt-tour-steps",
+          role: "group",
+          "aria-label": t("Guide steps"),
+          onKeyDown: (event) => {
+            let nextIdx = -1;
+            if (event.key === "ArrowRight") nextIdx = Math.min(steps.length - 1, index + 1);
+            else if (event.key === "ArrowLeft") nextIdx = Math.max(0, index - 1);
+            else if (event.key === "Home") nextIdx = 0;
+            else if (event.key === "End") nextIdx = steps.length - 1;
+            if (nextIdx < 0) return;
+            event.preventDefault();
+            event.stopPropagation();
+            if (nextIdx !== index) goTo(nextIdx);
+            dotRefs.current[nextIdx]?.focus?.({ preventScroll: true });
+          }
+        },
         steps.map((item, i) => (0, import_react84.createElement)("button", {
           key: `${item.page ?? tour.mode}:${item.target}:${i}`,
+          ref: (el) => {
+            dotRefs.current[i] = el;
+          },
           type: "button",
           tabIndex: i === index ? 0 : -1,
           className: "bt-tour-dot",
@@ -97326,10 +97409,10 @@ function SettingsTour({ tour, currentPage, dialogRef, hasProviders, hasVoice = f
 var SETTINGS_TOUR_CSS = `
 .bt-tour-card{position:absolute;width:416px;max-width:calc(100% - 24px);max-height:calc(100% - 24px);padding:13px 16px 11px;border-radius:16px;border:.5px solid var(--bt-glass-rim);background:var(--bt-tour-card-bg);box-shadow:var(--bt-tour-card-shadow);color:var(--bt-ink);pointer-events:auto;box-sizing:border-box;display:flex;flex-direction:column;gap:7px;outline:none;transition:${spring(SPRING_SLIDE, "left")},${spring(SPRING_SLIDE, "top")};animation:bt-q-in ${SPRING_SHAPE.duration}ms ${SPRING_SHAPE.easing},bt-veil-in .18s ease-out}
 .bt-tour-caret{position:absolute;width:10px;height:10px;background:var(--bt-tour-card-bg);pointer-events:none;box-sizing:border-box}
-.bt-tour-caret[data-side=top]{top:-5px;left:var(--bt-tour-caret-pos,50%);translate:-50% 0;rotate:45deg;border-top:.5px solid var(--bt-glass-rim);border-left:.5px solid var(--bt-glass-rim)}
-.bt-tour-caret[data-side=bottom]{bottom:-5px;left:var(--bt-tour-caret-pos,50%);translate:-50% 0;rotate:45deg;border-right:.5px solid var(--bt-glass-rim);border-bottom:.5px solid var(--bt-glass-rim)}
-.bt-tour-caret[data-side=left]{left:-5px;top:var(--bt-tour-caret-pos,50%);translate:0 -50%;rotate:45deg;border-left:.5px solid var(--bt-glass-rim);border-bottom:.5px solid var(--bt-glass-rim)}
-.bt-tour-caret[data-side=right]{right:-5px;top:var(--bt-tour-caret-pos,50%);translate:0 -50%;rotate:45deg;border-top:.5px solid var(--bt-glass-rim);border-right:.5px solid var(--bt-glass-rim)}
+.bt-tour-caret[data-side=top]{top:-5px;translate:-50% 0;rotate:45deg;border-top:.5px solid var(--bt-glass-rim);border-left:.5px solid var(--bt-glass-rim)}
+.bt-tour-caret[data-side=bottom]{bottom:-5px;translate:-50% 0;rotate:45deg;border-right:.5px solid var(--bt-glass-rim);border-bottom:.5px solid var(--bt-glass-rim)}
+.bt-tour-caret[data-side=left]{left:-5px;translate:0 -50%;rotate:45deg;border-left:.5px solid var(--bt-glass-rim);border-bottom:.5px solid var(--bt-glass-rim)}
+.bt-tour-caret[data-side=right]{right:-5px;translate:0 -50%;rotate:45deg;border-top:.5px solid var(--bt-glass-rim);border-right:.5px solid var(--bt-glass-rim)}
 .bt-tour-meta{flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:26px}
 .bt-tour-kicker{display:inline-flex;align-items:center;gap:5px;min-width:0;height:22px;padding:0 9px 0 7px;border-radius:999px;background:var(--bt-accent-soft);color:var(--bt-accent);font-size:11px;line-height:16px;font-weight:500}
 .bt-tour-kicker svg{width:13px;height:13px;flex:none}
@@ -100815,7 +100898,7 @@ function grantKinds(grant) {
   if (grant.kinds.includes("*")) return [t("All four")];
   return ACTIONS.filter(([kind]) => grant.kinds.includes(kind)).map(([, label]) => t(label));
 }
-function BrowserPage({ roster, actions, run: run2, Section: Section2, Row: Row4 }) {
+function BrowserPage({ roster, actions, run: run2, Section: Section2, Row: Row4, onDismissTour = null }) {
   const readOnly = Boolean(roster?.readOnly);
   const bots = roster.bots ?? [];
   const [botId, setBotId] = (0, import_react91.useState)(bots[0]?.id ?? "");
@@ -100903,7 +100986,10 @@ function BrowserPage({ roster, actions, run: run2, Section: Section2, Row: Row4 
     setKinds((current2) => checked ? current2.includes(kind) ? current2 : [...current2, kind] : current2.filter((value) => value !== kind));
   };
   const addBtn = adding || bots.length === 0 ? null : (0, import_react91.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm bt-with-icon", "data-tour": "browser-allow", disabled: readOnly, onClick: () => {
-    if (!readOnly) setAdding(true);
+    if (!readOnly) {
+      onDismissTour?.();
+      setAdding(true);
+    }
   } }, (0, import_react91.createElement)(PlusIcon), t("Allow action"));
   const paneMode = browserPaneMode(roster.plugins?.slots?.browser);
   const activeBrowserLabel = paneMode.isExternal ? `${paneMode.activeLabel} · ${t("External window")}` : paneMode.activeLabel;
@@ -101667,7 +101753,7 @@ function routeFromView(next) {
   if (next?.app) return `app:${next.app}`;
   return null;
 }
-function ConnectorsPage({ roster, actions, route = null, routeStateRef = null, only = null }) {
+function ConnectorsPage({ roster, actions, route = null, routeStateRef = null, only = null, onDismissTour = null }) {
   const readOnly = Boolean(roster?.readOnly);
   const useSettingsRoute = only === null && typeof actions?.openSettings === "function";
   const routed = route !== null && route !== "";
@@ -101703,6 +101789,7 @@ function ConnectorsPage({ roster, actions, route = null, routeStateRef = null, o
     else box.scrollTop = clamped;
   }, [view, category]);
   const enterView = (next) => {
+    if (next) onDismissTour?.();
     const targetRoute = routeFromView(next);
     if (useSettingsRoute && targetRoute) {
       if (routeStateRef?.current) {
@@ -101831,7 +101918,7 @@ function ConnectorsPage({ roster, actions, route = null, routeStateRef = null, o
   const grid = { open, connect, busyId, readOnly };
   let body;
   if (category !== "") {
-    body = (0, import_react93.createElement)(Grid, { apps: inCategory(category), ...grid });
+    body = (0, import_react93.createElement)("section", { className: "bt-app-section", "data-tour": "conn-grid" }, (0, import_react93.createElement)(Grid, { apps: inCategory(category), ...grid }));
   } else {
     const fresh = apps.filter((app) => !connected.includes(app));
     const works = (app) => app.state === "ready" || app.state === "connecting";
@@ -104894,9 +104981,13 @@ function PlatformTile({ platform, count, onOpen, disabled = false, hint = null }
     (0, import_react97.createElement)("button", { type: "button", className: "bt-app-btn", disabled, onClick: onOpen }, t("Connect"))
   );
 }
-function ImPage({ roster, actions, only = null }) {
+function ImPage({ roster, actions, only = null, onDismissTour = null }) {
   const readOnly = Boolean(roster?.readOnly);
   const [view, setView] = (0, import_react97.useState)(null);
+  const openView = (next) => {
+    if (next) onDismissTour?.();
+    setView(next);
+  };
   const { busy, error, run: run2 } = useRun();
   const wanted = (id) => only === null || id === only;
   const list = (roster.im?.connections ?? []).filter((conn) => wanted(conn.platform));
@@ -104921,7 +105012,7 @@ function ImPage({ roster, actions, only = null }) {
       "section",
       { className: "bt-set-section" },
       only !== null ? null : (0, import_react97.createElement)("h3", null, t("Your IM bots")),
-      (0, import_react97.createElement)("div", { className: "bt-set-card" }, list.map((conn) => (0, import_react97.createElement)(BotRow3, { key: conn.id, conn, status: statuses[conn.id], roster, onOpen: () => setView({ conn: conn.id }) })))
+      (0, import_react97.createElement)("div", { className: "bt-set-card" }, list.map((conn) => (0, import_react97.createElement)(BotRow3, { key: conn.id, conn, status: statuses[conn.id], roster, onOpen: () => openView({ conn: conn.id }) })))
     ) : null,
     (0, import_react97.createElement)(
       "section",
@@ -104934,7 +105025,7 @@ function ImPage({ roster, actions, only = null }) {
         disabled: readOnly,
         hint: only !== null ? t("IM") : null,
         onOpen: () => {
-          if (!readOnly) setView({ add: platform.id });
+          if (!readOnly) openView({ add: platform.id });
         }
       })))
     )
@@ -105752,7 +105843,7 @@ function quotaEligibleRoutesOf(viewData) {
   }
   return routes;
 }
-function LocalAgentsPage({ run: run2, readOnly = false }) {
+function LocalAgentsPage({ run: run2, readOnly = false, onDismissTour = null }) {
   const [view, setView] = (0, import_react100.useState)(null);
   const [editing, setEditing] = (0, import_react100.useState)(null);
   const [ask, setAsk] = (0, import_react100.useState)(null);
@@ -105897,6 +105988,7 @@ function LocalAgentsPage({ run: run2, readOnly = false }) {
   if (view.available === false) return (0, import_react100.createElement)("p", { className: "bt-set-hint" }, t("This DSH cannot register local agent routes."));
   const edit = (key) => {
     if (readOnly) return;
+    if (key === "new") onDismissTour?.();
     dropSignIn();
     setEditing(key);
   };
@@ -108071,12 +108163,16 @@ function InstalledSummary({ plugins, count, onClick }) {
     (0, import_react104.createElement)(ChevronRightIcon)
   );
 }
-function PluginsPage({ roster, actions, Section: Section2, Row: Row4, only = null, initialFilter = null, openEnginePlugins = null, windowPlugins = null, engineDiagnostics = null, ownWindow = Boolean(globalThis.dsBotApp), viewCache }) {
+function PluginsPage({ roster, actions, Section: Section2, Row: Row4, only = null, initialFilter = null, openEnginePlugins = null, windowPlugins = null, engineDiagnostics = null, ownWindow = Boolean(globalThis.dsBotApp), viewCache, onDismissTour = null }) {
   const [view, setView] = (0, import_react104.useState)(() => viewCache?.current ?? null);
   const [loading, setLoading] = (0, import_react104.useState)(view === null);
   const [error, setError] = (0, import_react104.useState)("");
   const [pendingApproval, setPendingApproval] = (0, import_react104.useState)(null);
   const [subview, setSubview] = (0, import_react104.useState)(null);
+  const openSubview = (0, import_react104.useCallback)((next) => {
+    if (next) onDismissTour?.();
+    setSubview(next);
+  }, [onDismissTour]);
   const [category, setCategory] = (0, import_react104.useState)(initialFilter === "browser" ? "browser" : "all");
   const [sourceFilter, setSourceFilter] = (0, import_react104.useState)("all");
   const [query, setQuery] = (0, import_react104.useState)("");
@@ -108490,7 +108586,7 @@ function PluginsPage({ roster, actions, Section: Section2, Row: Row4, only = nul
               managerAvailable: view?.managerAvailable === true,
               busyId,
               readOnly,
-              onOpen: (id) => setSubview({ plugin: id }),
+              onOpen: (id) => openSubview({ plugin: id }),
               onActivateSlot: handleActivateSlot,
               onInstall: handleInstall,
               onToggle: handleToggle,
@@ -108513,7 +108609,7 @@ function PluginsPage({ roster, actions, Section: Section2, Row: Row4, only = nul
               managerAvailable: view?.managerAvailable === true,
               busyId,
               readOnly,
-              onOpen: (id) => setSubview({ plugin: id }),
+              onOpen: (id) => openSubview({ plugin: id }),
               onActivateSlot: handleActivateSlot,
               onInstall: handleInstall,
               onToggle: handleToggle,
@@ -108539,7 +108635,7 @@ function PluginsPage({ roster, actions, Section: Section2, Row: Row4, only = nul
         managerAvailable: view?.managerAvailable === true,
         busyId,
         readOnly,
-        onOpen: (id) => setSubview({ plugin: id }),
+        onOpen: (id) => openSubview({ plugin: id }),
         onActivateSlot: handleActivateSlot,
         onInstall: handleInstall,
         onToggle: handleToggle,
@@ -108582,7 +108678,7 @@ function PluginsPage({ roster, actions, Section: Section2, Row: Row4, only = nul
         (0, import_react104.createElement)(InstalledSummary, {
           plugins: activeInstalledIcons,
           count: installedAll.length,
-          onClick: () => setSubview("installed")
+          onClick: () => openSubview("installed")
         }),
         (0, import_react104.createElement)("button", {
           type: "button",
@@ -108590,7 +108686,7 @@ function PluginsPage({ roster, actions, Section: Section2, Row: Row4, only = nul
           "data-tour": "plugins-custom",
           disabled: readOnly,
           onClick: () => {
-            if (!readOnly) setSubview("add");
+            if (!readOnly) openSubview("add");
           }
         }, (0, import_react104.createElement)(PlusIcon), t("Custom"))
       )
@@ -108664,7 +108760,7 @@ function PluginsPage({ roster, actions, Section: Section2, Row: Row4, only = nul
           onRetry: handleRetry,
           onUseBotBrowser: handleUseBotBrowser,
           retryDisabled: readOnly || busyId !== null,
-          onOpen: (id) => setSubview({ plugin: id })
+          onOpen: (id) => openSubview({ plugin: id })
         }) : null,
         (() => {
           const stageDisplayed = Boolean(stagePlugin && !normalizedQuery && sourceFilter === "all");
@@ -108680,7 +108776,7 @@ function PluginsPage({ roster, actions, Section: Section2, Row: Row4, only = nul
               managerAvailable: view?.managerAvailable === true,
               busyId,
               readOnly,
-              onOpen: (id) => setSubview({ plugin: id }),
+              onOpen: (id) => openSubview({ plugin: id }),
               onActivateSlot: handleActivateSlot,
               onInstall: handleInstall,
               onToggle: handleToggle,
@@ -108708,7 +108804,7 @@ function PluginsPage({ roster, actions, Section: Section2, Row: Row4, only = nul
             managerAvailable: view?.managerAvailable === true,
             busyId,
             readOnly,
-            onOpen: (id) => setSubview({ plugin: id }),
+            onOpen: (id) => openSubview({ plugin: id }),
             onActivateSlot: handleActivateSlot,
             onInstall: handleInstall,
             onToggle: handleToggle,
@@ -108734,7 +108830,7 @@ function PluginsPage({ roster, actions, Section: Section2, Row: Row4, only = nul
             managerAvailable: view?.managerAvailable === true,
             busyId,
             readOnly,
-            onOpen: (id) => setSubview({ plugin: id }),
+            onOpen: (id) => openSubview({ plugin: id }),
             onActivateSlot: handleActivateSlot,
             onInstall: handleInstall,
             onToggle: handleToggle,
@@ -108761,7 +108857,7 @@ function PluginsPage({ roster, actions, Section: Section2, Row: Row4, only = nul
             managerAvailable: view?.managerAvailable === true,
             busyId,
             readOnly,
-            onOpen: (id) => setSubview({ plugin: id }),
+            onOpen: (id) => openSubview({ plugin: id }),
             onActivateSlot: handleActivateSlot,
             onInstall: handleInstall,
             onToggle: handleToggle,
@@ -120016,10 +120112,13 @@ function BotsPage({ roster, actions, run: run2 }) {
     (0, import_react119.createElement)(KeptPrivateSection, { key: "kept", roster, actions, run: run2, Section: SettingSection, Row: SettingRow })
   ];
 }
-function GroupsPage({ roster, actions, run: run2 }) {
+function GroupsPage({ roster, actions, run: run2, onDismissTour }) {
   const readOnly = Boolean(roster?.readOnly);
   const [creating, setCreating] = (0, import_react119.useState)(false);
-  const newGroupBtn = creating ? null : (0, import_react119.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm bt-with-icon", "data-tour": "new-group", disabled: readOnly || roster.bots.length < 2, title: roster.bots.length < 2 ? t("A group chat needs at least two Bots") : void 0, onClick: () => setCreating(true) }, (0, import_react119.createElement)(PlusIcon), t("Create group chat"));
+  const newGroupBtn = creating ? null : (0, import_react119.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm bt-with-icon", "data-tour": "new-group", disabled: readOnly || roster.bots.length < 2, title: roster.bots.length < 2 ? t("A group chat needs at least two Bots") : void 0, onClick: () => {
+    onDismissTour?.();
+    setCreating(true);
+  } }, (0, import_react119.createElement)(PlusIcon), t("Create group chat"));
   return [
     creating ? (0, import_react119.createElement)(NewGroupForm, { key: "create", roster, actions, run: run2, onCancel: () => setCreating(false), onCreated: (room2) => actions.openSettings("groups", room2.id) }) : null,
     (0, import_react119.createElement)(
@@ -120107,7 +120206,7 @@ function settingsPage(page, id, env) {
     case "account":
       return [
         typeof actions.cloudAuthStatus === "function" ? (0, import_react119.createElement)(CloudAccountPage, { key: "cloud", roster, actions, ...parts }) : null,
-        hasSection(dsh, "account") ? (0, import_react119.createElement)("div", { key: "engine", className: "bt-dsh-section" }, dsh.renderSlot("settings.section", { close, openModels: () => actions.openSettings("models") }, { only: "account" })) : null
+        hasSection(dsh, "account") ? (0, import_react119.createElement)("div", { key: "engine", className: "bt-dsh-section", "data-tour": "account-dsh" }, dsh.renderSlot("settings.section", { close, openModels: () => actions.openSettings("models") }, { only: "account" })) : null
       ];
     case "general":
       return (0, import_react119.createElement)(GeneralPage, { roster, actions, run: run2, dsh, openAdvanced: env.openAdvanced, deviceSaves });
@@ -120120,7 +120219,7 @@ function settingsPage(page, id, env) {
     case "models":
       return (0, import_react119.createElement)(ProvidersPage, { actions, roster, Section: SettingSection });
     case "local-agents":
-      return (0, import_react119.createElement)(LocalAgentsPage, { run: run2, ...parts, readOnly });
+      return (0, import_react119.createElement)(LocalAgentsPage, { run: run2, ...parts, readOnly, onDismissTour: env.dismissTour });
     // A preset opens the page afresh each time search offers it.
     case "bot-models":
       return (0, import_react119.createElement)(BotModelsPage, { key: env.requestKey ?? id ?? "bot-models", roster, actions, run: run2, Section: SettingSection, preset: id });
@@ -120140,11 +120239,11 @@ function settingsPage(page, id, env) {
     case "bots":
       return (0, import_react119.createElement)(BotsPage, { roster, actions, run: run2 });
     case "groups":
-      return (0, import_react119.createElement)(GroupsPage, { roster, actions, run: run2 });
+      return (0, import_react119.createElement)(GroupsPage, { roster, actions, run: run2, onDismissTour: env.dismissTour });
     case "schedules":
-      return (0, import_react119.createElement)(SchedulesPage, { key: env.requestKey ?? id ?? "schedules", roster, actions, start: id ?? void 0 });
+      return (0, import_react119.createElement)(SchedulesPage, { key: env.requestKey ?? id ?? "schedules", roster, actions, start: id ?? void 0, onDismissTour: env.dismissTour });
     case "connectors":
-      return (0, import_react119.createElement)(ConnectorsPage, { roster, actions, only: env.only, routeStateRef: env.connectorStateRef });
+      return (0, import_react119.createElement)(ConnectorsPage, { roster, actions, only: env.only, routeStateRef: env.connectorStateRef, onDismissTour: env.dismissTour });
     case "plugins":
       return (0, import_react119.createElement)(PluginsPage, {
         roster,
@@ -120155,11 +120254,12 @@ function settingsPage(page, id, env) {
         initialFilter: id === "browser" ? "browser" : null,
         ownWindow: dsh?.ownWindow,
         openEnginePlugins: enginePlugins,
+        onDismissTour: env.dismissTour,
         windowPlugins: dsh?.ownWindow === true && hasSection(dsh, "plugins") ? dsh.renderSlot("settings.section", { close, onlyWindowPlugins: true }, { only: "plugins" }) : null,
         engineDiagnostics: hasSection(dsh, "engine-diagnostics") ? dsh.renderSlot("settings.section", { close, subTarget: env.diagnostics ?? null, openToken: env.diagnosticsToken ?? 0 }, { only: "engine-diagnostics" }) : null
       });
     case "im":
-      return (0, import_react119.createElement)(ImPage, { roster, actions, only: env.only });
+      return (0, import_react119.createElement)(ImPage, { roster, actions, only: env.only, onDismissTour: env.dismissTour });
     case "phone":
       return (0, import_react119.createElement)(PhonePage, { roster, actions, ...parts });
     case "api":
@@ -120167,13 +120267,13 @@ function settingsPage(page, id, env) {
     case "computer":
       return (0, import_react119.createElement)(ComputerPage, { roster, actions, run: run2, ...parts, Switch });
     case "browser":
-      return (0, import_react119.createElement)(BrowserPage, { roster, actions, run: run2, ...parts });
+      return (0, import_react119.createElement)(BrowserPage, { roster, actions, run: run2, ...parts, onDismissTour: env.dismissTour });
     case "web-search":
       return hasSection(dsh, "web-search") ? (0, import_react119.createElement)("div", { className: "bt-dsh-section", "data-tour": "web-search-pane" }, dsh.renderSlot("settings.section", { close }, { only: "web-search" })) : null;
     case "capabilities":
-      return (0, import_react119.createElement)(CapabilitiesPage, { roster, actions, run: run2 });
+      return (0, import_react119.createElement)(CapabilitiesPage, { roster, actions, run: run2, onDismissTour: env.dismissTour });
     case "secrets":
-      return (0, import_react119.createElement)(SecretsPage, { roster, actions, run: run2, Section: SettingSection });
+      return (0, import_react119.createElement)(SecretsPage, { roster, actions, run: run2, Section: SettingSection, onDismissTour: env.dismissTour });
     case "usage":
       return (0, import_react119.createElement)(UsagePage, { roster, actions, focusId: id });
     case "privacy":
@@ -120628,6 +120728,8 @@ function SettingsPages({ page, id, roster, actions: hostActions, useUpdate, leav
   const tabbed = Boolean(domainPages && activeGroup.tabbed);
   const parts = domainPages && !tabbed ? domainPages : null;
   const partKeys = domainPages ? domainPages.map(([key]) => key) : [];
+  const mountedPagesKey = parts ? partKeys.join(",") : shown;
+  const mountedPages = (0, import_react121.useMemo)(() => parts ? partKeys : [shown], [mountedPagesKey]);
   const [spied, setSpied] = (0, import_react121.useState)(null);
   const activePart = parts ? partKeys.includes(spied) ? spied : shown : tabbed ? shown : null;
   const anchors = useGlide(activePart ?? "", { axis: "x", selector: '[aria-selected="true"], [aria-current="location"]', syncKey: layoutSyncKey });
@@ -120669,11 +120771,23 @@ function SettingsPages({ page, id, roster, actions: hostActions, useUpdate, leav
     }
     if (shown !== "appearance" && moreColorsToken !== 0) setMoreColorsToken(0);
   }, [shown]);
+  const fullTourLandedRef = (0, import_react121.useRef)(0);
   (0, import_react121.useEffect)(() => {
-    if (!tour || tour.mode === "full") return;
+    if (!tour) {
+      fullTourLandedRef.current = 0;
+      return;
+    }
+    if (tour.mode === "full") {
+      if (!section && depth === 0) {
+        fullTourLandedRef.current = tour.nonce;
+      } else if (fullTourLandedRef.current === tour.nonce) {
+        dismissTour();
+      }
+      return;
+    }
     const owner = groups.find((group) => group.pages.some(([key]) => key === tour.mode));
-    if (section || owner?.id !== activeGroup?.id || depth > 0) setTour(null);
-  }, [tour, shown, section, depth]);
+    if (section || owner?.id !== activeGroup?.id || depth > 0) dismissTour();
+  }, [tour, shown, section, depth, groups, activeGroup?.id, dismissTour]);
   const userScrolled = (0, import_react121.useRef)(false);
   const pendingAdvancedScroll = (0, import_react121.useRef)(false);
   const pendingSettingRef = (0, import_react121.useRef)(null);
@@ -121103,6 +121217,7 @@ function SettingsPages({ page, id, roster, actions: hostActions, useUpdate, leav
     pluginsView,
     connectorStateRef,
     startTour: () => startTour("full"),
+    dismissTour,
     openAdvanced: advancedToken,
     openMoreColors: moreColorsToken,
     resetShortcuts: shortcutsResetToken,
@@ -121278,7 +121393,8 @@ function SettingsPages({ page, id, roster, actions: hostActions, useUpdate, leav
     }) : null,
     leaving ? null : (0, import_react121.createElement)(SettingsTour, {
       tour,
-      currentPage: activePart ?? shown,
+      currentPage: shown,
+      mountedPages,
       dialogRef,
       hasProviders,
       hasVoice,

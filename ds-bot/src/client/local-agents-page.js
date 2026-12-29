@@ -144,7 +144,7 @@ function quotaEligibleRoutesOf(viewData) {
   return routes
 }
 
-export function LocalAgentsPage({ run, readOnly = false }) {
+export function LocalAgentsPage({ run, readOnly = false, onDismissTour = null }) {
   const [view, setView] = useState(null)
   const [editing, setEditing] = useState(null) // 'new' | custom.id | 'add:' + CLI route | 'profile:' + route
   const [ask, setAsk] = useState(null) // what the confirmation asks: { title, name?, detail?, action, act }
@@ -293,6 +293,7 @@ export function LocalAgentsPage({ run, readOnly = false }) {
   if (view.available === false) return h('p', { className: 'bt-set-hint' }, t('This DSH cannot register local agent routes.'))
   const edit = (key) => {
     if (readOnly) return
+    if (key === 'new') onDismissTour?.()
     dropSignIn()
     setEditing(key)
   }

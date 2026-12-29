@@ -329,6 +329,11 @@ test('Settings guide keeps owned portaled .bt-menu controls interactive while di
           await page.locator('#portal-search').fill('pro')
           assert.equal(await page.locator('#portal-search').inputValue(), 'pro')
 
+          // ArrowRight while focused on a menuitem inside the portaled [role="menu"] must NOT advance the tour step.
+          await page.locator('#portal-pick').focus()
+          await page.keyboard.press('ArrowRight')
+          assert.equal(await page.locator('.bt-tour-layer').getAttribute('data-tour-step'), 'bm-bar', 'ArrowRight inside portaled [role="menu"] must not advance tour')
+
           // Tab cycles through spotlight, portaled menu, and guide card without leaking to dimmed controls.
           const visited = new Set()
           const leaks = []
@@ -380,6 +385,20 @@ test('Settings guide renders structured details, directional caret, and clickabl
       await page.locator('.bt-tour-layer[data-tour-step="bm-bar"] .bt-tour-spot').waitFor()
       assert.equal(await page.locator('#current-page').textContent(), 'bot-models')
       assert.equal(await page.locator('.bt-tour-dot').nth(1).getAttribute('aria-current'), 'step')
+
+      // Roving-tabindex keyboard navigation on step dots moves BOTH step and DOM focus together.
+      await page.locator('.bt-tour-dot').nth(1).focus()
+      await page.keyboard.press('ArrowLeft')
+      await page.locator('.bt-tour-layer[data-tour-step="search"] .bt-tour-spot').waitFor()
+      assert.equal(await page.locator('.bt-tour-dot').nth(0).evaluate(el => document.activeElement === el), true, 'ArrowLeft on step dots moves focus to previous dot')
+      await page.keyboard.press('ArrowRight')
+      await page.locator('.bt-tour-layer[data-tour-step="bm-bar"] .bt-tour-spot').waitFor()
+      assert.equal(await page.locator('.bt-tour-dot').nth(1).evaluate(el => document.activeElement === el), true, 'ArrowRight on step dots moves focus to next dot')
+      await page.keyboard.press('Enter')
+      assert.equal(await page.locator('.bt-tour-layer').getAttribute('data-tour-step'), 'bm-bar', 'Enter on focused dot 1 stays on step 2 instead of snapping back')
+      await page.keyboard.press('Home')
+      await page.locator('.bt-tour-layer[data-tour-step="search"] .bt-tour-spot').waitFor()
+      assert.equal(await page.locator('.bt-tour-dot').nth(0).evaluate(el => document.activeElement === el), true, 'Home moves focus and step to first dot')
     } finally { await page.close() }
   } finally { await browser.close() }
 })

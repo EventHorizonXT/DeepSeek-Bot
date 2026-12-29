@@ -285,6 +285,8 @@ export function SettingsPages({ page, id, roster, actions: hostActions, useUpdat
   const tabbed = Boolean(domainPages && activeGroup.tabbed)
   const parts = domainPages && !tabbed ? domainPages : null
   const partKeys = domainPages ? domainPages.map(([key]) => key) : []
+  const mountedPagesKey = parts ? partKeys.join(',') : shown
+  const mountedPages = useMemo(() => (parts ? partKeys : [shown]), [mountedPagesKey])
   const [spied, setSpied] = useState(null)
   const activePart = parts ? (partKeys.includes(spied) ? spied : shown) : tabbed ? shown : null
   const anchors = useGlide(activePart ?? '', { axis: 'x', selector: '[aria-selected="true"], [aria-current="location"]', syncKey: layoutSyncKey })
@@ -338,12 +340,22 @@ export function SettingsPages({ page, id, roster, actions: hostActions, useUpdat
     }
     if (shown !== 'appearance' && moreColorsToken !== 0) setMoreColorsToken(0)
   }, [shown])
-  // A section guide runs while its domain stays open.
+  // Dismiss any active guide once the user drills into a detail view, create flow, or engine
+  // section; section guides also dismiss when leaving their owning domain.
+  const fullTourLandedRef = useRef(0)
   useEffect(() => {
-    if (!tour || tour.mode === 'full') return
+    if (!tour) { fullTourLandedRef.current = 0; return }
+    if (tour.mode === 'full') {
+      if (!section && depth === 0) {
+        fullTourLandedRef.current = tour.nonce
+      } else if (fullTourLandedRef.current === tour.nonce) {
+        dismissTour()
+      }
+      return
+    }
     const owner = groups.find(group => group.pages.some(([key]) => key === tour.mode))
-    if (section || owner?.id !== activeGroup?.id || depth > 0) setTour(null)
-  }, [tour, shown, section, depth])
+    if (section || owner?.id !== activeGroup?.id || depth > 0) dismissTour()
+  }, [tour, shown, section, depth, groups, activeGroup?.id, dismissTour])
 
   // Opening a part scrolls to it, the first part to the top; a page's own data can still
   // arrive and move it, so the jump repeats once the page has settled unless the user
@@ -762,7 +774,7 @@ export function SettingsPages({ page, id, roster, actions: hostActions, useUpdat
   }))
 
   const env = {
-    roster, actions, run, dsh, useUpdate, close, deviceSaves, jump, pluginsView, connectorStateRef, startTour: () => startTour('full'),
+    roster, actions, run, dsh, useUpdate, close, deviceSaves, jump, pluginsView, connectorStateRef, startTour: () => startTour('full'), dismissTour,
     openAdvanced: advancedToken, openMoreColors: moreColorsToken, resetShortcuts: shortcutsResetToken,
     diagnostics: diagSubTarget, diagnosticsToken: diagOpenToken,
   }
@@ -884,7 +896,8 @@ export function SettingsPages({ page, id, roster, actions: hostActions, useUpdat
       }) : null,
       leaving ? null : h(SettingsTour, {
         tour,
-        currentPage: activePart ?? shown,
+        currentPage: shown,
+        mountedPages,
         dialogRef,
         hasProviders,
         hasVoice,

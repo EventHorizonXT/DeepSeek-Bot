@@ -179,7 +179,7 @@ function routeFromView(next) {
 }
 
 // `only`: one app by itself, for the Settings input; what it takes to connect opens in place.
-export function ConnectorsPage({ roster, actions, route = null, routeStateRef = null, only = null }) {
+export function ConnectorsPage({ roster, actions, route = null, routeStateRef = null, only = null, onDismissTour = null }) {
   const readOnly = Boolean(roster?.readOnly)
   const useSettingsRoute = only === null && typeof actions?.openSettings === 'function'
   const routed = route !== null && route !== ''
@@ -219,6 +219,7 @@ export function ConnectorsPage({ roster, actions, route = null, routeStateRef = 
     else box.scrollTop = clamped
   }, [view, category])
   const enterView = (next) => {
+    if (next) onDismissTour?.()
     const targetRoute = routeFromView(next)
     if (useSettingsRoute && targetRoute) {
       if (routeStateRef?.current) {
@@ -328,7 +329,7 @@ export function ConnectorsPage({ roster, actions, route = null, routeStateRef = 
   const grid = { open, connect, busyId, readOnly }
   let body
   if (category !== '') {
-    body = h(Grid, { apps: inCategory(category), ...grid })
+    body = h('section', { className: 'bt-app-section', 'data-tour': 'conn-grid' }, h(Grid, { apps: inCategory(category), ...grid }))
   } else {
     // An app is listed once: under what needs attention or Connected, else under Recommended, else under its category.
     const fresh = apps.filter(app => !connected.includes(app))

@@ -429,10 +429,10 @@ function BotsPage({ roster, actions, run }) {
   ]
 }
 
-function GroupsPage({ roster, actions, run }) {
+function GroupsPage({ roster, actions, run, onDismissTour }) {
   const readOnly = Boolean(roster?.readOnly)
   const [creating, setCreating] = useState(false)
-  const newGroupBtn = creating ? null : h('button', { type: 'button', className: 'bt-soft bt-soft-sm bt-with-icon', 'data-tour': 'new-group', disabled: readOnly || roster.bots.length < 2, title: roster.bots.length < 2 ? t('A group chat needs at least two Bots') : undefined, onClick: () => setCreating(true) }, h(PlusIcon), t('Create group chat'))
+  const newGroupBtn = creating ? null : h('button', { type: 'button', className: 'bt-soft bt-soft-sm bt-with-icon', 'data-tour': 'new-group', disabled: readOnly || roster.bots.length < 2, title: roster.bots.length < 2 ? t('A group chat needs at least two Bots') : undefined, onClick: () => { onDismissTour?.(); setCreating(true) } }, h(PlusIcon), t('Create group chat'))
   return [
     creating ? h(NewGroupForm, { key: 'create', roster, actions, run, onCancel: () => setCreating(false), onCreated: room => actions.openSettings('groups', room.id) }) : null,
     h(SetSection, { key: 'groups', title: t('Group chats · {count}', { count: roster.rooms.length }), action: newGroupBtn, tour: 'group-list' },
@@ -522,14 +522,14 @@ export function settingsPage(page, id, env) {
   switch (page) {
     case 'account': return [
       typeof actions.cloudAuthStatus === 'function' ? h(CloudAccountPage, { key: 'cloud', roster, actions, ...parts }) : null,
-      hasSection(dsh, 'account') ? h('div', { key: 'engine', className: 'bt-dsh-section' }, dsh.renderSlot('settings.section', { close, openModels: () => actions.openSettings('models') }, { only: 'account' })) : null,
+      hasSection(dsh, 'account') ? h('div', { key: 'engine', className: 'bt-dsh-section', 'data-tour': 'account-dsh' }, dsh.renderSlot('settings.section', { close, openModels: () => actions.openSettings('models') }, { only: 'account' })) : null,
     ]
     case 'general': return h(GeneralPage, { roster, actions, run, dsh, openAdvanced: env.openAdvanced, deviceSaves })
     case 'voice': return h(VoiceSettingsPage, { key: roster.modelsKey ?? '', roster, actions, run, ...parts, Segmented, SelectMenu, readOnly })
     case 'shortcuts': return h(ShortcutsPage, { roster, actions, surfaceMode: dsh?.surfaceMode ?? 'bot', ...parts, resetFilterToken: env.resetShortcuts })
     case 'appearance': return h(AppearancePage, { roster, actions, run, ...parts, Choice, Switch, ownWindow: dsh?.ownWindow ?? (dsh === undefined), dshRows: lookRows(dsh), openMoreColors: env.openMoreColors })
     case 'models': return h(ProvidersPage, { actions, roster, Section: SetSection })
-    case 'local-agents': return h(LocalAgentsPage, { run, ...parts, readOnly })
+    case 'local-agents': return h(LocalAgentsPage, { run, ...parts, readOnly, onDismissTour: env.dismissTour })
     // A preset opens the page afresh each time search offers it.
     case 'bot-models': return h(BotModelsPage, { key: env.requestKey ?? id ?? 'bot-models', roster, actions, run, Section: SetSection, preset: id })
     // It reads the DeepSeek key once; a key saved under Providers changes the catalog's key.
@@ -539,25 +539,26 @@ export function settingsPage(page, id, env) {
       openEnginePlugins: enginePlugins,
     })
     case 'bots': return h(BotsPage, { roster, actions, run })
-    case 'groups': return h(GroupsPage, { roster, actions, run })
-    case 'schedules': return h(SchedulesPage, { key: env.requestKey ?? id ?? 'schedules', roster, actions, start: id ?? undefined })
-    case 'connectors': return h(ConnectorsPage, { roster, actions, only: env.only, routeStateRef: env.connectorStateRef })
+    case 'groups': return h(GroupsPage, { roster, actions, run, onDismissTour: env.dismissTour })
+    case 'schedules': return h(SchedulesPage, { key: env.requestKey ?? id ?? 'schedules', roster, actions, start: id ?? undefined, onDismissTour: env.dismissTour })
+    case 'connectors': return h(ConnectorsPage, { roster, actions, only: env.only, routeStateRef: env.connectorStateRef, onDismissTour: env.dismissTour })
     case 'plugins': return h(PluginsPage, {
       roster, actions, viewCache: env.pluginsView, only: env.only, ...parts,
       initialFilter: id === 'browser' ? 'browser' : null,
       ownWindow: dsh?.ownWindow,
       openEnginePlugins: enginePlugins,
+      onDismissTour: env.dismissTour,
       windowPlugins: dsh?.ownWindow === true && hasSection(dsh, 'plugins') ? dsh.renderSlot('settings.section', { close, onlyWindowPlugins: true }, { only: 'plugins' }) : null,
       engineDiagnostics: hasSection(dsh, 'engine-diagnostics') ? dsh.renderSlot('settings.section', { close, subTarget: env.diagnostics ?? null, openToken: env.diagnosticsToken ?? 0 }, { only: 'engine-diagnostics' }) : null,
     })
-    case 'im': return h(ImPage, { roster, actions, only: env.only })
+    case 'im': return h(ImPage, { roster, actions, only: env.only, onDismissTour: env.dismissTour })
     case 'phone': return h(PhonePage, { roster, actions, ...parts })
     case 'api': return h(ApiPage, { roster, actions, ...parts })
     case 'computer': return h(ComputerPage, { roster, actions, run, ...parts, Switch })
-    case 'browser': return h(BrowserPage, { roster, actions, run, ...parts })
+    case 'browser': return h(BrowserPage, { roster, actions, run, ...parts, onDismissTour: env.dismissTour })
     case 'web-search': return hasSection(dsh, 'web-search') ? h('div', { className: 'bt-dsh-section', 'data-tour': 'web-search-pane' }, dsh.renderSlot('settings.section', { close }, { only: 'web-search' })) : null
-    case 'capabilities': return h(CapabilitiesPage, { roster, actions, run })
-    case 'secrets': return h(SecretsPage, { roster, actions, run, Section: SetSection })
+    case 'capabilities': return h(CapabilitiesPage, { roster, actions, run, onDismissTour: env.dismissTour })
+    case 'secrets': return h(SecretsPage, { roster, actions, run, Section: SetSection, onDismissTour: env.dismissTour })
     case 'usage': return h(UsagePage, { roster, actions, focusId: id })
     case 'privacy': return h(PrivacyPage, { key: deviceSaves, actions, run, ...parts, readOnly })
     case 'feedback': return h(FeedbackPage, { actions, run, ...parts })
