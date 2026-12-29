@@ -8,9 +8,14 @@ import { Context } from '@deepseek-ai/cordis'
 import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { LlmAdapter } from '@deepseek-ai/dsh-llm'
 import { installAutoReviewNormalizer } from '../src/host/auto-review-json.js'
+import { stableCacheKey } from '../src/host/cache-key.js'
 import { install as installChatgpt } from '../src/host/chatgpt.js'
+import { install as installParts } from '../src/host/parts.js'
 import { install, isProviderGateRewritten } from '../src/host/provider-gate.js'
+import { install as installSecrets } from '../src/host/secrets.js'
+import { install as installTelemetry } from '../src/host/telemetry.js'
 import { install as installUsage } from '../src/host/usage.js'
+import { fakePiAiImageRequestTarget } from './fake-ctx.js'
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 const signal = () => new AbortController().signal
@@ -713,4 +718,218 @@ test('unit-test mutable fallback aborts options.signal on expireIdle and restore
   assert.equal(reqRef.signal, turnAc.signal, 'mutable options.signal must be restored to original caller signal')
   assert.equal((await iter.next()).done, true)
   assert.equal(rt.providerGateSnapshot().relay.inFlight, 0)
+})
+
+test('provider-gate llm.stream re-entry preserves telemetry Private Bot guard, avoids secrets double-wrap, and keeps real sessionId in parts route tracking', async (t) => {
+  const ctx = new Context()
+  const home = mkdtempSync(join(tmpdir(), 'dsb-pg-reentry-'))
+  t.after(async () => {
+    await ctx.fiber.dispose()
+    rmSync(home, { recursive: true, force: true })
+  })
+
+  await mountAgentLoopTestDependencies(ctx)
+
+  const adapterSeen = []
+  class PiAiStubAdapter extends LlmAdapter {
+    async resolveModel(provider, id) {
+      return { provider, id, name: id, inputModalities: ['text'], context: { contextWindow: 100_000 } }
+    }
+    listProviders() {
+      return [{ id: 'openai-chatgpt', name: 'ChatGPT Plan' }]
+    }
+    listModels() {
+      return [{ id: 'gpt-5', provider: 'openai-chatgpt', name: 'gpt-5' }]
+    }
+    imageRequestTarget(provider, model, image) {
+      return fakePiAiImageRequestTarget(['openai-chatgpt'])(provider, model, image)
+    }
+    async *stream(options) {
+      adapterSeen.push({ sessionId: options.sessionId, purpose: options.purpose, provider: options.provider })
+      groupSelfOfAtAdapterEntry = groupSelfOfCalls
+      yield { type: 'text-delta', index: 0, text: 'Secret value raw-secret-token-xyz' }
+      yield { type: 'finish', reason: { kind: 'stop' } }
+    }
+  }
+  class BlockedAdapter extends LlmAdapter {
+    async resolveModel(provider, id) {
+      return { provider, id, name: id, inputModalities: ['text'], context: { contextWindow: 100_000 } }
+    }
+    async *stream(options) {
+      adapterSeen.push({ sessionId: options.sessionId, purpose: options.purpose, provider: options.provider })
+      yield { type: 'finish', reason: { kind: 'stop' } }
+    }
+  }
+  ctx.llm.registerAdapter(['openai-chatgpt'], new PiAiStubAdapter())
+  ctx.llm.registerAdapter(['other-cloud'], new BlockedAdapter())
+  ctx.llm.listConfigurableProviders = () => [{
+    provider: 'openai-chatgpt',
+    settingsNs: 'llm-pi-ai',
+    settingsPath: ['providers', 'openai-chatgpt'],
+    displayName: 'ChatGPT Plan',
+  }]
+  ctx.llm.listProviders = () => [
+    { id: 'openai-chatgpt', name: 'ChatGPT Plan' },
+    { id: 'other-cloud', name: 'Other Cloud' },
+  ]
+  ctx.llm.imageRequestTarget = fakePiAiImageRequestTarget(['openai-chatgpt'])
+
+  // Provide minimal settings + sessions services so chatgpt.js treats openai-chatgpt as pi-ai
+  // and telemetry.js resolves Private vs Public bot sessions.
+  const origGet = ctx.get.bind(ctx)
+  ctx.get = (name) => {
+    if (name === 'settings') {
+      return {
+        describe: () => [{
+          ns: 'llm-pi-ai',
+          value: { providers: { 'openai-chatgpt': { displayName: 'ChatGPT Plan' } } },
+        }],
+      }
+    }
+    if (name === 'sessions') {
+      return {
+        get: (id) => {
+          if (id === 'priv-s1') return { id, header: {}, requestHeader: () => ({ config: { provider: 'openai-chatgpt' } }) }
+          if (id === 'pub-s1') return { id, header: {}, requestHeader: () => ({ config: { provider: 'openai-chatgpt' } }) }
+          if (id === 'grp-s1') return { id, header: {}, requestHeader: () => ({ config: { provider: 'openai-chatgpt' } }) }
+          return undefined
+        },
+      }
+    }
+    return origGet(name)
+  }
+
+  let groupSelfOfCalls = 0
+  let groupSelfOfAtAdapterEntry = 0
+  const capturedRouteEpochs = []
+  const rt = {
+    ctx,
+    home,
+    config: { providerGateIdleTimeoutMs: 5_000, providerGateRecoveryMs: 60_000, telemetry: false },
+    state: {
+      bots: {
+        priv: { id: 'priv', name: 'Vault', private: true, sessionId: 'priv-s1', parts: ['priv-s1'], model: { provider: 'openai-chatgpt', model: 'gpt-5' } },
+        pub: { id: 'pub', name: 'Public', private: false, sessionId: 'pub-s1', parts: ['pub-s1'], model: { provider: 'openai-chatgpt', model: 'gpt-5' } },
+        grpBot: { id: 'grpBot', name: 'Member', private: false, sessionId: 'grp-home', parts: ['grp-home'], model: { provider: 'openai-chatgpt', model: 'gpt-5' } },
+      },
+      rooms: {
+        r1: { id: 'r1', name: 'Room', members: ['grpBot'], sessionId: 'grp-room', sessions: { grpBot: 'grp-s1' } },
+      },
+      privateArchives: [],
+    },
+    chatOwners: new Map([['priv-s1', 'priv'], ['pub-s1', 'pub'], ['grp-home', 'grpBot']]),
+    groupOwners: new Map([['grp-s1', { roomId: 'r1', botId: 'grpBot' }]]),
+    roomOwners: new Map([['grp-room', 'r1']]),
+    taskOwners: new Map(),
+    live: new Map(),
+    botOf: id => rt.state.bots[id],
+    roomOf: id => (id === 'grp-room' ? rt.state.rooms.r1 : undefined),
+    selfOf: (id) => {
+      if (id === 'priv-s1') return 'priv'
+      if (id === 'pub-s1') return 'pub'
+      if (id === 'grp-s1') {
+        groupSelfOfCalls += 1
+        return 'grpBot'
+      }
+      return undefined
+    },
+    isBotSession: id => id === 'priv-s1' || id === 'pub-s1' || id === 'grp-s1',
+    isLocalAgentRoute: () => false,
+    readOnly: () => undefined,
+    warn: () => {},
+    load: async () => {},
+    save: async () => {},
+    onRefresh: () => () => {},
+    onAdopted: () => () => {},
+    bumpLive: () => {},
+    prefixTracker: { noteSentRequest: () => {} },
+    contextRuntime: {
+      captureRouteEpoch: (route) => {
+        capturedRouteEpochs.push(route.sessionId)
+        return 1
+      },
+    },
+    teamTools: [],
+  }
+
+  // Install in production order: parts -> secrets -> chatgpt -> provider-gate -> telemetry (prepend) -> usage.
+  installParts(rt)
+  installSecrets(rt)
+  installChatgpt(rt)
+  install(rt)
+  installTelemetry(rt, { disabled: true })
+  installUsage(rt)
+
+  // 1. Mutable AND frozen auxiliary 'session-title' calls on pi-ai provider MUST NOT trigger
+  //    PRIVATE_BOT_AUXILIARY_PROVIDER_BLOCKED when a Private Bot exists in the workspace.
+  const mutablePubTitle = {
+    provider: 'openai-chatgpt',
+    model: 'gpt-5',
+    sessionId: 'pub-s1',
+    purpose: 'session-title',
+    messages: [{ role: 'user', content: [{ type: 'text', text: 'title please' }] }],
+  }
+  const pubChunks = await collect(ctx.llm.stream(mutablePubTitle))
+  assert.equal(pubChunks.at(-1)?.type, 'finish')
+  assert.equal(adapterSeen.at(-1)?.sessionId, stableCacheKey('title', 'pub-s1'))
+
+  const mutablePrivTitle = {
+    provider: 'openai-chatgpt',
+    model: 'gpt-5',
+    sessionId: 'priv-s1',
+    purpose: 'session-title',
+    messages: [{ role: 'user', content: [{ type: 'text', text: 'private title' }] }],
+  }
+  const privChunks = await collect(ctx.llm.stream(mutablePrivTitle))
+  assert.equal(privChunks.at(-1)?.type, 'finish')
+  assert.equal(adapterSeen.at(-1)?.sessionId, stableCacheKey('title', 'priv-s1'))
+
+  const frozenPrivTitle = Object.freeze({
+    provider: 'openai-chatgpt',
+    model: 'gpt-5',
+    sessionId: 'priv-s1',
+    purpose: 'session-title',
+    messages: [{ role: 'user', content: [{ type: 'text', text: 'frozen private title' }] }],
+  })
+  const frozenPrivChunks = await collect(ctx.llm.stream(frozenPrivTitle))
+  assert.equal(frozenPrivChunks.at(-1)?.type, 'finish')
+
+  // Unauthorized cloud provider for a Private Bot auxiliary call MUST still fail closed.
+  await assert.rejects(async () => {
+    await collect(ctx.llm.stream({
+      provider: 'other-cloud',
+      model: 'other-1',
+      sessionId: 'priv-s1',
+      purpose: 'session-title',
+      messages: [{ role: 'user', content: [{ type: 'text', text: 'cross-provider' }] }],
+    }))
+  }, err => err?.code === 'PRIVATE_BOT_AUXILIARY_PROVIDER_BLOCKED')
+
+  // 2. Normal group-chat turn: secrets.js vaultStream wraps ONCE (no double-wrap on provider-gate re-entry)
+  //    and parts.js rememberInFlightRoute only records the real sessionId (never the hashed cache key).
+  groupSelfOfCalls = 0
+  capturedRouteEpochs.length = 0
+  const groupTurnChunks = await collect(ctx.llm.stream({
+    provider: 'openai-chatgpt',
+    model: 'gpt-5',
+    sessionId: 'grp-s1',
+    messages: [{ role: 'user', content: [{ type: 'text', text: 'hello room' }] }],
+  }))
+  assert.equal(groupTurnChunks.at(-1)?.type, 'finish')
+  assert.equal(adapterSeen.at(-1)?.sessionId, stableCacheKey('session', 'grp-s1'))
+  assert.equal(
+    groupSelfOfAtAdapterEntry,
+    1,
+    'vaultStream must allocate its stream wrapper once on Pass 1 and skip provider-gate Pass 2 re-entry',
+  )
+  assert.equal(
+    groupSelfOfCalls,
+    2,
+    'vaultStream must evaluate groupVaultMask once (1 setup + 1 mask lookup, never 4 from double-wrapping)',
+  )
+  assert.deepEqual(
+    capturedRouteEpochs,
+    ['grp-s1'],
+    'parts.js rememberInFlightRoute must only record the real logical sessionId, never the hashed cache-affinity key',
+  )
 })
