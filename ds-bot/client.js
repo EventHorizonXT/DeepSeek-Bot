@@ -52786,11 +52786,10 @@ body{--bt-return-fill:rgba(127,127,127,.08);--bt-return-fill-hover:rgba(127,127,
 body[data-ds-dark-theme]{--bt-ink-deepseek:${INKS.deepseek[1]}}
 `;
 
-// src/client/modal-focus.js
+// src/client/focus-trap.js
 var import_react18 = require("react");
 init_overlay_hooks();
 init_popup_ownership();
-var useSafeLayoutEffect2 = typeof window !== "undefined" && typeof document !== "undefined" && typeof import_react18.useLayoutEffect === "function" ? import_react18.useLayoutEffect : import_react18.useEffect;
 var FOCUSABLE_SELECTOR = "button,input,select,textarea,a[href],[tabindex],[contenteditable],summary,audio[controls],video[controls]";
 function isElementFocusable(element, doc, requireRects) {
   if (!element || typeof element.focus !== "function") return false;
@@ -52868,7 +52867,7 @@ function hasHigherModalThan(container, doc) {
 }
 function useModalFocusTrap(containerRef, active2 = true, { initialFocusRef, isolateRootRef } = {}) {
   const trapActiveRef = (0, import_react18.useRef)(false);
-  useSafeLayoutEffect2(() => {
+  useSafeLayoutEffect(() => {
     if (!active2) return void 0;
     const container = containerRef?.current ?? null;
     const doc = container?.ownerDocument ?? (typeof document === "undefined" ? null : document);
