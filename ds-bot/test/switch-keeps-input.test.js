@@ -1367,6 +1367,58 @@ test('contentBlocked part switch keeps blocked inbox quarantined, skips forwardi
   assert.equal(forwarded.length, 0, 'blocked input must never be forwarded to clean replacement part')
 })
 
+for (const via of ['pre-step', 'inbox', 'cold inbox', 'during switch']) {
+  test(`contentBlocked part switch hands on new input and quarantines only the blocked input (#4875, via ${via})`, async (t) => {
+    const host = await start({ services })
+    t.after(host.stop)
+    const old = host.agentOf('b')
+    const get = host.ctx.get
+    let live = true
+    host.ctx.get = name => (name === 'agents' ? { get: id => (id === 'b' && live ? old : undefined) } : get(name))
+    const blocked = said('blk-1', 'blocked prompt', 'ex-blk-1')
+    const fresh = said('fresh-1', 'new harmless prompt', 'ex-fresh-1')
+    old.inbox.append('next-turn', blocked)
+    host.rt.botOf('b').failures = { b: { code: 'INPUT_CONTENT_BLOCKED' } }
+    const stopped = []
+    host.rt.stopBlockedPartRuns = (messages) => { stopped.push(...(messages ?? []).map(m => m.id)) }
+
+    let holdArchive = via !== 'during switch'
+    const archive = host.ctx.workspaceRegistry.archiveSession
+    host.ctx.workspaceRegistry.archiveSession = async (id, opts) => {
+      if (holdArchive && id === 'b') throw new Error('transient archive failure')
+      return archive(id, opts)
+    }
+    const switching = host.rt.recoverNewPart('b', 'b')
+    if (via === 'during switch') {
+      while (host.rt.state.switching?.b === undefined) await new Promise(resolve => setImmediate(resolve))
+      assert.equal(host.rt.chatOf('b'), 'b', 'the new part is not there yet')
+      old.inbox.append('next-turn', fresh)
+    }
+    await switching
+    await settle()
+    const target = host.rt.chatOf('b')
+    assert.notEqual(target, 'b')
+    if (via !== 'during switch') assert.deepEqual(host.state().switching?.b?.blockedInboxIds, ['blk-1'], 'the quarantine must survive a restart')
+
+    if (via === 'pre-step') await host.preStep('b', [blocked, fresh])
+    if (via === 'inbox') old.inbox.append('next-turn', fresh)
+    if (via === 'cold inbox') {
+      live = false
+      host.rt.readSessionInbox = async id => (id === 'b' ? { live: false, inboxPresent: true, nextStep: [], nextTurn: [blocked, fresh] } : undefined)
+    }
+    holdArchive = false
+    await host.rt.heldBack()
+    await settle()
+
+    const received = host.agentOf(target).calls.map(([, message]) => JSON.stringify(message))
+    assert.equal(received.filter(body => body.includes('new harmless prompt')).length, 1, 'new input must arrive once')
+    assert.equal(received.some(body => body.includes('blocked prompt')), false, 'blocked input must not move on')
+    assert.equal(stopped.includes('fresh-1'), false, 'the run of the new input must not be stopped')
+    assert.equal(host.archived.some(([id]) => id === 'b'), true)
+    assert.equal(host.state().switching?.b, undefined)
+  })
+}
+
 test('archiveSession waits even when agent/pre-step is still suspended in guardTaskInputPreStep before forward() starts (#4875)', async (t) => {
   const host = await start({ services })
   t.after(host.stop)
