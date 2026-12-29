@@ -5,7 +5,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, renameSyn
 import fsp from 'node:fs/promises'
 import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { PassThrough } from 'node:stream'
 import { test } from 'node:test'
 import { deflateRawSync } from 'node:zlib'
@@ -135,6 +135,22 @@ test('workspace-read with check looks in the folder the Session worked in, not t
 
   folder = async () => newDir
   assert.equal((await read(app, { path: 'app.js', check: true })).path, 'app.js')
+  writeFileSync(join(newDir, '..', `${basename(newDir)}.beside.js`), 'beside it')
+  t.after(() => rmSync(`${newDir}.beside.js`, { force: true }))
+  assert.equal((await read(app, { path: `../${basename(newDir)}.beside.js`, check: true })).path, `${newDir}.beside.js`)
+
+  // An extra folder is reachable, but a relative path would be looked up in the main one.
+  mkdirSync(join(newDir, 'nested'))
+  writeFileSync(join(newDir, 'nested', 'app.js'), 'the nested one')
+  for (const extra of [oldDir, join(newDir, 'nested')]) {
+    folder = async () => extra
+    const { rt } = createRuntime(newDir, { dshHome, extraRt: { readSessionFolder: id => folder(id), extraDirsOf: () => [extra] } })
+    const inExtra = await read(rt, { path: 'app.js', check: true })
+    assert.equal(inExtra.path, join(extra, 'app.js'))
+    assert.notEqual((await read(rt, { path: inExtra.path })).text, 'another file')
+    assert.equal((await read(rt, { path: 'app.js', root: newDir, check: true })).path, 'app.js', 'a root that was asked for wins')
+  }
+
   folder = async () => { throw new Error('unreadable') }
   await assert.rejects(read(app, { path: 'app.js', check: true }), error => error.code === 'bot/not-found')
 })

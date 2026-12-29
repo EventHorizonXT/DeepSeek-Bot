@@ -3198,7 +3198,9 @@ export function install(rt, hooks = {}) {
   }
 
   // A path a Session recorded is relative to the folder it worked in. The chat may have moved
-  // to another folder since, where the same path can be a different file.
+  // to another folder since, where the same path can be a different file. A Session in a
+  // repository's subfolder records changes beside it as `../`; those are held to the same
+  // rules as any other absolute path.
   async function recordedPath(sessionId, path) {
     if (typeof path !== 'string' || path === '' || path.includes('\0') || isAbsolute(expandReadPath(path, false))) return path
     if (typeof rt.readSessionFolder !== 'function') return path
@@ -3214,10 +3216,10 @@ export function install(rt, hooks = {}) {
     const sessionId = typeof body.sessionId === 'string' ? body.sessionId : ''
     const botIdHint = typeof body.botId === 'string' ? body.botId.trim() : ''
     const requestedRoot = typeof body.root === 'string' ? body.root.trim() : ''
-    if (name === 'read' && body.check === true) body = { ...body, path: await recordedPath(sessionId, body.path) }
-    const targetHint = (name === 'read' || name === 'open') && typeof body.path === 'string' ? body.path : ''
     const hasExpectedRoot = typeof body.expectedRoot === 'string' && body.expectedRoot !== ''
     const hasExplicitRoot = requestedRoot !== '' || hasExpectedRoot
+    if (name === 'read' && body.check === true && !hasExplicitRoot) body = { ...body, path: await recordedPath(sessionId, body.path) }
+    const targetHint = (name === 'read' || name === 'open') && typeof body.path === 'string' ? body.path : ''
     const allowOutside = canAccessOutsideWorkspace(meta)
     const allowMissingPrimaryOutside = allowOutside
       && (name === 'read' || (name === 'open' && body.action !== 'open'))
@@ -3415,9 +3417,10 @@ export function install(rt, hooks = {}) {
         const fileSize = opened.size
         const mtimeMs = opened.mtimeMs
         // Only whether the file can be read, before any format is parsed or converted. The path
-        // is the one to open it by, which is relative only in the chat's own folder.
+        // is the one to open it by; a relative one is read in the chat's main folder.
         if (body.check === true) {
-          const path = targetRoot !== undefined && realRoot !== null && sameRootPath(targetRoot, realRoot) ? relPath : target
+          const mainRoot = roots.find(entry => entry.primary)?.path
+          const path = !outsideWorkspace && mainRoot !== undefined && sameRootPath(targetRoot, mainRoot) ? relPath : target
           return withRoot({ kind: 'file', name: fileName, path, size: fileSize, mtimeMs })
         }
         const makeMediaUrl = (mime, kind, { downloadOnly = false } = {}) => {
