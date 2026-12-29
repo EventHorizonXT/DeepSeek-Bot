@@ -9,7 +9,7 @@ const documentFixture = { body: { nodeName: 'BODY' }, hidden: false }
 const { outputFiles } = await build({
   stdin: {
     contents: [
-      "export { BotSettingsForm, SwitchRow } from './src/client/bot-settings.js'",
+      "export { BotSettingsForm } from './src/client/bot-settings.js'",
       "export { ToolCell, isBotTool } from './src/client/cells.js'",
     ].join('\n'),
     resolveDir: fileURLToPath(new URL('..', import.meta.url)),
@@ -57,7 +57,7 @@ runInNewContext(outputFiles[0].text, {
   },
 })
 
-const { BotSettingsForm, SwitchRow, ToolCell, isBotTool } = module.exports
+const { BotSettingsForm, ToolCell, isBotTool } = module.exports
 
 function walk(node, found = []) {
   if (Array.isArray(node)) { for (const child of node) walk(child, found); return found }
@@ -84,39 +84,22 @@ function textOf(node) {
 const bot = { id: 'coder', name: 'Coder', role: 'Engineer', instructions: '' }
 const roster = { bots: [bot], byId: { coder: bot }, mainBotIds: [], mainBotId: null, rooms: [], roomsById: {}, exchangeTurns: {}, models: [], memory: false }
 
-test('BotSettingsForm renders a single Code mode switch for model Bots, defaults to ON, respects codeModeDefault, and omits it for local-agent Bots', () => {
-  const writes = []
-  const actions = { updateBot: (id, patch) => { writes.push([id, patch]); return Promise.resolve() } }
-
-  // Default (unset bot.codeMode, default profile ON) renders switch ON.
-  const defaultTree = walk(BotSettingsForm({ bot, roster, actions, run: value => value }))
-  const defaultSwitch = defaultTree.find(node => node.type === SwitchRow && node.props?.label === 'Code mode')
-  assert.ok(defaultSwitch, 'model Bot settings render Code mode SwitchRow')
-  assert.equal(defaultSwitch.props.on, true)
-  assert.equal(defaultSwitch.props.hint, 'Run tools in scripts; turn off for direct calls.')
-
-  // Toggling OFF and back ON writes boolean codeMode patches.
-  defaultSwitch.props.onChange(false)
-  defaultSwitch.props.onChange(true)
-  assert.deepEqual(JSON.parse(JSON.stringify(writes)), [
-    ['coder', { codeMode: false }],
-    ['coder', { codeMode: true }],
-  ])
-
-  // Explicit off and legacy active mode strings map to false / true cleanly.
-  const offTree = walk(BotSettingsForm({ bot: { ...bot, codeMode: 'off' }, roster, actions, run: value => value }))
-  assert.equal(offTree.find(node => node.type === SwitchRow && node.props?.label === 'Code mode')?.props.on, false)
-
-  const legacyTree = walk(BotSettingsForm({ bot: { ...bot, codeMode: 'hybrid' }, roster: { ...roster, codeModeDefault: false }, actions, run: value => value }))
-  assert.equal(legacyTree.find(node => node.type === SwitchRow && node.props?.label === 'Code mode')?.props.on, true)
-
-  // Profile default OFF reflects on Bots without an explicit override.
-  const profileOffTree = walk(BotSettingsForm({ bot, roster: { ...roster, codeModeDefault: false }, actions, run: value => value }))
-  assert.equal(profileOffTree.find(node => node.type === SwitchRow && node.props?.label === 'Code mode')?.props.on, false)
-
-  // Local-agent Bots omit the Code mode toggle.
-  const localTree = walk(BotSettingsForm({ bot: { ...bot, engine: 'codex' }, roster, actions, run: value => value }))
-  assert.equal(localTree.some(node => node.type === SwitchRow && node.props?.label === 'Code mode'), false)
+test('BotSettingsForm omits any Code mode switch or picker for both model Bots and local-agent Bots', () => {
+  const actions = { updateBot: () => Promise.resolve() }
+  for (const [label, botPatch, rosterPatch] of [
+    ['default model Bot', {}, {}],
+    ['explicitly off Bot', { codeMode: 'off' }, {}],
+    ['legacy hybrid Bot', { codeMode: 'hybrid' }, { codeModeDefault: false }],
+    ['profile default off', {}, { codeModeDefault: false }],
+    ['local-agent Bot', { engine: 'codex' }, {}],
+  ]) {
+    const tree = walk(BotSettingsForm({ bot: { ...bot, ...botPatch }, roster: { ...roster, ...rosterPatch }, actions, run: value => value }))
+    assert.equal(
+      tree.some(node => node.props?.label === 'Code mode' || node.props?.title === 'Code mode'),
+      false,
+      `${label} must not expose a Code mode UI switch`,
+    )
+  }
 })
 
 test('cells.js marks wait_for_script and tool_search as Bot tools, leaves run_code native, and renders their states', () => {

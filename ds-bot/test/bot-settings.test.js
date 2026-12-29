@@ -510,16 +510,16 @@ test('BotSettingsForm omits redundant default hints on Label, Instructions, Pin,
   }
 })
 
-test('BotSettingsForm hides Code mode card when roster.codeModeAvailable is false while keeping default/true visible', () => {
-  const hasCodeModeCard = (rosterPatch = {}, botPatch = {}) => {
+test('BotSettingsForm never exposes a user-facing Code mode toggle (Code Mode is default-on single architecture)', () => {
+  const hasCodeModeControl = (rosterPatch = {}, botPatch = {}) => {
     const roster = { mainBotIds: [], mainBotId: null, rooms: [], models: [], memory: false, ...rosterPatch }
     const tree = walk(BotSettingsForm({ bot: { ...bot, ...botPatch }, roster, actions: { updateBot: () => {} }, run: fn => fn }))
-    return tree.some(node => node.props?.label === 'Code mode')
+    return tree.some(node => node.props?.label === 'Code mode' || node.props?.title === 'Code mode')
   }
-  assert.equal(hasCodeModeCard(), true, 'omitted codeModeAvailable defaults to visible for backward compatibility')
-  assert.equal(hasCodeModeCard({ codeModeAvailable: true }), true, 'codeModeAvailable: true shows Code mode card')
-  assert.equal(hasCodeModeCard({ codeModeAvailable: false }), false, 'codeModeAvailable: false hides Code mode card in DSH plugin mode')
-  assert.equal(hasCodeModeCard({ codeModeAvailable: true }, { engine: 'local-codex-cli' }), false, 'local CLI Bots still hide Code mode card')
+  assert.equal(hasCodeModeControl(), false)
+  assert.equal(hasCodeModeControl({ codeModeAvailable: true }), false)
+  assert.equal(hasCodeModeControl({ codeModeAvailable: false }), false)
+  assert.equal(hasCodeModeControl({ codeModeAvailable: true }, { engine: 'local-codex-cli' }), false)
 })
 
 test('host state view exposes codeModeAvailable based on whether rt.codeModeFor is installed', async (t) => {

@@ -70,7 +70,7 @@ All options are optional and live under the `bot` entry in the profile's `cordis
     # browserExecutablePath: ...      # explicit Chromium/Chrome/Edge path
     # playwrightUrl: ...              # optional remote Playwright server URL
     codeMode:
-      enabled: true                   # false: Bots call tools directly, unless a Bot turns Code Mode on in its own settings
+      enabled: true                   # false: host-level escape hatch to disable Code Mode by default
     memory: true                      # false disables memory tools, sections, and panel
     memoryReview: true                # false disables post-turn automatic memory review
     # initiativeTimes:                # pace of the work Bots do by themselves, in ms (defaults shown)

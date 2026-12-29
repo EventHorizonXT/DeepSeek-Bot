@@ -219,7 +219,6 @@ export function BotSettingsForm({ bot, roster, actions, run, drawer = false }) {
   const [confirming, setConfirming] = useState(false)
   const { presets, dsBotDefault, error: presetError, refresh: refreshPresets } = useAgentPresets(actions)
   const [savingPreset, setSavingPreset] = useState(false)
-  const [savingCodeMode, setSavingCodeMode] = useState(false)
   const closeEditor = useCallback(() => setEditing(false), [])
   useEffect(() => {
     if (!confirming) return undefined
@@ -242,18 +241,6 @@ export function BotSettingsForm({ bot, roster, actions, run, drawer = false }) {
     setSavingPreset(true)
     void Promise.resolve(run(actions.updateBot(bot.id, { agentPreset: next }))).finally(() => setSavingPreset(false))
   }
-  const saveCodeMode = (next) => {
-    if (readOnly || savingCodeMode) return
-    setSavingCodeMode(true)
-    void Promise.resolve(save({ codeMode: next })).finally(() => setSavingCodeMode(false))
-  }
-  const defaultCodeMode = roster?.codeModeDefault !== false
-  const codeModeOn = bot.codeMode === 'off' || bot.codeMode === false
-    ? false
-    : bot.codeMode === 'on' || bot.codeMode === true
-      || ['layered', 'hybrid', 'script', 'code-only'].includes(bot.codeMode)
-      ? true
-      : defaultCodeMode
   const duplicate = () => (readOnly ? undefined : run(actions.duplicateBot(bot.id).then(copy => actions.openSession(copy.id))))
   const remove = () => { if (readOnly) return; if (confirming) void run(actions.deleteBot(bot.id)); else setConfirming(true) }
   const modelNote = modelHint(bot, roster)
@@ -288,14 +275,6 @@ export function BotSettingsForm({ bot, roster, actions, run, drawer = false }) {
           value: bot.agentPreset, presets, dsBotDefault, error: presetError, onRefresh: refreshPresets,
           disabled: readOnly || savingPreset, onPick: savePreset,
         }))) : null,
-    !botEngineOf(bot) && roster?.codeModeAvailable !== false ? h(Card, null,
-      h(SwitchRow, {
-        label: t('Code mode'),
-        hint: t('Run tools in scripts; turn off for direct calls.'),
-        on: codeModeOn,
-        disabled: readOnly || savingCodeMode,
-        onChange: saveCodeMode,
-      })) : null,
     h(BotConnectors, { bot, roster, actions, run, Card, disabled: readOnly }),
     h(Card, { title: t('Working folder') },
       h(WorkingFolders, {

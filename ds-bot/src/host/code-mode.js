@@ -484,7 +484,11 @@ export class CodeModeRegistry extends NativeToolRegistry {
     const effectiveScope = toolStep?.agent ?? scope
     const programVisible = [...this.bindings(effectiveScope, toolStep).values()]
     const directVisible = this.visibleTools(this.registrations(effectiveScope)).filter(tool =>
-      tool.name !== 'run_code' && tool.name !== 'wait_for_script' && tool.name !== 'tool_search' && isDirectTool(tool))
+      tool.name !== 'run_code'
+      && tool.name !== 'wait_for_script'
+      && tool.name !== 'tool_search'
+      && isDirectTool(tool)
+      && (toolStep === undefined || toolStep.declares(tool)))
     const allVisible = [...directVisible, ...programVisible]
     if (this.config.lockPrefix && allVisible.length > 0) {
       const policyFp = this.#computeSectionPolicyFingerprint(allVisible)
