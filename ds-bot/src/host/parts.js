@@ -8368,11 +8368,10 @@ export function install(rt) {
   async function restMakesRoom(session) {
     const lines = await contextLines(session).catch(() => undefined)
     const carried = Math.min(RECENT_TOKENS, Math.floor((lines?.check ?? 4 * RECENT_TOKENS) / 4))
-    // What a CLI holds of its part, which is less than the record once it has condensed.
-    // While the CLI has not said how much that is, nothing is known to be saved.
-    const held = localPart(session) ? sizeOf(session) : undefined
+    // A CLI holds less than the record once it has condensed, and more after reading files
+    // the record never saw. While it has not said how much, nothing is known to be saved.
     const history = localPart(session)
-      ? (held === undefined ? 0 : Math.min(held, tokensOf(session) ?? 0))
+      ? sizeOf(session) ?? 0
       : replaceableTokens(session, session.deriveMessages(), measureOf(session))
     return { carried, pays: history > 2 * (carried + LIST_TOKENS + TOOL_TRAIL_TOKENS) }
   }
@@ -8405,14 +8404,16 @@ export function install(rt) {
       const lines = await stewardLines(agent, group)
       // Nothing readable to hold the message against.
       if (lines.length === 0) return false
+      // The steward may be another provider's model: a group's hidden values stay hidden.
+      const shown = text => (group ? rt.redactGroupVault?.(id, text) ?? text : text)
       const action = await askStewardModel(agent, {
         system: RETURN_SYSTEM,
         request: returnRequest({
           lines,
-          message: opened.map(message => textOf(message.content)).join('\n\n'),
+          message: opened.map(message => shown(textOf(message.content)) || (countMessageAttachments([message]) > 0 ? '[attachment]' : '')).join('\n\n'),
           quietHours: quietMs / 3_600_000,
           group,
-          openThreads: localPart(agent.session) ? [] : extractOpenThreads(agent.session.deriveMessages()),
+          openThreads: localPart(agent.session) ? [] : extractOpenThreads(agent.session.deriveMessages()).map(shown),
         }),
         actions: ['same', 'new', 'unclear'],
         budgetMs: RETURN_TIMEOUT_MS,

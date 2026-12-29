@@ -40,7 +40,7 @@ const textOf = message => (message?.content ?? []).filter(block => block.type ==
 // `prefs.restHours` is a sliver of an hour here, so that the quiet is real but short.
 const SOON = 100 / 3_600_000
 
-async function boot(t, { prefs = { restHours: SOON }, noteDelay = 5, steward = () => 'new', note = () => NOTE, group = false, first = LONG, unreadable = false, window = 1_000_000, config = {} } = {}) {
+async function boot(t, { prefs = { restHours: SOON }, noteDelay = 5, steward = () => 'new', note = () => NOTE, group = false, first = LONG, unreadable = false, window = 1_000_000, inputTokens = 70_000, config = {} } = {}) {
   const home = mkdtempSync(join(tmpdir(), 'dsb-idle-part-'))
   const root = new Context()
   await mountAgentLoopTestDependencies(root)
@@ -66,7 +66,7 @@ async function boot(t, { prefs = { restHours: SOON }, noteDelay = 5, steward = (
       yield { type: 'block-start', index: 0, blockType: 'text' }
       yield { type: 'text-delta', index: 0, text }
       yield { type: 'block-end', index: 0, block: { type: 'text', text } }
-      if (kind === 'turn') yield { type: 'usage', usage: { inputTokens: 70_000, outputTokens: 50 } }
+      if (kind === 'turn') yield { type: 'usage', usage: { inputTokens, outputTokens: 50 } }
       yield { type: 'finish', reason: { kind: 'stop' } }
     }
   }
@@ -522,6 +522,35 @@ test('a part on a local agent CLI asks its CLI, and writes no note as a turn of 
   assert.equal(bot.current(), 'part-1')
   assert.equal(asked.length, 1)
   assert.match(asked[0].prompt, /Plan a trip to Kyoto\./)
+})
+
+test('a local agent CLI that read far more than the chat shows is worth a fresh part', async (t) => {
+  const bot = await boot(t, { first: 'Done.', inputTokens: 3_000 })
+  await bot.say('Write the quarterly report.')
+  bot.rt.contextRuntime.isLocal = session => session.id === 'm1'
+  const { measure } = bot.rt.contextRuntime
+  bot.rt.contextRuntime.measure = (session, options) => (session.id === 'm1' ? { kind: 'cli', isLocal: true, workingTokens: 120_000 } : measure(session, options))
+  bot.rt.localAgentAsk = async () => '{"action":"new"}'
+  await pause(150)
+  await bot.say('Plan a trip to Kyoto.')
+  assert.equal(bot.current(), 'part-1')
+})
+
+test('the steward never sees what a group keeps hidden, and is told of an attachment', async (t) => {
+  let seen
+  const bot = await boot(t, { group: true, steward: (asked) => { seen = asked; return 'same' } })
+  const ask = exchangeId => ({ kind: SOURCE_KIND, form: 'relay', role: 'room', roomId: 'r1', exchangeId, userOriginated: true })
+  await bot.say('Write the quarterly report.', ask('e1'))
+  bot.rt.redactGroupVault = (id, text) => (id === 'g1-m1' ? text.replaceAll('sk-hidden', '[hidden]') : text)
+  await pause(150)
+  await bot.say('Log in with sk-hidden.', ask('e2'))
+  assert.match(seen, /Log in with \[hidden\]\./)
+  assert.doesNotMatch(seen, /sk-hidden/)
+  await pause(150)
+  seen = undefined
+  bot.agents.get('g1-m1').followup(createUserMessage({ content: [{ type: 'image', mediaType: 'image/png', data: 'iVBORw0KGgo=' }], source: ask('e3') }))
+  await waitFor(() => seen !== undefined, 'the question')
+  assert.match(seen, /has just come in:\n\[attachment\]/)
 })
 
 test('a local agent CLI that has not said how full it is keeps its part', async (t) => {
