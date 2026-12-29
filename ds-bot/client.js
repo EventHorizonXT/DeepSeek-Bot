@@ -30508,6 +30508,70 @@ var init_text = __esm({
   }
 });
 
+// src/client/changes-open.js
+var changes_open_exports = {};
+__export(changes_open_exports, {
+  changedFileTargets: () => changedFileTargets,
+  openChanges: () => openChanges
+});
+function changedFileTargets(changes) {
+  const files = Array.isArray(changes?.files) ? changes.files.filter((file) => file !== null && typeof file === "object") : [];
+  const targetOf = (file) => typeof file.rawPath === "string" && file.rawPath !== "" ? file.rawPath : file.path;
+  const asked = typeof changes?.initialPath === "string" ? changes.initialPath : "";
+  if (asked !== "") {
+    const row = files.find((file) => file.rawPath === asked) ?? files.find((file) => file.path === asked);
+    return [row === void 0 ? asked : targetOf(row)];
+  }
+  return [...new Set(files.map(targetOf).filter((path2) => typeof path2 === "string" && path2 !== ""))];
+}
+async function openChangedFile(changes, { current: current2, call: call2, actions, host }) {
+  const targets = changedFileTargets(changes);
+  if (typeof actions.openFile !== "function") {
+    if (targets.length > 0 && actions.canOpenFiles() && host.showsFilesOf?.(changes.sessionId) === true) actions.openFiles();
+    else actions.notice(t("These changes are no longer available"));
+    return;
+  }
+  for (const path2 of targets) {
+    let found;
+    let missing = false;
+    try {
+      found = await call2("workspace-read", { sessionId: changes.sessionId, path: path2, check: true });
+    } catch (error) {
+      missing = error?.code === "bot/not-found" || error?.code === "bot/refused" || error?.code === "bot/invalid";
+      if (!missing) {
+        if (current2()) actions.notice(t("Could not open this file"));
+        return;
+      }
+    }
+    if (!current2()) return;
+    if (missing || found?.kind === "dir") continue;
+    actions.openFile({ path: found?.path || path2, sessionId: changes.sessionId });
+    return;
+  }
+  actions.notice(t(targets.length > 0 ? "Could not open this file" : "These changes are no longer available"));
+}
+async function openChanges(changes, context) {
+  const { current: current2, call: call2, actions, host } = context;
+  let available = false;
+  try {
+    available = await call2("changes-check", { sessionId: changes.sessionId, seq: changes.seq }) === true;
+  } catch {
+    available = false;
+  }
+  if (!current2()) return;
+  if (!available) {
+    await openChangedFile(changes, context);
+    return;
+  }
+  if (host.requireChangesTurn === true && !Number.isInteger(changes.turn)) return;
+  await host.openChanges?.(changes, actions);
+}
+var init_changes_open = __esm({
+  "src/client/changes-open.js"() {
+    init_i18n();
+  }
+});
+
 // src/client/read-page.js
 var read_page_exports = {};
 __export(read_page_exports, {
@@ -43920,6 +43984,7 @@ function assembleTeamActions({
   });
   const storeActions = createStoreActions({ store, clearPanelYieldOnToggle });
   const actions = {};
+  let changesOpenSeq = 0;
   const sharedActions = {
     ...baseActions,
     ...storeActions,
@@ -43961,18 +44026,13 @@ function assembleTeamActions({
       }])
     ) : {},
     openChanges: async (changes) => {
-      if (changes === null || typeof changes !== "object" || typeof changes.sessionId !== "string" || !Number.isInteger(changes.seq) || host.requireChangesTurn === true && !Number.isInteger(changes.turn)) return;
-      let available = false;
-      try {
-        available = await call2("changes-check", { sessionId: changes.sessionId, seq: changes.seq }) === true;
-      } catch {
-        available = false;
-      }
-      if (!available) {
-        actions.notice(t("These changes are no longer available"));
-        return;
-      }
-      await host.openChanges?.(changes, actions);
+      if (changes === null || typeof changes !== "object" || typeof changes.sessionId !== "string" || !Number.isInteger(changes.seq)) return;
+      const seq = ++changesOpenSeq;
+      const place = nav.actions.navSeq();
+      const current2 = () => seq === changesOpenSeq && place === nav.actions.navSeq();
+      host.cancelChanges?.();
+      const { openChanges: openChanges2 } = await Promise.resolve().then(() => (init_changes_open(), changes_open_exports));
+      await openChanges2(changes, { current: current2, call: call2, actions, host });
     },
     steerQueued: async (sessionId) => {
       if (!sessionId || typeof host.steerQueued !== "function") return;
@@ -44005,6 +44065,8 @@ function assembleTeamActions({
     },
     setSurface: (mode) => {
       browserCtrl.cancelPendingOpen?.();
+      changesOpenSeq += 1;
+      host.cancelChanges?.();
       return host.setSurface?.(mode, { actions });
     },
     addAgent: (...args) => host.agent?.addAgent?.(...args),
@@ -56124,7 +56186,7 @@ function ChangesCard({ changes, actions, dataAttrs = null }) {
         index: Number.isInteger(file.index) ? file.index : index,
         path: file.path,
         name: (0, import_react23.createElement)(ChangesFilePath, { path: file.path }),
-        rawPath: file.rawPath ?? file.path
+        rawPath: file.rawPath || file.path
       })),
       onOpen: (file) => actions.openChanges?.({
         ...changes,
@@ -147127,6 +147189,7 @@ ${rules.join("\n")}` : rules.join("\n");
         }
         openChangesReview(changes);
       },
+      cancelChanges: cancelChangesReview,
       steerQueued: async (sessionId, { tryBotBatch, reportSteerError, actions: teamActions2 }) => {
         const session = ctx.sessions.binding(sessionId)?.session;
         if (session === void 0) return;
@@ -147276,6 +147339,10 @@ ${rules.join("\n")}` : rules.join("\n");
         } catch (error) {
           a.reportError(error, "right-sidebar");
         }
+      },
+      showsFilesOf: (sessionId) => {
+        const current2 = roster.getSnapshot();
+        return seenKeyOf(current2, mainView()) === seenKeyOf(current2, sessionId);
       },
       canOpenFiles: () => ctx.get("sidebarRight") !== void 0 && ctx.get("sidebarRightTabs")?.get("files") !== void 0,
       openFiles: (a) => {
