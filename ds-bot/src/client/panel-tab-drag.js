@@ -102,7 +102,7 @@ export function usePanelTabDrag({ box, capsule, spot, order, activeKey, onMove }
       }
       place()
     }
-    const stop = (moved = false) => {
+    const stop = (moved = false, swallowClick = false) => {
       live.current = null
       cancelAnimationFrame(frame)
       window.removeEventListener('pointermove', onPointerMove)
@@ -129,15 +129,17 @@ export function usePanelTabDrag({ box, capsule, spot, order, activeKey, onMove }
       for (const item of items) { delete item.node.dataset.dragged; item.node.style.translate = '' }
       landing.current = seen
       items = null
-      // The click that follows the release belongs to the drag, not to the tab.
-      const swallow = (click) => { click.stopPropagation(); click.preventDefault() }
-      window.addEventListener('click', swallow, { capture: true, once: true })
-      setTimeout(() => window.removeEventListener('click', swallow, true), 0)
+      if (swallowClick) {
+        // The click that follows pointerup belongs to the drag, not to the tab.
+        const swallow = (click) => { click.stopPropagation(); click.preventDefault() }
+        window.addEventListener('click', swallow, { capture: true, once: true })
+        setTimeout(() => window.removeEventListener('click', swallow, true), 0)
+      }
     }
-    const drop = (to) => { const dragged = items !== null; const moved = dragged && to !== key; stop(moved); if (dragged) now.current.onMove(key, to) }
-    const onUp = (up) => { if (up.pointerId === pointer) drop(target) }
-    const onCancel = (cancel) => { if (cancel.pointerId === pointer) drop(key) }
-    const onBlur = () => drop(key)
+    const drop = (to, swallowClick = false) => { const dragged = items !== null; const moved = dragged && to !== key; stop(moved, swallowClick); if (dragged) now.current.onMove(key, to) }
+    const onUp = (up) => { if (up.pointerId === pointer) drop(target, true) }
+    const onCancel = (cancel) => { if (cancel.pointerId === pointer) drop(key, false) }
+    const onBlur = () => drop(key, false)
     live.current?.stop()
     live.current = { stop, cancel: () => drop(key) }
     window.addEventListener('pointermove', onPointerMove)

@@ -154,8 +154,15 @@ const readOrders = () => {
   return orders
 }
 const NO_ORDER = Object.freeze([])
+const MAX_STORED_SUBJECTS = 40
+const MAX_KEYS_PER_SUBJECT = 64
 export const orderOf = subject => readOrders()[subject] ?? NO_ORDER
 export function saveOrder(subject, order) {
-  readOrders()[subject] = order
-  try { globalThis.localStorage?.setItem(STORAGE.panelTabs, JSON.stringify(orders)) } catch { /* storage unavailable */ }
+  const map = readOrders()
+  const bounded = order.length > MAX_KEYS_PER_SUBJECT ? order.slice(-MAX_KEYS_PER_SUBJECT) : order
+  delete map[subject]
+  map[subject] = bounded
+  const keys = Object.keys(map)
+  while (keys.length > MAX_STORED_SUBJECTS) delete map[keys.shift()]
+  try { globalThis.localStorage?.setItem(STORAGE.panelTabs, JSON.stringify(map)) } catch { /* storage unavailable */ }
 }

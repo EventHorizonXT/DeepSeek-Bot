@@ -147,7 +147,7 @@ export function PanelStrip({ bot, roomSubject, subject, workers = [], worker = n
   const pages = useBrowserPages(map => map)
   const owner = bot?.id ?? roomSubject?.id ?? subject
   const apps = customApp && !pinnedApps.some(app => app.id === customApp.id) ? [...pinnedApps, customApp] : pinnedApps
-  const listed = listPanelTabs({ ids, pages, browserId, sides, workers, workspace, files, apps, subject, view, onView, onCloseSideApp, actions })
+  const listed = listPanelTabs({ ids: canBrowse === false ? [] : ids, pages, browserId, sides, workers, workspace, files, apps, subject, view, onView, onCloseSideApp, actions })
   const [, redraw] = useState(0)
   const order = mergeOrder(orderOf(owner), listed.map(tab => tab.key))
   const tabs = arrange(listed, order)
@@ -1474,7 +1474,7 @@ export function BotPanel({ pane, leaving, covered, room, overlay, roster, action
     // pages underneath (the chat, the guest) see no pointer.
     dragging ? createPortal(h('div', { className: 'bt-drag-shield', 'aria-hidden': true }), document.body) : null,
     h(PanelStrip, {
-      bot, roomSubject, subject: pane.id, workers, worker: pane.worker, browserOwner, view, ids: tabState.ids, active, sides: sideChats, side: pane.side,
+      bot, roomSubject, subject: pane.id, workers, worker: pane.worker, browserOwner, view, ids: canBrowse ? tabState.ids : EMPTY_TABS.ids, active, sides: sideChats, side: pane.side,
       workspace, files: fileTabs, fileKey: fileTab?.key ?? null, customApp: customSideApp, pinnedApps, onCloseSideApp: closeSideApp, closingRef: stripClosing, redirectedRef: stripRedirected, hasSubjectDetails: hasSubjectDetails || workspace === undefined,
       canBrowse, canWorker: canStartWorker(bot, roster), reading, leaving, onView: switchView, actions: panelActions, useBrowserPages,
     }),

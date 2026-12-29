@@ -140262,7 +140262,7 @@ function usePanelTabDrag({ box, capsule: capsule3, spot, order, activeKey, onMov
       }
       place();
     };
-    const stop = (moved = false) => {
+    const stop = (moved = false, swallowClick = false) => {
       live2.current = null;
       cancelAnimationFrame(frame3);
       window.removeEventListener("pointermove", onPointerMove);
@@ -140292,26 +140292,28 @@ function usePanelTabDrag({ box, capsule: capsule3, spot, order, activeKey, onMov
       }
       landing.current = seen;
       items = null;
-      const swallow = (click) => {
-        click.stopPropagation();
-        click.preventDefault();
-      };
-      window.addEventListener("click", swallow, { capture: true, once: true });
-      setTimeout(() => window.removeEventListener("click", swallow, true), 0);
+      if (swallowClick) {
+        const swallow = (click) => {
+          click.stopPropagation();
+          click.preventDefault();
+        };
+        window.addEventListener("click", swallow, { capture: true, once: true });
+        setTimeout(() => window.removeEventListener("click", swallow, true), 0);
+      }
     };
-    const drop = (to) => {
+    const drop = (to, swallowClick = false) => {
       const dragged = items !== null;
       const moved = dragged && to !== key;
-      stop(moved);
+      stop(moved, swallowClick);
       if (dragged) now3.current.onMove(key, to);
     };
     const onUp = (up) => {
-      if (up.pointerId === pointer2) drop(target);
+      if (up.pointerId === pointer2) drop(target, true);
     };
     const onCancel = (cancel) => {
-      if (cancel.pointerId === pointer2) drop(key);
+      if (cancel.pointerId === pointer2) drop(key, false);
     };
-    const onBlur = () => drop(key);
+    const onBlur = () => drop(key, false);
     live2.current?.stop();
     live2.current = { stop, cancel: () => drop(key) };
     window.addEventListener("pointermove", onPointerMove);
@@ -140487,11 +140489,18 @@ var readOrders = () => {
   return orders;
 };
 var NO_ORDER = Object.freeze([]);
+var MAX_STORED_SUBJECTS = 40;
+var MAX_KEYS_PER_SUBJECT = 64;
 var orderOf = (subject) => readOrders()[subject] ?? NO_ORDER;
 function saveOrder(subject, order) {
-  readOrders()[subject] = order;
+  const map = readOrders();
+  const bounded2 = order.length > MAX_KEYS_PER_SUBJECT ? order.slice(-MAX_KEYS_PER_SUBJECT) : order;
+  delete map[subject];
+  map[subject] = bounded2;
+  const keys = Object.keys(map);
+  while (keys.length > MAX_STORED_SUBJECTS) delete map[keys.shift()];
   try {
-    globalThis.localStorage?.setItem(STORAGE.panelTabs, JSON.stringify(orders));
+    globalThis.localStorage?.setItem(STORAGE.panelTabs, JSON.stringify(map));
   } catch {
   }
 }
@@ -142447,7 +142456,7 @@ function PanelStrip({ bot, roomSubject, subject, workers = [], worker = null, br
   const pages = useBrowserPages((map) => map);
   const owner = bot?.id ?? roomSubject?.id ?? subject;
   const apps = customApp && !pinnedApps.some((app) => app.id === customApp.id) ? [...pinnedApps, customApp] : pinnedApps;
-  const listed = listPanelTabs({ ids, pages, browserId, sides, workers, workspace, files, apps, subject, view, onView, onCloseSideApp, actions });
+  const listed = listPanelTabs({ ids: canBrowse === false ? [] : ids, pages, browserId, sides, workers, workspace, files, apps, subject, view, onView, onCloseSideApp, actions });
   const [, redraw] = (0, import_react165.useState)(0);
   const order = mergeOrder(orderOf(owner), listed.map((tab) => tab.key));
   const tabs = arrange(listed, order);
@@ -143888,7 +143897,7 @@ function BotPanel({ pane, leaving, covered, room: room2, overlay, roster, action
       worker: pane.worker,
       browserOwner,
       view,
-      ids: tabState.ids,
+      ids: canBrowse ? tabState.ids : EMPTY_TABS2.ids,
       active,
       sides: sideChats,
       side: pane.side,

@@ -1048,3 +1048,24 @@ test('PanelStrip skips external-close redirect when closingRef marks an explicit
   assert.equal(state.view, 'details')
   inst.unmount()
 })
+
+test('PanelStrip omits browser tabs when canBrowse is false even if stale ids remain', () => {
+  const h = createHarness()
+  const { PanelStrip } = h.exports
+  const inst = h.mount(PanelStrip, {
+    bot: { id: 'nobrowse', name: 'Bot' },
+    subject: 'nobrowse',
+    view: 'details',
+    ids: ['t1', 't2'],
+    active: 't1',
+    sides: [],
+    side: null,
+    canBrowse: false,
+    useBrowserPages: sel => sel({ t1: { title: 'Ghost' }, t2: { title: 'Ghost 2' } }),
+    onView() {},
+    actions: { browserActivate() {}, browserCloseTab() {}, closePanel() {} },
+  })
+  const tree = inst.render()
+  assert.equal(allNodes(tree, n => Boolean(n.props?.['data-tab'])).length, 0, 'disabled browser must render zero ghost browser tabs')
+  inst.unmount()
+})
