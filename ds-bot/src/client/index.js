@@ -721,6 +721,7 @@ export function apply(ctx) {
         if (openReview === undefined) { a.notice(t('This window cannot open the change review')); return }
         openChangesReview(changes)
       },
+      cancelChanges: cancelChangesReview,
       steerQueued: async (sessionId, { tryBotBatch, reportSteerError, actions: teamActions }) => {
         const session = ctx.sessions.binding(sessionId)?.session
         if (session === undefined) return

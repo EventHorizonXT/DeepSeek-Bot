@@ -584,11 +584,13 @@ test('team-core assembleTeamActions orchestrates openChanges, steerQueued, openS
 function goneChanges({ missing = {}, host = {}, extra } = {}) {
   const store = createTeamStore({ storage: makeStorage() })
   store.roster.set(indexRoster({ revision: 1, bots: [{ id: 'bot-a', sessionId: 'bot-a-p2', parts: ['bot-a', 'bot-a-p2'] }], rooms: [], agents: [] }))
-  const log = { opened: [], read: [], notices: [], filesTab: 0 }
+  const log = { opened: [], read: [], notices: [], filesTab: 0, cancelled: 0 }
+  const nav = createNavigationActions({ call: async () => ({}), after: p => p, pull: async () => false, store, onRetry: () => {}, onRecovered: () => {}, onLand: () => {} })
   const actions = assembleTeamActions({
     call: async (endpoint, body) => {
       if (endpoint === 'changes-check') return false
       if (endpoint !== 'workspace-read') return {}
+      assert.equal(body.check, true, 'looking for a file must not parse or convert it')
       log.read.push(body.path)
       const answer = missing[body.path]
       if (typeof answer === 'function') return answer()
@@ -599,10 +601,11 @@ function goneChanges({ missing = {}, host = {}, extra } = {}) {
     store,
     foldWrites: sectionFoldWrites(),
     panelFolded: () => false,
-    nav: createNavigationActions({ call: async () => ({}), after: p => p, pull: async () => false, store, onRetry: () => {}, onRecovered: () => {}, onLand: () => {} }),
+    nav,
     updateCtrl: createUpdateController({ call: async () => ({}), update: store.update, getAppUpdates: () => null, getOwnAppUpdates: () => null }),
     browserCtrl: createBrowserController({ call: async () => ({}), store, bridge: null }),
     host: {
+      cancelChanges: () => { log.cancelled += 1 },
       openChanges: () => { throw new Error('the review must not open when the diff is gone') },
       canOpenFiles: () => true,
       openFiles: () => { log.filesTab += 1 },
@@ -612,7 +615,7 @@ function goneChanges({ missing = {}, host = {}, extra } = {}) {
     extra: extra ?? { openFile: file => log.opened.push(file) },
   })
   actions.notice = text => log.notices.push(text)
-  return { actions, log }
+  return { actions, log, nav }
 }
 const file = (path, added = 1, deleted = 0) => ({ path, added, deleted })
 
@@ -639,10 +642,17 @@ test('the change card header opens the first file that is still there', async ()
   assert.match(log.notices.at(-1), /no longer available/)
 })
 
-test('a failure that says nothing about the file leaves it to the preview', async () => {
+test('a failure that says nothing about the file opens nothing on a guess', async () => {
   const { actions, log } = goneChanges({ missing: { 'a.js': 'timeout' } })
   await actions.openChanges({ sessionId: 'bot-a', seq: 1, files: [file('a.js'), file('b.js')] })
-  assert.deepEqual(log.opened.map(item => item.path), ['a.js'])
+  assert.deepEqual([log.opened, log.read], [[], ['a.js']])
+  assert.match(log.notices.at(-1), /Could not open this file/)
+})
+
+test('a change card opens the file where the Host found it', async () => {
+  const { actions, log } = goneChanges({ missing: { 'a.js': () => ({ kind: 'file', path: '/old/folder/a.js' }) } })
+  await actions.openChanges({ sessionId: 'bot-a', seq: 1, files: [file('a.js')] })
+  assert.deepEqual(log.opened, [{ path: '/old/folder/a.js', sessionId: 'bot-a' }], 'the chat has moved to another folder since')
 })
 
 test('a later change click wins over one still looking for its file', async () => {
@@ -654,6 +664,20 @@ test('a later change click wins over one still looking for its file', async () =
   fail()
   await first
   assert.deepEqual(log.opened.map(item => item.path), ['wanted.js'])
+  assert.equal(log.cancelled, 2, 'each click ends a review the host is still opening')
+})
+
+test('moving to another chat ends a change click that is still looking', async () => {
+  for (const code of [undefined, 'bot/not-found']) {
+    let settle
+    const { actions, log, nav } = goneChanges({ missing: { 'slow.js': () => new Promise((resolve, reject) => { settle = () => (code ? reject(Object.assign(new Error(code), { code })) : resolve({ kind: 'file' })) }) } })
+    const click = actions.openChanges({ sessionId: 'bot-a', seq: 1, files: [file('slow.js')] })
+    while (settle === undefined) await new Promise(resolve => setImmediate(resolve))
+    nav.bumpNavSeq()
+    settle()
+    await click
+    assert.deepEqual([log.opened, log.notices], [[], []], 'nothing opens and nothing is said over the other chat')
+  }
 })
 
 test('without a per-file preview the Files tab opens only for the chat that owns the files', async () => {

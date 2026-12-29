@@ -48755,15 +48755,20 @@ function assembleTeamActions({
       return;
     }
     for (const path2 of targets) {
+      let found;
       let missing = false;
       try {
-        missing = (await call2("workspace-read", { sessionId: changes.sessionId, path: path2, byteLimit: 1 }))?.kind === "dir";
+        found = await call2("workspace-read", { sessionId: changes.sessionId, path: path2, check: true });
       } catch (error) {
         missing = error?.code === "bot/not-found" || error?.code === "bot/refused" || error?.code === "bot/invalid";
+        if (!missing) {
+          if (current2()) actions.notice(t("Could not open this file"));
+          return;
+        }
       }
       if (!current2()) return;
-      if (missing) continue;
-      actions.openFile({ path: path2, sessionId: changes.sessionId });
+      if (missing || found?.kind === "dir") continue;
+      actions.openFile({ path: found?.path || path2, sessionId: changes.sessionId });
       return;
     }
     actions.notice(t(targets.length > 0 ? "Could not open this file" : "These changes are no longer available"));
@@ -48811,15 +48816,18 @@ function assembleTeamActions({
     openChanges: async (changes) => {
       if (changes === null || typeof changes !== "object" || typeof changes.sessionId !== "string" || !Number.isInteger(changes.seq)) return;
       const seq = ++changesOpenSeq;
+      const place = nav.actions.navSeq();
+      const current2 = () => seq === changesOpenSeq && place === nav.actions.navSeq();
+      host.cancelChanges?.();
       let available = false;
       try {
         available = await call2("changes-check", { sessionId: changes.sessionId, seq: changes.seq }) === true;
       } catch {
         available = false;
       }
-      if (seq !== changesOpenSeq) return;
+      if (!current2()) return;
       if (!available) {
-        await openChangedFile(changes, () => seq === changesOpenSeq);
+        await openChangedFile(changes, current2);
         return;
       }
       if (host.requireChangesTurn === true && !Number.isInteger(changes.turn)) return;
@@ -56979,7 +56987,7 @@ function ChangesCard({ changes, actions, dataAttrs = null }) {
         index: Number.isInteger(file.index) ? file.index : index,
         path: file.path,
         name: (0, import_react24.createElement)(ChangesFilePath, { path: file.path }),
-        rawPath: file.rawPath ?? file.path
+        rawPath: file.rawPath || file.path
       })),
       onOpen: (file) => actions.openChanges?.({
         ...changes,
@@ -146681,6 +146689,7 @@ ${rules.join("\n")}` : rules.join("\n");
         }
         openChangesReview(changes);
       },
+      cancelChanges: cancelChangesReview,
       steerQueued: async (sessionId, { tryBotBatch, reportSteerError, actions: teamActions2 }) => {
         const session = ctx.sessions.binding(sessionId)?.session;
         if (session === void 0) return;

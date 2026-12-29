@@ -1696,7 +1696,7 @@ export function assembleTeamActions({
   let changesOpenSeq = 0
   // The diff goes with the Session that made it; the files are still on disk. The Host is asked
   // for each file before a tab opens, so a file that is gone never flashes an error tab, and a
-  // later click (`current`) wins over one that is still looking.
+  // later click or a move to another chat (`current`) ends one that is still looking.
   const openChangedFile = async (changes, current) => {
     const targets = changedFileTargets(changes)
     if (typeof actions.openFile !== 'function') {
@@ -1706,16 +1706,22 @@ export function assembleTeamActions({
       return
     }
     for (const path of targets) {
+      let found
       let missing = false
       try {
-        missing = (await call('workspace-read', { sessionId: changes.sessionId, path, byteLimit: 1 }))?.kind === 'dir'
+        found = await call('workspace-read', { sessionId: changes.sessionId, path, check: true })
       } catch (error) {
-        // Any other failure says nothing about the file: the preview shows it, with its Retry.
         missing = error?.code === 'bot/not-found' || error?.code === 'bot/refused' || error?.code === 'bot/invalid'
+        // Any other failure says nothing about the files, and only the Host knows which folder
+        // the path belongs to, so nothing is opened on a guess.
+        if (!missing) {
+          if (current()) actions.notice(t('Could not open this file'))
+          return
+        }
       }
       if (!current()) return
-      if (missing) continue
-      actions.openFile({ path, sessionId: changes.sessionId })
+      if (missing || found?.kind === 'dir') continue
+      actions.openFile({ path: found?.path || path, sessionId: changes.sessionId })
       return
     }
     actions.notice(t(targets.length > 0 ? 'Could not open this file' : 'These changes are no longer available'))
@@ -1767,11 +1773,14 @@ export function assembleTeamActions({
         || typeof changes.sessionId !== 'string'
         || !Number.isInteger(changes.seq)) return
       const seq = ++changesOpenSeq
+      const place = nav.actions.navSeq()
+      const current = () => seq === changesOpenSeq && place === nav.actions.navSeq()
+      host.cancelChanges?.()
       let available = false
       try { available = (await call('changes-check', { sessionId: changes.sessionId, seq: changes.seq })) === true } catch { available = false }
-      if (seq !== changesOpenSeq) return
+      if (!current()) return
       if (!available) {
-        await openChangedFile(changes, () => seq === changesOpenSeq)
+        await openChangedFile(changes, current)
         return
       }
       // The turn number is only needed to open the review tab, so it is checked after the fallback.
