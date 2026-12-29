@@ -35,7 +35,16 @@ const PERMANENT_LOG_CLEANUP_REASONS = new Set([
   'task-pruned',
 ])
 
-const EMPTY_STOP_RETRY_REMINDER = '[code-mode] Your previous response ended empty with no tool call. Workspace, shell, chat-history, and MCP tools are not top-level tools here — call them inside run_code via tools.<name>(args) (or use tool_search to find them), or reply directly to the user.'
+function emptyStopRetryReminder(mode, declaredTools) {
+  const hasToolSearch = Array.isArray(declaredTools) && declaredTools.some(tool => tool?.name === 'tool_search')
+  const discoverHint = hasToolSearch
+    ? 'or use tool_search / searchTools(...) inside run_code to find them'
+    : 'or use searchTools(...) inside run_code to find them'
+  if (mode === 'hybrid') {
+    return `[code-mode] Your previous response ended empty with no tool call. Non-top-level tools must be called inside run_code via tools.<name>(args) (${discoverHint}), or reply directly to the user.`
+  }
+  return `[code-mode] Your previous response ended empty with no tool call. Workspace, shell, chat-history, and MCP tools are not top-level tools here — call them inside run_code via tools.<name>(args) (${discoverHint}), or reply directly to the user.`
+}
 
 function chunkHasVisibleOrToolOutput(chunk) {
   if (chunk == null || typeof chunk !== 'object') return false
@@ -668,6 +677,7 @@ export function installBotCodeMode(rt, { ctx: scopeCtx = rt.ctx, plugin, config 
     const mode = effectiveModeFor(sessionId)
     const incoming = options.messages
     if (mode === 'off') {
+      clearEmptyStopState(sessionId)
       if (Array.isArray(options.tools) && options.tools.some(tool => tool?.name === 'run_code')) return undefined
       if (!hasScriptToolCalls(incoming)) return undefined
       const events = collectPtcDispatchEvents(resolveSession(sessionId))
@@ -681,7 +691,7 @@ export function installBotCodeMode(rt, { ctx: scopeCtx = rt.ctx, plugin, config 
     const declaredTools = Array.isArray(options.tools) ? options.tools : []
     const hasRunCode = declaredTools.some(tool => tool?.name === 'run_code')
     const isCompaction = isPrefixReusableCompaction(options)
-    if (!isCompaction && declaredTools.length > 0) {
+    if (!isCompaction) {
       stepHadRunCode.set(sessionId, hasRunCode)
     }
     let nextMessages = incoming
@@ -693,7 +703,7 @@ export function installBotCodeMode(rt, { ctx: scopeCtx = rt.ctx, plugin, config 
       nextMessages = [
         ...nextMessages,
         createUserMessage({
-          content: [{ type: 'text', text: EMPTY_STOP_RETRY_REMINDER }],
+          content: [{ type: 'text', text: emptyStopRetryReminder(mode, declaredTools) }],
           source: { kind: 'code-mode', internal: true },
         }),
       ]
@@ -891,14 +901,19 @@ export function installBotCodeMode(rt, { ctx: scopeCtx = rt.ctx, plugin, config 
     const id = agent?.session?.id
     if (id !== undefined) {
       const held = scopes.get(id)
+      const trackedFallback = fallbackKeys.get(id)
+      const isStaleDisposed = agent !== undefined && (
+        (held !== undefined && held.agent !== agent)
+        || (held === undefined && trackedFallback !== undefined && trackedFallback.agent !== agent)
+      )
       if (held !== undefined && held.agent === agent) {
         void releaseEntry(id, held, { restore: false, disposeManager: true })
-      } else if (held === undefined && fallbackKeys.get(id)?.agent === agent) {
+      } else if (held === undefined && trackedFallback?.agent === agent) {
         disposeSessionManager(id)
       }
       evictEphemeralStoreFor(id)
-      clearEmptyStopState(id)
-      if (fallbackKeys.get(id)?.agent === agent) fallbackKeys.delete(id)
+      if (!isStaleDisposed) clearEmptyStopState(id)
+      if (trackedFallback?.agent === agent) fallbackKeys.delete(id)
     }
     const key = agent?.ctx === undefined ? undefined : scopeOf(agent.ctx)
     if (key !== undefined) clearFallback(key, false, id)

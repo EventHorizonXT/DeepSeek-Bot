@@ -566,36 +566,25 @@ export function projectDirectToolCallsForCodeMode(messages, declaredToolNames) {
   const declared = toNameSet(declaredToolNames)
   if (!declared.has('run_code') || !hasUndeclaredToolCalls(messages, declared)) return messages
 
-  const rewrittenCallIds = new Set()
-  const preservedCallIds = new Set()
+  const existingCallIds = new Set()
   for (const message of messages) {
-    if (message?.role !== 'assistant' || !Array.isArray(message.content)) continue
-    for (const block of message.content) {
-      if (block?.type !== 'tool-call' || typeof block.id !== 'string' || block.id === '') continue
-      if (isDeclaredForCodeMode(block.name, declared)) preservedCallIds.add(block.id)
-      else rewrittenCallIds.add(block.id)
-    }
-  }
-  for (const message of messages) {
-    if (message?.role !== 'tool') continue
-    const callId = toolCallIdOf(message)
-    if (typeof callId === 'string' && callId !== '' && !rewrittenCallIds.has(callId)) {
-      preservedCallIds.add(callId)
+    if (message?.role === 'assistant' && Array.isArray(message.content)) {
+      for (const block of message.content) {
+        if (block?.type === 'tool-call' && typeof block.id === 'string' && block.id !== '') {
+          existingCallIds.add(block.id)
+        }
+      }
+    } else if (message?.role === 'tool') {
+      const callId = toolCallIdOf(message)
+      if (typeof callId === 'string' && callId !== '') existingCallIds.add(callId)
     }
   }
 
-  const projectCallId = createSubCallIdProjector(preservedCallIds)
+  const projectCallId = createSubCallIdProjector(existingCallIds)
   const projected = []
 
   for (let i = 0; i < messages.length; i++) {
     const message = messages[i]
-
-    if (message?.role === 'tool') {
-      const callId = toolCallIdOf(message)
-      if (callId !== undefined && rewrittenCallIds.has(callId)) continue
-      projected.push(message)
-      continue
-    }
 
     if (message?.role !== 'assistant' || !Array.isArray(message.content)) {
       projected.push(message)
@@ -607,6 +596,12 @@ export function projectDirectToolCallsForCodeMode(messages, declaredToolNames) {
     )
     if (!hasHiddenInMessage) {
       projected.push(message)
+      let nextIndex = i + 1
+      while (nextIndex < messages.length && messages[nextIndex]?.role === 'tool') {
+        projected.push(messages[nextIndex])
+        nextIndex++
+      }
+      i = nextIndex - 1
       continue
     }
 
@@ -624,6 +619,8 @@ export function projectDirectToolCallsForCodeMode(messages, declaredToolNames) {
     const nextContent = []
     const nextToolResults = []
     const hiddenCalls = []
+    const declaredIdsInTurn = new Set()
+    const hiddenIdsInTurn = new Set()
     const consumedToolMessages = new Set()
 
     for (const block of message.content) {
@@ -633,6 +630,7 @@ export function projectDirectToolCallsForCodeMode(messages, declaredToolNames) {
       }
       if (isDeclaredForCodeMode(block.name, declared)) {
         nextContent.push(block)
+        if (typeof block.id === 'string' && block.id !== '') declaredIdsInTurn.add(block.id)
         const directResult = resultByCallId.get(block.id)
         if (directResult !== undefined) {
           nextToolResults.push(directResult)
@@ -641,6 +639,7 @@ export function projectDirectToolCallsForCodeMode(messages, declaredToolNames) {
         continue
       }
       hiddenCalls.push(block)
+      if (typeof block.id === 'string' && block.id !== '') hiddenIdsInTurn.add(block.id)
     }
 
     if (hiddenCalls.length > 0) {
@@ -664,7 +663,7 @@ export function projectDirectToolCallsForCodeMode(messages, declaredToolNames) {
     const trailingExtraTools = contiguousTools.filter(toolMsg => {
       if (consumedToolMessages.has(toolMsg)) return false
       const callId = toolCallIdOf(toolMsg)
-      return callId === undefined || !rewrittenCallIds.has(callId)
+      return callId === undefined || !hiddenIdsInTurn.has(callId) || declaredIdsInTurn.has(callId)
     })
 
     const nextSource = stripReplayState(message.source)

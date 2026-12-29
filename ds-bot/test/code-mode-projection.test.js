@@ -923,6 +923,30 @@ test('projectDirectToolCallsForCodeMode rewrites legacy undeclared direct calls 
   assert.equal(searchCode, 'return searchTools("git", {"limit":5})')
   assert.equal(searchProjected.length, 4)
   assert.strictEqual(searchProjected[3], orphanTool)
+
+  // Sequential per-turn tool-call IDs reused across a rewritten legacy turn and an unmodified
+  // declared turn must NEVER drop the unmodified turn's matching tool result (in either order).
+  const turnA = createAssistantMessage({
+    content: [{ type: 'tool-call', id: 'call_1', name: 'pwsh', arguments: '{"command":"pwd"}' }],
+    source: { provider: 'mock', model: 'mock-model' },
+  })
+  const resA = makeToolResult('call_1', '/tmp')
+  const turnB = createAssistantMessage({
+    content: [{ type: 'tool-call', id: 'call_1', name: 'run_code', arguments: '{"code":"return 42"}' }],
+    source: { provider: 'mock', model: 'mock-model' },
+  })
+  const resB = makeToolResult('call_1', '42')
+  const seqForward = projectDirectToolCallsForCodeMode([user1, turnA, resA, turnB, resB], declared)
+  assert.equal(seqForward.length, 5)
+  assert.equal(seqForward[3].content[0].id, 'call_1')
+  assert.strictEqual(seqForward[4], resB, 'unmodified declared turn tool result must be preserved when call_1 repeats')
+  assert.notEqual(seqForward[1].content[0].id, 'call_1')
+
+  const seqReverse = projectDirectToolCallsForCodeMode([user1, turnB, resB, turnA, resA], declared)
+  assert.equal(seqReverse.length, 5)
+  assert.strictEqual(seqReverse[2], resB, 'earlier unmodified declared turn tool result must be preserved when later legacy turn reuses call_1')
+  assert.equal(seqReverse[3].content[0].name, 'run_code')
+  assert.equal(seqReverse[4].toolCallId, seqReverse[3].content[0].id)
 })
 
 test('installBotCodeMode projects legacy direct tool history in layered mode and retries once on empty stop (#4868)', async t => {
@@ -1026,6 +1050,28 @@ test('installBotCodeMode projects legacy direct tool history in layered mode and
     agent, attemptId: 'att-3', turn: 3, step: 1, reason: { kind: 'stop' }, signal: new AbortController().signal,
   }, () => Promise.resolve(undefined))
   assert.equal(normalStop, undefined)
+
+  // A subsequent zero-tool step clears stepHadRunCode and must NOT trigger an empty-stop retry.
+  await drainStream({ sessionId: 'bot-layered-legacy', messages: cleanHistory, tools: [] })
+  ctx.emit('agent/assistant-stream', { agent, frame: { type: 'start', attemptId: 'att-4', turn: 4, step: 1 } })
+  const toollessStop = await ctx.waterfall(null, 'agent/request-finish', {
+    agent, attemptId: 'att-4', turn: 4, step: 1, reason: { kind: 'stop' }, signal: new AbortController().signal,
+  }, () => Promise.resolve(undefined))
+  assert.equal(toollessStop, undefined)
+
+  // In code-only mode (no top-level tool_search), the empty-stop reminder must suggest searchTools, not tool_search.
+  bot.codeMode = 'code-only'
+  const codeOnlyTools = [{ name: 'run_code' }, { name: 'wait_for_script' }]
+  await drainStream({ sessionId: 'bot-layered-legacy', messages: cleanHistory, tools: codeOnlyTools })
+  ctx.emit('agent/assistant-stream', { agent, frame: { type: 'start', attemptId: 'att-5', turn: 5, step: 1 } })
+  const retryCodeOnly = await ctx.waterfall(null, 'agent/request-finish', {
+    agent, attemptId: 'att-5', turn: 5, step: 1, reason: { kind: 'stop' }, signal: new AbortController().signal,
+  }, () => Promise.resolve(undefined))
+  assert.deepEqual(retryCodeOnly, { kind: 'retry' })
+  await drainStream({ sessionId: 'bot-layered-legacy', messages: cleanHistory, tools: codeOnlyTools })
+  const codeOnlyReminder = seenRequests.at(-1).messages.at(-1).content[0].text
+  assert.match(codeOnlyReminder, /searchTools/)
+  assert.doesNotMatch(codeOnlyReminder, /\btool_search\b/)
 
   await fiber.dispose()
 })
