@@ -1021,11 +1021,19 @@ test('installBotCodeMode projects legacy direct tool history in layered mode and
   }, () => Promise.resolve(undefined))
   assert.deepEqual(retry1, { kind: 'retry' })
 
-  // A prefix-reusable compaction request must NOT steal the pending empty-stop reminder.
+  // A prefix-reusable compaction request with purpose:'compaction' MUST still project legacy
+  // direct tool history (preserving prompt-cache prefix reuse) and must NOT steal the pending reminder.
   const cleanHistory = [makeUser('Run ls')]
-  await drainStream(markPrefixReusableCompaction({ sessionId: 'bot-layered-legacy', messages: cleanHistory, tools: declaredTools }))
+  await drainStream(markPrefixReusableCompaction({
+    sessionId: 'bot-layered-legacy',
+    purpose: 'compaction',
+    messages: legacyHistory,
+    tools: declaredTools,
+  }))
   assert.equal(seenRequests.length, 2)
-  assert.equal(seenRequests[1].messages.length, 1)
+  assert.equal(seenRequests[1].messages.length, legacyHistory.length, 'compaction must not steal the pending empty-stop reminder')
+  const compactedCall = seenRequests[1].messages[1].content.find(b => b.type === 'tool-call')
+  assert.equal(compactedCall.name, 'run_code', 'prefix-reusable compaction with purpose set must still project legacy direct calls')
 
   // Next real llm/stream call carries the one-shot reminder message and consumes it.
   await drainStream({ sessionId: 'bot-layered-legacy', messages: cleanHistory, tools: declaredTools })

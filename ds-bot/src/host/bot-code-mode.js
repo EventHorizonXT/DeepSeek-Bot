@@ -131,7 +131,7 @@ export function installBotCodeMode(rt, { ctx: scopeCtx = rt.ctx, plugin, config 
   const releasedAgents = new WeakSet()
   const fallbackKeys = new Map()
   const restoring = new WeakMap()
-  const projectedMessages = new WeakSet()
+  const projectedMessages = new WeakMap()
   const attemptOutput = new Map()
   const retriedEmptyStop = new Map()
   const pendingEmptyStopRetries = new Map()
@@ -671,11 +671,16 @@ export function installBotCodeMode(rt, { ctx: scopeCtx = rt.ctx, plugin, config 
     stepHadRunCode.delete(id)
   }
 
+  const toolNamesFingerprint = tools => (
+    Array.isArray(tools) ? tools.map(tool => (typeof tool?.name === 'string' ? tool.name : '')).join('\0') : ''
+  )
+
   const projectCodeModeRequest = options => {
     const sessionId = options.sessionId
     if (!rt.isBotSession?.(sessionId)) return undefined
     const mode = effectiveModeFor(sessionId)
     const incoming = options.messages
+    const toolsKey = toolNamesFingerprint(options.tools)
     if (mode === 'off') {
       clearEmptyStopState(sessionId)
       if (Array.isArray(options.tools) && options.tools.some(tool => tool?.name === 'run_code')) return undefined
@@ -684,7 +689,7 @@ export function installBotCodeMode(rt, { ctx: scopeCtx = rt.ctx, plugin, config 
       const projector = typeof rt.projectCodeModeHistory === 'function' ? rt.projectCodeModeHistory : projectCodeModeHistory
       const projected = projector(incoming, events)
       if (projected === incoming) return undefined
-      projectedMessages.add(projected)
+      projectedMessages.set(projected, toolsKey)
       rt.carryUsageTag?.(incoming, projected)
       return carryPrefixReusableCompaction(options, { ...options, messages: projected })
     }
@@ -709,9 +714,19 @@ export function installBotCodeMode(rt, { ctx: scopeCtx = rt.ctx, plugin, config 
       ]
     }
     if (nextMessages === incoming) return undefined
-    projectedMessages.add(nextMessages)
+    projectedMessages.set(nextMessages, toolsKey)
     rt.carryUsageTag?.(incoming, nextMessages)
     return carryPrefixReusableCompaction(options, { ...options, messages: nextMessages })
+  }
+
+  const hasAnyToolCall = messages => {
+    for (const message of messages) {
+      if (message?.role !== 'assistant' || !Array.isArray(message.content)) continue
+      for (const block of message.content) {
+        if (block?.type === 'tool-call') return true
+      }
+    }
+    return false
   }
 
   // Project tool history in both directions on the fly without mutating persisted logs:
@@ -720,20 +735,25 @@ export function installBotCodeMode(rt, { ctx: scopeCtx = rt.ctx, plugin, config 
   //   append one-shot reminders when an empty-stop retry fires after a silent upstream drop.
   scopeCtx.on?.('llm/stream', function projectCodeModeHistoryOnStream(options, next) {
     const incoming = options?.messages
+    const isReusableCompaction = isPrefixReusableCompaction(options)
     if (
       rt.isCacheAffinityRewritten?.(options)
       || options?.sessionId === undefined
-      || options?.purpose !== undefined
-      || rt.ownRequest?.(options)
+      || (!isReusableCompaction && (options?.purpose !== undefined || rt.ownRequest?.(options)))
       || !Array.isArray(incoming)
       || incoming.length === 0
-      || projectedMessages.has(incoming)
     ) {
       return next()
     }
+    const toolsKey = toolNamesFingerprint(options.tools)
+    if (projectedMessages.get(incoming) === toolsKey) return next()
     const llm = resolveLlm()
     if (typeof llm?.stream !== 'function') return next()
     if (rt.hasLoaded?.() === false && typeof rt.load === 'function') {
+      const hasRunCode = Array.isArray(options.tools) && options.tools.some(tool => tool?.name === 'run_code')
+      if (!hasRunCode && !pendingEmptyStopRetries.has(options.sessionId) && !hasAnyToolCall(incoming)) {
+        return next()
+      }
       return (async function* projectAfterLoad() {
         await rt.load()
         const rewritten = projectCodeModeRequest(options)
