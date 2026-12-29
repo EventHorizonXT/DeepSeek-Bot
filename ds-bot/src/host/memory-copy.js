@@ -135,6 +135,10 @@ export const reviewSystem = ({ teamWrites = false, group = false, routes = false
 ].join('\n')
 
 const CJK_HAN_FALLBACKS = new Set(['Traditional Chinese (繁體中文)', 'Japanese (日本語)'])
+// Common characters written only in Simplified Chinese: Traditional Chinese and Japanese
+// both use another form (none is in Shift_JIS or Big5), so they tell the three apart
+// where Han alone cannot.
+const SIMPLIFIED_ONLY_RE = /[这们说话时为对让给过还进开关发问请谢谁讲读语词译简长释欢乐经现实见观觉视频图页项应该户论样标题错误认识记设计试验测运动远连选边达车转轮软键钟钱银铁门间闻闭队际陆阳阴难顾须预领颜风飞饭馆马驱鱼鸟龙东两严丧临举义习书买卖亚产亲亿仅仓仪众传伤伦伪侧]/gu
 const LATIN_FALLBACKS = new Set(['Spanish (Español)', 'French (Français)', 'German (Deutsch)'])
 const OTHER_SCRIPT_LETTER_RE = /(?![\p{Script=Common}\p{Script=Inherited}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Latin}])\p{L}/gu
 
@@ -149,16 +153,20 @@ export function writtenIn(texts, fallback) {
   const latin = (text.match(/\p{Script=Latin}/gu) ?? []).length
   const other = (text.match(OTHER_SCRIPT_LETTER_RE) ?? []).length
   if (han + kana + hangul + latin + other === 0) return fallback
-  if (kana > 0 && (kana * 4 >= han || fallback === 'Japanese (日本語)') && (kana + han) * 3 >= latin + other && kana >= hangul) {
+  const simplified = (text.match(SIMPLIFIED_ONLY_RE) ?? []).length
+  // Simplified text that only quotes a kana or two is not Japanese.
+  if (kana > simplified && (kana * 4 >= han || fallback === 'Japanese (日本語)') && (kana + han) * 3 >= latin + other && kana + han >= hangul) {
     return 'Japanese (日本語)'
   }
-  if (hangul > 0 && hangul * 3 >= han && (hangul + han) * 3 >= latin + other) {
+  // Korean only when Hangul outweighs the rest: a quoted word does not change the language.
+  if (hangul > han + kana && (hangul + han) * 3 >= latin + other) {
     return 'Korean (한국어)'
   }
   if (han > 0 && han * 3 >= latin + other) {
-    return CJK_HAN_FALLBACKS.has(fallback) ? fallback : 'Chinese (简体中文)'
+    return simplified === 0 && CJK_HAN_FALLBACKS.has(fallback) ? fallback : 'Chinese (简体中文)'
   }
-  if (han === 0 && kana === 0 && hangul === 0 && other === 0) {
+  // A symbol such as θ in English prose is not another language.
+  if (han === 0 && kana === 0 && hangul === 0 && other * 8 <= latin) {
     return LATIN_FALLBACKS.has(fallback) ? fallback : 'English'
   }
   return fallback
