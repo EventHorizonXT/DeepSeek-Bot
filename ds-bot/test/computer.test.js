@@ -2603,6 +2603,21 @@ test('cua-driver session injection, cursor hide, and expiry recovery work via ge
   const failedStep = rt.computerLive().bots.w1?.steps?.find(step => step.callId === 'c-cm-3')
   assert.equal(failedStep?.ok, false)
   assert.match(failedStep?.error ?? '', /this session has ended/)
+
+  // Also works on hosts lacking getRegistration whose zero-arg registered() returns an array of tool definitions.
+  delete ctx.tools.getRegistration
+  const namedDefs = Object.entries(defs).map(([name, def]) => ({ name, ...def }))
+  ctx.tools.registered = () => namedDefs
+  started.length = 0
+  failRestart = false
+  const execArr = { name: 'cua_driver_native__get_screen_size', arguments: {}, agent: { id: 'w1' }, callId: 'c-cm-arr-1' }
+  assert.equal(await gate(execArr, async () => 'allowed'), 'allowed')
+  assert.match(execArr.arguments.session, /^dsbot-/, 'injectDriverSession resolves schema from zero-arg registered() array')
+  assert.deepEqual(started, [{ session: execArr.arguments.session }], 'ensureDriverSession resolves start_session from zero-arg registered() array')
+  started.length = 0
+  const recoveredArr = await track({ name: 'cua_driver_native__get_screen_size', arguments: { session: execArr.arguments.session }, agent: { id: 'w1' }, callId: 'c-cm-arr-2' }, async () => endedMsg)
+  assert.deepEqual(started, [{ session: execArr.arguments.session }])
+  assert.deepEqual(recoveredArr.error?.info, COMPUTER_SESSION_RESTARTED_INFO)
 })
 
 test('revoke clears a This time under every key, so the next call asks again', async (t) => {

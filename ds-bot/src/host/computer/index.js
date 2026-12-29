@@ -2239,7 +2239,15 @@ export function install(rt) {
       try { return ctx.tools.getRegistration(name, agent) } catch { return undefined }
     }
     if (typeof ctx.tools?.registered === 'function') {
-      try { return ctx.tools.registered(name, agent) } catch { return undefined }
+      try {
+        const res = ctx.tools.registered(name, agent)
+        if (Array.isArray(res)) {
+          const found = res.find(tool => tool?.name === name)
+          if (found !== undefined) return found
+        } else if (res !== undefined) {
+          return res
+        }
+      } catch {}
     }
     try { return ctx.tools?.get?.(name, agent) } catch { return undefined }
   }
