@@ -52178,14 +52178,19 @@ function DynamicIsland({
     clearTimeout(peekTimer.current);
     peekTimer.current = setTimeout(() => setPeeking(next), delay);
   };
+  const inside = (0, import_react17.useRef)(false);
+  const quiet2 = (0, import_react17.useRef)(false);
   const endPeek = () => {
     clearTimeout(peekTimer.current);
+    quiet2.current = inside.current;
     setPeeking(false);
   };
   (0, import_react17.useEffect)(() => () => clearTimeout(peekTimer.current), []);
+  const wasExpanded = (0, import_react17.useRef)(expanded);
   (0, import_react17.useEffect)(() => {
-    if (!expanded || !inline) endPeek();
-  }, [expanded, inline]);
+    if (wasExpanded.current && !expanded) endPeek();
+    wasExpanded.current = expanded;
+  }, [expanded]);
   const peek = inline && peeking;
   const close = () => {
     endPeek();
@@ -52225,14 +52230,21 @@ function DynamicIsland({
       "data-open": anyOpen || void 0,
       "data-compact": compact2 || void 0,
       "data-inline": inline || void 0,
+      "data-pinned": inline && expanded || void 0,
       "data-no-pill": hasTop ? void 0 : "",
       onMouseEnter: onEnter,
       onMouseLeave: onLeave,
-      // A pause before opening lets the pointer cross the island on its way elsewhere.
-      onPointerEnter: inline ? (event) => {
-        if (event.pointerType === "mouse") peekLater(true, 120);
+      // The mark opens at once. On the name a press is likelier, so only a resting pointer opens.
+      onPointerOver: inline ? (event) => {
+        if (event.pointerType !== "mouse") return;
+        inside.current = true;
+        if (quiet2.current) return;
+        peekLater(true, peeking || event.target.closest?.(".bt-goal-pod") ? 60 : 350);
       } : void 0,
-      onPointerLeave: inline ? () => peekLater(false, 240) : void 0,
+      onPointerLeave: inline ? () => {
+        inside.current = quiet2.current = false;
+        peekLater(false, 300);
+      } : void 0,
       ...dataAttrs
     },
     canDismiss ? (0, import_react17.createElement)(IslandDismiss, { island, close }) : null,
@@ -125596,13 +125608,15 @@ body:is([data-bt-effects=reduced],[data-bt-effects=off]) .bt-island::before{disp
 .bt-island .bt-pill{width:100%;max-width:none;background:none;-webkit-backdrop-filter:none;backdrop-filter:none;border:0;box-shadow:none;border-radius:20px}
 .bt-island[data-compact] .bt-pill{width:auto;padding-right:10px}
 .bt-island[data-compact] .bt-pill-go{display:none}
-.bt-island[data-inline]{display:grid;grid-template-columns:minmax(0,1fr) auto}
+.bt-island[data-inline]{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,auto) auto minmax(0,1fr)}
+.bt-island[data-inline] .bt-island-top{grid-area:1/2}
 .bt-island[data-inline]:not([data-open]){width:auto;max-width:min(380px,calc(100% - 120px))}
 .bt-island[data-inline][data-open]{width:min(440px,calc(100% - 48px))}
 .bt-island[data-inline] .bt-pill-go{display:none}
 .bt-island[data-inline] .bt-goal-pod{display:contents}
-.bt-island[data-inline] :is(.bt-island-pod-bar,.bt-apv-bar){width:auto;height:32px;margin:4px 4px 4px 0;padding:0 10px;gap:6px}
-.bt-island[data-inline]:not([data-open]) .bt-pill{padding-right:6px}
+.bt-island[data-inline] :is(.bt-island-pod-bar,.bt-apv-bar){grid-area:1/3;width:auto;height:32px;margin:4px 4px 4px 0;padding:0 10px 0 8px;gap:6px}
+.bt-island[data-inline] .bt-pill{padding-right:14px}
+.bt-island[data-pinned] :is(.bt-island-pod-bar,.bt-apv-bar)::before{background:var(--bt-active)}
 .bt-island[data-inline] :is(.bt-island-pod-bar,.bt-apv-bar)::before{inset:0}
 .bt-island[data-inline] :is(.bt-island-pod-label,.bt-apv-label){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .bt-island[data-inline] :is(.bt-goal-chev,.bt-goal-faces){display:none}
@@ -125610,7 +125624,7 @@ body:is([data-bt-effects=reduced],[data-bt-effects=off]) .bt-island::before{disp
 /* The mark sends out a ring that slows as it spreads, the way a ripple loses speed. */
 .bt-island[data-inline] :is(.bt-island-pod-dot:not([data-tone=idle]),.bt-apv-dot)::after{content:"";position:absolute;inset:0;border-radius:50%;corner-shape:round;background:inherit;animation:bt-island-ripple 2.2s cubic-bezier(.2,.6,.35,1) infinite}
 @keyframes bt-island-ripple{0%{transform:scale(1);opacity:.5}80%,100%{transform:scale(2.2);opacity:0}}
-.bt-island[data-inline] .bt-goal-pod>.bt-island-slot{grid-column:1/-1}
+.bt-island[data-inline] .bt-goal-pod>.bt-island-slot{grid-area:2/1/auto/-1}
 .bt-island[data-inline] .bt-goal-pod>.bt-island-slot:not([data-closing]){margin-top:0}
 .bt-island[data-inline] .bt-island-panel{border-top:0}
 .bt-island[data-inline] .bt-mw-island-panel .bt-island-panel-body{padding-top:0}
