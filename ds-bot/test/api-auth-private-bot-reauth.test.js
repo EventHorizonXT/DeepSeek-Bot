@@ -187,8 +187,19 @@ test('explicit confirmPrivate: true still authorizes a newly private Bot as inte
   assert.equal(principal.canAccessBot('X'), true)
   assert.equal(principal.canAccessBot('P1'), true)
 
+  // Passing botIds containing X without listing X in privateBotIds is rejected even with confirmPrivate: true.
+  assert.throws(
+    () => auth.updateToken(tokB.meta.keyId, {
+      botIds: ['X', 'P1'],
+      confirmPrivate: true,
+    }),
+    err => err?.code === 'bot/invalid' && /explicit confirmation/i.test(err.message),
+  )
+
+  // Explicitly listing X in privateBotIds alongside botIds with confirmPrivate: true succeeds.
   const metaB = auth.updateToken(tokB.meta.keyId, {
     botIds: ['X', 'P1'],
+    privateBotIds: ['X'],
     confirmPrivate: true,
   })
   assert.deepEqual(metaB.privateBotIds, ['X'])
@@ -196,6 +207,112 @@ test('explicit confirmPrivate: true still authorizes a newly private Bot as inte
   principal = await authPrincipal(tokB.token)
   assert.equal(principal.canAccessBot('X'), true)
   assert.equal(principal.canAccessBot('P1'), true)
+})
+
+test('read-modify-write passing newly private X in botIds while confirming W is rejected without authorizing X', async t => {
+  const { auth, bots, authPrincipal } = setupAuth(t)
+  const created = auth.createToken({
+    name: 'ReadModifyWriteSmuggle',
+    scopes: ['read'],
+    targetScope: 'selected',
+    botIds: ['X', 'P1'],
+  })
+
+  bots.X.private = true
+
+  // publicTokenMeta immediately filters newly private Bots out of botIds.
+  assert.deepEqual(auth.tokenById(created.meta.keyId).botIds, ['P1'])
+  assert.deepEqual(auth.listTokens().find(item => item.keyId === created.meta.keyId).botIds, ['P1'])
+
+  // Even if a caller echoes stale botIds ['X', 'P1'] while confirming another private Bot W,
+  // validateTargets rejects unlisted private Bot X instead of smuggling it into privateBotIds.
+  assert.throws(
+    () => auth.updateToken(created.meta.keyId, {
+      botIds: ['X', 'P1'],
+      privateBotIds: ['W'],
+      confirmPrivate: true,
+    }),
+    err => err?.code === 'bot/invalid' && /explicit confirmation/i.test(err.message),
+  )
+  assert.deepEqual(auth.tokenById(created.meta.keyId).privateBotIds, [])
+  const principal = await authPrincipal(created.token)
+  assert.equal(principal.canAccessBot('X'), false)
+  assert.equal(principal.canAccessBot('W'), false)
+
+  // Same contract holds for createToken: private Bot in botIds not listed in privateBotIds is rejected.
+  assert.throws(
+    () => auth.createToken({
+      name: 'CreateSmuggle',
+      scopes: ['read'],
+      targetScope: 'selected',
+      botIds: ['X', 'P1'],
+      privateBotIds: ['W'],
+      confirmPrivate: true,
+    }),
+    err => err?.code === 'bot/invalid' && /explicit confirmation/i.test(err.message),
+  )
+})
+
+test('revoking privateBotIds while Z is passed in botIds is rejected instead of silently retaining Z', async t => {
+  const { auth, authPrincipal } = setupAuth(t)
+  const created = auth.createToken({
+    name: 'RevokeWithBotIds',
+    scopes: ['read'],
+    targetScope: 'selected',
+    botIds: ['P1'],
+    privateBotIds: ['Z'],
+    confirmPrivate: true,
+  })
+
+  // Contradictory patch passing private Bot Z in botIds alongside privateBotIds: [] must fail
+  // rather than silently retaining Z in privateBotIds.
+  assert.throws(
+    () => auth.updateToken(created.meta.keyId, {
+      botIds: ['Z', 'P1'],
+      privateBotIds: [],
+    }),
+    err => err?.code === 'bot/invalid' && /explicit confirmation/i.test(err.message),
+  )
+
+  // Clean revocation without Z in botIds removes Z completely.
+  const revoked = auth.updateToken(created.meta.keyId, {
+    botIds: ['P1'],
+    privateBotIds: [],
+  })
+  assert.deepEqual(revoked.privateBotIds, [])
+  assert.deepEqual(revoked.botIds, ['P1'])
+  const principal = await authPrincipal(created.token)
+  assert.equal(principal.canAccessBot('Z'), false)
+  assert.equal(principal.canAccessBot('P1'), true)
+})
+
+test('passing botIds: null preserves existing public botIds (while stripping newly private ones) and [] clears them', async t => {
+  const { auth, bots, authPrincipal } = setupAuth(t)
+  const created = auth.createToken({
+    name: 'NullBotIdsPatch',
+    scopes: ['read'],
+    targetScope: 'selected',
+    botIds: ['X', 'P1'],
+    roomIds: [],
+  })
+
+  bots.X.private = true
+
+  // botIds: null matches ?? omission semantics used by roomIds/targetScope/privateBotIds.
+  const afterNull = auth.updateToken(created.meta.keyId, { botIds: null, roomIds: ['r1'] })
+  assert.deepEqual(afterNull.botIds, ['P1'])
+  assert.deepEqual(afterNull.roomIds, ['r1'])
+  assert.deepEqual(afterNull.privateBotIds, [])
+  let principal = await authPrincipal(created.token)
+  assert.equal(principal.canAccessBot('P1'), true)
+  assert.equal(principal.canAccessBot('X'), false)
+  assert.equal(principal.canAccessRoom('r1'), true)
+
+  // Explicit empty array clears botIds.
+  const afterClear = auth.updateToken(created.meta.keyId, { botIds: [] })
+  assert.deepEqual(afterClear.botIds, [])
+  principal = await authPrincipal(created.token)
+  assert.equal(principal.canAccessBot('P1'), false)
 })
 
 test('already confirmed private Bot Z remains authorized across unrelated edits without re-confirming', async t => {
