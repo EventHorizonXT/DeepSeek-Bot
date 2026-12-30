@@ -12,6 +12,7 @@ import { ScriptSessionStore } from './code-mode/session-store.js'
 import {
   buildAllToolsList,
   buildToolCatalog,
+  classifyToolNamespace,
   describeToolCatalog,
   searchToolCatalog,
 } from './code-mode/discovery.js'
@@ -115,10 +116,11 @@ export function renderCompactSdk(tools, mode = 'hybrid') {
   return renderScriptSdk(tools, { mode, includeGuidance: true })
 }
 
-function formatFailureMessage(err, statementAt) {
+function formatFailureMessage(err, statementAt, directTools = null) {
   let message = err?.message || String(err ?? 'Script execution failed')
+  let stmt
   if (err?.position?.line !== undefined && typeof statementAt === 'function') {
-    const stmt = statementAt(err.position.line)
+    stmt = statementAt(err.position.line)
     if (stmt) {
       const [first, ...rest] = message.split('\n')
       message = [first, `  at: ${stmt}`, ...rest].join('\n')
@@ -126,6 +128,21 @@ function formatFailureMessage(err, statementAt) {
   }
   if (err?.settled && !err.toolUseId) {
     message += `\n  after ${err.settled.label} (call #${err.settled.ordinal}) settled`
+  }
+  const refMatch = /ReferenceError:\s*['"]?([A-Za-z_$][\w$]*)['"]?\s+is not defined/i.exec(message)
+  if (refMatch) {
+    const missingName = refMatch[1]
+    if (/^(process|fs|require|fetch|Buffer|__dirname|__filename)$/.test(missingName)) {
+      message += `\n  hint: "${missingName}" is not available in the QuickJS sandbox; use tools.read/write/edit/glob/grep/bash/web_fetch instead.`
+    } else if (directTools && directTools.has(missingName)) {
+      message += `\n  hint: "${missingName}" is a direct top-level tool; call ${missingName}(...) directly outside run_code (not inside JS).`
+    }
+  } else if (/TypeError:.*not a function/i.test(message) && typeof stmt === 'string') {
+    const scrubbed = stmt.replace(/(["'`])(?:\\.|(?!\1)[^\\])*\1/g, '""')
+    const helperCall = /(?<!\.\s*)(?<!\bfunction\s+)(?<![\w$])(text|image|notify|store|load|storeKeys|api|searchTools|describeTool)\s*\(/.exec(scrubbed)
+    if (helperCall) {
+      message += `\n  hint: local variable "${helperCall[1]}" likely shadowed the global ${helperCall[1]}() helper; rename your variable or use console.log() / return.`
+    }
   }
   return message
 }
@@ -334,7 +351,7 @@ export class CodeModeRegistry extends NativeToolRegistry {
     }
   }
 
-  #computeSectionPolicyFingerprint(visibleTools) {
+  #computeSectionPolicyFingerprint(visibleTools, directToolNames = []) {
     // Key prefix lock strictly on Tier-1 (control) + Tier-2 (hot-data) membership from classifyToolTier
     // plus caller policy (hidden/connector revocations), so late-arriving Tier-3 long-tail tools
     // (whether prefixed like mcp__* or non-prefixed like read_browser / custom plugin tools) never bust prefix cache.
@@ -345,8 +362,9 @@ export class CodeModeRegistry extends NativeToolRegistry {
       })
       .map(tool => (typeof tool === 'string' ? tool : tool?.name))
       .sort()
+    const directFp = Array.isArray(directToolNames) ? directToolNames.slice().sort().join(',') : ''
     const extraPolicy = this.policyFingerprintOf ? String(this.policyFingerprintOf() ?? '') : ''
-    return `${tier12.join(',')}|${extraPolicy}`
+    return `${tier12.join(',')}|${directFp}|${extraPolicy}`
   }
 
   invalidatePrefixLock(sessionId = 'section', reason = 'boundary') {
@@ -498,8 +516,9 @@ export class CodeModeRegistry extends NativeToolRegistry {
       ? this.ctx.tools.get('run_code', scope) !== this.runCodeTool
       : !toolStep.declares(this.runCodeTool)) return ''
     const visible = [...this.bindings(toolStep?.agent ?? scope, toolStep).values()]
+    const directToolNames = this.#visibleDirectToolNames(scope, toolStep)
     if (this.config.mode === 'layered' && this.config.lockPrefixInLayered && visible.length > 0) {
-      const policyFp = this.#computeSectionPolicyFingerprint(visible)
+      const policyFp = this.#computeSectionPolicyFingerprint(visible, directToolNames)
       if (this._lockedPolicyFingerprint !== null && this._lockedPolicyFingerprint !== policyFp) {
         this.catalogLock.invalidateOnBoundary('section', 'policy')
       }
@@ -508,6 +527,7 @@ export class CodeModeRegistry extends NativeToolRegistry {
           mode: this.config.mode,
           includeGuidance: true,
           foldMcpInHybrid: this.config.foldMcpInHybrid,
+          directToolNames,
         })
         const topLevelNames = visible
           .filter(tool => isDirectTool(tool, this.config.mode, { foldMcpInHybrid: this.config.foldMcpInHybrid }))
@@ -523,6 +543,7 @@ export class CodeModeRegistry extends NativeToolRegistry {
       mode: this.config.mode,
       includeGuidance: true,
       foldMcpInHybrid: this.config.foldMcpInHybrid,
+      directToolNames,
     })
   }
 
@@ -632,13 +653,32 @@ export class CodeModeRegistry extends NativeToolRegistry {
   }
 
   #buildToolDocsMap(catalog) {
-    // Emit each tool's TS doc ONCE keyed by canonical tool name; sandbox-worker resolves
+    // Emit each tool's compact TS doc ONCE keyed by canonical tool name; sandbox-worker resolves
     // dotPath, namespace, and "mcp" selectors lazily from ALL_TOOLS + toolDocs.
     const docs = Object.create(null)
     for (const entry of catalog) {
-      docs[entry.name] = describeToolCatalog(catalog, entry.name)
+      docs[entry.name] = describeToolCatalog(catalog, entry.name, {
+        includeFingerprint: false,
+        compact: true,
+        maxDescChars: 360,
+        maxParamDescChars: 160,
+      })
     }
     return docs
+  }
+
+  #visibleDirectToolNames(agent, toolStep) {
+    if (this.config.mode === 'code-only') return []
+    const scope = toolStep?.agent ?? agent
+    return this.visibleTools(this.registrations(scope))
+      .filter(tool =>
+        tool.name !== 'run_code'
+        && tool.name !== 'wait_for_script'
+        && tool.name !== 'tool_search'
+        && this.#allowsDirectTool(tool)
+        && !isProgramTool(tool, this.config.mode))
+      .map(tool => tool.name)
+      .sort()
   }
 
   #buildStoreSnapshot(sessionId) {
@@ -722,24 +762,62 @@ export class CodeModeRegistry extends NativeToolRegistry {
           name: def.name,
           description: def.description,
           parameters: def.parameters,
+          ...(def.output?.schema ? { outputSchema: def.output.schema } : {}),
         }))
         const catalog = buildToolCatalog(admittedSchemas, { mode: self.config.mode })
         const limit = Math.max(1, Math.min(25, Number.isInteger(args?.limit) ? args.limit : 10))
         const query = typeof args?.query === 'string' ? args.query.trim() : ''
         const namespace = typeof args?.namespace === 'string' && args.namespace.trim() ? args.namespace.trim() : undefined
+        const directNames = self.#visibleDirectToolNames(exec.agent, exec.toolStep)
+        const directMentions = []
+        if (query && !namespace && directNames.length > 0) {
+          const qLower = query.toLowerCase()
+          const qWords = new Set(qLower.split(/[^a-z0-9_]+/).filter(Boolean))
+          for (const dName of directNames) {
+            const dl = dName.toLowerCase()
+            const dNs = classifyToolNamespace(dl)
+            const domainMatch = dNs !== 'other' && dNs !== 'core' && qWords.has(dNs)
+            const prefixMatch = qWords.size === 1 && qLower.length >= 4 && dl.startsWith(`${qLower}_`)
+            if (dl === qLower || qWords.has(dl) || domainMatch || prefixMatch) directMentions.push(dName)
+          }
+          directMentions.sort()
+        }
+        const directHeader = directMentions.length > 0
+          ? `Direct top-level tool(s) (call directly outside run_code, not via tools.*): ${directMentions.join(', ')}`
+          : ''
         const { matches, total } = searchToolCatalog(catalog, query, { limit, namespace })
         if (matches.length === 0) {
           const namespaces = [...new Set(catalog.map(entry => entry.namespace))].sort()
-          return `No tools matched "${query}"${namespace ? ` in namespace "${namespace}"` : ''}. Available namespaces: ${namespaces.join(', ') || '(none)'}.`
+          const miss = `No tools matched "${query}"${namespace ? ` in namespace "${namespace}"` : ''}. Available namespaces: ${namespaces.join(', ') || '(none)'}.`
+          return directHeader ? `${directHeader}\n${miss}` : miss
         }
-        const matchedNames = matches.map(m => m.name)
         const includeDocs = args?.unlock !== false
+        if (!includeDocs) {
+          return [
+            ...(directHeader ? [directHeader] : []),
+            `Found ${matches.length} of ${total} matching tool(s):`,
+            ...matches.map(m => `- ${m.path} (${m.name}): ${m.description}`),
+          ].join('\n')
+        }
+        const fullCount = Math.min(matches.length, 6)
+        const fullDocs = describeToolCatalog(catalog, matches.slice(0, fullCount).map(m => m.name), {
+          includeFingerprint: false,
+          compact: true,
+          maxDescChars: 360,
+          maxParamDescChars: 160,
+        })
         const lines = [
-          `Found ${matches.length} of ${total} matching tool(s)${includeDocs ? ' (ready to call in run_code)' : ''}:`,
-          ...matches.map(m => `- ${m.path} (${m.name}): ${m.description}`),
+          ...(directHeader ? [directHeader] : []),
+          `Found ${matches.length} of ${total} matching tool(s) (ready to call in run_code):`,
+          '```ts',
+          fullDocs,
+          '```',
         ]
-        if (includeDocs) {
-          lines.push('', describeToolCatalog(catalog, matchedNames))
+        if (matches.length > fullCount) {
+          lines.push(
+            'Other matches (inspect via `api("<name>")` or `describeTool("<name>")`):',
+            ...matches.slice(fullCount).map(m => `- ${m.path}: ${m.description}`),
+          )
         }
         return lines.join('\n')
       },
@@ -825,6 +903,7 @@ export class CodeModeRegistry extends NativeToolRegistry {
         const catalog = buildToolCatalog(admittedSchemas, { mode: self.config.mode, bindings })
         const allTools = buildAllToolsList(catalog)
         const toolDocs = self.#buildToolDocsMap(catalog)
+        const directTools = self.#visibleDirectToolNames(exec.agent, exec.toolStep)
         const sessionStore = self.#storeFor(sessionId)
         const storeKeysMeta = sessionStore ? sessionStore.keys() : []
 
@@ -840,6 +919,7 @@ export class CodeModeRegistry extends NativeToolRegistry {
             bindings,
             catalog: allTools,
             toolDocs,
+            directTools,
             storeKeysMeta,
             toolSchemas: schemaByName,
             topLevelTools,
@@ -1125,6 +1205,7 @@ export class CodeModeRegistry extends NativeToolRegistry {
                 bindings: bindings.map(({ path, toolName }) => ({ path, toolName })),
                 catalog: allTools,
                 toolDocs,
+                directTools,
                 storeSnapshot,
                 storeLimits,
                 limits: {
@@ -1215,7 +1296,7 @@ export class CodeModeRegistry extends NativeToolRegistry {
                 const stats = dispatcher.stats()
                 return { status: 'cancelled', ...stats }
               }
-              const formatted = formatFailureMessage(outcome.error, parsed.statementAt)
+              const formatted = formatFailureMessage(outcome.error, parsed.statementAt, new Set(directTools))
               const bounded = ledger.recordOverflowError(self.redactSecrets(formatted))
               const stats = dispatcher.stats()
               return { status: 'failed', error: bounded, ...stats }

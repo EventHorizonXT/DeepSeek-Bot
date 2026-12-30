@@ -117,6 +117,97 @@ export const ADAPTED_RETURN_TYPES = {
   web_search: '{ content?: string; sources: Array<{ url: string; title?: string; snippet?: string }>; truncated: boolean }',
 }
 
+const MAX_RETURN_TYPE_CHARS = 220
+
+// Code Mode adapts `read` (raw string + 16 MiB auto-pagination) and `grep` (structured match array),
+// and compacts verbose Tier-2 static comments while keeping exact TypeScript signatures.
+function adaptedToolDescription(toolName, rawDesc, mode) {
+  const text = String(rawDesc ?? '').trim()
+  if (toolName === 'read' && (/line-numbered/i.test(text) || mode === 'layered' || mode === 'code-only')) {
+    return 'Read a UTF-8 text file as raw string (pass lineNumbers: true for numbered lines; omit offset and limit to auto-read the entire file up to 16 MiB).'
+  }
+  if (toolName === 'grep' && (/grouped by file/i.test(text) || mode === 'layered' || mode === 'code-only')) {
+    return 'Search file contents with ripgrep regex (include: single glob like "*.ts"). Returns up to 250 { path, lineNumber, line } matches.'
+  }
+  if (mode === 'layered' || mode === 'code-only') {
+    if (toolName === 'edit') return 'Replace literal old_string with new_string in an existing UTF-8 file (replace_all: false requires unique match; "" deletes).'
+    if (toolName === 'write') return 'Create or fully replace a UTF-8 text file.'
+    if (toolName === 'bash') return 'Run a fresh shell command (`bash -c`; pass workdir instead of cd).'
+    if (toolName === 'glob') return 'Find file paths matching a glob pattern (e.g. "**/*.ts"), up to 100 in mtime order; path defaults to session workspace.'
+    if (toolName === 'read_image') return 'Read a PNG/JPEG/WebP/GIF image (auto-downscaled); pass result to image() to view it.'
+    if (toolName === 'read_own_chat') return 'Search/browse your archived chat parts, background tasks, or group history.'
+    if (toolName === 'bot_remember') return 'Save or replace one durable memory entry (only when asked).'
+    if (toolName === 'bot_recall') return 'Search own/team/group memory or read a topic (no args lists topics).'
+    if (toolName === 'bot_forget') return 'Remove one entry from memory when outdated.'
+    if (toolName === 'list_bots') return 'List team Bots, roles, capabilities, and group chats.'
+    if (toolName === 'job_output') return 'Read output/result of a background job (wait: true blocks).'
+    if (toolName === 'job_list') return 'List running and finished background jobs.'
+    if (toolName === 'job_kill') return 'Cancel a running background job.'
+  }
+  return text
+}
+
+function adaptedParamDescription(toolName, propName, rawDesc) {
+  const text = String(rawDesc ?? '').trim()
+  if (toolName === 'read' && propName === 'limit' && /defaults to 2000/i.test(text)) {
+    return 'Max lines when slicing; omit both offset and limit to auto-read the full file up to 16 MiB.'
+  }
+  if (toolName === 'read' && propName === 'lineNumbers' && !text) {
+    return 'Prefix lines with 1-based line numbers (default false: raw text).'
+  }
+  return text
+}
+
+function isOpaqueObjectSchema(schema) {
+  if (!schema || typeof schema !== 'object') return true
+  if (schema.$ref || schema.const !== undefined || schema.enum || schema.anyOf || schema.oneOf || schema.allOf) return false
+  if (schema.type === 'object' || schema.type === undefined) {
+    const props = schema.properties && typeof schema.properties === 'object' ? Object.keys(schema.properties) : []
+    if (props.length === 0 && (schema.additionalProperties === undefined || typeof schema.additionalProperties === 'boolean')) {
+      return true
+    }
+  }
+  return false
+}
+
+function renderReturnType(tool) {
+  const toolName = toolNameOf(tool)
+  if (Object.hasOwn(ADAPTED_RETURN_TYPES, toolName)) return ADAPTED_RETURN_TYPES[toolName]
+  const outSchema = tool?.outputSchema ?? tool?.output?.schema
+  if (!outSchema || typeof outSchema !== 'object') return 'unknown'
+  if (
+    toolName.startsWith('mcp__')
+    && outSchema.properties?.structuredContent
+    && outSchema.properties?.content
+  ) {
+    const structSchema = outSchema.properties.structuredContent
+    if (isOpaqueObjectSchema(structSchema)) return 'unknown'
+    const structTs = schemaToTs(structSchema, { mode: 'output', root: outSchema })
+    if (!structTs || structTs === 'unknown' || structTs === 'Record<string, unknown>') return 'unknown'
+    const envTs = `{ content: unknown[]; structuredContent?: ${structTs} }`
+    const union = `${structTs} | ${envTs}`
+    if (union.length <= MAX_RETURN_TYPE_CHARS * 2) return union
+    return 'unknown'
+  }
+  if (isOpaqueObjectSchema(outSchema)) return 'unknown'
+  const rendered = schemaToTs(outSchema, { mode: 'output', root: outSchema })
+  if (!rendered || rendered === 'unknown' || rendered === 'Record<string, unknown>') return 'unknown'
+  if (rendered.length <= MAX_RETURN_TYPE_CHARS) return rendered
+  if (outSchema.properties && typeof outSchema.properties === 'object') {
+    const required = new Set(Array.isArray(outSchema.required) ? outSchema.required : [])
+    const entries = sortPropertyEntries(outSchema.properties, required)
+    const shallow = entries.map(([key, prop]) => {
+      const prim = prop?.type === 'array' ? 'unknown[]'
+        : prop?.type === 'object' ? 'Record<string, unknown>'
+          : typeof prop?.type === 'string' ? mapPrimitiveType(prop.type) : 'unknown'
+      return `${formatPropKey(key)}${required.has(key) ? '' : '?'}: ${prim}`
+    })
+    const compact = `{ ${shallow.join('; ')} }`
+    if (compact.length <= MAX_RETURN_TYPE_CHARS) return compact
+  }
+  return 'unknown'
+}
+
 const MAIL_DATA_TOOLS = new Set(['mail_read', 'mail_search', 'mail_list'])
 const EXTRA_DATA_TOOLS = new Set([
   'read_browser',
@@ -285,7 +376,7 @@ export function classifyToolNamespace(toolName) {
 
 const isExternalNamespace = ns => ns === 'mcp' || ns.startsWith('mcp.') || ns === 'other' || ns === 'plugins'
 
-function renderCompactNamespaceIndex(tools, maxSamplesPerNamespace = 4) {
+function renderCompactNamespaceIndex(tools, maxSamplesPerNamespace = 16) {
   const groups = new Map()
   const sorted = (Array.isArray(tools) ? tools : [])
     .map(tool => toolNameOf(tool))
@@ -653,23 +744,34 @@ export function adaptToolInputSchema(toolName, schema) {
   }
 }
 
-function renderMethodLines(leafName, tool, { indent, includeParamDocs, fingerprint }) {
+function renderMethodLines(leafName, tool, {
+  indent,
+  includeParamDocs,
+  includeSummaryDoc = false,
+  mode = 'script',
+  fingerprint,
+  maxDescChars = MAX_DESC_CHARS,
+  maxParamDescChars = MAX_PARAM_DESC_CHARS,
+  accessPrefix = '',
+}) {
   const lines = []
   const toolName = toolNameOf(tool)
   const params = adaptToolInputSchema(toolName, tool?.parameters)
-  const returnType = ADAPTED_RETURN_TYPES[toolName] ?? 'unknown'
+  const returnType = renderReturnType(tool)
 
-  if (includeParamDocs) {
-    const desc = truncateDescription(tool?.description, MAX_DESC_CHARS)
+  if (includeParamDocs || includeSummaryDoc) {
+    const rawDesc = adaptedToolDescription(toolName, tool?.description, mode)
+    const desc = truncateDescription(rawDesc, maxDescChars)
     const fpTag = fingerprint ? ` [sha256:${fingerprint}]` : ''
     if (desc || fpTag) {
       lines.push(`${indent}// ${desc}${fpTag}`.trimEnd())
     }
-    if (params?.properties && typeof params.properties === 'object') {
+    if (includeParamDocs && params?.properties && typeof params.properties === 'object') {
       const required = new Set(Array.isArray(params.required) ? params.required : [])
       for (const [propName, propSchema] of sortPropertyEntries(params.properties, required)) {
         if (!propSchema || typeof propSchema !== 'object') continue
-        const propDesc = truncateDescription(propSchema.description, MAX_PARAM_DESC_CHARS)
+        const rawPropDesc = adaptedParamDescription(toolName, propName, propSchema.description)
+        const propDesc = truncateDescription(rawPropDesc, maxParamDescChars)
         if (propDesc) {
           lines.push(`${indent}// - ${propName}: ${propDesc}`)
         }
@@ -679,7 +781,7 @@ function renderMethodLines(leafName, tool, { indent, includeParamDocs, fingerpri
     lines.push(`${indent}// [sha256:${fingerprint}]`)
   }
 
-  const key = formatPropKey(leafName)
+  const key = accessPrefix ? accessPrefix : formatPropKey(leafName)
   const hasRequired = Array.isArray(params?.required) && params.required.length > 0
   let argType = params ? schemaToTs(params, { mode: 'input', root: params }) : 'Record<string, unknown>'
 
@@ -700,6 +802,8 @@ function renderMethodLines(leafName, tool, { indent, includeParamDocs, fingerpri
 function renderTreeNodes(node, { indent, mode, foldMcpInHybrid, includeFingerprint, forceParamDocs }) {
   const entries = node instanceof Map ? node.entries() : node.children.entries()
   const lines = []
+  const isCompactLayeredStatic = mode === 'layered' && !forceParamDocs
+  const effectiveMaxDesc = isCompactLayeredStatic ? 165 : MAX_DESC_CHARS
   for (const [key, entry] of entries) {
     const hasChildren = entry?.children instanceof Map && entry.children.size > 0
     const hasLeaf = Boolean(entry?.leaf)
@@ -708,12 +812,16 @@ function renderTreeNodes(node, { indent, mode, foldMcpInHybrid, includeFingerpri
       if (hasLeaf) {
         const { tool } = entry.leaf
         const isDirectInHybrid = mode === 'hybrid' && isDirectTool(tool, mode, { foldMcpInHybrid })
-        const includeParamDocs = forceParamDocs || !isDirectInHybrid
+        const includeParamDocs = forceParamDocs || (!isDirectInHybrid && !isCompactLayeredStatic)
+        const includeSummaryDoc = isCompactLayeredStatic
         const fingerprint = includeFingerprint ? toolFingerprint(tool) : undefined
         const leafLines = renderMethodLines('__call__', tool, {
           indent: `${indent}  `,
           includeParamDocs,
+          includeSummaryDoc,
+          mode,
           fingerprint,
+          maxDescChars: effectiveMaxDesc,
         })
         lines.push(...leafLines.map(line => line.replace(/^(\s*)__call__\(/, '$1(')))
       }
@@ -730,9 +838,17 @@ function renderTreeNodes(node, { indent, mode, foldMcpInHybrid, includeFingerpri
     } else if (hasLeaf) {
       const { tool } = entry.leaf
       const isDirectInHybrid = mode === 'hybrid' && isDirectTool(tool, mode, { foldMcpInHybrid })
-      const includeParamDocs = forceParamDocs || !isDirectInHybrid
+      const includeParamDocs = forceParamDocs || (!isDirectInHybrid && !isCompactLayeredStatic)
+      const includeSummaryDoc = isCompactLayeredStatic
       const fingerprint = includeFingerprint ? toolFingerprint(tool) : undefined
-      lines.push(...renderMethodLines(key, tool, { indent, includeParamDocs, fingerprint }))
+      lines.push(...renderMethodLines(key, tool, {
+        indent,
+        includeParamDocs,
+        includeSummaryDoc,
+        mode,
+        fingerprint,
+        maxDescChars: effectiveMaxDesc,
+      }))
     }
   }
   return lines
@@ -749,26 +865,30 @@ const PREFERRED_CONTROL_EXAMPLES = [
   'tool_search',
 ]
 
-function buildGuidance(mode, visibleTools = []) {
+function buildGuidance(mode, visibleTools = [], directToolNames = null) {
   if (mode === 'layered') {
-    const visibleNames = new Set(
-      (Array.isArray(visibleTools) ? visibleTools : [])
-        .map(toolNameOf)
-        .filter(Boolean),
-    )
+    const visibleNames = new Set([
+      ...(Array.isArray(visibleTools) ? visibleTools : []).map(toolNameOf),
+      ...(Array.isArray(directToolNames) ? directToolNames : []).map(toolNameOf),
+    ].filter(Boolean))
     const examples = visibleNames.size > 0
       ? PREFERRED_CONTROL_EXAMPLES.filter(name => name === 'tool_search' || visibleNames.has(name))
       : ['ask_user', 'show_view', 'delegate_work', 'post_to_group', 'tool_search']
-    const shownExamples = examples.length > 0 ? examples.slice(0, 6) : ['tool_search']
+    const shownExamples = examples.length > 0 ? examples.slice(0, 8) : ['tool_search']
     const exampleText = shownExamples.map(name => `\`${name}\``).join(', ')
     return [
-      `Call control-plane tools (${exampleText}) directly.`,
-      'Orchestrate core file, search, shell, web, memory, polling tools, and unlocked long-tail tools inside `run_code` (batch independent read-only calls with `Promise.all([...])`).',
-      '- Use `store(key, value, desc?)` / `load(key)` / `storeKeys()` for cross-turn state without dumping large intermediate data into chat context.',
-      '- Use `ALL_TOOLS`, `searchTools(query)`, and `describeTool(name)` for in-script tool introspection; both `tools.mcp.<server>.<tool>(args)` and `tools["mcp__<server>__<tool>"](args)` work.',
-      '- Pass multiline text, files, or patches without JSON escaping via `// @input: <name> <<\'TAG\'` heredoc blocks and read them from `inputs.<name>`.',
-      '- Emit output with `text(str)` / `image(img)` or stream progress with `notify(str)`. Output is budgeted to 64 KiB (overflow is saved to a log file pointer), so filter and summarize in code instead of dumping raw payloads.',
-      '- For long-running scripts, add a leading `// @script: {"startInBackground": true}` directive and collect results later with `wait_for_script`.',
+      `Call control-plane tools (${exampleText}) directly; never call them via \`tools.*\`.`,
+      'Use `run_code` for core file, search, shell, web, memory, and long-tail tools.',
+      '- Batch related work into ONE script: chain discovery, reads, filtering, edits, and verification in JS (`Promise.all` for independent read-only calls; `try/catch` or `Promise.allSettled` for partial failures) instead of one small script per step. Emit compact summaries and avoid redundant re-reads or re-checks.',
+      '```js',
+      '// Inspect namespaces or tools once (plain text, do NOT JSON.stringify):',
+      'console.log(await api("mcp.<server>", "<tool_name>"));',
+      '// Chain glob -> parallel read -> filter/edit -> return compact summary in ONE script:',
+      'const paths = await tools.glob({ pattern: "src/**/*.ts" });',
+      'const bodies = await Promise.all(paths.map(f => tools.read({ file_path: f })));',
+      '```',
+      '- Sandbox: QuickJS ES2023 + top-level `await` (no `fs`/`require`/`fetch`/`process`). Prefer JS + `tools.read`/`glob`/`grep`/`edit`/`write` over shelling out to `python3`/`node` via `tools.bash` for workspace file and text processing.',
+      '- Helpers: `await api(...namesOrNamespacesOrQueries)` (plus `ALL_TOOLS`, `searchTools(query)`, `describeTool(name)`); `store(key, value, desc?)` / `load(key)` / `storeKeys()` for cross-turn state; `inputs.<name>` or `// @input: <name> <<\'TAG\'` heredocs; `// @script: {"startInBackground": true}` + `wait_for_script`; output via `return`, `console.log()`, `text()`, `image()`, `notify()` (64 KiB budget; overflow saved to log file).',
     ].join('\n')
   }
   const modeNote = mode === 'hybrid'
@@ -783,13 +903,13 @@ function buildGuidance(mode, visibleTools = []) {
   ].join('\n')
 }
 
-export function renderScriptSdk(tools, { mode = 'script', includeGuidance = true, foldMcpInHybrid = true, storeSummary = '' } = {}) {
+export function renderScriptSdk(tools, { mode = 'script', includeGuidance = true, foldMcpInHybrid = true, storeSummary = '', directToolNames } = {}) {
   if (mode === 'off') return ''
   const list = Array.isArray(tools) ? tools : []
   const toolMap = new Map(list.map(tool => [toolNameOf(tool), tool]))
 
   const parts = []
-  if (includeGuidance) parts.push(buildGuidance(mode, list))
+  if (includeGuidance) parts.push(buildGuidance(mode, list, directToolNames))
 
   if (mode === 'layered') {
     const hotDataTools = []
@@ -819,7 +939,7 @@ export function renderScriptSdk(tools, { mode = 'script', includeGuidance = true
       if (indexText) {
         parts.push(
           [
-            'More tools, listed by name only. Get their parameters with `tool_search({ query })`, at top level or inside a script, or with in-script `describeTool(name)`. Then call them inside `run_code` as `tools.<name>(args)`, or `tools.mcp.<server>.<tool>(args)` for MCP, which returns the parsed JSON or text itself, without a `content` wrapper:',
+            'More tools, listed by name only. Inspect signatures in one call with in-script `await api("tool_or_ns", ...)` (or top-level `tool_search`). Call them inside `run_code` as `tools.<name>(args)` or `tools.mcp.<server>.<tool>(args)` (MCP tools return parsed JSON or text directly, without a `content` wrapper):',
             indexText,
           ].join('\n'),
         )
@@ -868,19 +988,43 @@ export function renderRemovedTools(names, present) {
   return `These tools are not available at the moment, so do not call them:\n${lines.join('\n')}`
 }
 
-export function renderDeltaBindings(newTools, mode = 'script', explicitBindings) {
+export function renderDeltaBindings(newTools, mode = 'script', explicitBindings, options = {}) {
   if (mode === 'off') return ''
   const list = Array.isArray(newTools) ? newTools : []
   const bindings = Array.isArray(explicitBindings) ? explicitBindings : buildBindings(list, mode)
   if (bindings.length === 0) return ''
 
+  const includeFingerprint = options.includeFingerprint !== false
+  const maxDescChars = options.maxDescChars ?? MAX_DESC_CHARS
+  const maxParamDescChars = options.maxParamDescChars ?? MAX_PARAM_DESC_CHARS
   const toolMap = new Map(list.map(tool => [toolNameOf(tool), tool]))
+
+  if (options.compact) {
+    const blocks = []
+    for (const binding of bindings) {
+      const tool = toolMap.get(binding.toolName)
+      const fingerprint = includeFingerprint ? toolFingerprint(tool) : undefined
+      const accessPrefix = formatBindingAccess(binding)
+      const leafName = binding.path[binding.path.length - 1]
+      const lines = renderMethodLines(leafName, tool, {
+        indent: '',
+        includeParamDocs: true,
+        fingerprint,
+        maxDescChars,
+        maxParamDescChars,
+        accessPrefix,
+      })
+      blocks.push(lines.join('\n'))
+    }
+    return blocks.join('\n')
+  }
+
   const tree = buildBindingTree(bindings, toolMap)
   const bodyLines = renderTreeNodes(tree, {
     indent: '  ',
     mode,
     foldMcpInHybrid: true,
-    includeFingerprint: true,
+    includeFingerprint,
     forceParamDocs: true,
   })
   return `Script tools loaded:\n\`\`\`ts\ndeclare const tools: {\n${bodyLines.join('\n')}\n};\n\`\`\``

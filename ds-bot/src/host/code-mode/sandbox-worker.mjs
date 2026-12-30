@@ -233,9 +233,12 @@ const SEARCH_TOOLS_SOURCE = `  function cmpCodeUnit(a, b) {
 
   function matchesNamespace(entryNs, filter) {
     if (!filter) return true
-    const ns = String(filter).trim()
+    const ns = String(filter).trim().toLowerCase()
     if (!ns) return true
-    return entryNs === ns || entryNs.startsWith(ns + '.')
+    const entryLower = String(entryNs ?? '').toLowerCase()
+    if (entryLower === ns || entryLower.indexOf(ns + '.') === 0) return true
+    if (ns.indexOf('.') < 0 && entryLower === 'mcp.' + ns) return true
+    return false
   }
 
   function leafOfPath(dotPath) {
@@ -243,17 +246,18 @@ const SEARCH_TOOLS_SOURCE = `  function cmpCodeUnit(a, b) {
     return idx >= 0 ? dotPath.slice(idx + 1) : dotPath
   }
 
-  function scoreEntry(entry, rawQuery, queryTokens) {
+  function scoreEntry(entry, rawQuery, queryTokens, docText) {
     const nameLower = entry.name.toLowerCase()
     const pathLower = entry.path.toLowerCase()
     const leafLower = leafOfPath(pathLower)
     const nsLower = entry.namespace.toLowerCase()
-    const descLower = entry.description.toLowerCase()
+    const fullText = docText ? (entry.description + ' ' + docText) : entry.description
+    const descLower = fullText.toLowerCase()
 
     let score = 0
     if (nameLower === rawQuery || pathLower === rawQuery) score += 1000
     else if (leafLower === rawQuery) score += 600
-    else if (nsLower === rawQuery) score += 400
+    else if (nsLower === rawQuery || (rawQuery.indexOf('.') < 0 && nsLower === 'mcp.' + rawQuery)) score += 400
     else if (nameLower.startsWith(rawQuery) || pathLower.startsWith(rawQuery) || leafLower.startsWith(rawQuery)) score += 300
     else if (nsLower.startsWith(rawQuery)) score += 200
     else if (nameLower.includes(rawQuery) || pathLower.includes(rawQuery)) score += 150
@@ -262,7 +266,7 @@ const SEARCH_TOOLS_SOURCE = `  function cmpCodeUnit(a, b) {
     if (queryTokens.length > 0) {
       const idTokens = new Set(tokenizeSearch(entry.name).concat(tokenizeSearch(entry.path)))
       const nsTokens = new Set(tokenizeSearch(entry.namespace))
-      const descTokens = new Set(tokenizeSearch(entry.description))
+      const descTokens = new Set(tokenizeSearch(fullText))
       const idList = Array.from(idTokens)
       const descList = Array.from(descTokens)
 
@@ -293,8 +297,13 @@ const SEARCH_TOOLS_SOURCE = `  function cmpCodeUnit(a, b) {
   }
 
   function searchTools(query, opts) {
-    const allTools = ensureDiscovery().allTools
-    const options = opts && typeof opts === 'object' ? opts : {}
+    const { allTools, toolDocsExact } = ensureDiscovery()
+    let qArg = query
+    let options = opts && typeof opts === 'object' ? opts : {}
+    if (query !== null && typeof query === 'object') {
+      options = Object.assign({}, query, options)
+      qArg = query.query
+    }
     const limit = typeof options.limit === 'number' && Number.isFinite(options.limit)
       ? Math.max(0, Math.floor(options.limit))
       : 12
@@ -303,7 +312,7 @@ const SEARCH_TOOLS_SOURCE = `  function cmpCodeUnit(a, b) {
     for (let i = 0; i < allTools.length; i++) {
       if (matchesNamespace(allTools[i].namespace, nsFilter)) filtered.push(allTools[i])
     }
-    const rawQuery = String(query ?? '').trim().toLowerCase()
+    const rawQuery = String(qArg ?? '').trim().toLowerCase()
     if (!rawQuery) {
       filtered.sort((a, b) => cmpCodeUnit(a.path, b.path))
       return {
@@ -319,7 +328,7 @@ const SEARCH_TOOLS_SOURCE = `  function cmpCodeUnit(a, b) {
     const queryTokens = tokenizeSearch(rawQuery)
     const scored = []
     for (let i = 0; i < filtered.length; i++) {
-      const score = scoreEntry(filtered[i], rawQuery, queryTokens)
+      const score = scoreEntry(filtered[i], rawQuery, queryTokens, toolDocsExact[filtered[i].name] || '')
       if (score > 0) scored.push({ entry: filtered[i], score })
     }
     scored.sort((a, b) => (b.score - a.score) || cmpCodeUnit(a.entry.path, b.entry.path))
@@ -360,19 +369,29 @@ const SEARCH_TOOLS_SOURCE = `  function cmpCodeUnit(a, b) {
     const byExactPath = []
     for (let i = 0; i < allTools.length; i++) {
       const entry = allTools[i]
-      if (entry.path === sel || entry.path.toLowerCase() === lower || entry.name.toLowerCase() === lower) {
+      const pathLower = entry.path.toLowerCase()
+      if (
+        entry.path === sel
+        || pathLower === lower
+        || entry.name.toLowerCase() === lower
+        || (lower.indexOf('mcp.') !== 0 && pathLower === 'mcp.' + lower)
+      ) {
         const d = toolDocsExact[entry.name]
         if (typeof d === 'string' && d.length > 0) byExactPath.push(d)
       }
     }
     if (byExactPath.length > 0) return byExactPath
 
-    // Namespace expansion (e.g. "mcp.github", "browser", or "mcp") lazily assembled from canonical per-tool docs.
+    // Namespace expansion (e.g. "mcp.github", "github", "browser", or "mcp") lazily assembled from canonical per-tool docs.
     const byNamespace = []
     for (let i = 0; i < allTools.length; i++) {
       const entry = allTools[i]
       const nsLower = entry.namespace.toLowerCase()
-      if (nsLower === lower || (lower === 'mcp' && nsLower.indexOf('mcp.') === 0)) {
+      if (
+        nsLower === lower
+        || (lower.indexOf('.') < 0 && nsLower === 'mcp.' + lower)
+        || (lower === 'mcp' && nsLower.indexOf('mcp.') === 0)
+      ) {
         const d = toolDocsExact[entry.name]
         if (typeof d === 'string' && d.length > 0) byNamespace.push(d)
       }
@@ -426,22 +445,74 @@ const LAZY_DISCOVERY_SOURCE = `  const _discObjectKeys = Object.keys
         if (!_discObjectHasOwn(toolDocsLower, lower)) toolDocsLower[lower] = v
       }
     }
-    _discoveryState = { allTools, toolDocsExact, toolDocsLower }
+    const directToolsLower = _discObjectCreate(null)
+    const directToolNsLower = _discObjectCreate(null)
+    const rawDirectNs = raw && raw.directToolNamespaces && typeof raw.directToolNamespaces === 'object'
+      ? raw.directToolNamespaces
+      : null
+    if (raw && _discArrayIsArray(raw.directTools)) {
+      for (let i = 0; i < raw.directTools.length; i++) {
+        const name = _discString(raw.directTools[i] ?? '').trim()
+        if (!name) continue
+        const lower = _discToLowerCase.call(name)
+        directToolsLower[lower] = name
+        if (rawDirectNs && _discObjectHasOwn(rawDirectNs, name) && typeof rawDirectNs[name] === 'string') {
+          directToolNsLower[lower] = _discToLowerCase.call(rawDirectNs[name])
+        }
+      }
+    }
+    _discoveryState = { allTools, toolDocsExact, toolDocsLower, directToolsLower, directToolNsLower }
     return _discoveryState
   }
 `
 
-const DESCRIBE_TOOL_SOURCE = `  function describeTool(namesOrPaths) {
-    const rawList = Array.isArray(namesOrPaths) ? namesOrPaths : [namesOrPaths]
+const DESCRIBE_TOOL_SOURCE = `  const _API_NAMESPACE_CHAR_BUDGET = 4500
+
+  function findDirectToolMatch(sel) {
+    const { directToolsLower } = ensureDiscovery()
+    const lower = String(sel ?? '').trim().toLowerCase()
+    if (!lower) return null
+    if (Object.hasOwn(directToolsLower, lower)) return directToolsLower[lower]
+    return null
+  }
+
+  function findRelatedDirectTools(sel) {
+    const { directToolsLower, directToolNsLower } = ensureDiscovery()
+    const lower = String(sel ?? '').trim().toLowerCase()
+    if (!lower || lower.indexOf('.') >= 0 || lower.indexOf('mcp') === 0) return []
+    const hits = []
+    const keys = Object.keys(directToolsLower)
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i]
+      if (k === lower) continue
+      const dNs = directToolNsLower[k] || ''
+      const domainMatch = dNs !== '' && dNs !== 'other' && dNs !== 'core' && dNs === lower
+      if (domainMatch || k.split('_').indexOf(lower) >= 0) hits.push(directToolsLower[k])
+    }
+    hits.sort(cmpCodeUnit)
+    return hits
+  }
+
+  function describeTool() {
     const selectors = []
-    for (let i = 0; i < rawList.length; i++) {
-      const sel = String(rawList[i] ?? '').trim()
-      if (sel) selectors.push(sel)
+    for (let i = 0; i < arguments.length; i++) {
+      const a = arguments[i]
+      if (Array.isArray(a)) {
+        for (let j = 0; j < a.length; j++) {
+          const sel = String(a[j] ?? '').trim()
+          if (sel) selectors.push(sel)
+        }
+      } else {
+        const sel = String(a ?? '').trim()
+        if (sel) selectors.push(sel)
+      }
     }
     if (selectors.length === 0) return ''
 
     const docs = []
     const seenDocs = new Set()
+    const directNotes = []
+    const seenDirect = new Set()
     const missing = []
     for (let i = 0; i < selectors.length; i++) {
       const sel = selectors[i]
@@ -455,40 +526,185 @@ const DESCRIBE_TOOL_SOURCE = `  function describeTool(namesOrPaths) {
           }
         }
       } else {
-        missing.push(sel)
+        const directName = findDirectToolMatch(sel)
+        if (directName) {
+          if (!seenDirect.has(directName)) {
+            seenDirect.add(directName)
+            directNotes.push('Note: "' + directName + '" is a direct top-level tool; call ' + directName + '(...) directly outside run_code (not via tools.' + directName + ').')
+          }
+        } else {
+          missing.push(sel)
+        }
       }
     }
 
     if (docs.length === 0) {
+      if (directNotes.length > 0 && missing.length === 0) return directNotes.join('\\n')
       const suggestions = collectClosest(missing)
       const base = 'No tool documentation found for: ' + missing.join(', ') + '.'
-      return suggestions.length > 0
-        ? base + ' Closest matches: ' + suggestions.join(', ') + '.'
-        : base
+      const missLine = suggestions.length > 0 ? base + ' Closest matches: ' + suggestions.join(', ') + '.' : base
+      return directNotes.length > 0 ? directNotes.join('\\n') + '\\n' + missLine : missLine
     }
-    if (missing.length === 0) return docs.join('\\n\\n')
-    const suggestions = collectClosest(missing)
-    const hint = suggestions.length > 0 ? ' Closest matches: ' + suggestions.join(', ') + '.' : ''
-    return docs.join('\\n\\n') + '\\nNot found: ' + missing.join(', ') + '.' + hint
+    const parts = [docs.join('\\n')]
+    if (directNotes.length > 0) parts.push(directNotes.join('\\n'))
+    if (missing.length > 0) {
+      const suggestions = collectClosest(missing)
+      const hint = suggestions.length > 0 ? ' Closest matches: ' + suggestions.join(', ') + '.' : ''
+      parts.push('Not found: ' + missing.join(', ') + '.' + hint)
+    }
+    return parts.join('\\n')
   }
 
-  // The top-level tool_search for a script that calls it as a function: same input, same answer.
+  // Unified async discovery helper: accepts variadic tool names, namespaces, or { query, namespace?, limit? } objects.
+  function api() {
+    const { allTools, toolDocsExact } = ensureDiscovery()
+    const flatArgs = []
+    for (let i = 0; i < arguments.length; i++) {
+      const a = arguments[i]
+      if (Array.isArray(a)) {
+        for (let j = 0; j < a.length; j++) flatArgs.push(a[j])
+      } else if (a !== undefined && a !== null) {
+        flatArgs.push(a)
+      }
+    }
+    if (flatArgs.length === 0) {
+      const byNs = Object.create(null)
+      for (let i = 0; i < allTools.length; i++) {
+        const ns = allTools[i].namespace
+        if (!byNs[ns]) byNs[ns] = []
+        byNs[ns].push(leafOfPath(allTools[i].path))
+      }
+      return Promise.resolve(Object.keys(byNs).sort(cmpCodeUnit).map(ns => '- ' + ns + ' (' + byNs[ns].length + '): ' + byNs[ns].join(', ')).join('\\n'))
+    }
+
+    const blocks = []
+    const seenDoc = new Set()
+    const pushDoc = (doc) => {
+      if (typeof doc === 'string' && doc.length > 0 && !seenDoc.has(doc)) {
+        seenDoc.add(doc)
+        blocks.push(doc)
+      }
+    }
+
+    for (let i = 0; i < flatArgs.length; i++) {
+      const item = flatArgs[i]
+      if (typeof item === 'object' && item !== null) {
+        const q = String(item.query ?? '').trim()
+        const ns = typeof item.namespace === 'string' && item.namespace.trim() ? item.namespace.trim() : undefined
+        const lim = Number.isInteger(item.limit) && item.limit > 0 ? Math.min(25, item.limit) : 6
+        if (!q && ns) {
+          const allNs = searchTools('', { limit: allTools.length || 50, namespace: ns }).matches
+          if (allNs.length === 0) {
+            blocks.push('// no namespace named "' + ns + '"')
+          } else {
+            const limited = Number.isInteger(item.limit) && item.limit > 0 ? allNs.slice(0, lim) : allNs
+            const joined = limited.map(e => toolDocsExact[e.name] || '').filter(Boolean).join('\\n')
+            if (joined.length <= _API_NAMESPACE_CHAR_BUDGET) {
+              for (let k = 0; k < limited.length; k++) pushDoc(toolDocsExact[limited[k].name])
+              if (limited.length < allNs.length) {
+                blocks.push('// Showing ' + limited.length + ' of ' + allNs.length + ' tools in ' + ns + '.')
+              }
+            } else {
+              blocks.push('// ' + ns + ' (showing ' + limited.length + ' of ' + allNs.length + ' tools; pass specific names to api(...)):\\n'
+                + limited.map(e => '// - ' + e.path + ': ' + e.description).join('\\n'))
+            }
+          }
+          continue
+        }
+        const { matches } = searchTools(q, { limit: lim, namespace: ns })
+        if (matches.length === 0) {
+          blocks.push('// no tools matched "' + q + '"' + (ns ? ' in ' + ns : ''))
+        } else {
+          const fullCap = Math.min(matches.length, 4)
+          for (let k = 0; k < fullCap; k++) pushDoc(toolDocsExact[matches[k].name])
+          if (matches.length > fullCap) {
+            blocks.push('// other matches (call api("<name>") for params):\\n'
+              + matches.slice(fullCap).map(m => '// - ' + m.path + ': ' + m.description).join('\\n'))
+          }
+        }
+        continue
+      }
+      const sel = String(item).trim()
+      if (!sel) continue
+      const directName = findDirectToolMatch(sel)
+      const docs = resolveDocsForSelector(sel)
+      if (docs.length > 0) {
+        const joined = docs.join('\\n')
+        if (docs.length === 1 || joined.length <= _API_NAMESPACE_CHAR_BUDGET) {
+          for (let k = 0; k < docs.length; k++) pushDoc(docs[k])
+        } else {
+          const nsMatches = searchTools('', { namespace: sel, limit: allTools.length || 50 }).matches
+          blocks.push('// ' + sel + ' (' + nsMatches.length + ' tools; pass specific names to api(...)):\\n'
+            + nsMatches.map(e => '// - ' + e.path + ': ' + e.description).join('\\n'))
+        }
+        const relatedDirect = findRelatedDirectTools(sel)
+        if (relatedDirect.length > 0) {
+          blocks.push('// Direct top-level tool(s) for "' + sel + '" (call directly outside run_code, NOT via tools.*): ' + relatedDirect.join(', '))
+        }
+        continue
+      }
+      if (directName) {
+        blocks.push('// "' + directName + '" is a direct top-level tool; call ' + directName + '(...) directly outside run_code.')
+        continue
+      }
+      const relatedDirect = findRelatedDirectTools(sel)
+      if (relatedDirect.length > 0) {
+        blocks.push('// Direct top-level tool(s) for "' + sel + '" (call directly outside run_code, NOT via tools.*): ' + relatedDirect.join(', '))
+        continue
+      }
+      const { matches } = searchTools(sel, { limit: 6 })
+      if (matches.length === 0) {
+        blocks.push('// nothing matched "' + sel + '"')
+      } else {
+        const fullCap = Math.min(matches.length, 4)
+        for (let k = 0; k < fullCap; k++) pushDoc(toolDocsExact[matches[k].name])
+        if (matches.length > fullCap) {
+          blocks.push('// other matches:\\n' + matches.slice(fullCap).map(m => '// - ' + m.path + ': ' + m.description).join('\\n'))
+        }
+      }
+    }
+    return Promise.resolve(blocks.join('\\n'))
+  }
+
+  // The top-level tool_search for a script that calls it as a function: same compact answer.
   function tool_search(input) {
     const args = input !== null && typeof input === 'object' ? input : { query: input }
     const query = String(args.query ?? '').trim()
     const limit = Math.max(1, Math.min(25, Number.isInteger(args.limit) ? args.limit : 10))
+    const { allTools, directToolsLower, directToolNsLower } = ensureDiscovery()
+    const directMentions = []
+    if (query && !args.namespace) {
+      const qLower = query.toLowerCase()
+      const qWords = new Set(qLower.split(/[^a-z0-9_]+/).filter(Boolean))
+      const dKeys = Object.keys(directToolsLower)
+      for (let i = 0; i < dKeys.length; i++) {
+        const k = dKeys[i]
+        const dNs = directToolNsLower[k] || ''
+        const domainMatch = dNs !== '' && dNs !== 'other' && dNs !== 'core' && qWords.has(dNs)
+        const prefixMatch = qWords.size === 1 && qLower.length >= 4 && k.indexOf(qLower + '_') === 0
+        if (k === qLower || qWords.has(k) || domainMatch || prefixMatch) directMentions.push(directToolsLower[k])
+      }
+      directMentions.sort(cmpCodeUnit)
+    }
+    const directHeader = directMentions.length > 0
+      ? 'Direct top-level tool(s) (call directly outside run_code, not via tools.*): ' + directMentions.join(', ') + '\\n'
+      : ''
     const { matches, total } = searchTools(query, { limit, namespace: args.namespace })
     if (matches.length === 0) {
-      const allTools = ensureDiscovery().allTools
       const namespaces = Array.from(new Set(allTools.map(entry => entry.namespace))).sort(cmpCodeUnit)
-      return 'No tools matched "' + query + '"' + (args.namespace ? ' in namespace "' + args.namespace + '"' : '')
+      return directHeader + 'No tools matched "' + query + '"' + (args.namespace ? ' in namespace "' + args.namespace + '"' : '')
         + '. Available namespaces: ' + (namespaces.join(', ') || '(none)') + '.'
     }
     const list = matches.map(m => '- ' + m.path + ' (' + m.name + '): ' + m.description).join('\\n')
     const found = 'Found ' + matches.length + ' of ' + total + ' matching tool(s)'
-    return args.unlock === false
-      ? found + ':\\n' + list
-      : found + ' (ready to call in this script):\\n' + list + '\\n\\n' + describeTool(matches.map(m => m.name))
+    if (args.unlock === false) return directHeader + found + ':\\n' + list
+    const fullCount = Math.min(matches.length, 6)
+    const fullDocs = describeTool(matches.slice(0, fullCount).map(m => m.name))
+    let out = directHeader + found + ' (ready to call in this script):\\n' + list + '\\n\\n\\x60\\x60\\x60ts\\n' + fullDocs + '\\n\\x60\\x60\\x60'
+    if (matches.length > fullCount) {
+      out += '\\n(Showing signatures for top ' + fullCount + '; call api("<name>") for others.)'
+    }
+    return out
   }
 `
 
@@ -1206,6 +1422,7 @@ ${DESCRIBE_TOOL_SOURCE}
     require,
     searchTools,
     describeTool,
+    api,
     tool_search,
     store,
     load,
@@ -2070,6 +2287,7 @@ ${DESCRIBE_TOOL_SOURCE}
     require,
     searchTools,
     describeTool,
+    api,
     tool_search,
     store: dryStore,
     load: dryLoad,
@@ -3466,7 +3684,7 @@ function runEvaluation(quickjs, frame, evalDiscovery, onDone) {
       const remaining = heapBytes > 0 ? Math.max(0, heapBytes - readMemoryUsedBytes(rt)) : Infinity
       const handle = toGuestHandle(
         ctx,
-        { catalog: evalDiscovery.catalog, toolDocs: evalDiscovery.toolDocs },
+        { catalog: evalDiscovery.catalog, toolDocs: evalDiscovery.toolDocs, directTools: evalDiscovery.directTools, directToolNamespaces: evalDiscovery.directToolNamespaces },
         Number.isFinite(remaining) ? { remaining } : null,
         nativeJsonParse,
         isEvalStopped,
@@ -4038,7 +4256,7 @@ function runDryRunEvaluation(quickjs, frame, evalDiscovery, onDone) {
       const remaining = heapBytes > 0 ? Math.max(0, heapBytes - readMemoryUsedBytes(rt)) : Infinity
       const handle = toGuestHandle(
         ctx,
-        { catalog: evalDiscovery.catalog, toolDocs: evalDiscovery.toolDocs },
+        { catalog: evalDiscovery.catalog, toolDocs: evalDiscovery.toolDocs, directTools: evalDiscovery.directTools, directToolNamespaces: evalDiscovery.directToolNamespaces },
         Number.isFinite(remaining) ? { remaining } : null,
         nativeJsonParse,
         isDryStopped,
@@ -4269,13 +4487,15 @@ function runDryRunEvaluation(quickjs, frame, evalDiscovery, onDone) {
 async function main() {
   const quickjs = await newQuickJSWASMModuleFromVariant(variant)
   let activeEval = null
-  let cachedDiscovery = { catalog: [], toolDocs: {} }
+  let cachedDiscovery = { catalog: [], toolDocs: {}, directTools: [], directToolNamespaces: {} }
 
   function resolveDiscovery(frame) {
     if (frame.reuseDiscovery === true) return cachedDiscovery
     cachedDiscovery = {
       catalog: Array.isArray(frame.catalog) ? frame.catalog : [],
       toolDocs: frame.toolDocs && typeof frame.toolDocs === 'object' ? frame.toolDocs : {},
+      directTools: Array.isArray(frame.directTools) ? frame.directTools : [],
+      directToolNamespaces: frame.directToolNamespaces && typeof frame.directToolNamespaces === 'object' ? frame.directToolNamespaces : {},
     }
     return cachedDiscovery
   }

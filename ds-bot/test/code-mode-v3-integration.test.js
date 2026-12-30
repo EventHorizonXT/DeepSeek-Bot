@@ -1050,3 +1050,142 @@ test('a small cap keeps the path of the log whole or leaves it out', async (t) =
   }
   assert.notEqual(paths.at(-1), undefined)
 })
+
+test('lean discovery & ergonomics: async api(), searchTools object-arg + param search, direct-tool notices, and anchored runtime hints', async (t) => {
+  const { root, agent, register, runCall } = await bootLayered(t)
+  register({
+    name: 'read',
+    description: 'Read a UTF-8 text file and return line-numbered content.',
+    parameters: { file_path: { type: 'string', required: true } },
+    output: { schema: { type: 'string' }, render: (_a, v) => [{ type: 'text', text: String(v) }] },
+    execute: async ({ file_path }) => `contents:${file_path}`,
+  })
+  register({
+    name: 'todo_write',
+    description: 'Save todo items.',
+    parameters: { todos: { type: 'array', required: true } },
+    output: { schema: { type: 'string' }, render: (_a, v) => [{ type: 'text', text: String(v) }] },
+    execute: async () => 'saved',
+  })
+  register({
+    name: 'schedule_list',
+    description: 'List active schedules.',
+    parameters: {},
+    output: { schema: { type: 'string' }, render: (_a, v) => [{ type: 'text', text: String(v) }] },
+    execute: async () => '[]',
+  })
+  register({
+    name: 'schedule_create',
+    description: 'Create a schedule.',
+    parameters: { prompt: { type: 'string', required: true } },
+    output: { schema: { type: 'string' }, render: (_a, v) => [{ type: 'text', text: String(v) }] },
+    execute: async () => 'created',
+  })
+  register({
+    name: 'browser_click',
+    description: 'Click an element.',
+    parameters: { selector: { type: 'string', required: true } },
+    output: { schema: { type: 'string' }, render: (_a, v) => [{ type: 'text', text: String(v) }] },
+    execute: async () => 'clicked',
+  })
+  register({
+    name: 'open_browser',
+    description: 'Open browser for user.',
+    parameters: { url: { type: 'string', required: true } },
+    output: { schema: { type: 'string' }, render: (_a, v) => [{ type: 'text', text: String(v) }] },
+    execute: async () => 'opened',
+  })
+  register({
+    name: 'browser_handoff',
+    description: 'Hand off browser control.',
+    parameters: {},
+    output: { schema: { type: 'string' }, render: (_a, v) => [{ type: 'text', text: String(v) }] },
+    execute: async () => 'handed',
+  })
+  for (let i = 1; i <= 5; i++) {
+    register({
+      name: `mcp__gh__op_${i}`,
+      description: `GitHub operation ${i}.`,
+      parameters: {
+        repo: { type: 'string', required: true, description: 'Repository owner/name.' },
+        ...(i === 1 ? { secret_rotation: { type: 'boolean', description: 'Rotate signing token.' } } : {}),
+      },
+      output: { schema: { type: 'string' }, render: (_a, v) => [{ type: 'text', text: String(v) }] },
+      execute: async ({ repo }) => `op_${i}:${repo}`,
+    })
+  }
+
+  // 1. renderSdk exposes real registered control-plane examples (todo_write, schedule_create).
+  const assembled = await root.systemPrompt.assemble({ agent, scope: agent })
+  const sdkText = assembled.sections.find(s => s?.name === 'tools:code-mode')?.text ?? ''
+  assert.match(sdkText, /Call control-plane tools \([^)]*`todo_write`[^)]*`schedule_create`[^)]*\) directly/)
+
+  // 2. Host tool_search surfaces direct-tool hints (todo -> todo_write, browser -> browser_handoff/open_browser).
+  const hostTodo = await runCall('tool_search', { query: 'todo' })
+  assert.match(hostTodo.content[0].text, /Direct top-level tool\(s\)[^\n]*todo_write/)
+  const hostBrowser = await runCall('tool_search', { query: 'browser' })
+  assert.match(hostBrowser.content[0].text, /Direct top-level tool\(s\)[^\n]*browser_handoff[^\n]*open_browser/)
+
+  // 3. In-script async api(), searchTools({ query }) object-arg + param search, and direct-tool parity.
+  const discRes = await runCall('run_code', {
+    code: `
+      const allNs = await api();
+      const lim = await api({ namespace: 'mcp.gh', limit: 2 });
+      const sched = await api('schedule');
+      const todoDirect = await api('todo_write');
+      const browserSearch = tool_search({ query: 'browser' });
+      const objSearch = searchTools({ query: 'secret_rotation', limit: 3 });
+      const variadic = describeTool('mcp.gh.op_1', 'mcp.gh.op_2');
+      return { allNs, lim, sched, todoDirect, browserSearch, objTop: objSearch.matches[0]?.name ?? null, variadic };
+    `,
+  })
+  assert.equal(discRes.isError, false, discRes.content.map(b => b.text).join('\n'))
+  const discOut = JSON.parse(discRes.content[0].text)
+  assert.match(discOut.allNs, /- mcp\.gh \(5\):/)
+  assert.match(discOut.lim, /Showing 2 of 5 tools in mcp\.gh/)
+  assert.match(discOut.sched, /Direct top-level tool\(s\) for "schedule"[^\n]*schedule_create/)
+  assert.match(discOut.todoDirect, /"todo_write" is a direct top-level tool/)
+  assert.match(discOut.browserSearch, /Direct top-level tool\(s\)[^\n]*browser_handoff[^\n]*open_browser/)
+  assert.equal(discOut.objTop, 'mcp__gh__op_1')
+  assert.match(discOut.variadic, /tools\.mcp\.gh\.op_1\(/)
+  assert.match(discOut.variadic, /tools\.mcp\.gh\.op_2\(/)
+
+  // 4. Runtime failure hints: Node globals, direct-tool ReferenceError, anchored helper-shadowing hint.
+  const procErr = await runCall('run_code', { code: 'return process.env.HOME;' })
+  assert.equal(procErr.isError, true)
+  assert.match(procErr.content.map(b => b.text).join('\n'), /hint: "process" is not available in the QuickJS sandbox/)
+
+  const directRefErr = await runCall('run_code', { code: 'return await todo_write({ todos: [] });' })
+  assert.equal(directRefErr.isError, true)
+  assert.match(directRefErr.content.map(b => b.text).join('\n'), /hint: "todo_write" is a direct top-level tool/)
+
+  const memberErr = await runCall('run_code', { code: 'const client = {};\nclient.api();' })
+  assert.equal(memberErr.isError, true)
+  assert.doesNotMatch(memberErr.content.map(b => b.text).join('\n'), /shadowed the global api\(\) helper/)
+
+  const shadowErr = await runCall('run_code', { code: 'let text = "hello";\ntext("world");' })
+  assert.equal(shadowErr.isError, true)
+  assert.match(shadowErr.content.map(b => b.text).join('\n'), /local variable "text" likely shadowed the global text\(\) helper/)
+})
+
+test('script mode directTools excludes bound program tools', async (t) => {
+  const scriptMode = await bootLayered(t, { mode: 'script' })
+  scriptMode.register({
+    name: 'browser_click',
+    description: 'Click in browser.',
+    parameters: { selector: { type: 'string', required: true } },
+    output: { schema: { type: 'string' }, render: (_a, v) => [{ type: 'text', text: String(v) }] },
+    execute: async () => 'clicked',
+  })
+  scriptMode.register({
+    name: 'browser_handoff',
+    description: 'Hand off browser.',
+    parameters: {},
+    output: { schema: { type: 'string' }, render: (_a, v) => [{ type: 'text', text: String(v) }] },
+    execute: async () => 'handed',
+  })
+  const scriptApi = await scriptMode.runCall('run_code', { code: "return await api('browser');" })
+  const scriptApiText = scriptApi.content[0].text
+  assert.match(scriptApiText, /browser_handoff/)
+  assert.doesNotMatch(scriptApiText, /Direct top-level tool\(s\)[^\n]*browser_click/)
+})
