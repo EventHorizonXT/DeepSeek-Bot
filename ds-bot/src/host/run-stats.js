@@ -51,11 +51,12 @@ export function streamDecodeSample(event) {
   let sawReasoningStream = false
 
   const note = (time, charLen) => {
-    if (typeof time !== 'number' || !Number.isFinite(time)) return
+    if (typeof time !== 'number' || !Number.isFinite(time)) return false
     if (firstTokTime === null || time < firstTokTime) firstTokTime = time
     if (lastTokTime === null || time > lastTokTime) lastTokTime = time
     chunks += 1
     streamedChars += charLen
+    return true
   }
 
   for (const record of stream) {
@@ -68,9 +69,8 @@ export function streamDecodeSample(event) {
       for (let i = 0; i < texts.length; i += 1) {
         if (i > 0) time += typeof dt[i - 1] === 'number' && Number.isFinite(dt[i - 1]) && dt[i - 1] > 0 ? dt[i - 1] : 0
         const fragment = texts[i]
-        if (typeof fragment === 'string' && fragment.length > 0) {
-          if (record.type === 'reasoning-chunks') sawReasoningStream = true
-          note(time, fragment.length)
+        if (typeof fragment === 'string' && fragment.length > 0 && note(time, fragment.length) && record.type === 'reasoning-chunks') {
+          sawReasoningStream = true
         }
       }
     } else if (record.type === 'tool-call-chunks') {
@@ -89,9 +89,8 @@ export function streamDecodeSample(event) {
     } else if (record.type === 'chunk' && record.chunk !== null && typeof record.chunk === 'object') {
       const chunk = record.chunk
       if (chunk.type === 'text-delta' || chunk.type === 'reasoning-delta') {
-        if (typeof chunk.text === 'string' && chunk.text.length > 0) {
-          if (chunk.type === 'reasoning-delta') sawReasoningStream = true
-          note(record.time, chunk.text.length)
+        if (typeof chunk.text === 'string' && chunk.text.length > 0 && note(record.time, chunk.text.length) && chunk.type === 'reasoning-delta') {
+          sawReasoningStream = true
         }
       } else if (chunk.type === 'tool-call-delta') {
         const len = (typeof chunk.name === 'string' ? chunk.name.length : 0)
@@ -197,7 +196,6 @@ export function registerRunStats(ctx, warn) {
       try {
         return handle.stateOf(session)
       } catch {
-        handle = undefined
         return undefined
       }
     }
