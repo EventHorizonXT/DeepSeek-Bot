@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { gateScope } from '../src/host/browser/gate.js'
 import { toolDefs as refsTools } from '../src/host/browser/refs.js'
-import { createSession } from '../src/host/browser/session.js'
+import { createSession, inspectUploadTarget, inspectWriteTarget } from '../src/host/browser/session.js'
 
 function createUploadMock({
   yaml = '- button "Select from computer" [ref=e1]',
@@ -582,4 +582,179 @@ test('runScript upload() preserves activeScriptState write tracking for filechoo
   )
   await session.snapshotText()
   await gateScope.run(() => {}, () => session.upload('e1', [fileA]))
+})
+
+test('upload() does not swallow filechooser timeout failure when clicking a button starts a download', async (t) => {
+  const { dir, fileA } = makeTempFiles(t)
+  let canceled = 0
+  const fakeDownload = {
+    suggestedFilename: () => 'export.csv',
+    url: () => 'https://example.test/export.csv',
+    saveAs: async () => {},
+    cancel: async () => { canceled += 1 },
+    delete: async () => {},
+  }
+  const { page, context } = createUploadMock({
+    onEvaluate: fn => (fn.name === 'inspectUploadTarget' ? 'filechooser' : null),
+    onClick: async () => {
+      page.emit('download', fakeDownload)
+    },
+  })
+  const session = createSession({
+    context,
+    page,
+    botId: 'b1',
+    actionTimeout: 100,
+    downloadDir: async () => dir,
+    uploadRoots: async () => [dir],
+  })
+  t.after(() => session.close())
+
+  // Even when a download fires during the click and gets denied/canceled, upload() must still reject
+  // with the filechooser failure rather than treating the download result as a successful upload.
+  const seenKinds = []
+  await assert.rejects(
+    gateScope.run(action => {
+      seenKinds.push(action.kind)
+      if (action.kind === 'download') throw new Error('download refused')
+    }, () => session.runScript(`await upload("e1", [${JSON.stringify(fileA)}])`)),
+    error => {
+      assert.match(error.message, /did not open a file chooser/i)
+      assert.match(error.message, /download refused/i)
+      return true
+    },
+  )
+  assert.deepEqual(seenKinds, ['upload', 'download'])
+  assert.equal(canceled, 1)
+  // Because the click ran and upload() rejected, runScript keeps the origin locked until snapshot().
+  await assert.rejects(
+    gateScope.run(() => {}, () => session.upload('e1', [fileA])),
+    /unknown result|browser_snapshot/i,
+  )
+})
+
+test('inspectUploadTarget and inspectWriteTarget handle descendant img[alt], ShadowRoot aria-labelledby, label-linked anchors, and nested interactive ancestors', () => {
+  function domNode({
+    tag = 'div',
+    attrs = {},
+    innerText = '',
+    textContent = innerText,
+    value = '',
+    hidden = false,
+    control = null,
+    children = [],
+    rootMap = null,
+    docMap = null,
+  } = {}) {
+    const matchToken = (node, selector) => {
+      const t = node.tagName.toLowerCase()
+      const role = (node.getAttribute('role') ?? '').toLowerCase()
+      if (selector === 'button') return t === 'button'
+      if (selector === 'input') return t === 'input'
+      if (selector === 'textarea') return t === 'textarea'
+      if (selector === 'select') return t === 'select'
+      if (selector === 'label') return t === 'label'
+      if (selector === 'a') return t === 'a'
+      if (selector === 'a[href]') return t === 'a' && node.getAttribute('href') !== null
+      if (selector === 'img[alt]') return t === 'img' && node.getAttribute('alt') !== null
+      if (selector === '[aria-label]') return node.getAttribute('aria-label') !== null
+      if (selector === '[aria-labelledby]') return node.getAttribute('aria-labelledby') !== null
+      if (selector === '[title]') return node.getAttribute('title') !== null
+      const roleMatch = /^\[role="([^"]+)"\]$/.exec(selector)
+      if (roleMatch) return role === roleMatch[1]
+      return false
+    }
+    const matches = (node, selectorList) => selectorList
+      .split(',')
+      .map(part => part.trim())
+      .some(part => matchToken(node, part))
+
+    const node = {
+      nodeType: 1,
+      tagName: tag.toUpperCase(),
+      type: attrs.type ?? '',
+      innerText,
+      textContent,
+      value,
+      hidden,
+      isContentEditable: false,
+      parentElement: null,
+      control,
+      children,
+      ownerDocument: {
+        baseURI: 'https://example.test/',
+        getElementById: id => docMap?.get(id) ?? null,
+        defaultView: { getComputedStyle: el => ({ display: el.hidden ? 'none' : 'block', visibility: 'visible' }) },
+      },
+      getRootNode: () => (rootMap ? { getElementById: id => rootMap.get(id) ?? null } : node.ownerDocument),
+      getAttribute: name => (Object.hasOwn(attrs, name) ? attrs[name] : null),
+      hasAttribute: name => Object.hasOwn(attrs, name),
+      matches(selectorList) { return matches(this, selectorList) },
+      closest(selectorList) {
+        for (let cur = this; cur; cur = cur.parentElement) {
+          if (matches(cur, selectorList)) return cur
+        }
+        return null
+      },
+      querySelectorAll(selectorList) {
+        const out = []
+        const walk = cur => {
+          for (const child of cur.children ?? []) {
+            if (matches(child, selectorList)) out.push(child)
+            walk(child)
+          }
+        }
+        walk(this)
+        return out
+      },
+    }
+    for (const child of children) child.parentElement = node
+    return node
+  }
+
+  // 1. inspectUploadTarget classifies direct file inputs & native labels vs trigger controls.
+  const fileInput = domNode({ tag: 'input', attrs: { type: 'file' } })
+  const nativeLabel = domNode({ tag: 'label', control: fileInput, innerText: 'Choose' })
+  const roleLabel = domNode({ tag: 'label', attrs: { role: 'button' }, control: fileInput, innerText: 'Choose' })
+  const inputBtn = domNode({ tag: 'input', attrs: { type: 'button', value: 'Choose' }, value: 'Choose' })
+  assert.equal(inspectUploadTarget(fileInput), 'direct')
+  assert.equal(inspectUploadTarget(nativeLabel), 'direct')
+  assert.equal(inspectUploadTarget(roleLabel), 'filechooser')
+  assert.equal(inspectUploadTarget(inputBtn), 'filechooser')
+
+  const opts = { url: 'https://example.test/app', mode: 'click', uploadTrigger: true }
+
+  // 2. <button><img alt="Pay now"></button> is flagged as payment; hidden img[alt] is ignored.
+  const imgPayBtn = domNode({
+    tag: 'button',
+    children: [domNode({ tag: 'img', attrs: { alt: 'Pay now' } })],
+  })
+  assert.equal(inspectWriteTarget(imgPayBtn, opts)?.kind, 'payment')
+
+  const hiddenImgSafeBtn = domNode({
+    tag: 'button',
+    innerText: 'Select from computer',
+    children: [domNode({ tag: 'img', attrs: { alt: 'Pay now' }, hidden: true })],
+  })
+  assert.equal(inspectWriteTarget(hiddenImgSafeBtn, opts), null)
+
+  // 3. ShadowRoot aria-labelledby resolves through getRootNode().getElementById().
+  const shadowMap = new Map([['shadow-pay', { textContent: 'Pay now' }]])
+  const shadowBtn = domNode({
+    tag: 'button',
+    attrs: { 'aria-labelledby': 'shadow-pay' },
+    rootMap: shadowMap,
+  })
+  assert.equal(inspectWriteTarget(shadowBtn, opts)?.kind, 'payment')
+
+  // 4. <label> whose control is inside a navigating <a href="/checkout"><button>Continue</button></a> is flagged as link.
+  const linkedBtn = domNode({ tag: 'button', innerText: 'Continue' })
+  domNode({ tag: 'a', attrs: { href: '/checkout' }, children: [linkedBtn] })
+  const labelForLinkedBtn = domNode({ tag: 'label', innerText: 'Select file', control: linkedBtn })
+  assert.equal(inspectWriteTarget(labelForLinkedBtn, opts)?.kind, 'link')
+
+  // 5. Nested interactive ancestor <div role="button" aria-label="Pay now"><button>Upload</button></div> is flagged as payment.
+  const innerUploadBtn = domNode({ tag: 'button', innerText: 'Upload' })
+  domNode({ tag: 'div', attrs: { role: 'button', 'aria-label': 'Pay now' }, children: [innerUploadBtn] })
+  assert.equal(inspectWriteTarget(innerUploadBtn, opts)?.kind, 'payment')
 })

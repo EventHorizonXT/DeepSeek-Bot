@@ -46,6 +46,14 @@ test('browser_upload supports direct inputs, labels, button-triggered hidden/dyn
     if (url.pathname === '/hit/pub') { hits.pub += 1; res.end('ok'); return }
     if (url.pathname === '/hit/pay-link') { hits.payLink += 1; res.end('<!doctype html><html><body>paid</body></html>'); return }
     if (url.pathname === '/hit/nav-link') { hits.navLink += 1; res.end('<!doctype html><html><body>navigated</body></html>'); return }
+    if (url.pathname === '/download-file') {
+      res.writeHead(200, {
+        'content-type': 'text/plain; charset=utf-8',
+        'content-disposition': 'attachment; filename="surprise.txt"',
+      })
+      res.end('surprise download')
+      return
+    }
     if (url.pathname === '/hit/direct-click') { hits.directClick += 1; res.end('ok'); return }
     if (url.pathname === '/hit/native-label-click') { hits.nativeLabelClick += 1; res.end('ok'); return }
     if (url.pathname === '/hit/modal-click') { hits.modalButtonClick += 1; res.end('ok'); return }
@@ -117,12 +125,19 @@ test('browser_upload supports direct inputs, labels, button-triggered hidden/dyn
       <a href="#" onclick="event.preventDefault(); const i = document.getElementById('hidden-single'); i.value = ''; i.click()">Hash link picker</a>
 
       <button type="button" onclick="document.getElementById('status').textContent = 'noop-clicked'">No picker button</button>
+      <button type="button" onclick="const a = document.createElement('a'); a.href = '/download-file'; a.download = 'surprise.txt'; a.click()">Download instead button</button>
       <button type="button" disabled>Disabled picker</button>
 
       <button type="button" onclick="fetch('/hit/pay')">Pay now</button>
+      <button type="button" onclick="fetch('/hit/pay')"><img alt="Pay now" src="data:image/gif;base64,R0lGODlhAQABAAAAACw="></button>
+      <div role="button" aria-label="Pay now" tabindex="0" onclick="fetch('/hit/pay')"><button type="button">Nested pay upload</button></div>
+      <div id="shadow-pay-host"></div>
       <button id="pay-target" type="button" onclick="fetch('/hit/pay')">Pay now</button>
       <label for="pay-target" tabindex="0" style="display:inline-block;cursor:pointer">Select file via pay label</label>
       <label style="cursor:pointer"><span tabindex="0" style="display:inline-block;cursor:pointer">Select file in wrapped label</span><button type="button" onclick="fetch('/hit/pay')">Pay now</button></label>
+
+      <a href="/hit/nav-link"><button id="linked-ctl" type="button">Continue</button></a>
+      <label for="linked-ctl" tabindex="0" style="display:inline-block;cursor:pointer">Select via linked control</label>
 
       <a role="button" href="/hit/pay-link">Pay now link</a>
       <a href="/hit/nav-link">Plain upload link</a>
@@ -137,6 +152,12 @@ test('browser_upload supports direct inputs, labels, button-triggered hidden/dyn
       <iframe src="http://localhost:${port}/cross-frame" width="260" height="70"></iframe>
 
       <p id="status">idle</p>
+      <script>
+        const host = document.getElementById('shadow-pay-host')
+        const root = host.attachShadow({ mode: 'open' })
+        root.innerHTML = '<span id="shadow-pay-label">Pay now shadow</span><button type="button" aria-labelledby="shadow-pay-label"></button>'
+        root.querySelector('button').addEventListener('click', () => fetch('/hit/pay'))
+      </script>
     </body></html>`)
   })
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
@@ -148,15 +169,24 @@ test('browser_upload supports direct inputs, labels, button-triggered hidden/dyn
   process.on('unhandledRejection', onUnhandled)
   t.after(() => process.off('unhandledRejection', onUnhandled))
 
-  const session = await openBotBrowser({
-    botId: 'upload-fc',
-    profileRoot,
-    headless: true,
-    actionTimeout: 1_500,
-    downloadGraceMs: 10,
-    uploadRoots: async () => [profileRoot],
-    ...browserOptions,
-  })
+  let session
+  try {
+    session = await openBotBrowser({
+      botId: 'upload-fc',
+      profileRoot,
+      headless: true,
+      actionTimeout: 1_500,
+      downloadGraceMs: 10,
+      uploadRoots: async () => [profileRoot],
+      ...browserOptions,
+    })
+  } catch (error) {
+    if (!process.env.CI && !process.env.BROWSER_EXECUTABLE_PATH && error?.code === 'browser/unavailable') {
+      t.skip('Chromium or Chrome is required for browser upload filechooser integration tests')
+      return
+    }
+    throw error
+  }
   t.after(() => session.close())
 
   const snap = await session.open(`http://127.0.0.1:${port}/`)
@@ -223,7 +253,8 @@ test('browser_upload supports direct inputs, labels, button-triggered hidden/dyn
   const crossFrameResult = await gateScope.run(() => {}, () => session.upload(refOf(snap, 'Cross-origin frame upload'), [fileB]))
   assert.match(crossFrameResult, /frame:clip-b\.mp4/)
 
-  // 11. Clicking a button that never opens a file chooser fails cleanly without leaking paths.
+  // 11. Clicking a button that never opens a file chooser (or starts a download instead) fails
+  //     cleanly without swallowing the upload error or leaking paths.
   await assert.rejects(
     gateScope.run(() => {}, () => session.upload(refOf(snap, 'No picker button'), [fileA])),
     error => {
@@ -232,6 +263,12 @@ test('browser_upload supports direct inputs, labels, button-triggered hidden/dyn
       return true
     },
   )
+  await assert.rejects(
+    gateScope.run(action => {
+      if (action.kind === 'download') throw new Error('download denied')
+    }, () => session.upload(refOf(snap, 'Download instead button'), [fileA])),
+    /did not open a file chooser/i,
+  )
 
   // 12. Disabled button fails cleanly via click error with zero unhandled rejections.
   await assert.rejects(
@@ -239,11 +276,30 @@ test('browser_upload supports direct inputs, labels, button-triggered hidden/dyn
     /not enabled|Timeout/i,
   )
 
-  // 13. Payment, delete, publish, label-for-pay, wrapped-label-pay, a[href], cursor-pointer div,
-  //     and GET-form submitter triggers are all refused before clicking.
+  // 13. Payment (including img[alt], nested [role="button"], ShadowRoot aria-labelledby),
+  //     delete, publish, label-for-pay, wrapped-label-pay, label-for-linked-button, a[href],
+  //     cursor-pointer div, and GET-form submitter triggers are all refused before clicking.
+  const payRefs = [...snap.matchAll(/- button "Pay now" [^\n]*\[ref=((?:f\d+)?e\d+)\]/g)].map(match => match[1])
+  assert.ok(payRefs.length >= 2, `expected both text and img[alt] Pay now buttons in:\n${snap}`)
+  for (const payRef of payRefs) {
+    await assert.rejects(
+      gateScope.run(() => {}, () => session.upload(payRef, [fileA])),
+      /looks like a payment/i,
+    )
+  }
   await assert.rejects(
-    gateScope.run(() => {}, () => session.upload(refOf(snap, 'Pay now'), [fileA])),
+    gateScope.run(() => {}, () => session.upload(refOf(snap, 'Nested pay upload'), [fileA])),
     /looks like a payment/i,
+  )
+  await assert.rejects(
+    gateScope.run(() => {}, () => session.upload(refOf(snap, 'Pay now shadow'), [fileA])),
+    /looks like a payment/i,
+  )
+  const linkedLabelRef = /\[ref=((?:f\d+)?e\d+)\]: Select via linked control/.exec(snap)
+  assert.ok(linkedLabelRef, `missing ref for Select via linked control in:\n${snap}`)
+  await assert.rejects(
+    gateScope.run(() => {}, () => session.upload(linkedLabelRef[1], [fileA])),
+    /navigation link/i,
   )
   await assert.rejects(
     gateScope.run(() => {}, () => session.upload(refOf(snap, 'Delete item'), [fileA])),

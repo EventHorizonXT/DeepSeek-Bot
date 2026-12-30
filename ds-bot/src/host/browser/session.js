@@ -406,7 +406,7 @@ const NOT_FILE_INPUT_ERROR_RE = /Node is not an HTMLInputElement/i
 // direct `<input type="file">` and `<label>` targets associated with a file input keep
 // using `locator.setInputFiles` without clicking, while buttons and other triggers use
 // the click + `filechooser` flow (which also avoids hanging on `<input type="button">`).
-function inspectUploadTarget(el) {
+export function inspectUploadTarget(el) {
   let element = el?.nodeType === 1 ? el : el?.parentElement
   if (!element) return 'direct'
   if (!element.matches?.('input, textarea, select') && !element.isContentEditable) {
@@ -422,7 +422,7 @@ function inspectUploadTarget(el) {
   return 'filechooser'
 }
 
-function inspectWriteTarget(el, { url, mode, active = false, uploadTrigger = false }) {
+export function inspectWriteTarget(el, { url, mode, active = false, uploadTrigger = false }) {
   const target = active ? document.activeElement : el
   const labelOf = node => String(
     node?.getAttribute('aria-label')
@@ -494,58 +494,97 @@ function inspectWriteTarget(el, { url, mode, active = false, uploadTrigger = fal
   if (mode === 'click' && uploadTrigger) {
     const raw = target?.nodeType === 1 ? target : target?.parentElement
     if (!raw) return null
+    const isHiddenNode = node => {
+      if (!node || node.nodeType !== 1) return true
+      if (node.hidden || node.getAttribute?.('aria-hidden') === 'true') return true
+      const style = node.ownerDocument?.defaultView?.getComputedStyle?.(node)
+      return style?.display === 'none' || style?.visibility === 'hidden'
+    }
+    const resolveLabelledBy = node => {
+      const labelledBy = node.getAttribute?.('aria-labelledby')
+      if (!labelledBy) return ''
+      const root = node.getRootNode?.()
+      return labelledBy.trim().split(/\s+/).map(id => {
+        const refEl = (typeof root?.getElementById === 'function' ? root.getElementById(id) : null)
+          ?? node.ownerDocument?.getElementById?.(id)
+        return refEl?.textContent ?? ''
+      }).join(' ').trim()
+    }
+    const descendantLabelsOf = node => {
+      if (typeof node.querySelectorAll !== 'function') return ''
+      const parts = []
+      for (const child of node.querySelectorAll('img[alt], [aria-label], [aria-labelledby], [title]')) {
+        let hidden = false
+        for (let cur = child; cur && cur !== node; cur = cur.parentElement) {
+          if (isHiddenNode(cur)) { hidden = true; break }
+        }
+        if (hidden) continue
+        const label = child.getAttribute?.('aria-label')
+          || resolveLabelledBy(child)
+          || child.getAttribute?.('alt')
+          || child.getAttribute?.('title')
+          || ''
+        if (label.trim()) parts.push(label.trim())
+      }
+      return parts.join(' ').trim()
+    }
     const uploadTextOf = node => {
       if (!node || node.nodeType !== 1) return ''
-      const labelledBy = node.getAttribute?.('aria-labelledby')
-      const referenced = labelledBy
-        ? labelledBy.trim().split(/\s+/).map(id => node.ownerDocument?.getElementById?.(id)?.textContent ?? '').join(' ').trim()
-        : ''
-      return String(
+      const own = String(
         node.getAttribute?.('aria-label')
-          || referenced
+          || resolveLabelledBy(node)
           || node.innerText
           || node.value
           || node.getAttribute?.('title')
           || node.getAttribute?.('alt')
-          || node.textContent
           || '',
-      ).trim().slice(0, 1000)
+      ).trim()
+      const desc = descendantLabelsOf(node)
+      const fallback = own || desc ? '' : String(node.textContent ?? '').trim()
+      return [own, desc, fallback].filter(Boolean).join(' ').trim().slice(0, 1000)
     }
     const candidates = []
     const addCandidate = node => {
       if (node && node.nodeType === 1 && !candidates.includes(node)) candidates.push(node)
     }
+    const addInteractiveAncestors = start => {
+      for (let cur = start; cur && cur.nodeType === 1; cur = cur.parentElement) {
+        if (cur.matches?.('button, [role="button"], [role="menuitem"], a[href]')) {
+          addCandidate(cur)
+        }
+      }
+    }
     const isFileInput = node => node?.tagName?.toLowerCase() === 'input'
       && String(node.type ?? '').toLowerCase() === 'file'
     addCandidate(raw)
-    if (!raw.matches?.('input, textarea, select') && !raw.isContentEditable) {
-      addCandidate(raw.closest?.('button, [role="button"], [role="menuitem"]'))
-    }
+    addInteractiveAncestors(raw)
     const closestLink = raw.closest?.('a[href]')
-    addCandidate(closestLink)
     const closestLabel = raw.closest?.('label')
     addCandidate(closestLabel)
-    if (closestLabel?.control && !isFileInput(closestLabel.control)) {
-      addCandidate(closestLabel.control)
-      addCandidate(closestLabel.control.closest?.('a[href]'))
+    const control = closestLabel?.control && !isFileInput(closestLabel.control) ? closestLabel.control : null
+    if (control) {
+      addCandidate(control)
+      addInteractiveAncestors(control)
     }
-    // Check every activated candidate (including `<label>` + `label.control`, `a[href]`,
-    // GET/dialog submitters, and clickable non-button nodes like `[cursor=pointer] <div>`).
+    const controlLink = control?.closest?.('a[href]') ?? null
+    // Check every activated candidate (including all interactive ancestors, `<label>` +
+    // `label.control`, `a[href]`, GET/dialog submitters, and non-button clickable nodes).
     // Payment takes precedence over delete/post/link so it always triggers handoff guidance.
     let firstWrite = null
     for (const candidate of candidates) {
-      const text = uploadTextOf(candidate) || (candidate === closestLabel?.control ? uploadTextOf(closestLabel) : '')
+      const text = uploadTextOf(candidate) || (candidate === control ? uploadTextOf(closestLabel) : '')
       const kind = kindOf(text)
       if (kind === 'payment') return action(kind, text.slice(0, 80), candidate)
       if (kind && !firstWrite) firstWrite = action(kind, text.slice(0, 80), candidate)
     }
     if (firstWrite) return firstWrite
-    if (closestLink) {
-      const rawHref = (closestLink.getAttribute?.('href') ?? '').trim()
+    for (const link of [closestLink, controlLink]) {
+      if (!link) continue
+      const rawHref = (link.getAttribute?.('href') ?? '').trim()
       const nonNavigating = rawHref === '' || rawHref.startsWith('#') || /^javascript:/i.test(rawHref)
       if (!nonNavigating) {
-        const label = (uploadTextOf(closestLink) || uploadTextOf(raw) || rawHref).slice(0, 80)
-        return action('link', label, closestLink)
+        const label = (uploadTextOf(link) || uploadTextOf(raw) || rawHref).slice(0, 80)
+        return action('link', label, link)
       }
     }
     return null
@@ -1464,11 +1503,21 @@ export function createSession({ context, browser, page, botId, userDataDir, cook
       const messages = []
       for (const item of batch.items) messages.push(await finishDownload(item, batch.gate))
       activeDownloads = null
-      if (failure && batch.items.length > 0) {
+      // Only a navigation that intentionally turned into a download (`Download is starting`)
+      // succeeds via its download outcome; other failures (such as a button-triggered upload
+      // that started a download instead of opening a file chooser) must still reject.
+      if (failure && openingDownload && batch.items.length > 0) {
         const snapshot = await snapshotText().catch(() => '')
         return snapshot ? `${snapshot}\n\n${messages.join('\n')}` : messages.join('\n')
       }
-      if (failure) throw failure
+      if (failure) {
+        if (messages.length > 0 && failure instanceof Error) {
+          const annotated = new Error(`${failure.message}\n\n${messages.join('\n')}`, { cause: failure })
+          if (failure.code !== undefined) annotated.code = failure.code
+          throw annotated
+        }
+        throw failure
+      }
       if (typeof result === 'function') {
         try {
           result = await result()
