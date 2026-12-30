@@ -12,6 +12,13 @@ import { EventEmitter } from 'node:events'
 import { accessSync, constants, createWriteStream, mkdirSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs'
 import { basename, dirname, join, posix } from 'node:path'
 import {
+  isSafeSingleName,
+  makeHttpStatusError,
+  parseSha256Sums,
+  resolveGitHubAssetFromWebFallback,
+  SUMS_ASSET,
+} from './update-feed-helpers.mjs'
+import {
   cleanReleaseVersion,
   compareVersionDesc,
   defaultUpdateChannel,
@@ -26,8 +33,9 @@ import {
   summarizeReleaseNotes,
 } from './updates.mjs'
 
+export { parseSha256Sums }
+
 const DEFAULT_BUNDLE_ID = 'io.github.fei2411.dsbot'
-const SUMS_ASSET = 'SHA256SUMS.txt'
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]', '::1'])
 const ROLLBACK_CACHE_TTL_MS = 10 * 60_000
 
@@ -146,20 +154,6 @@ export function resolveMacAppBundle(execPath, { access = accessSync } = {}) {
   return { eligible: true, appPath }
 }
 
-/** Parse a `SHA256SUMS.txt` file into a map of filename -> lowercase 64-char hex digest. */
-export function parseSha256Sums(text) {
-  const result = new Map()
-  if (typeof text !== 'string') return result
-  for (const rawLine of text.split(/\r?\n/u)) {
-    const line = rawLine.trim()
-    if (line === '') continue
-    const match = /^([0-9a-fA-F]{64})\s+\*?(.+)$/u.exec(line)
-    if (match === null) continue
-    result.set(match[2].trim(), match[1].toLowerCase())
-  }
-  return result
-}
-
 function isLoopbackHttp(url) {
   try {
     const parsed = new URL(url)
@@ -199,11 +193,6 @@ function isAllowedAssetUrl(url, allowLocalHttp) {
   } catch {
     return false
   }
-}
-
-function isSafeSingleName(name) {
-  return typeof name === 'string' && name !== '' && name !== '.' && name !== '..'
-    && !name.includes('/') && !name.includes('\\') && !name.includes('\0')
 }
 
 function execFileAsync(execFileImpl, file, args, options = {}) {
@@ -356,6 +345,7 @@ export function createMacUpdater({
   let rollbackListInFlight = null
   let rollbackListGen = 0
   let lastRollbackLocale = ''
+  let feedEtagCache = null
 
   const abortInFlightCheck = () => {
     checkGen += 1
@@ -745,76 +735,124 @@ export function createMacUpdater({
       if (!isAllowedFeedUrl(feedUrl)) {
         throw new Error('Update feed URL must use HTTPS (or loopback HTTP)')
       }
-      const response = await fetch(feedUrl, {
-        headers: { accept: 'application/vnd.github+json', 'user-agent': `DS-Bot/${current}` },
-        signal,
-      })
-      if (isStale()) return null
-      if (!response.ok) throw new Error(`HTTP ${String(response.status)}`)
-      if (response.url && !isAllowedFeedUrl(response.url)) {
-        throw new Error('Update feed redirected to an untrusted URL')
-      }
-      const releases = await response.json()
-      if (isStale()) return null
-      if (!Array.isArray(releases)) throw new Error('releases response is not an array')
 
-      const allowPrerelease = resolvedChannel === 'alpha'
-      const localHttp = allowLocalHttp()
       let found
       let sawCurrentOrNewerStable = false
+      let releases = null
+      let apiError = null
+      let apiSecurityFailure = false
 
-      const consider = (release) => {
-        if (release === null || typeof release !== 'object' || release.draft === true) return
-        const version = typeof release.tag_name === 'string' ? release.tag_name.replace(/^v/u, '') : ''
-        const parsedVer = parseVersion(version)
-        if (parsedVer === null) return
-        if (!Array.isArray(release.assets)) return
-        const assetName = `DS-Bot-${version}-mac-${arch}.zip`
-        if (!isSafeSingleName(assetName)) return
-        const zipAsset = release.assets.find(entry => entry?.name === assetName)
-        const sumsAsset = release.assets.find(entry => entry?.name === SUMS_ASSET)
-        if (!zipAsset || !sumsAsset) return
-        const hasValidUrls = isAllowedAssetUrl(zipAsset.browser_download_url, localHttp)
-          && isAllowedAssetUrl(sumsAsset.browser_download_url, localHttp)
-        if (release.prerelease !== true && parsedVer.pre === null && hasValidUrls
-          && parseVersion(current) !== null && !isNewer(current, version)) {
-          sawCurrentOrNewerStable = true
+      try {
+        const cachedFeed = feedEtagCache !== null && feedEtagCache.feedUrl === feedUrl ? feedEtagCache : null
+        const reqHeaders = { accept: 'application/vnd.github+json', 'user-agent': `DS-Bot/${current}` }
+        if (cachedFeed !== null) reqHeaders['if-none-match'] = cachedFeed.etag
+        const response = await fetch(feedUrl, { headers: reqHeaders, signal })
+        if (isStale()) return null
+        if (response.url && !isAllowedFeedUrl(response.url)) {
+          apiSecurityFailure = true
+          throw new Error('Update feed redirected to an untrusted URL')
         }
-        if (release.prerelease === true && !allowPrerelease) return
-        if (!isEligibleUpdate(version, current, resolvedChannel)) return
-        if (!hasValidUrls) {
-          log.error('DS Bot: update check skipped release with non-HTTPS asset URL')
-          return
-        }
-        const releaseNotes = typeof release.body === 'string' ? release.body : ''
-        if (found === undefined || isNewer(version, found.version)) {
-          found = {
-            version,
-            assetName,
-            zipUrl: zipAsset.browser_download_url,
-            sumsUrl: sumsAsset.browser_download_url,
-            releaseNotes,
+        if (response.status === 304 && cachedFeed !== null) {
+          releases = cachedFeed.releases
+          const refreshedEtag = response.headers?.get?.('etag')
+          if (typeof refreshedEtag === 'string' && refreshedEtag.trim() !== '') {
+            feedEtagCache = { feedUrl, etag: refreshedEtag.trim(), releases }
+          }
+        } else if (!response.ok) {
+          throw await makeHttpStatusError(response)
+        } else {
+          const parsed = await response.json()
+          if (isStale()) return null
+          if (!Array.isArray(parsed)) throw new Error('releases response is not an array')
+          releases = parsed
+          const nextEtag = response.headers?.get?.('etag')
+          if (typeof nextEtag === 'string' && nextEtag.trim() !== '') {
+            feedEtagCache = { feedUrl, etag: nextEtag.trim(), releases }
           }
         }
+      } catch (error) {
+        if (isStale()) return null
+        if (apiSecurityFailure || feedUrl !== RELEASES_URL) throw error
+        apiError = error instanceof Error ? error : new Error(String(error))
       }
 
-      for (const release of releases) consider(release)
-
-      if (!sawCurrentOrNewerStable && feedUrl === RELEASES_URL && releases.length >= 100) {
-        try {
-          const latestResponse = await fetch(LATEST_RELEASE_API_URL, {
-            headers: { accept: 'application/vnd.github+json', 'user-agent': `DS-Bot/${current}` },
-            signal,
-          })
-          if (isStale()) return null
-          if (latestResponse.ok && (!latestResponse.url || isAllowedFeedUrl(latestResponse.url))) {
-            const latestRelease = await latestResponse.json()
-            if (isStale()) return null
-            consider(latestRelease)
+      if (apiError !== null) {
+        const fallback = await resolveGitHubAssetFromWebFallback({
+          current,
+          channel: resolvedChannel,
+          assetNameForVersion: version => `DS-Bot-${version}-mac-${arch}.zip`,
+          fetch,
+          signal,
+          apiError,
+          isStale,
+        })
+        if (fallback.stale || isStale()) return null
+        if (fallback.found) {
+          found = {
+            version: fallback.found.version,
+            assetName: fallback.found.assetName,
+            zipUrl: fallback.found.zipUrl,
+            sumsUrl: fallback.found.sumsUrl,
+            releaseNotes: fallback.found.releaseNotes,
           }
-        } catch {
-          if (isStale()) return null
-          // Non-fatal: keep page-1 result if the secondary /releases/latest lookup fails.
+        }
+      } else {
+        const allowPrerelease = resolvedChannel === 'alpha'
+        const localHttp = allowLocalHttp()
+
+        const consider = (release) => {
+          if (release === null || typeof release !== 'object' || release.draft === true) return
+          const version = typeof release.tag_name === 'string' ? release.tag_name.replace(/^v/u, '') : ''
+          const parsedVer = parseVersion(version)
+          if (parsedVer === null) return
+          if (!Array.isArray(release.assets)) return
+          const assetName = `DS-Bot-${version}-mac-${arch}.zip`
+          if (!isSafeSingleName(assetName)) return
+          const zipAsset = release.assets.find(entry => entry?.name === assetName)
+          const sumsAsset = release.assets.find(entry => entry?.name === SUMS_ASSET)
+          if (!zipAsset || !sumsAsset) return
+          const hasValidUrls = isAllowedAssetUrl(zipAsset.browser_download_url, localHttp)
+            && isAllowedAssetUrl(sumsAsset.browser_download_url, localHttp)
+          if (release.prerelease !== true && parsedVer.pre === null && hasValidUrls
+            && parseVersion(current) !== null && !isNewer(current, version)) {
+            sawCurrentOrNewerStable = true
+          }
+          if (release.prerelease === true && !allowPrerelease) return
+          if (!isEligibleUpdate(version, current, resolvedChannel)) return
+          if (!hasValidUrls) {
+            log.error('DS Bot: update check skipped release with non-HTTPS asset URL')
+            return
+          }
+          const releaseNotes = typeof release.body === 'string' ? release.body : ''
+          if (found === undefined || isNewer(version, found.version)) {
+            found = {
+              version,
+              assetName,
+              zipUrl: zipAsset.browser_download_url,
+              sumsUrl: sumsAsset.browser_download_url,
+              releaseNotes,
+            }
+          }
+        }
+
+        for (const release of releases) consider(release)
+
+        if (!sawCurrentOrNewerStable && feedUrl === RELEASES_URL && releases.length >= 100) {
+          try {
+            const latestResponse = await fetch(LATEST_RELEASE_API_URL, {
+              headers: { accept: 'application/vnd.github+json', 'user-agent': `DS-Bot/${current}` },
+              signal,
+            })
+            if (isStale()) return null
+            if (latestResponse.ok && (!latestResponse.url || isAllowedFeedUrl(latestResponse.url))) {
+              const latestRelease = await latestResponse.json()
+              if (isStale()) return null
+              consider(latestRelease)
+            }
+          } catch {
+            if (isStale()) return null
+            // Non-fatal: keep page-1 result if the secondary /releases/latest lookup fails.
+          }
         }
       }
 
@@ -915,6 +953,7 @@ export function createMacUpdater({
       const next = typeof options === 'string' ? options : options?.url
       if (typeof next === 'string' && next.trim() !== '') {
         feedUrl = next.trim()
+        feedEtagCache = null
         rollbackListGen += 1
         rollbackCache = { at: 0, locale: '', versions: [], releases: new Map() }
         rollbackListInFlight = null

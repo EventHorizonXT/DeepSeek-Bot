@@ -3,6 +3,7 @@ import { EventEmitter } from 'node:events'
 import { describe, test } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 import {
+  classifyUpdateError,
   compareVersionDesc,
   fetchGitHubReleasesPages,
   isEligibleUpdate,
@@ -16,6 +17,10 @@ import {
   watchReleases,
   watchUpdates,
 } from '../src/updates.mjs'
+import {
+  GITHUB_LATEST_RELEASE_WEB_URL,
+  GITHUB_RELEASES_ATOM_URL,
+} from '../src/update-feed-helpers.mjs'
 
 // electron-updater's AppUpdater, as far as the app uses it. `found` makes the answer of a
 // check that finds a version, with the download that autoDownload starts.
@@ -352,16 +357,22 @@ describe('watchReleases', () => {
 
   test('a failed check reports failed: HTTP error, bad JSON, non-array, thrown', async (t) => {
     const cases = [
-      async () => releaseResponse({}, 503),
-      async () => ({ ok: true, status: 200, json: async () => { throw new Error('bad JSON') } }),
-      async () => releaseResponse({ releases: [] }),
-      async () => { throw new Error('offline') },
+      [async () => releaseResponse({}, 503), 'http'],
+      [async () => ({ ok: true, status: 200, json: async () => { throw new Error('bad JSON') } }), undefined],
+      [async () => releaseResponse({ releases: [] }), undefined],
+      [async () => { throw new Error('offline') }, 'network'],
     ]
-    for (const fetch of cases) {
+    for (const [fetch, errorKind] of cases) {
       const updates = watchReleases({ current: '0.1.7', arch: 'arm64', fetch, log: quietLog() })
       t.after(updates.stop)
       assert.equal(await updates.latest(), null)
-      assert.deepEqual(updates.state(), { phase: 'failed', autoUpdate: true, channel: 'stable' })
+      assert.deepEqual(updates.state(), {
+        phase: 'failed',
+        failedStage: 'check',
+        ...(errorKind ? { errorKind } : {}),
+        autoUpdate: true,
+        channel: 'stable',
+      })
     }
   })
 
@@ -637,10 +648,10 @@ describe('watchUpdates', () => {
     const updates = watchUpdates({ updater, beforeInstall: async () => {}, log: quietLog() })
     t.after(updates.stop)
     updater.emit('error', new Error('offline'))
-    assert.deepEqual(updates.state(), { phase: 'failed', autoUpdate: true, channel: 'stable' })
+    assert.deepEqual(updates.state(), { phase: 'failed', failedStage: 'check', errorKind: 'network', autoUpdate: true, channel: 'stable' })
     updater.emit('update-available', { version: '0.1.9' })
     updater.emit('error', new Error('sha512 checksum mismatch'))
-    assert.deepEqual(updates.state(), { phase: 'failed', autoUpdate: true, channel: 'stable' })
+    assert.deepEqual(updates.state(), { phase: 'failed', failedStage: 'download', errorKind: 'verify', autoUpdate: true, channel: 'stable' })
     updater.emit('update-downloaded', { version: '0.1.9' })
     updater.emit('error', new Error('offline'))
     assert.deepEqual(updates.state(), { phase: 'downloaded', version: '0.1.9', autoInstall: true, autoUpdate: true, channel: 'stable' })
@@ -863,7 +874,7 @@ describe('watchUpdates', () => {
 
     rejectManual(new Error('network reset'))
     await sleep(10)
-    assert.deepEqual(updates.state(), { phase: 'failed', autoUpdate: false, channel: 'stable' })
+    assert.deepEqual(updates.state(), { phase: 'failed', failedStage: 'download', errorKind: 'network', autoUpdate: false, channel: 'stable' })
   })
 
   test('enabling autoUpdate from idle or failed runs check even when checkForUpdates settles without events', async (t) => {
@@ -3351,5 +3362,216 @@ describe('version rollback', () => {
     })
     await assert.rejects(() => badRedirect.listVersions({ fresh: true }), /untrusted URL/u)
     badRedirect.stop()
+  })
+})
+
+describe('GitHub web/Atom fallback, ETag caching, and error classification', () => {
+  test('classifyUpdateError classifies rate-limit, proxy, timeout, network (including wrapped cause), verify, http, and unknown', () => {
+    assert.equal(classifyUpdateError(null), null)
+    assert.equal(classifyUpdateError(new Error('bad JSON')), null)
+    assert.equal(classifyUpdateError(Object.assign(new Error('HTTP 403'), { status: 403, code: 'ERR_UPDATE_RATE_LIMIT' })), 'rate-limit')
+    assert.equal(classifyUpdateError(Object.assign(new Error('HTTP 429'), { status: 429 })), 'rate-limit')
+    assert.equal(classifyUpdateError(Object.assign(new Error('HttpError: 403 Forbidden\nHeaders: {"x-ratelimit-remaining":"0"}'), { statusCode: 403 })), 'rate-limit')
+    assert.equal(classifyUpdateError(Object.assign(new Error('HttpError: 403 Forbidden\nmethod: GET url: https://api.github.com/repos/Fei-Craft/DS-Bot/releases?per_page=100'), { statusCode: 403 })), 'http')
+    assert.equal(classifyUpdateError(new Error('net::ERR_PROXY_CONNECTION_FAILED')), 'proxy')
+    assert.equal(classifyUpdateError(Object.assign(new Error('HTTP 407'), { status: 407 })), 'proxy')
+    assert.equal(classifyUpdateError(new Error('SOCKS5 CONNECT failed with code 5')), 'proxy')
+    assert.equal(classifyUpdateError(new Error('Request headers timed out')), 'timeout')
+    assert.equal(classifyUpdateError(Object.assign(new Error('connect timeout'), { code: 'ETIMEDOUT' })), 'timeout')
+    assert.equal(classifyUpdateError(new TypeError('fetch failed', { cause: Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:7890'), { code: 'ECONNREFUSED' }) })), 'network')
+    assert.equal(classifyUpdateError(new TypeError('fetch failed', { cause: new Error('Bad response: 502') })), 'network')
+    assert.equal(classifyUpdateError(new Error('net::ERR_TUNNEL_CONNECTION_FAILED')), 'network')
+    assert.equal(classifyUpdateError(new Error('SHA-256 checksum mismatch for DS-Bot-0.5.0-mac-arm64.zip')), 'verify')
+    assert.equal(classifyUpdateError(new Error('codesign failed: invalid signature')), 'verify')
+    assert.equal(classifyUpdateError(Object.assign(new Error('HTTP 503'), { status: 503 })), 'http')
+  })
+
+  test('watchReleases caches ETag and reuses 304 responses across manual re-checks and channel switches', async (t) => {
+    const headersSeen = []
+    const payload = [
+      release('0.4.15'),
+      release('0.5.0-alpha.3', { prerelease: true }),
+    ]
+    const updates = watchReleases({
+      current: '0.4.15',
+      arch: 'arm64',
+      channel: 'stable',
+      autoUpdate: false,
+      log: quietLog(),
+      fetch: async (url, init) => {
+        headersSeen.push(init?.headers ?? {})
+        if (init?.headers?.['if-none-match'] === 'W/"etag-1"') {
+          return { ok: false, status: 304, headers: new Headers({ etag: 'W/"etag-1"' }), json: async () => { throw new Error('must not parse 304') } }
+        }
+        return { ok: true, status: 200, url, headers: new Headers({ etag: 'W/"etag-1"' }), json: async () => payload }
+      },
+    })
+    t.after(updates.stop)
+
+    updates.check()
+    assert.equal(await updates.latest(), null)
+    assert.equal(updates.state().phase, 'current')
+    assert.equal(headersSeen[0]['if-none-match'], undefined)
+
+    // Switching to alpha sends If-None-Match, gets 304, and resolves 0.5.0-alpha.3 from cached payload.
+    updates.setChannel('alpha')
+    const found = await updates.latest()
+    assert.equal(found?.version, '0.5.0-alpha.3')
+    assert.equal(headersSeen[1]['if-none-match'], 'W/"etag-1"')
+  })
+
+  test('watchReleases falls back to releases.atom + /releases/latest + SHA256SUMS.txt on API 403 rate limit', async (t) => {
+    const hash = 'a'.repeat(64)
+    const atomXml = [
+      '<feed xmlns="http://www.w3.org/2005/Atom">',
+      '<entry><title>v0.5.0-alpha.3</title><link rel="alternate" href="https://github.com/Fei-Craft/DS-Bot/releases/tag/v0.5.0-alpha.3"/><content type="html">&lt;ul&gt;&lt;li&gt;Faster checks&lt;/li&gt;&lt;/ul&gt;</content></entry>',
+      '<entry><title>v0.5.0-alpha.2</title><link rel="alternate" href="https://github.com/Fei-Craft/DS-Bot/releases/tag/v0.5.0-alpha.2"/><content type="html">&lt;p&gt;Older alpha&lt;/p&gt;</content></entry>',
+      '</feed>',
+    ].join('')
+
+    // Alpha: top alpha.3 lacks linux deb (404), skips to alpha.2 which lists the deb in SHA256SUMS.txt.
+    const debUpdates = watchReleases({
+      current: '0.4.15',
+      arch: 'x64',
+      channel: 'alpha',
+      asset: v => `DS-Bot-${v}-linux-amd64.deb`,
+      log: quietLog(),
+      fetch: async (url) => {
+        if (url === RELEASES_URL) {
+          return { ok: false, status: 403, url, headers: new Headers({ 'x-ratelimit-remaining': '0' }), text: async () => '{"message":"API rate limit exceeded"}' }
+        }
+        if (url === GITHUB_RELEASES_ATOM_URL) return { ok: true, status: 200, url, text: async () => atomXml }
+        if (url === GITHUB_LATEST_RELEASE_WEB_URL) return { ok: true, status: 200, url, json: async () => ({ tag_name: 'v0.4.15' }) }
+        if (url.endsWith('/v0.5.0-alpha.3/SHA256SUMS.txt')) return { ok: false, status: 404, url, text: async () => '' }
+        if (url.endsWith('/v0.5.0-alpha.2/SHA256SUMS.txt')) return { ok: true, status: 200, url, text: async () => `${hash}  DS-Bot-0.5.0-alpha.2-linux-amd64.deb\n` }
+        return { ok: false, status: 404, url }
+      },
+    })
+    t.after(debUpdates.stop)
+    const found = await debUpdates.latest()
+    assert.deepEqual(found, {
+      version: '0.5.0-alpha.2',
+      page: 'https://github.com/Fei-Craft/DS-Bot/releases/tag/v0.5.0-alpha.2',
+      notes: '• Older alpha',
+    })
+    assert.equal(debUpdates.state().phase, 'available')
+
+    // Stable: API 403 + /releases/latest returns v0.4.15 (same as current) -> reports current without hitting SHA256SUMS.
+    let sumsFetched = 0
+    const stableUpToDate = watchReleases({
+      current: '0.4.15',
+      arch: 'arm64',
+      channel: 'stable',
+      log: quietLog(),
+      fetch: async (url) => {
+        if (url === RELEASES_URL) return { ok: false, status: 403, url, headers: new Headers({ 'x-ratelimit-remaining': '0' }) }
+        if (url === GITHUB_RELEASES_ATOM_URL) return { ok: true, status: 200, url, text: async () => atomXml }
+        if (url === GITHUB_LATEST_RELEASE_WEB_URL) return { ok: true, status: 200, url, json: async () => ({ tag_name: 'v0.4.15' }) }
+        if (url.endsWith('SHA256SUMS.txt')) { sumsFetched += 1 }
+        return { ok: false, status: 404, url }
+      },
+    })
+    t.after(stableUpToDate.stop)
+    assert.equal(await stableUpToDate.latest(), null)
+    assert.equal(stableUpToDate.state().phase, 'current')
+    assert.equal(sumsFetched, 0)
+
+    // Both API 403 (rate limit) and web endpoints fail -> surfaces failedStage:'check' & errorKind:'rate-limit'.
+    const bothFailed = watchReleases({
+      current: '0.4.15',
+      arch: 'arm64',
+      channel: 'alpha',
+      log: quietLog(),
+      fetch: async (url) => {
+        if (url === RELEASES_URL) return { ok: false, status: 403, url, headers: new Headers({ 'x-ratelimit-remaining': '0' }) }
+        return { ok: false, status: 503, url }
+      },
+    })
+    t.after(bothFailed.stop)
+    assert.equal(await bothFailed.latest(), null)
+    assert.deepEqual(bothFailed.state(), {
+      phase: 'failed',
+      failedStage: 'check',
+      errorKind: 'rate-limit',
+      autoUpdate: true,
+      channel: 'alpha',
+    })
+
+    // Stable fails closed when /releases/latest fails and releases.atom only contains alphas.
+    const stableBlind = watchReleases({
+      current: '0.4.14',
+      arch: 'arm64',
+      channel: 'stable',
+      log: quietLog(),
+      fetch: async (url) => {
+        if (url === RELEASES_URL) return { ok: false, status: 403, url, headers: new Headers({ 'x-ratelimit-remaining': '0' }) }
+        if (url === GITHUB_RELEASES_ATOM_URL) return { ok: true, status: 200, url, text: async () => atomXml }
+        return { ok: false, status: 503, url }
+      },
+    })
+    t.after(stableBlind.stop)
+    assert.equal(await stableBlind.latest(), null)
+    assert.equal(stableBlind.state().phase, 'failed')
+    assert.equal(stableBlind.state().errorKind, 'rate-limit')
+
+    // Untrusted non-HTTPS redirect on RELEASES_URL fails closed without consulting web fallback.
+    const redirectUrls = []
+    const untrustedRedirect = watchReleases({
+      current: '0.4.15',
+      arch: 'arm64',
+      channel: 'alpha',
+      log: quietLog(),
+      fetch: async (url) => {
+        redirectUrls.push(url)
+        return { ok: true, status: 200, url: 'http://mitm.example/releases', json: async () => [] }
+      },
+    })
+    t.after(untrustedRedirect.stop)
+    assert.equal(await untrustedRedirect.latest(), null)
+    assert.equal(untrustedRedirect.state().phase, 'failed')
+    assert.deepEqual(redirectUrls, [RELEASES_URL])
+
+    // Custom non-GitHub feed never falls back to GitHub web endpoints.
+    const customUrls = []
+    const customFeed = watchReleases({
+      current: '0.4.15',
+      arch: 'arm64',
+      feed: 'https://mirror.example/releases.json',
+      log: quietLog(),
+      fetch: async (url) => {
+        customUrls.push(url)
+        return { ok: false, status: 503, url }
+      },
+    })
+    t.after(customFeed.stop)
+    assert.equal(await customFeed.latest(), null)
+    assert.equal(customFeed.state().phase, 'failed')
+    assert.equal(customFeed.state().errorKind, 'http')
+    assert.deepEqual(customUrls, ['https://mirror.example/releases.json'])
+  })
+
+  test('watchUpdates surfaces rollback errorKind on failure', async (t) => {
+    const updater = new FakeUpdater()
+    updater.downloadRollback = async () => {
+      throw new TypeError('fetch failed', { cause: Object.assign(new Error('connect ETIMEDOUT'), { code: 'ETIMEDOUT' }) })
+    }
+    const updates = watchUpdates({
+      updater,
+      current: '0.5.0',
+      autoUpdate: false,
+      beforeInstall: async () => {},
+      log: quietLog(),
+    })
+    t.after(updates.stop)
+    updates.rollback('0.4.15')
+    await sleep(10)
+    assert.deepEqual(updates.state(), {
+      phase: 'failed',
+      action: 'rollback',
+      version: '0.4.15',
+      errorKind: 'timeout',
+      autoUpdate: false,
+      channel: 'stable',
+    })
   })
 })
