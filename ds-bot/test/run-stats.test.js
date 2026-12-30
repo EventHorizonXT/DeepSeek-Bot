@@ -2,16 +2,23 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { runStatsOf } from '../src/client/bot-figures.js'
 import { runStatsValues } from '../src/host/channel.js'
+import {
+  RUN_STATS_PROJECTION_KEY,
+  recoverZeroContextPressure,
+  resolveRunStats,
+  runStatsProjection,
+  streamDecodeSample,
+} from '../src/host/run-stats.js'
 
 const texts = values => runStatsOf(values).map(entry => entry.text)
 
-test('the figures read as DSH counts them', () => {
+test('the figures read speed, cache hit and context without turns', () => {
   const values = {
     sessionStats: { turns: 12, decodeMs: 4000, decodeTokens: 150 },
     tokenUsage: { uncachedInputTokens: 50, cacheReadTokens: 900, cacheWriteTokens: 50, outputTokens: 400 },
     contextPressure: { pressureTokens: 41_000, contextWindow: 100_000 },
   }
-  assert.deepEqual(texts(values), ['12 turns', '38 tok/s', 'Cache hit 90%', 'Context 41%'])
+  assert.deepEqual(texts(values), ['38 tok/s', 'Cache hit 90%', 'Context 41%'])
   assert.equal(runStatsOf(values).at(-1).title, '41.0K of 100.0K tokens of context in use')
 })
 
@@ -20,7 +27,7 @@ test('a slow speed keeps a decimal, and a projected count wins over the last mea
     sessionStats: { turns: 1, decodeMs: 2000, decodeTokens: 9 },
     contextPressure: { pressureTokens: 10, projectedTokens: 30, contextWindow: 100 },
   }
-  assert.deepEqual(texts(values), ['1 turn', '4.5 tok/s', 'Context 30%'])
+  assert.deepEqual(texts(values), ['4.5 tok/s', 'Context 30%'])
 })
 
 test('a cache hit short of whole never reads 100%', () => {
@@ -32,24 +39,27 @@ test('a cache hit short of whole never reads 100%', () => {
 
 test('nothing to count leaves the line empty', () => {
   assert.deepEqual(runStatsOf(null), [])
-  assert.deepEqual(runStatsOf({ sessionStats: { turns: 0, decodeMs: 0, decodeTokens: 0 }, tokenUsage: { uncachedInputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 } }), [])
+  assert.deepEqual(runStatsOf({ sessionStats: { turns: 43, decodeMs: 0, decodeTokens: 0 }, tokenUsage: { uncachedInputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 } }), [])
   assert.deepEqual(texts({ contextPressure: { contextWindow: 100 } }), [])
 })
 
-test('runStatsValues replaces cumulative DSH contextPressure with CLI per-step occupancy without mutating (#1896)', () => {
+test('runStatsValues replaces cumulative DSH contextPressure and strips unmeasurable CLI decode speed without mutating (#1896)', () => {
   const snapshot = {
-    sessionStats: { turns: 1, decodeMs: 1000, decodeTokens: 50 },
+    sessionStats: { turns: 43, steps: 264, decodeMs: 1000, decodeTokens: 500 },
+    tokenUsage: { uncachedInputTokens: 7_360_496, cacheReadTokens: 22_889_381, cacheWriteTokens: 0, outputTokens: 261_283 },
     contextPressure: { pressureTokens: 6_000_000, projectedTokens: 6_000_000, contextWindow: 200_000, staleExtra: true },
   }
   const replaced = runStatsValues(snapshot, { used: 242_746, size: 1_048_576, compactions: 0 })
   assert.notEqual(replaced, snapshot)
   assert.equal(snapshot.contextPressure.contextWindow, 200_000)
+  assert.equal(snapshot.sessionStats.decodeTokens, 500)
+  assert.deepEqual(replaced.sessionStats, { turns: 43, steps: 264 })
   assert.deepEqual(replaced.contextPressure, {
     pressureTokens: 242_746,
     projectedTokens: 242_746,
     contextWindow: 1_048_576,
   })
-  assert.equal(runStatsOf(replaced).at(-1).text, 'Context 23%')
+  assert.deepEqual(texts(replaced), ['Cache hit 76%', 'Context 23%'])
 
   // When CLI reported used without size, fall back to the resolved/persisted snapshot contextWindow.
   const usedOnly = runStatsValues(
@@ -75,4 +85,147 @@ test('runStatsValues replaces cumulative DSH contextPressure with CLI per-step o
     contextWindow: 1_048_576,
   })
   assert.equal(runStatsValues(null, { used: 10, size: 1_048_576 }), null)
+})
+
+test('streamDecodeSample accepts streamed deltas and rejects buffered, hidden-reasoning, and multi-call bursts', () => {
+  // Genuinely streamed text chunks: 10 chunks over 1000ms for 40 output tokens.
+  const streamed = {
+    type: 'assistant/message',
+    time: 2050,
+    data: {
+      usage: { inputTokens: 100, outputTokens: 40 },
+      stream: [
+        {
+          type: 'text-chunks',
+          time0: 1000,
+          index: 0,
+          dt: [100, 100, 100, 100, 100, 100, 100, 100, 100],
+          texts: ['Hello ', 'world, ', 'this ', 'is ', 'a ', 'genuinely ', 'streamed ', 'reply ', 'with ', 'tokens.'],
+        },
+      ],
+    },
+  }
+  assert.deepEqual(streamDecodeSample(streamed), { streamed: true, decodeMs: 1050, decodeTokens: 40 })
+
+  // Genuinely streamed tool-call chunks (with name + args deltas).
+  const streamedTool = {
+    type: 'assistant/message',
+    time: 2600,
+    data: {
+      usage: { inputTokens: 100, outputTokens: 20 },
+      stream: [
+        {
+          type: 'tool-call-chunks',
+          time0: 2000,
+          index: 0,
+          dt: [150, 150, 150, 150],
+          id: 'c1',
+          name: 'read_file',
+          args: ['{"pa', 'th":', '"/tmp', '/a.js', '"}'],
+        },
+      ],
+    },
+  }
+  assert.deepEqual(streamDecodeSample(streamedTool), { streamed: true, decodeMs: 600, decodeTokens: 20 })
+
+  // Buffered whole-response dump (2 giant chunks in 435ms for 5920 tokens).
+  const buffered = {
+    type: 'assistant/message',
+    time: 37000,
+    data: {
+      usage: { inputTokens: 2481, outputTokens: 5920 },
+      stream: [
+        { type: 'text-chunks', time0: 36565, index: 0, dt: [], texts: ['x'.repeat(8000)] },
+        { type: 'tool-call-chunks', time0: 36990, index: 1, dt: [], id: 'c2', name: 'run', args: ['{"a":1}'] },
+      ],
+    },
+  }
+  assert.deepEqual(streamDecodeSample(buffered), { streamed: false })
+
+  // Hidden/unstreamed reasoning: 82 output tokens billed (78 hidden thinking) but only "[PASS]" streamed.
+  const hiddenReasoning = {
+    type: 'assistant/message',
+    time: 10060,
+    data: {
+      usage: { inputTokens: 9047, outputTokens: 82, reasoningTokens: 78 },
+      stream: [
+        { type: 'text-chunks', time0: 10000, index: 0, dt: [55], texts: ['[PA', 'SS]'] },
+      ],
+    },
+  }
+  assert.deepEqual(streamDecodeSample(hiddenReasoning), { streamed: false })
+
+  // Multi-call aggregated usage (e.g. a local CLI turn with calls > 1).
+  const multiCall = {
+    ...streamed,
+    data: { ...streamed.data, usage: { inputTokens: 100, outputTokens: 40, calls: 5 } },
+  }
+  assert.deepEqual(streamDecodeSample(multiCall), { streamed: false })
+
+  // Messages without output usage return null so they do not alter step counters.
+  assert.equal(streamDecodeSample({ type: 'assistant/message', time: 1000, data: { stream: [] } }), null)
+})
+
+test('runStatsProjection folds streamed steps and resolveRunStats applies streamed speed + zero-pressure recovery', () => {
+  assert.equal(runStatsProjection.key, RUN_STATS_PROJECTION_KEY)
+  let state = runStatsProjection.init()
+  // Uninteresting events preserve reference identity.
+  assert.equal(runStatsProjection.apply(state, { type: 'step/start', time: 100, data: { turn: 1, step: 1 } }), state)
+  state = runStatsProjection.apply(state, {
+    type: 'assistant/message',
+    time: 2000,
+    data: {
+      usage: { inputTokens: 100, outputTokens: 50 },
+      stream: [
+        {
+          type: 'text-chunks',
+          time0: 1000,
+          index: 0,
+          dt: [200, 200, 200, 200, 200],
+          texts: ['alpha ', 'beta ', 'gamma ', 'delta ', 'epsilon ', 'zeta'],
+        },
+      ],
+    },
+  })
+  state = runStatsProjection.apply(state, {
+    type: 'assistant/message',
+    time: 5010,
+    data: {
+      usage: { inputTokens: 100, outputTokens: 500 },
+      stream: [{ type: 'text-chunks', time0: 5000, index: 0, dt: [], texts: ['y'.repeat(1000)] }],
+    },
+  })
+  assert.deepEqual(runStatsProjection.stateSchema.parse(state), {
+    decodeMs: 1000,
+    decodeTokens: 50,
+    streamedSteps: 1,
+    unstreamedSteps: 1,
+  })
+  assert.throws(() => runStatsProjection.stateSchema.parse({ decodeMs: -1, decodeTokens: 0, streamedSteps: 0, unstreamedSteps: 0 }))
+
+  // API session with mixed streamed + buffered steps uses only the streamed decode speed,
+  // and recovers contextPressure when a failed zero-usage attempt zeroed pressureTokens.
+  const dshValues = {
+    sessionStats: { turns: 5, decodeMs: 1010, decodeTokens: 550 },
+    tokenUsage: { uncachedInputTokens: 10_000, cacheReadTokens: 90_000, cacheWriteTokens: 0, outputTokens: 550 },
+    contextPressure: { pressureTokens: 0, projectedTokens: 400, contextWindow: 400_000 },
+  }
+  const resolved = resolveRunStats(dshValues, {
+    isLocal: false,
+    measuredTokens: 237_612,
+    streamedStats: state,
+  })
+  assert.deepEqual(texts(resolved), ['50 tok/s', 'Cache hit 90%', 'Context 59%'])
+
+  // API session where every step was buffered omits bogus tok/s cleanly.
+  const bufferedOnly = resolveRunStats(dshValues, {
+    isLocal: false,
+    measuredTokens: 237_612,
+    streamedStats: { decodeMs: 0, decodeTokens: 0, streamedSteps: 0, unstreamedSteps: 12 },
+  })
+  assert.deepEqual(texts(bufferedOnly), ['Cache hit 90%', 'Context 59%'])
+
+  // Valid non-zero pressure is left untouched by recoverZeroContextPressure.
+  const healthy = { pressureTokens: 50_000, projectedTokens: 51_000, contextWindow: 400_000 }
+  assert.equal(recoverZeroContextPressure(healthy, 60_000), healthy)
 })

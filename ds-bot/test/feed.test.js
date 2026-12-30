@@ -556,6 +556,31 @@ test('the run-stats endpoint reads DSH\'s figures for the current part of a Bot\
   assert.equal((await call('run-stats', { botId: 'nobody' })).error.code, 'bot/not-found')
 })
 
+test('run-stats registers dsBotRunStats, substitutes streamed speed, and recovers zeroed API contextPressure', async (t) => {
+  const registered = new Map()
+  const views = {
+    sessionStats: { turns: 4, decodeMs: 20, decodeTokens: 5000 },
+    tokenUsage: { uncachedInputTokens: 2000, cacheReadTokens: 8000, cacheWriteTokens: 0, outputTokens: 5000 },
+    contextPressure: { pressureTokens: 0, projectedTokens: 0, contextWindow: 400_000 },
+  }
+  const sessionProjections = {
+    register: (def) => { registered.set(def.key, def) },
+    snapshot: () => ({ asOfSeq: 9, values: views }),
+    stateOf: (session, key) => {
+      if (key !== 'dsBotRunStats') return undefined
+      return { decodeMs: 2000, decodeTokens: 240, streamedSteps: 2, unstreamedSteps: 3 }
+    },
+  }
+  const tokenMeter = { measure: () => ({ totalTokens: 160_000 }) }
+  const { call, stop } = start({ services: { sessionProjections, tokenMeter } })
+  t.after(stop)
+  await call('state')
+  assert.equal(registered.has('dsBotRunStats'), true)
+  const result = (await call('run-stats', { botId: 'm1' })).value
+  assert.deepEqual(result.sessionStats, { turns: 4, decodeMs: 2000, decodeTokens: 240 })
+  assert.deepEqual(result.contextPressure, { pressureTokens: 160_000, projectedTokens: 160_000, contextWindow: 400_000 })
+})
+
 test('without DSH\'s session projections the run-stats endpoint has nothing to show', async (t) => {
   const { call, stop } = start()
   t.after(stop)

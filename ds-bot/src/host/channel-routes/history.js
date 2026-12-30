@@ -1,5 +1,6 @@
 // History, Classic session read, and usage channel routes.
 import { listClassicSubagents, readClassicTrace } from '../classic-session.js'
+import { runStatsProjectionState } from '../run-stats.js'
 import { windowError } from '../session-follow.js'
 
 const RUN_STATS = ['sessionStats', 'tokenUsage', 'contextPressure']
@@ -67,8 +68,11 @@ export function historyRoutes(rt, ch) {
     // DSH's own whole-log figures for the current part of a Bot's chat, the ones its
     // status bar shows; a window without that bar shows them in the Bot's details.
     // Local CLI agents run many internal tool steps inside one DSH turn, so their
-    // `assistant/message.usage` carries cumulative billed tokens; replace DSH's
-    // cumulative `contextPressure` with the CLI's own per-step context occupancy.
+    // `assistant/message.usage` carries cumulative billed tokens and intermediate tool
+    // steps emit no usage: replace DSH's cumulative `contextPressure` with the CLI's
+    // per-step occupancy and omit unmeasurable decode speed. On API sessions, use
+    // `dsBotRunStats` so buffered/hidden-reasoning bursts do not inflate tok/s, and
+    // recover `contextPressure` if a failed zero-usage attempt zeroed it out.
     'run-stats': {
       readOnly: true,
       handler: async ({ body }) => {
@@ -80,18 +84,26 @@ export function historyRoutes(rt, ch) {
         const sessionId = rt.chatOf(bot.id)
         const agent = await rt.resolveAgent(sessionId)
         const values = projections.snapshot(agent.session, RUN_STATS).values
+        if (!values) return values
         const measured = rt.contextRuntime?.measure?.(agent.session)
         const isLocal = measured?.isLocal === true
-        if (values && isLocal) {
+        if (isLocal) {
           const resolved = await rt.contextRuntime.resolveWindow(agent.session).catch(() => undefined)
           const size = (resolved?.source !== 'default' ? positiveInt(resolved?.window) : undefined) ?? positiveInt(measured.reportedWindow)
-          return ch.runStatsValues(values, {
-            used: measured.workingTokens,
-            size,
-            stale: measured.stale,
+          return ch.resolveRunStats(values, {
+            isLocal: true,
+            localContext: {
+              used: measured.workingTokens,
+              size,
+              stale: measured.stale,
+            },
           })
         }
-        return values
+        return ch.resolveRunStats(values, {
+          isLocal: false,
+          measuredTokens: measured?.workingTokens,
+          streamedStats: runStatsProjectionState(agent.session, projections),
+        })
       },
     },
     // Whether a turn's change review can still be opened: the Host serves a turn's
