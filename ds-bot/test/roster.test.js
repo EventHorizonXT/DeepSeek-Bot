@@ -926,6 +926,82 @@ test('a Worker change that could not be saved does not go through with the next 
   assert.deepEqual(workerConfig.profiles.map(entry => entry.id), ['coding'])
 })
 
+test('concurrent workerChange and workerConfig saves serialize cleanly without desyncing state.json or leaking sibling prefs', async (t) => {
+  const { call, stop, home, rt } = start(TEAM_WITH_ROOM_PARTS)
+  const statePath = join(home, 'state.json')
+  const writeFile = fsp.writeFile
+  let pauseOnce = false
+  const entered = Promise.withResolvers()
+  const release = Promise.withResolvers()
+  fsp.writeFile = async (path, ...args) => {
+    if (pauseOnce && String(path).startsWith(`${statePath}.`)) {
+      pauseOnce = false
+      entered.resolve()
+      await release.promise
+    }
+    return writeFile(path, ...args)
+  }
+  syncBuiltinESMExports()
+  t.after(async () => {
+    fsp.writeFile = writeFile
+    syncBuiltinESMExports()
+    await stop()
+  })
+  await call('state', {})
+
+  // Request A (workerChange add) pauses mid-write while Request B (workerConfig) and
+  // Request C (duplicate workerChange add + sibling pref) arrive concurrently.
+  pauseOnce = true
+  const reqA = call('set-prefs', { workerChange: { add: { id: 'coding', model: 'p/m' } } })
+  await entered.promise
+  const reqB = call('set-prefs', { workerConfig: { defaultModel: 'p/x', profiles: [{ id: 'coding', model: 'p/n' }] } })
+  const reqC = call('set-prefs', { defaultWorkMode: 'router', workerChange: { add: { id: 'coding', model: 'p/z' } } })
+  release.resolve()
+
+  const [resA, resB, resC] = await Promise.all([reqA, reqB, reqC])
+  assert.equal(resA.ok, true, JSON.stringify(resA.error))
+  assert.equal(resB.ok, true, JSON.stringify(resB.error))
+  assert.equal(resC.ok, false)
+  assert.equal(resC.error.code, 'bot/invalid')
+  assert.match(resC.error.message, /Duplicate Worker profile: coding/)
+  assert.equal(rt.state.prefs.defaultWorkMode, undefined, 'failed workerChange must roll back sibling prefs')
+  assert.deepEqual(rt.state.prefs.workerConfig, { defaultModel: 'p/x', profiles: [{ id: 'coding', name: 'coding', model: 'p/n', description: '' }] })
+
+  // A subsequent save must succeed without ELOCKLOST (proving store.js `seen` stamp stayed synced).
+  const follow = await call('set-prefs', { workerChange: { model: 'p/x', effort: 'high' } })
+  assert.equal(follow.ok, true, JSON.stringify(follow.error))
+  const persisted = JSON.parse(readFileSync(statePath, 'utf8')).prefs
+  assert.equal(persisted.defaultWorkMode, undefined)
+  assert.equal(persisted.workerConfig.defaultModel, 'p/x')
+  assert.equal(persisted.workerConfig.defaultEffort, 'high')
+  assert.deepEqual(persisted.workerConfig.profiles.map(entry => entry.model), ['p/n'])
+})
+
+test('saving a new Worker model without cached reasoning drops the catalog cache so effort labels refresh', async (t) => {
+  const { call, stop, rt } = start(TEAM_WITH_ROOM_PARTS)
+  t.after(stop)
+  await rt.load()
+  let dropped = 0
+  const origDrop = rt.dropCatalog
+  const origCached = rt.cachedCatalog
+  rt.cachedCatalog = () => [{ ref: 'p/m', name: 'M' }, { ref: 'p/r', name: 'R', reasoning: { efforts: ['low', 'high'] } }]
+  rt.dropCatalog = () => { dropped += 1; origDrop?.() }
+  t.after(() => {
+    rt.dropCatalog = origDrop
+    rt.cachedCatalog = origCached
+  })
+
+  // Adding a brand-new Worker model whose cached entry lacks reasoning invalidates the catalog.
+  assert.equal((await call('set-prefs', { workerChange: { model: 'p/m' } })).ok, true)
+  assert.equal(dropped, 1)
+  // Changing effort on an already-configured model does not drop the catalog again.
+  assert.equal((await call('set-prefs', { workerChange: { model: 'p/m', effort: 'high' } })).ok, true)
+  assert.equal(dropped, 1)
+  // Adding a model whose cached entry already has reasoning does not drop the catalog.
+  assert.equal((await call('set-prefs', { workerChange: { add: { id: 'fast', model: 'p/r' } } })).ok, true)
+  assert.equal(dropped, 1)
+})
+
 test('moving a group member to a new part clears its persisted block and rejects Retry from the old part', async (t) => {
   const state = structuredClone(TEAM_WITH_ROOM_PARTS)
   state.bots.w1.blocked = { code: 'LOCAL_AGENT_ERROR', roomId: 'r1', sessionId: 'gw2', at: 42 }

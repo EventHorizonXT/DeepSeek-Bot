@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { readFileSync } from 'node:fs'
 import { build } from 'esbuild'
 import { changeWorkerConfig, workerRoute } from '../src/host/worker-routing.js'
 import { workerEffort } from '../src/shared/worker-effort.js'
@@ -87,6 +88,8 @@ test('a profile change leaves the rest of the config alone', () => {
   const both = changeWorkerConfig(start, { add: other })
   assert.deepEqual(both, { ...start, profiles: [profile, other] })
   assert.deepEqual(changeWorkerConfig(both, { edit: { ...profile, effort: 'low' } }), { ...start, profiles: [{ ...profile, effort: 'low' }, other] })
+  assert.deepEqual(changeWorkerConfig(both, { edit: { ...profile, id: ' CODING ', effort: 'medium' } }), { ...start, profiles: [{ ...profile, effort: 'medium' }, other] }, 'edit normalizes profile id before matching')
+  assert.deepEqual(changeWorkerConfig(both, { remove: ' CODING ' }), { ...start, profiles: [other] }, 'remove normalizes profile id before filtering')
   assert.deepEqual(changeWorkerConfig(both, { remove: 'coding' }), { ...start, profiles: [other] })
   assert.deepEqual(changeWorkerConfig({ profiles: [] }, { edit: profile }), { profiles: [profile] }, 'saving a profile another window removed keeps it')
   assert.deepEqual(changeWorkerConfig(undefined, { add: profile }), { profiles: [profile] })
@@ -117,10 +120,10 @@ test('an old roster or another window never makes a pick undo what the host has'
   await answer(0)
   host.config = changeWorkerConfig(host.config, { add: profile })
   show({ defaultModel: 'p/m' })
-  void menusIn(section())[0].onStageEngineSwitch({ target: 'local-codex/default' })
+  void menusIn(section())[0].onStageEngineSwitch({ target: 'local-codex-cli/default' })
   await tick()
   await answer(1)
-  assert.deepEqual(host.config, { defaultModel: 'local-codex/default', profiles: [profile] })
+  assert.deepEqual(host.config, { defaultModel: 'local-codex-cli/default', profiles: [profile] })
 })
 
 test('a save that failed leaves nothing in the next one', async () => {
@@ -134,7 +137,29 @@ test('a save that failed leaves nothing in the next one', async () => {
   assert.deepEqual(host.config, { defaultModel: 'p/m', defaultEffort: 'max', profiles: [] })
 })
 
-test('a profile saves the level picked in its form and keeps the rest of itself', async () => {
+test('a rejected save does not brick subsequent Worker settings saves', async () => {
+  const saved = []
+  let failNext = true
+  const section = render(mod.exports.WorkerRoutingSection, {
+    roster: roster({ defaultModel: 'p/m' }),
+    run: value => value,
+    actions: {
+      setPrefs: async ({ workerChange }) => {
+        if (failNext) {
+          failNext = false
+          throw new Error('network down')
+        }
+        saved.push(workerChange)
+      },
+    },
+  })
+  const [menu] = menusIn(section())
+  await assert.rejects(() => menu.onPick('p/n'), /network down/)
+  await menu.onPick('p/n')
+  assert.deepEqual(saved, [{ model: 'p/n' }])
+})
+
+test('a profile saves the level picked in its form, clears level on model switch, and keeps it on same-model re-pick', async () => {
   const saved = []
   const section = render(mod.exports.WorkerRoutingSection, {
     roster: roster({ profiles: [profile] }), run: value => value,
@@ -144,10 +169,24 @@ test('a profile saves the level picked in its form and keeps the rest of itself'
   const [form] = find(section(), node => node.props?.current?.id === 'coding')
   const draw = render(form.type, form.props)
   assert.equal(menusIn(draw())[0].bot.effort, 'max')
+  // Re-picking the same model preserves the current effort.
+  menusIn(draw())[0].onPick('p/m')
+  assert.equal(menusIn(draw())[0].bot.effort, 'max')
+  // Picking a different model clears effort so the new model starts at its own default.
+  menusIn(draw())[0].onPick('p/n')
+  assert.equal(menusIn(draw())[0].bot.effort, undefined)
+  // Picking an effort for the new model applies cleanly and saves.
   menusIn(draw())[0].onPickEffort('low')
+  assert.equal(menusIn(draw())[0].bot.effort, 'low')
   find(draw(), node => node.props?.className === 'bt-send bt-soft-sm')[0].props.onClick()
   await new Promise(resolve => setImmediate(resolve))
-  assert.deepEqual(saved, [{ edit: { ...profile, effort: 'low' } }])
+  assert.deepEqual(saved, [{ edit: { ...profile, model: 'p/n', effort: 'low' } }])
+})
+
+test('ModelMenu keys EffortBar on the selected model so switching models resets slider state', () => {
+  const src = readFileSync(new URL('../src/client/model-menu.js', import.meta.url), 'utf8')
+  const keyedMatches = src.match(/h\(EffortBar,\s*\{\s*key:\s*picker\.current\s*\?\?\s*''/g) ?? []
+  assert.equal(keyedMatches.length, 2, 'both PopupModelMenu and InlineModelMenu must key EffortBar on picker.current')
 })
 
 test('a Worker runs at the level Settings shows for it', () => {

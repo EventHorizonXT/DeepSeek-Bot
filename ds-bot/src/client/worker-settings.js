@@ -160,11 +160,12 @@ export function WorkerRoutingSection({ roster, actions, run, readOnly = false })
     if (readOnly) return Promise.resolve(false)
     saves.waiting += 1
     setSaving(true)
-    saves.last = saves.last.then(() => run(actions.setPrefs({ workerChange }))).finally(() => {
+    const next = saves.last.then(() => run(actions.setPrefs({ workerChange }))).finally(() => {
       saves.waiting -= 1
       if (saves.waiting === 0) setSaving(false)
     })
-    return saves.last
+    saves.last = next.catch(() => {})
+    return next
   }
 
   const close = () => setEditing(null)
@@ -277,7 +278,11 @@ function ProfileForm({ current, profiles, roster, actions, readOnly, saving, sav
   const [draft, setDraft] = useState({ id: '', name: '', model: '', description: '', ...current })
   const [error, setError] = useState('')
   const set = key => event => setDraft({ ...draft, [key]: event.target.value })
-  const store = async (change) => { if (await save(change) !== false) close() }
+  const store = async (change) => {
+    try {
+      if (await save(change) !== false) close()
+    } catch {}
+  }
   const submit = () => {
     const id = draft.id.trim().toLowerCase()
     if (!PROFILE_ID_RE.test(id)) return setError(t('Use lowercase letters, digits, "-" or "_" for profile id.'))

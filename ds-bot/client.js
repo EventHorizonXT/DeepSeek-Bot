@@ -118564,11 +118564,13 @@ function WorkerRoutingSection({ roster, actions, run: run2, readOnly = false }) 
     if (readOnly) return Promise.resolve(false);
     saves.waiting += 1;
     setSaving(true);
-    saves.last = saves.last.then(() => run2(actions.setPrefs({ workerChange }))).finally(() => {
+    const next = saves.last.then(() => run2(actions.setPrefs({ workerChange }))).finally(() => {
       saves.waiting -= 1;
       if (saves.waiting === 0) setSaving(false);
     });
-    return saves.last;
+    saves.last = next.catch(() => {
+    });
+    return next;
   };
   const close = () => setEditing(null);
   const form = (current2) => (0, import_react116.createElement)(ProfileForm2, {
@@ -118725,7 +118727,10 @@ function ProfileForm2({ current: current2, profiles, roster, actions, readOnly, 
   const [error, setError] = (0, import_react116.useState)("");
   const set = (key) => (event) => setDraft({ ...draft, [key]: event.target.value });
   const store = async (change) => {
-    if (await save(change) !== false) close();
+    try {
+      if (await save(change) !== false) close();
+    } catch {
+    }
   };
   const submit = () => {
     const id = draft.id.trim().toLowerCase();

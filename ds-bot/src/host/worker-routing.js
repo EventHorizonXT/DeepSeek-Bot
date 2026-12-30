@@ -49,10 +49,14 @@ export function changeWorkerConfig(config = {}, change) {
   }
   if (change?.add) return normalizeWorkerConfig({ ...config, profiles: [...profiles, change.add] })
   if (change?.edit) {
-    const known = profiles.some(profile => profile.id === change.edit.id)
-    return normalizeWorkerConfig({ ...config, profiles: known ? profiles.map(profile => (profile.id === change.edit.id ? change.edit : profile)) : [...profiles, change.edit] })
+    const editId = text(change.edit.id).toLowerCase()
+    const known = editId !== '' && profiles.some(profile => profile.id === editId)
+    return normalizeWorkerConfig({ ...config, profiles: known ? profiles.map(profile => (profile.id === editId ? change.edit : profile)) : [...profiles, change.edit] })
   }
-  if (change?.remove) return normalizeWorkerConfig({ ...config, profiles: profiles.filter(profile => profile.id !== change.remove) })
+  if (change?.remove) {
+    const removeId = text(change.remove).toLowerCase()
+    return normalizeWorkerConfig({ ...config, profiles: profiles.filter(profile => profile.id !== removeId) })
+  }
   throw new Error('Invalid Worker routing configuration')
 }
 
