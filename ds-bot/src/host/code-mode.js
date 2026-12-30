@@ -646,6 +646,17 @@ export class CodeModeRegistry extends NativeToolRegistry {
       .sort()
   }
 
+  #directToolNamespaces(directTools) {
+    if (!Array.isArray(directTools) || directTools.length === 0) return undefined
+    const out = Object.create(null)
+    for (const name of directTools) {
+      const str = String(name ?? '').trim()
+      if (!str) continue
+      out[str] = classifyToolNamespace(str.toLowerCase())
+    }
+    return out
+  }
+
   #buildStoreSnapshot(sessionId) {
     const store = this.#storeFor(sessionId)
     const snapshot = Object.create(null)
@@ -872,6 +883,7 @@ export class CodeModeRegistry extends NativeToolRegistry {
         const toolDocs = self.#buildToolDocsMap(catalog)
         const searchTexts = buildToolSearchTexts(catalog)
         const directTools = self.#visibleDirectToolNames(exec.agent, exec.toolStep)
+        const directToolNamespaces = self.#directToolNamespaces(directTools)
         const sessionStore = self.#storeFor(sessionId)
         const storeKeysMeta = sessionStore ? sessionStore.keys() : []
 
@@ -889,6 +901,7 @@ export class CodeModeRegistry extends NativeToolRegistry {
             toolDocs,
             searchTexts,
             directTools,
+            directToolNamespaces,
             storeKeysMeta,
             toolSchemas: schemaByName,
             topLevelTools,
@@ -1176,6 +1189,7 @@ export class CodeModeRegistry extends NativeToolRegistry {
                 toolDocs,
                 searchTexts,
                 directTools,
+                directToolNamespaces,
                 storeSnapshot,
                 storeLimits,
                 limits: {
