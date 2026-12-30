@@ -426,23 +426,24 @@ export function inspectUploadTarget(el) {
     if (node.isContentEditable === true) return true
     const tag = node.tagName?.toLowerCase() ?? ''
     if (tag === 'textarea' || tag === 'select') return true
-    if (tag === 'button') {
-      return String(node.type || node.getAttribute?.('type') || '').toLowerCase() === 'reset'
-    }
+    if (tag === 'button' && String(node.type || node.getAttribute?.('type') || '').toLowerCase() === 'reset') return true
     if (tag === 'input') {
       const type = String(node.type ?? node.getAttribute?.('type') ?? '').toLowerCase()
-      return !['file', 'button', 'submit', 'image'].includes(type)
+      if (!['file', 'button', 'submit', 'image'].includes(type)) return true
     }
     const role = String(node.getAttribute?.('role') ?? '').toLowerCase()
     return unsupportedRoles.has(role)
   }
   if (isFileInput(element)) return 'direct'
+  if (isUnsupportedFormControl(element)) return 'unsupported'
+  if (!element.matches?.('a, input, textarea, button, select')) {
+    const label = element.closest?.('label')
+    if (label && isUnsupportedFormControl(label.control)) return 'unsupported'
+  }
   if (!element.matches?.('a, input, textarea, button, select, [role="link"], [role="button"], [role="checkbox"], [role="radio"]') && !element.isContentEditable) {
     const label = element.closest?.('label')
     if (label && isFileInput(label.control)) return 'direct'
-    if (label && isUnsupportedFormControl(label.control)) return 'unsupported'
   }
-  if (isUnsupportedFormControl(element)) return 'unsupported'
   return 'filechooser'
 }
 
@@ -2182,7 +2183,14 @@ export function createSession({ context, browser, page, botId, userDataDir, cook
         await locator.click({ timeout: actionTimeout, noWaitAfter: true })
         noteClicked()
       } catch (error) {
-        if (chooser || chooserError || target.isClosed?.() || crashedPages.has(target) || (activeDownloads?.items?.length ?? 0) > 0) {
+        if (
+          chooser
+          || chooserError
+          || target.isClosed?.()
+          || crashedPages.has(target)
+          || (activeDownloads?.items?.length ?? 0) > 0
+          || /Download is starting/i.test(String(error?.message ?? error))
+        ) {
           noteClicked()
         }
         throw wrapAfterClick(error)

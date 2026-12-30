@@ -154,6 +154,11 @@ test('browser_upload supports direct inputs, labels, button-triggered hidden/dyn
       <label for="ext-pay-btn">Pay $10</label><button id="ext-pay-btn" type="button" onclick="fetch('/hit/pay')"></button>
       <input id="opt-checkbox" type="checkbox" aria-label="Agree checkbox">
       <div id="opt-switch" role="switch" aria-checked="false" tabindex="0" onclick="this.setAttribute('aria-checked', 'true')">Toggle switch</div>
+      <button type="button" role="switch" aria-checked="false" onclick="this.setAttribute('aria-checked', 'true')">Auto-renew</button>
+      <button type="button" role="checkbox" aria-checked="false" onclick="this.setAttribute('aria-checked', 'true')">Accept checkbox button</button>
+      <input type="button" role="switch" aria-checked="false" value="Input switch" onclick="this.setAttribute('aria-checked', 'true')">
+      <input id="terms-checkbox" type="checkbox" aria-label="Terms checkbox">
+      <label for="terms-checkbox" role="button"><span>Upload terms</span></label>
       <div id="opt-editable" contenteditable="true" role="textbox" aria-label="Editable box">editable-text</div>
       <span id="opt-role-link" role="link" tabindex="0" onclick="fetch('/hit/nav-link')">Role link item</span>
 
@@ -490,6 +495,22 @@ test('browser_upload supports direct inputs, labels, button-triggered hidden/dyn
     /not a file input or upload trigger button/i,
   )
   await assert.rejects(
+    gateScope.run(() => {}, () => session.upload(refOf(snap, 'Auto-renew'), [fileA])),
+    /not a file input or upload trigger button/i,
+  )
+  await assert.rejects(
+    gateScope.run(() => {}, () => session.upload(refOf(snap, 'Accept checkbox button'), [fileA])),
+    /not a file input or upload trigger button/i,
+  )
+  await assert.rejects(
+    gateScope.run(() => {}, () => session.upload(refOf(snap, 'Input switch'), [fileA])),
+    /not a file input or upload trigger button/i,
+  )
+  await assert.rejects(
+    gateScope.run(() => {}, () => session.upload(refOf(snap, 'Upload terms'), [fileA])),
+    /not a file input or upload trigger button/i,
+  )
+  await assert.rejects(
     gateScope.run(() => {}, () => session.upload(refOf(snap, 'Editable box'), [fileA])),
     /not a file input or upload trigger button/i,
   )
@@ -499,7 +520,11 @@ test('browser_upload supports direct inputs, labels, button-triggered hidden/dyn
   )
   const postRejectSnap = await session.snapshotText()
   assert.doesNotMatch(postRejectSnap, /checkbox "Agree checkbox" \[checked\]/)
+  assert.doesNotMatch(postRejectSnap, /checkbox "Terms checkbox" \[checked\]/)
   assert.doesNotMatch(postRejectSnap, /switch "Toggle switch" \[checked\]/)
+  assert.doesNotMatch(postRejectSnap, /switch "Auto-renew" \[checked\]/)
+  assert.doesNotMatch(postRejectSnap, /checkbox "Accept checkbox button" \[checked\]/)
+  assert.doesNotMatch(postRejectSnap, /switch "Input switch" \[checked\]/)
   assert.match(postRejectSnap, /unsaved-draft/)
   const linkedLabelRef = /\[ref=((?:f\d+)?e\d+)\]: Select via linked control/.exec(snap)
   assert.ok(linkedLabelRef, `missing ref for Select via linked control in:\n${snap}`)

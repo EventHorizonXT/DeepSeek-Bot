@@ -722,6 +722,39 @@ test('upload() cancels unexpected downloads without download approval and rethro
     /unknown result|browser_snapshot/i,
   )
 
+  // Even if click() rejects with "Download is starting" BEFORE the async download event arrives,
+  // unknownByOrigin must still be locked and the retry hint must tell the caller to snapshot first.
+  const { page: asyncDlPage, context: asyncDlCtx } = createUploadMock({
+    onEvaluate: fn => (fn.name === 'inspectUploadTarget' ? 'filechooser' : null),
+    onClick: async () => {
+      queueMicrotask(() => asyncDlPage.emit('download', fakeDownload))
+      throw new Error('locator.click: Download is starting')
+    },
+  })
+  const asyncDlSession = createSession({
+    context: asyncDlCtx,
+    page: asyncDlPage,
+    botId: 'b1-async-dl-start',
+    actionTimeout: 100,
+    downloadDir: async () => dir,
+    uploadRoots: async () => [dir],
+  })
+  t.after(() => asyncDlSession.close())
+  await assert.rejects(
+    gateScope.run(() => {}, () => asyncDlSession.upload('e1', [fileA])),
+    error => {
+      assert.match(error.message, /Download is starting/i)
+      assert.match(error.message, /browser_snapshot/i)
+      return true
+    },
+  )
+  await assert.rejects(
+    gateScope.run(() => {}, () => asyncDlSession.upload('e1', [fileA])),
+    /unknown result|browser_snapshot/i,
+  )
+  const canceledBeforeFinal = canceled
+  const deletedBeforeFinal = deleted
+
   seenKinds.length = 0
   await assert.rejects(
     gateScope.run(action => {
@@ -736,8 +769,8 @@ test('upload() cancels unexpected downloads without download approval and rethro
   )
   assert.deepEqual(seenKinds, ['upload'])
   assert.equal(saved, 0)
-  assert.equal(canceled, 2)
-  assert.equal(deleted, 2)
+  assert.equal(canceled, canceledBeforeFinal + 1)
+  assert.equal(deleted, deletedBeforeFinal + 1)
   // Top-level upload that already dispatched a click locks origin until browser_snapshot.
   await assert.rejects(
     gateScope.run(() => {}, () => session.upload('e1', [fileA])),
@@ -864,12 +897,27 @@ test('inspectUploadTarget and inspectWriteTarget handle descendant img[alt], Sha
   const textareaEl = domNode({ tag: 'textarea' })
   const selectEl = domNode({ tag: 'select' })
   const resetBtn = domNode({ tag: 'button', attrs: { type: 'reset' }, innerText: 'Clear' })
+  const buttonRoleSwitch = domNode({ tag: 'button', attrs: { type: 'button', role: 'switch' }, innerText: 'Auto-renew' })
+  const buttonRoleCheckbox = domNode({ tag: 'button', attrs: { type: 'button', role: 'checkbox' }, innerText: 'Accept' })
+  const buttonRoleLink = domNode({ tag: 'button', attrs: { type: 'button', role: 'link' }, innerText: 'Open' })
+  const inputRoleSwitch = domNode({ tag: 'input', attrs: { type: 'button', role: 'switch' }, value: 'Toggle' })
   const switchSpan = domNode({ tag: 'span', innerText: 'Toggle' })
   const roleSwitch = domNode({ tag: 'div', attrs: { role: 'switch' }, children: [switchSpan] })
   const roleTextbox = domNode({ tag: 'div', attrs: { role: 'textbox' }, innerText: 'Edit' })
   const roleLink = domNode({ tag: 'span', attrs: { role: 'link' }, innerText: 'Next' })
   const editableDiv = domNode({ tag: 'div', isContentEditable: true, innerText: 'Editable' })
   const checkboxLabel = domNode({ tag: 'label', control: checkboxInput, innerText: 'Select file' })
+  const checkboxRoleButtonSpan = domNode({ tag: 'span', innerText: 'Upload terms' })
+  const checkboxRoleButtonLabel = domNode({
+    tag: 'label',
+    attrs: { role: 'button' },
+    control: checkboxInput,
+    children: [checkboxRoleButtonSpan],
+  })
+  const resetRoleButtonLabel = domNode({ tag: 'label', attrs: { role: 'button' }, control: resetBtn, innerText: 'Upload' })
+  const fileSwitchLabel = domNode({ tag: 'label', attrs: { role: 'switch' }, control: fileInput, innerText: 'Toggle file' })
+  const checkboxSpanRoleButton = domNode({ tag: 'span', attrs: { role: 'button' }, innerText: 'Inner role btn' })
+  domNode({ tag: 'label', control: checkboxInput, children: [checkboxSpanRoleButton] })
   assert.equal(inspectUploadTarget(fileInput), 'direct')
   assert.equal(inspectUploadTarget(nativeLabel), 'direct')
   assert.equal(inspectUploadTarget(roleLabel), 'filechooser')
@@ -880,6 +928,10 @@ test('inspectUploadTarget and inspectWriteTarget handle descendant img[alt], Sha
   assert.equal(inspectUploadTarget(textInput), 'unsupported')
   assert.equal(inspectUploadTarget(resetInput), 'unsupported')
   assert.equal(inspectUploadTarget(resetBtn), 'unsupported')
+  assert.equal(inspectUploadTarget(buttonRoleSwitch), 'unsupported')
+  assert.equal(inspectUploadTarget(buttonRoleCheckbox), 'unsupported')
+  assert.equal(inspectUploadTarget(buttonRoleLink), 'unsupported')
+  assert.equal(inspectUploadTarget(inputRoleSwitch), 'unsupported')
   assert.equal(inspectUploadTarget(roleSwitch), 'unsupported')
   assert.equal(inspectUploadTarget(switchSpan), 'unsupported')
   assert.equal(inspectUploadTarget(roleTextbox), 'unsupported')
@@ -888,6 +940,11 @@ test('inspectUploadTarget and inspectWriteTarget handle descendant img[alt], Sha
   assert.equal(inspectUploadTarget(textareaEl), 'unsupported')
   assert.equal(inspectUploadTarget(selectEl), 'unsupported')
   assert.equal(inspectUploadTarget(checkboxLabel), 'unsupported')
+  assert.equal(inspectUploadTarget(checkboxRoleButtonLabel), 'unsupported')
+  assert.equal(inspectUploadTarget(checkboxRoleButtonSpan), 'unsupported')
+  assert.equal(inspectUploadTarget(resetRoleButtonLabel), 'unsupported')
+  assert.equal(inspectUploadTarget(fileSwitchLabel), 'unsupported')
+  assert.equal(inspectUploadTarget(checkboxSpanRoleButton), 'unsupported')
 
   const opts = { url: 'https://example.test/app', mode: 'click', uploadTrigger: true }
 
