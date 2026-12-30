@@ -131860,12 +131860,12 @@ function WorkerPillStatus({ id, bot, useWork }) {
   if (!first) return null;
   return (0, import_react138.createElement)(
     "span",
-    { className: "bt-pill-work", "data-tone": state.tone, style: { "--bt-work-w": `${width}px` } },
+    { id, className: "bt-pill-work", "data-tone": state.tone, style: { "--bt-work-w": `${width}px` } },
     (0, import_react138.createElement)("span", { className: "bt-pill-work-dot", "aria-hidden": true }),
     (0, import_react138.createElement)(
       "span",
       { className: "bt-pill-work-label" },
-      (0, import_react138.createElement)("span", { id, ref: label, className: "bt-pill-work-text" }, state.tone === "live" ? (0, import_react138.createElement)(Shimmer, null, text) : text)
+      (0, import_react138.createElement)("span", { ref: label, className: "bt-pill-work-text" }, state.tone === "live" ? (0, import_react138.createElement)(Shimmer, null, text) : text)
     ),
     pending.length > 1 ? (0, import_react138.createElement)("span", { className: "bt-pill-work-count" }, pending.length) : null
   );

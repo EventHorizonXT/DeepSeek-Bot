@@ -34,7 +34,7 @@ const pill = (workers, work = {}) => render(WorkerPillStatus, { id: 's', bot: { 
 test('the pill shows only work under way and leads with what needs the user', () => {
   assert.equal(pill([settled('a', 'completed'), settled('b', 'failed')]), '')
   const one = pill([row({})], { workers: { w: { note: 'Reading the brief' } } })
-  assert.match(one, /data-tone="live".*id="s".*Draft · Reading the brief…/)
+  assert.match(one, /id="s"[^>]*data-tone="live".*Draft · Reading the brief…/)
   assert.doesNotMatch(one, /bt-pill-work-count|<button/)
   const several = pill([row({}), settled('ask', 'needs_input')])
   assert.match(several, /data-tone="ask".*ask · Waiting for your answer.*bt-pill-work-count">2</)

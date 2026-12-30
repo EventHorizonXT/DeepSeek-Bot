@@ -18,9 +18,9 @@ export function WorkerPillStatus({ id, bot, useWork }) {
   // The spring runs between real widths.
   useLayoutEffect(() => setWidth(label.current?.offsetWidth ?? 0), [text])
   if (!first) return null
-  return h('span', { className: 'bt-pill-work', 'data-tone': state.tone, style: { '--bt-work-w': `${width}px` } },
+  return h('span', { id, className: 'bt-pill-work', 'data-tone': state.tone, style: { '--bt-work-w': `${width}px` } },
     h('span', { className: 'bt-pill-work-dot', 'aria-hidden': true }),
     h('span', { className: 'bt-pill-work-label' },
-      h('span', { id, ref: label, className: 'bt-pill-work-text' }, state.tone === 'live' ? h(Shimmer, null, text) : text)),
+      h('span', { ref: label, className: 'bt-pill-work-text' }, state.tone === 'live' ? h(Shimmer, null, text) : text)),
     pending.length > 1 ? h('span', { className: 'bt-pill-work-count' }, pending.length) : null)
 }
