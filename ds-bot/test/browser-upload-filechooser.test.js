@@ -324,7 +324,32 @@ test('upload() enforces single-file filechooser check and refuses dangerous trig
     await session.close()
   }
 
-  // 3d. Navigating link triggers are refused before authorizeWrite and never clicked.
+  // 3d. Navigating link triggers and unsupported non-upload form controls (checkbox/radio/text/select/textarea/reset)
+  //     are refused before authorizeWrite and never clicked.
+  {
+    let clicks = 0
+    const gated = []
+    const { page, context } = createUploadMock({
+      onEvaluate: fn => (fn.name === 'inspectUploadTarget' ? 'unsupported' : null),
+      onClick: () => { clicks += 1 },
+    })
+    const session = createSession({
+      context,
+      page,
+      botId: 'b1-unsupported',
+      actionTimeout: 500,
+      downloadDir: async () => dir,
+      uploadRoots: async () => [dir],
+    })
+    await assert.rejects(
+      gateScope.run(action => { gated.push(action) }, () => session.upload('e1', [fileA])),
+      /not a file input or upload trigger button/i,
+    )
+    assert.equal(gated.length, 0)
+    assert.equal(clicks, 0)
+    await session.close()
+  }
+
   {
     let clicks = 0
     const gated = []
@@ -690,10 +715,13 @@ test('inspectUploadTarget and inspectWriteTarget handle descendant img[alt], Sha
     value = '',
     hidden = false,
     control = null,
+    labels = [],
     children = [],
     rootMap = null,
     shadowHost = null,
+    shadowRoot = null,
     assignedSlot = null,
+    assignedNodes = null,
     docMap = null,
   } = {}) {
     const matchToken = (node, selector) => {
@@ -720,7 +748,7 @@ test('inspectUploadTarget and inspectWriteTarget handle descendant img[alt], Sha
       .map(part => part.trim())
       .some(part => matchToken(node, part))
 
-    const shadowRoot = (rootMap || shadowHost)
+    const ownShadowRoot = (rootMap || shadowHost)
       ? {
           nodeType: 11,
           host: shadowHost,
@@ -738,16 +766,20 @@ test('inspectUploadTarget and inspectWriteTarget handle descendant img[alt], Sha
       hidden,
       isContentEditable: false,
       assignedSlot,
+      assignedNodes: assignedNodes ? () => assignedNodes : undefined,
       parentElement: null,
-      parentNode: shadowRoot,
+      parentNode: ownShadowRoot,
       control,
+      labels,
       children,
+      childNodes: children,
+      shadowRoot,
       ownerDocument: {
         baseURI: 'https://example.test/',
         getElementById: id => docMap?.get(id) ?? null,
         defaultView: { getComputedStyle: el => ({ display: el.hidden ? 'none' : 'block', visibility: 'visible' }) },
       },
-      getRootNode: () => shadowRoot ?? node.ownerDocument,
+      getRootNode: () => ownShadowRoot ?? node.ownerDocument,
       getAttribute: name => (Object.hasOwn(attrs, name) ? attrs[name] : null),
       hasAttribute: name => Object.hasOwn(attrs, name),
       matches(selectorList) { return matches(this, selectorList) },
@@ -776,15 +808,31 @@ test('inspectUploadTarget and inspectWriteTarget handle descendant img[alt], Sha
     return node
   }
 
-  // 1. inspectUploadTarget classifies direct file inputs & native labels vs trigger controls.
+  // 1. inspectUploadTarget classifies direct file inputs, native labels, unsupported form controls, and trigger controls.
   const fileInput = domNode({ tag: 'input', attrs: { type: 'file' } })
   const nativeLabel = domNode({ tag: 'label', control: fileInput, innerText: 'Choose' })
   const roleLabel = domNode({ tag: 'label', attrs: { role: 'button' }, control: fileInput, innerText: 'Choose' })
   const inputBtn = domNode({ tag: 'input', attrs: { type: 'button', value: 'Choose' }, value: 'Choose' })
+  const submitInput = domNode({ tag: 'input', attrs: { type: 'submit' } })
+  const imageInput = domNode({ tag: 'input', attrs: { type: 'image' } })
+  const checkboxInput = domNode({ tag: 'input', attrs: { type: 'checkbox' } })
+  const textInput = domNode({ tag: 'input', attrs: { type: 'text' } })
+  const resetInput = domNode({ tag: 'input', attrs: { type: 'reset' } })
+  const textareaEl = domNode({ tag: 'textarea' })
+  const selectEl = domNode({ tag: 'select' })
+  const checkboxLabel = domNode({ tag: 'label', control: checkboxInput, innerText: 'Select file' })
   assert.equal(inspectUploadTarget(fileInput), 'direct')
   assert.equal(inspectUploadTarget(nativeLabel), 'direct')
   assert.equal(inspectUploadTarget(roleLabel), 'filechooser')
   assert.equal(inspectUploadTarget(inputBtn), 'filechooser')
+  assert.equal(inspectUploadTarget(submitInput), 'filechooser')
+  assert.equal(inspectUploadTarget(imageInput), 'filechooser')
+  assert.equal(inspectUploadTarget(checkboxInput), 'unsupported')
+  assert.equal(inspectUploadTarget(textInput), 'unsupported')
+  assert.equal(inspectUploadTarget(resetInput), 'unsupported')
+  assert.equal(inspectUploadTarget(textareaEl), 'unsupported')
+  assert.equal(inspectUploadTarget(selectEl), 'unsupported')
+  assert.equal(inspectUploadTarget(checkboxLabel), 'unsupported')
 
   const opts = { url: 'https://example.test/app', mode: 'click', uploadTrigger: true }
 
@@ -880,4 +928,39 @@ test('inspectUploadTarget and inspectWriteTarget handle descendant img[alt], Sha
   const innerUploadBtn = domNode({ tag: 'button', innerText: 'Upload' })
   domNode({ tag: 'div', attrs: { role: 'button', 'aria-label': 'Pay now' }, children: [innerUploadBtn] })
   assert.equal(inspectWriteTarget(innerUploadBtn, opts)?.kind, 'payment')
+
+  // 7. Shadow/slotted trigger inside `<label for="pay-btn">` traverses composed tree to find `<label>` and `label.control`.
+  const payControl = domNode({ tag: 'button', innerText: 'Pay now' })
+  const shadowHostInLabel = domNode({ tag: 'my-trigger' })
+  domNode({ tag: 'label', innerText: 'Select file', control: payControl, children: [shadowHostInLabel] })
+  const btnInLabelShadow = domNode({ tag: 'button', innerText: 'Upload', shadowHost: shadowHostInLabel })
+  assert.equal(inspectWriteTarget(btnInLabelShadow, opts)?.kind, 'payment')
+
+  // 8. Descendant labels cross `<slot>` and open child `shadowRoot`, and interactive host inspects its open `shadowRoot`.
+  const slottedImg = domNode({ tag: 'img', attrs: { alt: 'Pay $100' } })
+  const slotWithImg = domNode({ tag: 'slot', assignedNodes: [slottedImg] })
+  const slButtonInner = domNode({ tag: 'button', children: [slotWithImg] })
+  assert.equal(inspectWriteTarget(slButtonInner, opts)?.kind, 'payment')
+
+  const shadowIconRoot = { nodeType: 11, childNodes: [domNode({ tag: 'img', attrs: { alt: 'Pay $100' } })] }
+  const payIconHost = domNode({ tag: 'pay-icon', shadowRoot: shadowIconRoot })
+  const btnWithShadowIcon = domNode({ tag: 'button', children: [payIconHost] })
+  assert.equal(inspectWriteTarget(btnWithShadowIcon, opts)?.kind, 'payment')
+
+  const shadowTextSpan = domNode({ tag: 'span', children: [{ nodeType: 3, nodeValue: 'Pay $10' }] })
+  const roleBtnWithShadowText = domNode({
+    tag: 'custom-btn',
+    attrs: { role: 'button' },
+    shadowRoot: { nodeType: 11, childNodes: [shadowTextSpan] },
+  })
+  assert.equal(inspectWriteTarget(roleBtnWithShadowText, opts)?.kind, 'payment')
+
+  // 9. Default `<input type="submit">` (no value) & `<input type="image">` (no alt) are refused as post.
+  assert.equal(inspectWriteTarget(submitInput, opts)?.kind, 'post')
+  assert.equal(inspectWriteTarget(imageInput, opts)?.kind, 'post')
+
+  // 10. External `<label for="go">Pay $10</label>` associated via `candidate.labels` is caught.
+  const extPayLabel = domNode({ tag: 'label', innerText: 'Pay $10' })
+  const unlabeledPayBtn = domNode({ tag: 'button', labels: [extPayLabel] })
+  assert.equal(inspectWriteTarget(unlabeledPayBtn, opts)?.kind, 'payment')
 })

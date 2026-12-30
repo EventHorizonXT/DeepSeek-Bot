@@ -404,8 +404,9 @@ const NOT_FILE_INPUT_ERROR_RE = /Node is not an HTMLInputElement/i
 
 // Mirrors Playwright's `retarget(node, 'follow-label')` check for `setInputFiles`:
 // direct `<input type="file">` and `<label>` targets associated with a file input keep
-// using `locator.setInputFiles` without clicking, while buttons and other triggers use
-// the click + `filechooser` flow (which also avoids hanging on `<input type="button">`).
+// using `locator.setInputFiles` without clicking, non-upload form controls (checkbox,
+// radio, text, reset, textarea, select) are rejected pre-click as `'unsupported'`, and
+// buttons/custom controls use the click + `filechooser` flow.
 export function inspectUploadTarget(el) {
   let element = el?.nodeType === 1 ? el : el?.parentElement
   if (!element) return 'direct'
@@ -413,12 +414,24 @@ export function inspectUploadTarget(el) {
     element = element.closest?.('button, [role="button"], [role="checkbox"], [role="radio"]') || element
   }
   const isFileInput = node => node?.tagName?.toLowerCase() === 'input'
-    && String(node.type ?? '').toLowerCase() === 'file'
+    && String(node.type ?? node.getAttribute?.('type') ?? '').toLowerCase() === 'file'
+  const isUnsupportedFormControl = node => {
+    if (!node || node.nodeType !== 1) return false
+    const tag = node.tagName?.toLowerCase() ?? ''
+    if (tag === 'textarea' || tag === 'select') return true
+    if (tag === 'input') {
+      const type = String(node.type ?? node.getAttribute?.('type') ?? '').toLowerCase()
+      return !['file', 'button', 'submit', 'image'].includes(type)
+    }
+    return false
+  }
   if (isFileInput(element)) return 'direct'
   if (!element.matches?.('a, input, textarea, button, select, [role="link"], [role="button"], [role="checkbox"], [role="radio"]') && !element.isContentEditable) {
     const label = element.closest?.('label')
     if (label && isFileInput(label.control)) return 'direct'
+    if (label && isUnsupportedFormControl(label.control)) return 'unsupported'
   }
+  if (isUnsupportedFormControl(element)) return 'unsupported'
   return 'filechooser'
 }
 
@@ -527,26 +540,61 @@ export function inspectWriteTarget(el, { url, mode, active = false, uploadTrigge
         return refEl?.textContent ?? ''
       }).join(' ').trim()
     }
-    const descendantLabelsOf = node => {
-      if (typeof node.querySelectorAll !== 'function') return []
+    const descendantLabelsOf = rootNode => {
       const parts = []
-      for (const child of node.querySelectorAll('img[alt], [aria-label], [aria-labelledby], [title], svg title')) {
-        let hidden = false
-        for (let cur = child; cur && cur !== node; cur = cur.parentElement) {
-          if (isHiddenNode(cur)) { hidden = true; break }
+      const visited = new Set([rootNode])
+      const visitNode = (cur, { insideComposed = false } = {}) => {
+        if (!cur || visited.has(cur)) return
+        visited.add(cur)
+        if (cur.nodeType === 3) {
+          if (insideComposed) {
+            const text = String(cur.nodeValue ?? cur.textContent ?? '').trim()
+            if (text) parts.push(text)
+          }
+          return
         }
-        if (hidden) continue
-        const isSvgTitle = child.tagName?.toLowerCase() === 'title'
-        for (const rawPart of [
-          child.getAttribute?.('aria-label'),
-          resolveLabelledBy(child),
-          child.getAttribute?.('alt'),
-          child.getAttribute?.('title'),
-          isSvgTitle ? child.textContent : '',
-        ]) {
-          const trimmed = String(rawPart ?? '').trim()
-          if (trimmed) parts.push(trimmed)
+        if (cur.nodeType !== 1 && cur.nodeType !== 11) return
+        if (cur.nodeType === 1) {
+          if (isHiddenNode(cur)) return
+          const tag = cur.tagName?.toLowerCase() ?? ''
+          if (tag === 'script' || tag === 'style') return
+          const isSvgTitle = tag === 'title'
+          for (const rawPart of [
+            cur.getAttribute?.('aria-label'),
+            resolveLabelledBy(cur),
+            cur.getAttribute?.('alt'),
+            cur.getAttribute?.('title'),
+            isSvgTitle ? cur.textContent : '',
+          ]) {
+            const trimmed = String(rawPart ?? '').trim()
+            if (trimmed) parts.push(trimmed)
+          }
+          if (insideComposed && tag === 'input') {
+            const val = String(cur.value ?? '').trim()
+            if (val) parts.push(val)
+          }
+          if (tag === 'slot' && (typeof cur.assignedNodes === 'function' || typeof cur.assignedElements === 'function')) {
+            const assigned = typeof cur.assignedNodes === 'function'
+              ? cur.assignedNodes({ flatten: true })
+              : cur.assignedElements({ flatten: true })
+            if (assigned.length > 0) {
+              for (const slotted of assigned) visitNode(slotted, { insideComposed: true })
+              return
+            }
+          }
+          if (cur.shadowRoot) {
+            visitNode(cur.shadowRoot, { insideComposed: true })
+            return
+          }
         }
+        const children = cur.childNodes ?? cur.children ?? []
+        for (const child of children) visitNode(child, { insideComposed })
+      }
+      if (rootNode.shadowRoot) {
+        visitNode(rootNode.shadowRoot, { insideComposed: true })
+      } else {
+        const children = rootNode.childNodes ?? rootNode.children ?? []
+        for (const child of children) visitNode(child, { insideComposed: false })
       }
       return parts
     }
@@ -572,6 +620,12 @@ export function inspectWriteTarget(el, { url, mode, active = false, uploadTrigge
     }
     const uploadTextPartsOf = node => {
       if (!node || node.nodeType !== 1) return []
+      const tag = node.tagName?.toLowerCase() ?? ''
+      const inputType = tag === 'input' ? String(node.type ?? node.getAttribute?.('type') ?? '').toLowerCase() : ''
+      const defaultSubmitLabel = (inputType === 'submit' && !String(node.value ?? '').trim())
+        || (inputType === 'image' && !String(node.getAttribute?.('alt') ?? '').trim())
+        ? 'submit'
+        : ''
       const unique = dedupeParts([
         node.getAttribute?.('aria-label'),
         resolveLabelledBy(node),
@@ -579,6 +633,7 @@ export function inspectWriteTarget(el, { url, mode, active = false, uploadTrigge
         node.value,
         node.getAttribute?.('title'),
         node.getAttribute?.('alt'),
+        defaultSubmitLabel,
         ...descendantLabelsOf(node),
       ])
       if (unique.length === 0) {
@@ -633,7 +688,7 @@ export function inspectWriteTarget(el, { url, mode, active = false, uploadTrigge
     addCandidate(raw)
     addInteractiveAncestors(raw)
     const closestLink = closestComposed(raw, 'a[href]')
-    const closestLabel = raw.closest?.('label')
+    const closestLabel = closestComposed(raw, 'label')
     addCandidate(closestLabel)
     const control = closestLabel?.control && !isFileInput(closestLabel.control) ? closestLabel.control : null
     if (control) {
@@ -641,6 +696,15 @@ export function inspectWriteTarget(el, { url, mode, active = false, uploadTrigge
       addInteractiveAncestors(control)
     }
     const controlLink = control ? closestComposed(control, 'a[href]') : null
+    // Also inspect external `<label for="id">` associations on collected candidates
+    // (e.g. `<label for="go">Pay $10</label><button id="go"></button>`). Snapshot first
+    // so iteration never mutates `candidates` in place or re-expands `lbl.control`.
+    for (const candidate of candidates.slice()) {
+      if (attrOnlyCandidates.has(candidate)) continue
+      for (const lbl of Array.from(candidate.labels ?? [])) {
+        addCandidate(lbl)
+      }
+    }
     // Check every activated candidate across light, slot, and shadow boundaries (including
     // explicit attributes on shadow hosts, interactive ancestors, `<label>` + `label.control`,
     // `a[href]`, GET/dialog submitters, and non-button clickable nodes). Payment wins first.
@@ -1580,7 +1644,7 @@ export function createSession({ context, browser, page, botId, userDataDir, cook
       }
       const messages = []
       const cancelUnexpectedDownloads = Boolean(
-        failure && !openingDownload && (cancelDownloadsOnFailure || !batch.waitForDownload) && batch.items.length > 0,
+        failure && !openingDownload && cancelDownloadsOnFailure && batch.items.length > 0,
       )
       if (cancelUnexpectedDownloads) {
         // A non-download action (such as browser_upload) failed after unexpectedly triggering
@@ -2023,6 +2087,7 @@ export function createSession({ context, browser, page, botId, userDataDir, cook
       if (await bounded(locator.count()).catch(() => 0) === 0) throw missingRef(reference)
       throw compactPlaywrightError(error)
     }
+    if (mode === 'unsupported') return { mode: 'unsupported', writeAction: null }
     if (mode !== 'filechooser') return { mode: 'direct', writeAction: null }
     const writeAction = await inspectUploadWriteAction(target, locator, reference)
     return { mode: 'filechooser', writeAction }
@@ -2444,6 +2509,9 @@ export function createSession({ context, browser, page, botId, userDataDir, cook
       }
       const { target, locator, ref: reference } = await refLocator(ref)
       let inspection = await inspectUpload(target, locator, reference)
+      if (inspection.mode === 'unsupported') {
+        throw new Error(`Element ${reference} is not a file input or upload trigger button. Nothing was uploaded.`)
+      }
       if (inspection.mode === 'filechooser') {
         await assertSafeUploadTrigger(inspection.writeAction, reference)
       }
@@ -2465,9 +2533,13 @@ export function createSession({ context, browser, page, botId, userDataDir, cook
       // Always re-inspect after approval wait (even for initially direct inputs such as a
       // `<label for="f1">` mutated to `label.htmlFor = 'pay'`) before touching the page.
       inspection = await inspectUpload(target, locator, reference)
+      if (inspection.mode === 'unsupported') {
+        throw new Error(`Element ${reference} is not a file input or upload trigger button. Nothing was uploaded.`)
+      }
       if (inspection.mode === 'filechooser') {
         await assertSafeUploadTrigger(inspection.writeAction, reference)
       }
+      assertSameUploadOrigin()
       const scriptState = activeScriptState
       let writeRecord = null
       let didClick = false
@@ -2505,6 +2577,7 @@ export function createSession({ context, browser, page, botId, userDataDir, cook
           assertSameUploadOrigin()
           const clickAction = await inspectUploadWriteAction(target, locator, reference)
           await assertSafeUploadTrigger(clickAction, reference)
+          assertSameUploadOrigin()
           recordWrite()
           await uploadViaFileChooser(target, locator, reference, files, onClickDispatched)
         }

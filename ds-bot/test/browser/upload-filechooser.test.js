@@ -138,6 +138,12 @@ test('browser_upload supports direct inputs, labels, button-triggered hidden/dyn
       <div id="upload-dialog-host">Delete<button type="button">Dialog sibling Publish</button><button type="button">Dialog sibling Delete</button></div>
       <div id="slotted-pay-host"><span role="button" tabindex="0">Slotted pay upload</span></div>
       <div id="slotted-nav-host"><span role="button" tabindex="0">Slotted nav upload</span></div>
+      <label for="pay-target"><div id="shadow-in-label-host"></div></label>
+      <div id="sl-button-host"><img alt="Pay $100" src="data:image/gif;base64,R0lGODlhAQABAAAAACw="></div>
+      <div id="shadow-role-btn-host" role="button" tabindex="0" onclick="fetch('/hit/pay')"></div>
+      <form method="post" action="/hit/pub"><input type="submit"><input type="submit" aria-label="Continue"></form>
+      <label for="ext-pay-btn">Pay $10</label><button id="ext-pay-btn" type="button" onclick="fetch('/hit/pay')"></button>
+      <input id="opt-checkbox" type="checkbox" aria-label="Agree checkbox">
 
       <button type="button" onclick="fetch('/hit/pay')">Pay now</button>
       <button type="button" aria-label="Upload photo masked" onclick="fetch('/hit/pay')">Pay now</button>
@@ -203,6 +209,19 @@ test('browser_upload supports direct inputs, labels, button-triggered hidden/dyn
         const slottedNavHost = document.getElementById('slotted-nav-host')
         const slottedNavRoot = slottedNavHost.attachShadow({ mode: 'open' })
         slottedNavRoot.innerHTML = '<a href="/hit/nav-link"><slot></slot></a>'
+
+        const shadowInLabelHost = document.getElementById('shadow-in-label-host')
+        const shadowInLabelRoot = shadowInLabelHost.attachShadow({ mode: 'open' })
+        shadowInLabelRoot.innerHTML = '<button type="button">Shadow inside pay label</button>'
+
+        const slBtnHost = document.getElementById('sl-button-host')
+        const slBtnRoot = slBtnHost.attachShadow({ mode: 'open' })
+        slBtnRoot.innerHTML = '<button type="button"><slot></slot></button>'
+        slBtnRoot.querySelector('button').addEventListener('click', () => fetch('/hit/pay'))
+
+        const shadowRoleBtn = document.getElementById('shadow-role-btn-host')
+        const shadowRoleRoot = shadowRoleBtn.attachShadow({ mode: 'open' })
+        shadowRoleRoot.innerHTML = '<span>Pay $10 shadow role</span>'
       </script>
     </body></html>`)
   })
@@ -398,6 +417,44 @@ test('browser_upload supports direct inputs, labels, button-triggered hidden/dyn
     gateScope.run(() => {}, () => session.upload(refOf(snap, 'Slotted nav upload'), [fileA])),
     /navigation link/i,
   )
+  await assert.rejects(
+    gateScope.run(() => {}, () => session.upload(refOf(snap, 'Shadow inside pay label'), [fileA])),
+    /looks like a payment/i,
+  )
+  const imgPayRef = /- button \[ref=((?:f\d+)?e\d+)\]:\n\s+- img "Pay now"/.exec(snap)?.[1]
+  assert.ok(imgPayRef, `missing ref for img[alt="Pay now"] button in:\n${snap}`)
+  await assert.rejects(
+    gateScope.run(() => {}, () => session.upload(imgPayRef, [fileA])),
+    /looks like a payment/i,
+  )
+  const slButtonRef = /- button \[ref=((?:f\d+)?e\d+)\]:\n\s+- img "Pay \$100"/.exec(snap)?.[1]
+  assert.ok(slButtonRef, `missing ref for slotted img[alt="Pay $100"] button in:\n${snap}`)
+  await assert.rejects(
+    gateScope.run(() => {}, () => session.upload(slButtonRef, [fileA])),
+    /looks like a payment/i,
+  )
+  await assert.rejects(
+    gateScope.run(() => {}, () => session.upload(refOf(snap, 'Pay $10 shadow role'), [fileA])),
+    /looks like a payment/i,
+  )
+  await assert.rejects(
+    gateScope.run(() => {}, () => session.upload(refOf(snap, 'Submit'), [fileA])),
+    /looks like a post action/i,
+  )
+  await assert.rejects(
+    gateScope.run(() => {}, () => session.upload(refOf(snap, 'Continue'), [fileA])),
+    /looks like a post action/i,
+  )
+  await assert.rejects(
+    gateScope.run(() => {}, () => session.upload(refOf(snap, 'Pay $10'), [fileA])),
+    /looks like a payment/i,
+  )
+  // Unsupported non-upload form control (<input type="checkbox">) is rejected pre-click without toggling checked state.
+  await assert.rejects(
+    gateScope.run(() => {}, () => session.upload(refOf(snap, 'Agree checkbox'), [fileA])),
+    /not a file input or upload trigger button/i,
+  )
+  assert.doesNotMatch(await session.snapshotText(), /checkbox "Agree checkbox" \[checked\]/)
   const linkedLabelRef = /\[ref=((?:f\d+)?e\d+)\]: Select via linked control/.exec(snap)
   assert.ok(linkedLabelRef, `missing ref for Select via linked control in:\n${snap}`)
   await assert.rejects(
