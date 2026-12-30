@@ -371,7 +371,7 @@ export function classifyUpdateError(error) {
   for (const code of codes) {
     if (VERIFY_ERROR_CODES.has(code)) return 'verify'
   }
-  if (/\bsha-?(?:256|512)\b|checksum|digest|(?:checksum|hash|digest|sha-?(?:256|512)|signature|version|bundle|size)\s+mismatch|\bmismatch\s+for\b|codesign|Info\.plist|bundle identifier|bundle version|CFBundleExecutable|\bditto failed\b|invalid signature|signature verification/iu.test(messages)) {
+  if (/\bsha-?(?:256|512)\b|checksum|digest|(?:checksum|hash|digest|sha-?(?:256|512)|signature|version|bundle|size)\s+mismatch|\bmismatch\s+for\b|codesign|\bplutil\b|\.app bundle in archive|Extracted executable is missing|Info\.plist|bundle identifier|bundle version|CFBundleExecutable|\bditto failed\b|invalid signature|signature verification/iu.test(messages)) {
     return 'verify'
   }
 
@@ -417,6 +417,25 @@ export function classifyUpdateError(error) {
   return null
 }
 
+function isTrustedGitHubWebUrl(url) {
+  if (!isHttpsUrl(url)) return false
+  try {
+    return new URL(url).hostname.toLowerCase() === 'github.com'
+  } catch {
+    return false
+  }
+}
+
+function isTrustedGitHubAssetUrl(url) {
+  if (!isHttpsUrl(url)) return false
+  try {
+    const host = new URL(url).hostname.toLowerCase()
+    return host === 'github.com' || host.endsWith('.githubusercontent.com')
+  } catch {
+    return false
+  }
+}
+
 async function fetchAtomEntriesWeb(fetch, current, signal, isStale) {
   try {
     const res = await fetch(GITHUB_RELEASES_ATOM_URL, {
@@ -427,7 +446,7 @@ async function fetchAtomEntriesWeb(fetch, current, signal, isStale) {
       ...(signal ? { signal } : {}),
     })
     if (isStale()) return null
-    if (!res?.ok || (res.url && !isHttpsUrl(res.url)) || typeof res.text !== 'function') return null
+    if (!res?.ok || (res.url && !isTrustedGitHubWebUrl(res.url)) || typeof res.text !== 'function') return null
     const xml = await res.text()
     if (isStale() || typeof xml !== 'string' || !/<feed\b/iu.test(xml)) return null
     return parseGitHubAtomEntries(xml)
@@ -446,7 +465,7 @@ async function fetchLatestTagWeb(fetch, current, signal, isStale) {
       ...(signal ? { signal } : {}),
     })
     if (isStale()) return null
-    if (!res?.ok || (res.url && !isHttpsUrl(res.url))) return null
+    if (!res?.ok || (res.url && !isTrustedGitHubWebUrl(res.url))) return null
     if (typeof res.json === 'function') {
       try {
         const data = await res.json()
@@ -550,7 +569,9 @@ export async function resolveGitHubAssetFromWebFallback({
       }
     }
     candidates = [...byTag.values()].sort((a, b) => compareVersionDesc(a.version, b.version))
-    if (atomEntries === null && candidates.length === 0) throw apiError
+    if (candidates.length === 0 && (atomEntries === null || (atomEntries.length === 0 && latestTag === null))) {
+      throw apiError
+    }
   }
 
   for (const candidate of candidates) {
@@ -567,8 +588,8 @@ export async function resolveGitHubAssetFromWebFallback({
     if (isStale()) return { stale: true, found: undefined }
     if (sumsResponse.status === 404) continue
     if (!sumsResponse.ok) throw await makeHttpStatusError(sumsResponse)
-    if (sumsResponse.url && !isHttpsUrl(sumsResponse.url)) {
-      throw new Error(`${SUMS_ASSET} redirected to a non-HTTPS URL`)
+    if (sumsResponse.url && !isTrustedGitHubAssetUrl(sumsResponse.url)) {
+      throw new Error(`${SUMS_ASSET} redirected to an untrusted URL`)
     }
     if (typeof sumsResponse.text !== 'function') {
       throw new Error(`${SUMS_ASSET} response is unreadable`)

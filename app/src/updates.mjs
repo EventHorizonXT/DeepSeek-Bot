@@ -10,6 +10,7 @@ import {
   defaultUpdateChannel,
   formatUpdateError,
   isEligibleUpdate,
+  isHttpsUrl,
   isNewer,
   isSameVersion,
   makeHttpStatusError,
@@ -430,7 +431,7 @@ export function watchReleases({ current, arch, fetch = globalThis.fetch, ask, op
           if (cachedFeed !== null) reqHeaders['if-none-match'] = cachedFeed.etag
           const response = await fetch(feed, { headers: reqHeaders })
           if (seq !== checkSeq) return null
-          if (response.url && !isAllowedFeedUrl(response.url)) {
+          if (isHttpsUrl(feed) && response.url && !isHttpsUrl(response.url)) {
             apiSecurityFailure = true
             throw new Error('Update feed redirected to an untrusted URL')
           }

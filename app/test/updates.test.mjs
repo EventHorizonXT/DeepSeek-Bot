@@ -3385,6 +3385,9 @@ describe('GitHub web/Atom fallback, ETag caching, and error classification', () 
     assert.equal(classifyUpdateError(new Error('net::ERR_SSL_VERSION_OR_CIPHER_MISMATCH')), 'network')
     assert.equal(classifyUpdateError(new Error('SHA-256 checksum mismatch for DS-Bot-0.5.0-mac-arm64.zip')), 'verify')
     assert.equal(classifyUpdateError(new Error('codesign failed: invalid signature')), 'verify')
+    assert.equal(classifyUpdateError(new Error('Expected exactly one .app bundle in archive, found 0')), 'verify')
+    assert.equal(classifyUpdateError(new Error('/usr/bin/plutil failed: invalid plist')), 'verify')
+    assert.equal(classifyUpdateError(new Error('Extracted executable is missing or not executable: DS Bot')), 'verify')
     assert.equal(classifyUpdateError(Object.assign(new Error('HTTP 503'), { status: 503 })), 'http')
   })
 
@@ -3629,6 +3632,41 @@ describe('GitHub web/Atom fallback, ETag caching, and error classification', () 
     assert.equal(await stableBlind.latest(), null)
     assert.equal(stableBlind.state().phase, 'failed')
     assert.equal(stableBlind.state().errorKind, 'rate-limit')
+
+    // Alpha fails closed when Atom returns empty <feed> and /releases/latest fails.
+    const alphaEmptyAtom = watchReleases({
+      current: '0.4.15',
+      arch: 'arm64',
+      channel: 'alpha',
+      log: quietLog(),
+      fetch: async (url) => {
+        if (url === RELEASES_URL) return { ok: false, status: 403, url, headers: new Headers({ 'x-ratelimit-remaining': '0' }) }
+        if (url === GITHUB_RELEASES_ATOM_URL) return { ok: true, status: 200, url, text: async () => '<feed xmlns="http://www.w3.org/2005/Atom"></feed>' }
+        return { ok: false, status: 503, url }
+      },
+    })
+    t.after(alphaEmptyAtom.stop)
+    assert.equal(await alphaEmptyAtom.latest(), null)
+    assert.equal(alphaEmptyAtom.state().phase, 'failed')
+    assert.equal(alphaEmptyAtom.state().errorKind, 'rate-limit')
+
+    // Web fallback rejects redirects to non-GitHub HTTPS hosts on Atom/latest/SHA256SUMS.
+    const untrustedWebHost = watchReleases({
+      current: '0.4.15',
+      arch: 'arm64',
+      channel: 'alpha',
+      log: quietLog(),
+      fetch: async (url) => {
+        if (url === RELEASES_URL) return { ok: false, status: 403, url, headers: new Headers({ 'x-ratelimit-remaining': '0' }) }
+        if (url === GITHUB_RELEASES_ATOM_URL) return { ok: true, status: 200, url: 'https://evil.example/releases.atom', text: async () => atomXml }
+        if (url === GITHUB_LATEST_RELEASE_WEB_URL) return { ok: true, status: 200, url: 'https://evil.example/releases/latest', json: async () => ({ tag_name: 'v0.5.0-alpha.3' }) }
+        return { ok: false, status: 404, url }
+      },
+    })
+    t.after(untrustedWebHost.stop)
+    assert.equal(await untrustedWebHost.latest(), null)
+    assert.equal(untrustedWebHost.state().phase, 'failed')
+    assert.equal(untrustedWebHost.state().errorKind, 'rate-limit')
 
     // Untrusted non-HTTPS redirect on RELEASES_URL fails closed without consulting web fallback.
     const redirectUrls = []
