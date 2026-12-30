@@ -131,7 +131,7 @@ export function SettingsPages({ page, id, roster, actions: hostActions, useUpdat
   const tourNonceRef = useRef(1)
   const tourRef = useRef(tour)
   tourRef.current = tour
-  const tourNavTargetRef = useRef(null)
+  const tourNavTargetsRef = useRef(new Set())
   const tourOriginRef = useRef({ nonce: 0, shown: null, id: null })
   // Every move to another page, from the rail or from a page, runs as one view transition
   // (page-transition.js). A walkthrough moves the page under its own spotlight, so its
@@ -175,13 +175,13 @@ export function SettingsPages({ page, id, roster, actions: hostActions, useUpdat
   const startTour = useCallback((mode) => {
     closeActiveQuotaPopover()
     clearSearchHighlight()
-    tourNavTargetRef.current = null
+    tourNavTargetsRef.current.clear()
     if (mode !== 'full') takeOverRef.current?.()
     tourNonceRef.current += 1
     setTour({ mode, nonce: tourNonceRef.current })
   }, [clearSearchHighlight])
   const dismissTour = useCallback(() => {
-    tourNavTargetRef.current = null
+    tourNavTargetsRef.current.clear()
     if (tourRef.current?.mode === 'full') markTourSeen()
     setTour(null)
   }, [])
@@ -219,7 +219,7 @@ export function SettingsPages({ page, id, roster, actions: hostActions, useUpdat
   }, [covered, clearSearchHighlight, dismissTour])
   const go = useCallback((nextPage, nextId) => navigate(nextId === undefined ? [nextPage] : [nextPage, nextId], true), [navigate])
   const goForTour = useCallback((nextPage, nextId) => {
-    tourNavTargetRef.current = nextPage
+    tourNavTargetsRef.current.add(nextPage)
     return go(nextPage, nextId)
   }, [go])
   const [narrowNav, setNarrowNav] = useState(() => (typeof window !== 'undefined' && typeof window.matchMedia === 'function' ? window.matchMedia('(max-width: 768px)').matches : false))
@@ -374,12 +374,12 @@ export function SettingsPages({ page, id, roster, actions: hostActions, useUpdat
   useEffect(() => {
     if (!tour) {
       tourOriginRef.current = { nonce: 0, shown: null, id: null }
-      tourNavTargetRef.current = null
+      tourNavTargetsRef.current.clear()
       return
     }
     const routeId = id ?? null
     if (tour.mode === 'full') {
-      if (tourNavTargetRef.current === shown && !section && depth === 0) {
+      if (tourNavTargetsRef.current.has(shown) && !section && depth === 0) {
         tourOriginRef.current = { nonce: tour.nonce, shown, id: routeId }
         return
       }
@@ -634,11 +634,11 @@ export function SettingsPages({ page, id, roster, actions: hostActions, useUpdat
     }
   }, [shown, pageKey, jump, settingFocusToken])
   useEffect(() => {
-    if (tourRef.current && tourNavTargetRef.current === shown && !section && depth === 0) {
+    if (tourRef.current && tourNavTargetsRef.current.has(shown) && !section && depth === 0) {
       // SettingsTour initiated this cross-page step change and exclusively owns
       // scrolling to the spotlighted control; skip part auto-anchoring so settle()
       // never snaps scrollTop back to 0 right after the step lands.
-      tourNavTargetRef.current = null
+      tourNavTargetsRef.current.delete(shown)
       userScrolled.current = true
       anchored.current = null
       heading.current = null

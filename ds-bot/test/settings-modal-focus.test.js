@@ -812,8 +812,6 @@ test('SettingsPages shares ref-counted inert locks with SettingsTour for .bt-set
   globalThis.requestAnimationFrame = cb => setTimeout(cb, 0)
   globalThis.cancelAnimationFrame = id => clearTimeout(id)
   globalThis.IS_REACT_ACT_ENVIRONMENT = true
-  // Prevent first-open auto-tour so we start cleanly on Usage first.
-  dom.window.localStorage.setItem('ds-bot:settings-tour-seen', '1')
   // Give JSDOM elements non-zero geometry so findTourTarget resolves [data-tour].
   const origRect = dom.window.Element.prototype.getBoundingClientRect
   dom.window.Element.prototype.getBoundingClientRect = function getBoundingClientRect() {
@@ -821,7 +819,9 @@ test('SettingsPages shares ref-counted inert locks with SettingsTour for .bt-set
   }
 
   const { createRoot } = await import('react-dom/client')
-  const { SettingsPages } = loadSettingsModule()
+  const { SettingsPages, TOUR_SEEN_KEY } = loadSettingsModule()
+  // Prevent first-open auto-tour so we start cleanly on Usage first.
+  dom.window.localStorage.setItem(TOUR_SEEN_KEY, '1')
   const root = createRoot(dom.window.document.getElementById('root'))
 
   let page = 'usage'

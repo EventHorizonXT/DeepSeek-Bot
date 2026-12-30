@@ -829,7 +829,7 @@ export function PluginsPage({ roster, actions, Section, Row, only = null, initia
   const [error, setError] = useState('')
   const [pendingApproval, setPendingApproval] = useState(null)
   const [subview, setSubview] = useState(null) // null | 'add' | 'installed' | { plugin: id }
-  const inLocalSubview = subview !== null
+  const inLocalSubview = subview !== null || pendingApproval !== null || error !== ''
   useEffect(() => {
     if (!onLocalSubview) return undefined
     onLocalSubview('plugins', inLocalSubview)

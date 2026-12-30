@@ -108003,7 +108003,7 @@ function PluginsPage({ roster, actions, Section: Section2, Row: Row4, only = nul
   const [error, setError] = (0, import_react104.useState)("");
   const [pendingApproval, setPendingApproval] = (0, import_react104.useState)(null);
   const [subview, setSubview] = (0, import_react104.useState)(null);
-  const inLocalSubview = subview !== null;
+  const inLocalSubview = subview !== null || pendingApproval !== null || error !== "";
   (0, import_react104.useEffect)(() => {
     if (!onLocalSubview) return void 0;
     onLocalSubview("plugins", inLocalSubview);
@@ -120304,7 +120304,7 @@ function SettingsPages({ page, id, roster, actions: hostActions, useUpdate, leav
   const tourNonceRef = (0, import_react121.useRef)(1);
   const tourRef = (0, import_react121.useRef)(tour);
   tourRef.current = tour;
-  const tourNavTargetRef = (0, import_react121.useRef)(null);
+  const tourNavTargetsRef = (0, import_react121.useRef)(/* @__PURE__ */ new Set());
   const tourOriginRef = (0, import_react121.useRef)({ nonce: 0, shown: null, id: null });
   const transition = (0, import_react121.useMemo)(() => pageTransition(), []);
   const routeRef = (0, import_react121.useRef)({ page, id });
@@ -120340,13 +120340,13 @@ function SettingsPages({ page, id, roster, actions: hostActions, useUpdate, leav
   const startTour = (0, import_react121.useCallback)((mode) => {
     closeActiveQuotaPopover();
     clearSearchHighlight();
-    tourNavTargetRef.current = null;
+    tourNavTargetsRef.current.clear();
     if (mode !== "full") takeOverRef.current?.();
     tourNonceRef.current += 1;
     setTour({ mode, nonce: tourNonceRef.current });
   }, [clearSearchHighlight]);
   const dismissTour = (0, import_react121.useCallback)(() => {
-    tourNavTargetRef.current = null;
+    tourNavTargetsRef.current.clear();
     if (tourRef.current?.mode === "full") markTourSeen();
     setTour(null);
   }, []);
@@ -120384,7 +120384,7 @@ function SettingsPages({ page, id, roster, actions: hostActions, useUpdate, leav
   }, [covered, clearSearchHighlight, dismissTour]);
   const go = (0, import_react121.useCallback)((nextPage, nextId) => navigate(nextId === void 0 ? [nextPage] : [nextPage, nextId], true), [navigate]);
   const goForTour = (0, import_react121.useCallback)((nextPage, nextId) => {
-    tourNavTargetRef.current = nextPage;
+    tourNavTargetsRef.current.add(nextPage);
     return go(nextPage, nextId);
   }, [go]);
   const [narrowNav, setNarrowNav] = (0, import_react121.useState)(() => typeof window !== "undefined" && typeof window.matchMedia === "function" ? window.matchMedia("(max-width: 768px)").matches : false);
@@ -120515,12 +120515,12 @@ function SettingsPages({ page, id, roster, actions: hostActions, useUpdate, leav
   (0, import_react121.useEffect)(() => {
     if (!tour) {
       tourOriginRef.current = { nonce: 0, shown: null, id: null };
-      tourNavTargetRef.current = null;
+      tourNavTargetsRef.current.clear();
       return;
     }
     const routeId = id ?? null;
     if (tour.mode === "full") {
-      if (tourNavTargetRef.current === shown && !section && depth === 0) {
+      if (tourNavTargetsRef.current.has(shown) && !section && depth === 0) {
         tourOriginRef.current = { nonce: tour.nonce, shown, id: routeId };
         return;
       }
@@ -120785,8 +120785,8 @@ function SettingsPages({ page, id, roster, actions: hostActions, useUpdate, leav
     };
   }, [shown, pageKey, jump, settingFocusToken]);
   (0, import_react121.useEffect)(() => {
-    if (tourRef.current && tourNavTargetRef.current === shown && !section && depth === 0) {
-      tourNavTargetRef.current = null;
+    if (tourRef.current && tourNavTargetsRef.current.has(shown) && !section && depth === 0) {
+      tourNavTargetsRef.current.delete(shown);
       userScrolled.current = true;
       anchored.current = null;
       heading.current = null;
