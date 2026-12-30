@@ -155,25 +155,53 @@ export const runStatsProjection = {
   },
 }
 
-export function registerRunStats(ctx) {
-  const register = (projections) => {
+export function registerRunStats(ctx, warn) {
+  let handle
+  let warned = false
+  const report = (error) => {
+    if (warned) return
+    warned = true
+    warn?.('ds-bot: failed to register %s projection: %s', RUN_STATS_PROJECTION_KEY, error?.message ?? error)
+  }
+  const register = (projections, scopeCtx) => {
     if (typeof projections?.register !== 'function') return
+    let active = true
+    let localHandle
+    scopeCtx?.effect?.(() => () => {
+      active = false
+      if (localHandle !== undefined && handle === localHandle) handle = undefined
+    })
     try {
-      void Promise.resolve(projections.register(runStatsProjection)).catch(() => {})
-    } catch {
-      // Registration failure must not block channel install.
+      void Promise.resolve(projections.register(runStatsProjection)).then(
+        (resolved) => {
+          if (!active || typeof resolved?.stateOf !== 'function') return
+          localHandle = resolved
+          handle = resolved
+        },
+        report,
+      )
+    } catch (error) {
+      report(error)
     }
   }
   if (typeof ctx.inject === 'function') {
-    ctx.inject(['sessionProjections'], (projectionCtx) => { register(projectionCtx.sessionProjections) })
-    return
+    ctx.inject(['sessionProjections'], (projectionCtx) => { register(projectionCtx.sessionProjections, projectionCtx) })
+  } else {
+    register(ctx.get?.('sessionProjections'), ctx)
   }
-  register(ctx.get?.('sessionProjections'))
-}
-
-export function runStatsProjectionState(session, projections) {
-  if (typeof projections?.stateOf !== 'function' || session == null) return undefined
-  return projections.stateOf(session, RUN_STATS_PROJECTION_KEY)
+  return (session, projections) => {
+    if (session == null) return undefined
+    if (typeof handle?.stateOf === 'function') {
+      try {
+        return handle.stateOf(session)
+      } catch {
+        handle = undefined
+        return undefined
+      }
+    }
+    if (typeof projections?.stateOf === 'function') return projections.stateOf(session, RUN_STATS_PROJECTION_KEY)
+    return undefined
+  }
 }
 
 export function stripDecodeSpeed(stats) {
@@ -234,7 +262,7 @@ export function resolveRunStats(values, { isLocal = false, localContext, measure
       next = {
         ...next,
         sessionStats: {
-          ...(next.sessionStats ?? {}),
+          ...next.sessionStats,
           decodeMs: streamedStats.decodeMs,
           decodeTokens: streamedStats.decodeTokens,
         },

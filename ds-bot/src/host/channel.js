@@ -222,7 +222,7 @@ export { errorCode }
 export function install(rt) {
   installBtw(rt)
   installSide(rt)
-  registerRunStats(rt.ctx)
+  const readRunStats = registerRunStats(rt.ctx, rt.warn)
   const { ctx, state } = rt
 
   // The DSH interface language of the last browser that asked for the team.
@@ -994,6 +994,7 @@ export function install(rt) {
     resolveUserQuestionWait,
     runStatsValues,
     resolveRunStats,
+    readRunStats,
     fail: channelFail,
   }
 

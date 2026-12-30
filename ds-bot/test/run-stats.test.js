@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { Context } from '@deepseek-ai/cordis'
+import { MemorySessionDataService, createUnpublishedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { runStatsOf } from '../src/client/bot-figures.js'
 import { runStatsValues } from '../src/host/channel.js'
 import {
@@ -227,7 +231,7 @@ test('streamDecodeSample accepts streamed deltas and rejects buffered, hidden-re
   assert.equal(streamDecodeSample({ type: 'assistant/message', time: 1000, data: { stream: [] } }), null)
 })
 
-test('runStatsProjection folds streamed steps and resolveRunStats applies streamed speed + zero-pressure recovery', () => {
+test('runStatsProjection folds streamed steps and resolveRunStats applies streamed speed + zero-pressure recovery', async () => {
   assert.equal(runStatsProjection.key, RUN_STATS_PROJECTION_KEY)
   let state = runStatsProjection.init()
   // Uninteresting events preserve reference identity.
@@ -290,11 +294,73 @@ test('runStatsProjection folds streamed steps and resolveRunStats applies stream
   const healthy = { pressureTokens: 50_000, projectedTokens: 51_000, contextWindow: 400_000 }
   assert.equal(recoverZeroContextPressure(healthy, 60_000), healthy)
 
-  // registerRunStats absorbs both synchronous throws and async rejections from projections.register.
-  assert.doesNotThrow(() => registerRunStats({
-    get: () => ({ register() { throw new Error('duplicate key') } }),
-  }))
-  assert.doesNotThrow(() => registerRunStats({
-    inject: (_deps, fn) => fn({ sessionProjections: { register: () => Promise.reject(new Error('async fail')) } }),
-  }))
+  // registerRunStats absorbs both synchronous throws and async rejections from projections.register
+  // while emitting a one-time diagnostic warning instead of failing silently.
+  const syncWarnings = []
+  assert.doesNotThrow(() => registerRunStats(
+    { get: () => ({ register() { throw new Error('duplicate key') } }) },
+    (...args) => syncWarnings.push(args),
+  ))
+  assert.equal(syncWarnings.length, 1)
+
+  const asyncWarnings = []
+  assert.doesNotThrow(() => registerRunStats(
+    { inject: (_deps, fn) => fn({ sessionProjections: { register: () => Promise.reject(new Error('async fail')) } }) },
+    (...args) => asyncWarnings.push(args),
+  ))
+  await new Promise(resolve => setTimeout(resolve, 0))
+  assert.equal(asyncWarnings.length, 1)
+})
+
+test('registerRunStats integrates with pinned DSH SessionProjectionRegistry via handle.stateOf without deprecation warnings', async (t) => {
+  const ctx = new Context()
+  const warnings = []
+  ctx.logger = {
+    warn: (...args) => warnings.push(args.join(' ')),
+    info() {},
+    debug() {},
+    error() {},
+  }
+  t.after(() => ctx.fiber.dispose())
+  await ctx.plugin(MemorySessionDataService)
+  await ctx.plugin(SessionProjectionRegistry)
+
+  const readRunStats = registerRunStats(ctx, (...args) => warnings.push(args.join(' ')))
+  // Allow the async register() microtask to resolve and bind the projection handle.
+  await new Promise(resolve => setTimeout(resolve, 10))
+
+  const projections = ctx.get('sessionProjections')
+  const session = await createUnpublishedSession(ctx, { id: SessionId('run-stats-real-dsh') })
+  const base = Date.now() - 500
+  const ev1 = session.append('assistant/message', {
+    turn: 1,
+    step: 1,
+    message: { role: 'assistant', content: [{ type: 'text', text: 'streamed reply here' }], source: { kind: 'model', provider: 'mock', model: 'm1' } },
+    usage: { inputTokens: 100, outputTokens: 20 },
+    stream: [{
+      type: 'text-chunks',
+      time0: base,
+      index: 0,
+      dt: [100, 100, 100, 100],
+      texts: ['str', 'eam', 'ed ', 'rep', 'ly here'],
+    }],
+  }, { surfaceOp: 'append' })
+  session.append('assistant/message', {
+    turn: 1,
+    step: 2,
+    message: { role: 'assistant', content: [{ type: 'text', text: 'x'.repeat(200) }], source: { kind: 'model', provider: 'mock', model: 'm1' } },
+    usage: { inputTokens: 120, outputTokens: 200 },
+    stream: [{ type: 'text-chunks', time0: Date.now() - 5, index: 0, dt: [], texts: ['x'.repeat(200)] }],
+  }, { surfaceOp: 'append' })
+
+  const state = readRunStats(session, projections)
+  assert.deepEqual(state, {
+    decodeMs: ev1.time - base,
+    decodeTokens: 20,
+    streamedSteps: 1,
+    unstreamedSteps: 1,
+  })
+  // Using handle.stateOf(session) must NOT trigger DSH's deprecated stateOf(session, key) warning.
+  assert.equal(warnings.some(msg => msg.includes('deprecated')), false, `unexpected deprecation warning: ${warnings.join('; ')}`)
+  assert.deepEqual(warnings, [])
 })

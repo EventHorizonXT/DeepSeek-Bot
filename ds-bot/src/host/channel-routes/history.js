@@ -1,6 +1,5 @@
 // History, Classic session read, and usage channel routes.
 import { listClassicSubagents, readClassicTrace } from '../classic-session.js'
-import { runStatsProjectionState } from '../run-stats.js'
 import { windowError } from '../session-follow.js'
 
 const RUN_STATS = ['sessionStats', 'tokenUsage', 'contextPressure']
@@ -102,7 +101,7 @@ export function historyRoutes(rt, ch) {
         return ch.resolveRunStats(values, {
           isLocal: false,
           measuredTokens: measured?.workingTokens,
-          streamedStats: runStatsProjectionState(agent.session, projections),
+          streamedStats: ch.readRunStats?.(agent.session, projections),
         })
       },
     },
