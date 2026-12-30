@@ -41,7 +41,7 @@ import {
   validateProfileDirUnique,
 } from './engines.js'
 import { findEngineExecutable, findExecutable, probeEnv, probeSignIn, probeVersion, refreshSearchDirs } from './discover.js'
-import { QuotaCooldownTracker, baseRouteOf } from './cooldown.js'
+import { QuotaCooldownTracker, baseRouteOf, quotaViewProvesHealthy } from './cooldown.js'
 import {
   QuotaProbes,
   isCustomProviderRoute as isCustomProviderSpec,
@@ -625,13 +625,16 @@ export function install(rt, {
       return undefined
     }
   }
-  const unblockRouteBots = (route, { includeSignIn = false, customOnly = false } = {}) => {
+  const unblockRouteBots = (route, { includeSignIn = false, customOnly = false, minBlockedBeforeMs } = {}) => {
     if (disposed || rt.readOnly?.() !== undefined) return
     if (baseRouteOf(route) === null) return
     const lifted = Object.values(state.bots ?? {}).filter((bot) => {
       const blocked = bot?.blocked
       if (blocked == null) return false
       if (blocked.code === 'LOCAL_AGENT_QUOTA' && blocked.provider === route) {
+        if (typeof minBlockedBeforeMs === 'number' && typeof blocked.at === 'number' && blocked.at >= minBlockedBeforeMs) {
+          return false
+        }
         if (!customOnly) return true
         const cwd = blockedBotCwd(bot, blocked)
         return cwd !== undefined && isCustomRoute(blocked.provider, { cwd })
@@ -705,6 +708,9 @@ export function install(rt, {
         projectOfficialCooldownRoutes.add(route)
       } else {
         pruneProjectOfficialCooldown(route, view)
+        if (quotaViewProvesHealthy(view, 0) && !hasActiveCooldownNonMutating(route, view)) {
+          unblockRouteBots(route, typeof view.fetchedAt === 'number' ? { minBlockedBeforeMs: view.fetchedAt } : {})
+        }
       }
     }
   }
@@ -755,6 +761,7 @@ export function install(rt, {
       return quotaCooldown.statusOf(requestedRoute, {
         model: opts.model,
         quotaView: peekQuotaFor(requestedRoute, cwdOpts),
+        includeModelScoped: false,
       })
     },
     onQuotaExhausted: (route, { model, error, customProvider, cwd } = {}) => {
@@ -1340,6 +1347,9 @@ export function install(rt, {
     if (quotaCooldown.observeQuota(route, view)) {
       pruneProjectOfficialCooldown(route, view)
       unblockRouteBots(route)
+    } else if (quotaViewProvesHealthy(view, 0) && !hasActiveCooldownNonMutating(route, view)) {
+      pruneProjectOfficialCooldown(route, view)
+      unblockRouteBots(route, typeof view.fetchedAt === 'number' ? { minBlockedBeforeMs: view.fetchedAt } : {})
     }
     return view
   }

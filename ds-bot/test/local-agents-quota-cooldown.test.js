@@ -10445,3 +10445,57 @@ test('ask() detects Codex in-place re-login completing during uncached ensureCod
     rmSync(home, { recursive: true, force: true })
   }
 })
+
+test('ask() fails with NO_ADAPTER without spawning Codex when dispose() runs while final route barrier resolves', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'dsb-ask-dispose-race-'))
+  const records = new Map()
+  let spawned = 0
+  let releaseVersionProbe
+  const versionProbeStarted = Promise.withResolvers()
+
+  const adapter = new LocalAgentAdapter({
+    home,
+    rt: { warn() {} },
+    profiles: () => [],
+    customAgents: () => [],
+    findExecutable: () => '/usr/bin/codex',
+    versionForBase: () => undefined,
+    needsCodexVersionForCwd: () => true,
+    ensureVersionForBase: async () => {
+      versionProbeStarted.resolve()
+      await new Promise(resolve => { releaseVersionProbe = resolve })
+    },
+    spawnEngine: (_kind, route) => {
+      spawned += 1
+      return fakeEngine(route, async (session) => {
+        session.push({ type: 'text', text: 'must-not-spawn' })
+        session.push({ type: 'done' })
+      })
+    },
+    record: id => records.get(id),
+    saveRecord: (id, rec) => records.set(id, rec),
+    presetFor: () => 'workspace-write',
+    cwdFor: async () => home,
+    probeCwd: () => mkdtempSync(join(tmpdir(), 'dsb-probe-')),
+    toolsFor: () => [],
+  })
+
+  try {
+    const askPromise = adapter.ask('ask-dispose-race', {
+      route: 'local-codex-cli',
+      model: 'gpt-5.4',
+      system: 'sys',
+      prompt: 'check',
+    })
+    await versionProbeStarted.promise
+    // Schedule dispose() right after version probe resolves, racing with the microtask yield of waitRouteBarriers().
+    releaseVersionProbe()
+    queueMicrotask(() => { void adapter.dispose() })
+
+    await assert.rejects(() => askPromise, err => err?.code === 'NO_ADAPTER')
+    assert.equal(spawned, 0, 'disposed adapter must never spawn a Codex CLI after final route barrier')
+  } finally {
+    await adapter.dispose()
+    rmSync(home, { recursive: true, force: true })
+  }
+})

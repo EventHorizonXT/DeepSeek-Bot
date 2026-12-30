@@ -304,7 +304,7 @@ export class QuotaCooldownTracker {
     }
   }
 
-  cooldownOf(route, { model, quotaView = null, prune = true } = {}) {
+  cooldownOf(route, { model, quotaView = null, prune = true, includeModelScoped = true } = {}) {
     if (typeof route !== 'string' || route === '') return null
     const nowMs = this.now()
     const routeEntry = this.readActiveCooldown(route, nowMs, prune)
@@ -318,14 +318,16 @@ export class QuotaCooldownTracker {
       if (modelEntry !== null) return modelEntry
     } else {
       if (routeEntry !== null) return routeEntry
-      let earliest = null
-      for (const key of this.cooldowns.keys()) {
-        if (routeOfKey(key) !== route) continue
-        const active = this.readActiveCooldown(key, nowMs, prune)
-        if (active === null) continue
-        if (earliest === null || active.cooldownUntil < earliest.cooldownUntil) earliest = active
+      if (includeModelScoped) {
+        let earliest = null
+        for (const key of this.cooldowns.keys()) {
+          if (routeOfKey(key) !== route) continue
+          const active = this.readActiveCooldown(key, nowMs, prune)
+          if (active === null) continue
+          if (earliest === null || active.cooldownUntil < earliest.cooldownUntil) earliest = active
+        }
+        if (earliest !== null) return earliest
       }
-      if (earliest !== null) return earliest
     }
     const passive = passiveQuotaCooldown(quotaView, nowMs)
     return passive === null ? null : { route, baseRoute: baseRouteOf(route), ...passive }
@@ -335,8 +337,8 @@ export class QuotaCooldownTracker {
     return this.cooldownOf(route, options) !== null
   }
 
-  statusOf(route, { model, quotaView = null, prune = true } = {}) {
-    const active = this.cooldownOf(route, { model, quotaView, prune })
+  statusOf(route, { model, quotaView = null, prune = true, includeModelScoped = true } = {}) {
+    const active = this.cooldownOf(route, { model, quotaView, prune, includeModelScoped })
     if (active === null) return null
     return {
       coolingDown: true,

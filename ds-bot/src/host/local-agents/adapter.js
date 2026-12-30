@@ -3798,6 +3798,7 @@ export class LocalAgentAdapter extends LlmAdapter {
         },
         ownerStream: streamOwner,
         requestedRoute,
+        fallbackCwd: quotaCwd,
         onRewindHanded: () => {
           if (live !== undefined && markedHandedInAttempt && live.handedRolledBack !== true && live.handed !== handedAtAttemptStart) {
             live.handed = handedAtAttemptStart
@@ -4632,7 +4633,7 @@ export class LocalAgentAdapter extends LlmAdapter {
   }
 
   // Consume the CLI's events until the turn ends or a bridged call suspends it.
-  async *drain(live, options, { onReplaceLive, onModelSwitchRetry, ownerStream, requestedRoute, onRewindHanded, onReleaseFollowups, onAdoptFollowups } = {}) {
+  async *drain(live, options, { onReplaceLive, onModelSwitchRetry, ownerStream, requestedRoute, fallbackCwd, onRewindHanded, onReleaseFollowups, onAdoptFollowups } = {}) {
     let index = options[STREAM_START_INDEX] ?? 0
     let textBuf = ''
     let textIndex = -1
@@ -4989,7 +4990,7 @@ export class LocalAgentAdapter extends LlmAdapter {
               typeof onModelSwitchRetry === 'function'
               && !options.signal?.aborted
             ) {
-              if (this.needsRouteSwitch(live, options.model, requestedRoute) || this.isRouteCoolingDown(live, options.model, requestedRoute)) {
+              if (this.needsRouteSwitch(live, options.model, requestedRoute) || this.isRouteCoolingDown(live, options.model, requestedRoute, fallbackCwd)) {
                 const foreignHandoffs = this.takeQueuedHandoffs(live, { excludeOwner: ownerStream })
                 live.state = 'idle'
                 if (staged.length > 0) this.stashQueuedContext(live.sessionId, [{ flushedContext: staged }], live)
@@ -5052,7 +5053,7 @@ export class LocalAgentAdapter extends LlmAdapter {
             const body = stagedText !== '' ? `${stagedText}\n\n${continuation}` : continuation
             if (live.secretsStale) {
               if (
-                (this.needsRouteSwitch(live, options.model, requestedRoute) || this.isRouteCoolingDown(live, options.model, requestedRoute))
+                (this.needsRouteSwitch(live, options.model, requestedRoute) || this.isRouteCoolingDown(live, options.model, requestedRoute, fallbackCwd))
                 && typeof onModelSwitchRetry === 'function'
                 && canRetryModelMismatch(options, live)
                 && !options.signal?.aborted
@@ -5136,7 +5137,7 @@ export class LocalAgentAdapter extends LlmAdapter {
             const headTargetModel = head.targetModel ?? options.model
             const headRequestedRoute = head.requestedRoute ?? requestedRoute
             const headNeedsSwitch = this.needsRouteSwitch(live, headTargetModel, headRequestedRoute)
-              || this.isRouteCoolingDown(live, headTargetModel, headRequestedRoute)
+              || this.isRouteCoolingDown(live, headTargetModel, headRequestedRoute, fallbackCwd)
             const foreignHandoffs = this.takeQueuedHandoffs(live, { excludeOwner: ownerStream })
             if (live.queue.length === 0 || (isForeignOwner && (head.handoff !== undefined || headNeedsSwitch))) {
               if (ownerStream !== undefined && live.drainOwner === ownerStream) live.drainOwner = undefined
@@ -5145,7 +5146,7 @@ export class LocalAgentAdapter extends LlmAdapter {
               if (
                 headNeedsSwitch
                 || foreignHandoffs.some(entry => this.needsRouteSwitch(live, entry.targetModel, entry.requestedRoute)
-                  || this.isRouteCoolingDown(live, entry.targetModel, entry.requestedRoute))
+                  || this.isRouteCoolingDown(live, entry.targetModel, entry.requestedRoute, fallbackCwd))
               ) {
                 live.recycledForSwitch = true
               }
@@ -5204,7 +5205,7 @@ export class LocalAgentAdapter extends LlmAdapter {
             const headTargetModel = head.targetModel ?? options.model
             const headRequestedRoute = head.requestedRoute ?? requestedRoute
             const needsRouteSwitch = this.needsRouteSwitch(live, headTargetModel, headRequestedRoute)
-              || this.isRouteCoolingDown(live, headTargetModel, headRequestedRoute)
+              || this.isRouteCoolingDown(live, headTargetModel, headRequestedRoute, fallbackCwd)
             const signalForeignWaiter = () => {
               if (live.waiters.length > 0) live.waiters.shift()({ type: 'done' })
               else live.events.push({ type: 'done' })
@@ -5341,7 +5342,7 @@ export class LocalAgentAdapter extends LlmAdapter {
             const firstTargetModel = firstItem?.targetModel ?? options.model
             const firstRequestedRoute = firstItem?.requestedRoute ?? requestedRoute
             const staleNeedsSwitch = this.needsRouteSwitch(live, firstTargetModel, firstRequestedRoute)
-              || this.isRouteCoolingDown(live, firstTargetModel, firstRequestedRoute)
+              || this.isRouteCoolingDown(live, firstTargetModel, firstRequestedRoute, fallbackCwd)
             if (
               staleNeedsSwitch
               && typeof onModelSwitchRetry === 'function'
@@ -6599,6 +6600,8 @@ export class LocalAgentAdapter extends LlmAdapter {
         }
       }
       await waitRouteBarriers()
+      signal?.throwIfAborted()
+      if (this.disposed) throw new LlmError('the local agents adapter is disposed', 'NO_ADAPTER')
       let spec = route === undefined ? undefined : this.specOf(route)
       if (spec === undefined) throw new LlmError('this conversation has no local agent', 'LOCAL_AGENT_MISSING')
       await this.ensureCodexVersionForCwd(route, spec, probeDir)
@@ -6608,6 +6611,8 @@ export class LocalAgentAdapter extends LlmAdapter {
       // started or finished during ensureCodexVersionForCwd is reflected before
       // selecting `effectivePrompt`, checking cooldowns, or registering `sideRequests`.
       await waitRouteBarriers()
+      signal?.throwIfAborted()
+      if (this.disposed) throw new LlmError('the local agents adapter is disposed', 'NO_ADAPTER')
       spec = this.specOf(route)
       if (spec === undefined) throw new LlmError('this conversation has no local agent', 'LOCAL_AGENT_MISSING')
       const routeEpochNow = this.routeIdentityEpochs.get(route) ?? 0
