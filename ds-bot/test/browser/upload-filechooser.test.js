@@ -24,26 +24,45 @@ test('browser_upload supports direct inputs, labels, button-triggered hidden/dyn
   writeFileSync(fileA, 'video-a')
   writeFileSync(fileB, 'video-b')
 
-  const hits = { pay: 0, del: 0, pub: 0, directClick: 0, nativeLabelClick: 0, modalButtonClick: 0, toctouClick: 0 }
-  let releaseMutation = null
-  let resolveMutated = null
-  const mutatedPromise = new Promise(resolve => { resolveMutated = resolve })
+  const hits = {
+    pay: 0,
+    del: 0,
+    pub: 0,
+    payLink: 0,
+    navLink: 0,
+    directClick: 0,
+    nativeLabelClick: 0,
+    modalButtonClick: 0,
+    toctouClick: 0,
+  }
+  const releases = new Map()
+  const waitSignals = new Map()
+  const signalPromise = name => new Promise(resolve => { waitSignals.set(name, resolve) })
   const server = createServer((req, res) => {
     res.setHeader('content-type', 'text/html; charset=utf-8')
     const url = new URL(req.url, `http://${req.headers.host}`)
     if (url.pathname === '/hit/pay') { hits.pay += 1; res.end('ok'); return }
     if (url.pathname === '/hit/del') { hits.del += 1; res.end('ok'); return }
     if (url.pathname === '/hit/pub') { hits.pub += 1; res.end('ok'); return }
+    if (url.pathname === '/hit/pay-link') { hits.payLink += 1; res.end('<!doctype html><html><body>paid</body></html>'); return }
+    if (url.pathname === '/hit/nav-link') { hits.navLink += 1; res.end('<!doctype html><html><body>navigated</body></html>'); return }
     if (url.pathname === '/hit/direct-click') { hits.directClick += 1; res.end('ok'); return }
     if (url.pathname === '/hit/native-label-click') { hits.nativeLabelClick += 1; res.end('ok'); return }
     if (url.pathname === '/hit/modal-click') { hits.modalButtonClick += 1; res.end('ok'); return }
     if (url.pathname === '/hit/toctou-click') { hits.toctouClick += 1; res.end('ok'); return }
-    if (url.pathname === '/mutate-trigger') {
-      releaseMutation = () => res.end('mutate')
+    if (url.pathname === '/cross-origin-landed') {
+      waitSignals.get('cross-origin')?.()
+      res.end('<!doctype html><html><body><p>Cross origin landed</p></body></html>')
       return
     }
-    if (url.pathname === '/mutated') {
-      resolveMutated?.()
+    if (url.pathname.startsWith('/gate-wait/')) {
+      const key = url.pathname.slice('/gate-wait/'.length)
+      releases.set(key, () => res.end('go'))
+      return
+    }
+    if (url.pathname.startsWith('/gate-done/')) {
+      const key = url.pathname.slice('/gate-done/'.length)
+      waitSignals.get(key)?.()
       res.end('ok')
       return
     }
@@ -88,14 +107,31 @@ test('browser_upload supports direct inputs, labels, button-triggered hidden/dyn
       <label for="label-target" role="button">Role button label</label>
 
       <button id="toctou-btn" type="button" onclick="fetch('/hit/toctou-click')">Mutating picker</button>
-      <button id="arm-toctou" type="button" onclick="fetch('/mutate-trigger').then(() => { document.getElementById('toctou-btn').textContent = 'Pay now'; fetch('/mutated') })">Arm mutation</button>
+      <button id="arm-toctou" type="button" onclick="fetch('/gate-wait/btn').then(() => { document.getElementById('toctou-btn').textContent = 'Pay now'; fetch('/gate-done/btn') })">Arm mutation</button>
+
+      <input id="label-toctou-file" type="file" style="display:none">
+      <label id="label-toctou" for="label-toctou-file" tabindex="0" style="display:inline-block;cursor:pointer">Label TOCTOU picker</label>
+      <button id="arm-label-toctou" type="button" onclick="fetch('/gate-wait/label').then(() => { document.getElementById('label-toctou').htmlFor = 'pay-target'; fetch('/gate-done/label') })">Arm label mutation</button>
+
+      <button type="button" onclick="const i = document.getElementById('hidden-single'); i.value = ''; i.click()"><span tabindex="0" style="cursor:pointer">Nested span upload</span></button>
+      <a href="#" onclick="event.preventDefault(); const i = document.getElementById('hidden-single'); i.value = ''; i.click()">Hash link picker</a>
 
       <button type="button" onclick="document.getElementById('status').textContent = 'noop-clicked'">No picker button</button>
       <button type="button" disabled>Disabled picker</button>
 
       <button type="button" onclick="fetch('/hit/pay')">Pay now</button>
+      <button id="pay-target" type="button" onclick="fetch('/hit/pay')">Pay now</button>
+      <label for="pay-target" tabindex="0" style="display:inline-block;cursor:pointer">Select file via pay label</label>
+      <label style="cursor:pointer"><span tabindex="0" style="display:inline-block;cursor:pointer">Select file in wrapped label</span><button type="button" onclick="fetch('/hit/pay')">Pay now</button></label>
+
+      <a role="button" href="/hit/pay-link">Pay now link</a>
+      <a href="/hit/nav-link">Plain upload link</a>
+      <div tabindex="0" style="display:inline-block;cursor:pointer" onclick="fetch('/hit/del')">Delete item div</div>
+      <form method="get" action="/hit/del"><button type="submit">Delete item GET</button></form>
       <button type="button" onclick="fetch('/hit/del')">Delete item</button>
       <button type="button" onclick="fetch('/hit/pub')">Publish post</button>
+
+      <button id="arm-nav" type="button" onclick="fetch('/gate-wait/nav').then(() => { window.location.href = 'http://localhost:${port}/cross-origin-landed' })">Arm cross-origin nav</button>
 
       <iframe src="/same-frame" width="260" height="70"></iframe>
       <iframe src="http://localhost:${port}/cross-frame" width="260" height="70"></iframe>
@@ -203,7 +239,8 @@ test('browser_upload supports direct inputs, labels, button-triggered hidden/dyn
     /not enabled|Timeout/i,
   )
 
-  // 13. Payment, delete, and publish buttons are refused before clicking.
+  // 13. Payment, delete, publish, label-for-pay, wrapped-label-pay, a[href], cursor-pointer div,
+  //     and GET-form submitter triggers are all refused before clicking.
   await assert.rejects(
     gateScope.run(() => {}, () => session.upload(refOf(snap, 'Pay now'), [fileA])),
     /looks like a payment/i,
@@ -216,28 +253,101 @@ test('browser_upload supports direct inputs, labels, button-triggered hidden/dyn
     gateScope.run(() => {}, () => session.upload(refOf(snap, 'Publish post'), [fileA])),
     /looks like a post action/i,
   )
+  const payLabelRef = /\[ref=((?:f\d+)?e\d+)\]: Select file via pay label/.exec(snap)
+  assert.ok(payLabelRef, `missing ref for Select file via pay label in:\n${snap}`)
+  await assert.rejects(
+    gateScope.run(() => {}, () => session.upload(payLabelRef[1], [fileA])),
+    /looks like a payment/i,
+  )
+  const wrappedLabelRef = /\[ref=((?:f\d+)?e\d+)\]: Select file in wrapped label/.exec(snap)
+  assert.ok(wrappedLabelRef, `missing ref for Select file in wrapped label in:\n${snap}`)
+  await assert.rejects(
+    gateScope.run(() => {}, () => session.upload(wrappedLabelRef[1], [fileA])),
+    /looks like a payment/i,
+  )
+  await assert.rejects(
+    gateScope.run(() => {}, () => session.upload(refOf(snap, 'Pay now link'), [fileA])),
+    /looks like a payment/i,
+  )
+  await assert.rejects(
+    gateScope.run(() => {}, () => session.upload(refOf(snap, 'Plain upload link'), [fileA])),
+    /navigation link/i,
+  )
+  const delDivRef = /\[ref=((?:f\d+)?e\d+)\]: Delete item div/.exec(snap)
+  assert.ok(delDivRef, `missing ref for Delete item div in:\n${snap}`)
+  await assert.rejects(
+    gateScope.run(() => {}, () => session.upload(delDivRef[1], [fileA])),
+    /looks like a delete action/i,
+  )
+  await assert.rejects(
+    gateScope.run(() => {}, () => session.upload(refOf(snap, 'Delete item GET'), [fileA])),
+    /looks like a delete action/i,
+  )
   assert.equal(hits.pay, 0)
   assert.equal(hits.del, 0)
   assert.equal(hits.pub, 0)
+  assert.equal(hits.payLink, 0)
+  assert.equal(hits.navLink, 0)
 
-  // 14. TOCTOU: button mutating into "Pay now" while approval is pending is refused before click.
+  // 14. Nested <span> inside <button> and non-navigating <a href="#"> upload triggers succeed cleanly.
+  const nestedSpanResult = await gateScope.run(() => {}, () => session.upload(refOf(snap, 'Nested span upload'), [fileA]))
+  assert.match(nestedSpanResult, /single:clip-a\.mp4/)
+  const hashLinkResult = await gateScope.run(() => {}, () => session.upload(refOf(snap, 'Hash link picker'), [fileB]))
+  assert.match(hashLinkResult, /single:clip-b\.mp4/)
+
+  // 15. TOCTOU: button mutating into "Pay now" while approval is pending is refused before click.
+  const btnDone = signalPromise('btn')
   const armedSnap = await session.click(refOf(snap, 'Arm mutation'))
   await assert.rejects(
     gateScope.run(async () => {
-      assert.ok(releaseMutation, 'mutation trigger should be armed')
-      releaseMutation()
-      await mutatedPromise
+      assert.ok(releases.get('btn'), 'button mutation trigger should be armed')
+      releases.get('btn')()
+      await btnDone
     }, () => session.upload(refOf(armedSnap, 'Mutating picker'), [fileA])),
     /looks like a payment/i,
   )
   assert.equal(hits.toctouClick, 0)
 
-  // 15. browser_exec (runScript) upload() works on button-triggered hidden file input.
+  // 16. TOCTOU: initially direct `<label for="file">` mutating `label.htmlFor = 'pay-btn'` during approval is refused before click.
+  const labelDone = signalPromise('label')
+  const armedLabelSnap = await session.click(refOf(armedSnap, 'Arm label mutation'))
+  const labelToctouRef = /\[ref=((?:f\d+)?e\d+)\]: Label TOCTOU picker/.exec(armedLabelSnap)
+  assert.ok(labelToctouRef, `missing ref for Label TOCTOU picker in:\n${armedLabelSnap}`)
+  await assert.rejects(
+    gateScope.run(async () => {
+      assert.ok(releases.get('label'), 'label mutation trigger should be armed')
+      releases.get('label')()
+      await labelDone
+    }, () => session.upload(labelToctouRef[1], [fileA])),
+    /looks like a payment/i,
+  )
+  assert.equal(hits.pay, 0)
+
+  // 17. browser_exec (runScript) upload() works on button-triggered hidden file input.
   const scriptResult = await gateScope.run(() => {}, () => session.runScript(`
     const ref = await findRef("Select from computer", "button")
     return await upload(ref, [${JSON.stringify(fileB)}])
   `))
   assert.match(scriptResult, /single:clip-b\.mp4/)
+
+  // 18. Cross-origin navigation during approval wait throws action changed without clicking.
+  const navDone = signalPromise('cross-origin')
+  const armedNavSnap = await session.click(refOf(armedLabelSnap, 'Arm cross-origin nav'))
+  const clicksBeforeNav = hits.modalButtonClick
+  await assert.rejects(
+    gateScope.run(async () => {
+      assert.ok(releases.get('nav'), 'cross-origin nav trigger should be armed')
+      releases.get('nav')()
+      await navDone
+      const deadline = Date.now() + 3_000
+      while (!session.url().startsWith(`http://localhost:${port}/`) && Date.now() < deadline) {
+        await new Promise(resolve => setTimeout(resolve, 15))
+      }
+      assert.ok(session.url().startsWith(`http://localhost:${port}/`), `expected cross-origin navigation, got ${session.url()}`)
+    }, () => session.upload(refOf(armedNavSnap, 'Select from computer'), [fileA])),
+    /action changed while approval was pending/i,
+  )
+  assert.equal(hits.modalButtonClick, clicksBeforeNav)
 
   await new Promise(resolve => setTimeout(resolve, 30))
   assert.deepEqual(unhandled, [])

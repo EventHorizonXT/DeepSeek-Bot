@@ -16,14 +16,16 @@ function createUploadMock({
   onClick,
 } = {}) {
   let currentYaml = yaml
+  let currentUrl = url
   let closed = false
   const page = new EventEmitter()
   Object.assign(page, {
     setYaml(next) { currentYaml = next },
+    setUrl(next) { currentUrl = next },
     setDefaultTimeout() {},
     setDefaultNavigationTimeout() {},
     isClosed: () => closed,
-    url: () => url,
+    url: () => currentUrl,
     title: async () => 'Upload test',
     ariaSnapshot: async () => currentYaml,
     waitForLoadState: async () => {},
@@ -262,6 +264,95 @@ test('upload() enforces single-file filechooser check and refuses dangerous trig
     await session.close()
   }
 
+  // 3b. TOCTOU on initially direct target (e.g. `<label for="f1">` mutated to `label.htmlFor = 'pay'`) -> rejected before click/setInputFiles.
+  {
+    let clicks = 0
+    let setCalls = 0
+    let mutated = false
+    const { page, context } = createUploadMock({
+      onEvaluate: fn => {
+        if (fn.name === 'inspectUploadTarget') return mutated ? 'filechooser' : 'direct'
+        if (fn.name === 'inspectWriteTarget') {
+          return mutated ? { kind: 'payment', label: 'Pay now', host: 'example.test', origin: 'https://example.test' } : null
+        }
+        return null
+      },
+      onSetInputFiles: () => { setCalls += 1 },
+      onClick: () => { clicks += 1 },
+    })
+    const session = createSession({
+      context,
+      page,
+      botId: 'b1',
+      actionTimeout: 500,
+      downloadDir: async () => dir,
+      uploadRoots: async () => [dir],
+    })
+    await assert.rejects(
+      gateScope.run(async () => { mutated = true }, () => session.upload('e1', [fileA])),
+      /looks like a payment/i,
+    )
+    assert.equal(clicks, 0)
+    assert.equal(setCalls, 0)
+    await session.close()
+  }
+
+  // 3c. Post-approval cross-origin drift is rejected before touching the page.
+  {
+    let clicks = 0
+    let setCalls = 0
+    const { page, context } = createUploadMock({
+      url: 'https://example.test/upload',
+      onEvaluate: fn => (fn.name === 'inspectUploadTarget' ? 'filechooser' : null),
+      onSetInputFiles: () => { setCalls += 1 },
+      onClick: () => { clicks += 1 },
+    })
+    const session = createSession({
+      context,
+      page,
+      botId: 'b1',
+      actionTimeout: 500,
+      downloadDir: async () => dir,
+      uploadRoots: async () => [dir],
+    })
+    await assert.rejects(
+      gateScope.run(async () => { page.setUrl('https://other.test/checkout') }, () => session.upload('e1', [fileA])),
+      /action changed while approval was pending/i,
+    )
+    assert.equal(clicks, 0)
+    assert.equal(setCalls, 0)
+    await session.close()
+  }
+
+  // 3d. Navigating link triggers are refused before authorizeWrite and never clicked.
+  {
+    let clicks = 0
+    const gated = []
+    const { page, context } = createUploadMock({
+      onEvaluate: fn => {
+        if (fn.name === 'inspectUploadTarget') return 'filechooser'
+        if (fn.name === 'inspectWriteTarget') return { kind: 'link', label: 'Checkout', host: 'example.test', origin: 'https://example.test' }
+        return null
+      },
+      onClick: () => { clicks += 1 },
+    })
+    const session = createSession({
+      context,
+      page,
+      botId: 'b1',
+      actionTimeout: 500,
+      downloadDir: async () => dir,
+      uploadRoots: async () => [dir],
+    })
+    await assert.rejects(
+      gateScope.run(action => { gated.push(action) }, () => session.upload('e1', [fileA])),
+      /navigation link/i,
+    )
+    assert.equal(gated.length, 0)
+    assert.equal(clicks, 0)
+    await session.close()
+  }
+
   // 4. Fallback safety check fails closed if evaluate throws.
   {
     let clicks = 0
@@ -430,7 +521,55 @@ test('runScript upload() preserves activeScriptState write tracking for filechoo
   assert.equal(out, 'uploaded')
   assert.equal(chosen?.length, 1)
 
-  // 3. Script throwing after a click-triggered upload marks origin unknown until snapshot().
+  // 3. Fallback pre-click refusal in runScript (setInputFiles -> Node is not an HTMLInputElement ->
+  //    write-target refusal before click) must drop its tentative writeRecord and NOT lock the origin.
+  {
+    let fallbackClicks = 0
+    let fallbackReject = true
+    let fallbackChosen = null
+    const { page: fbPage, context: fbContext } = createUploadMock({
+      onEvaluate: fn => {
+        if (fn.name === 'inspectUploadTarget') return 'direct'
+        if (fn.name === 'inspectWriteTarget') {
+          return fallbackReject ? { kind: 'delete', label: 'Delete item', host: 'example.test', origin: 'https://example.test' } : null
+        }
+        return null
+      },
+      onSetInputFiles: () => {
+        throw new Error('locator.setInputFiles: Error: Node is not an HTMLInputElement')
+      },
+      onClick: async () => {
+        fallbackClicks += 1
+        queueMicrotask(() => {
+          fbPage.emit('filechooser', {
+            isMultiple: () => false,
+            setFiles: async files => { fallbackChosen = files },
+          })
+        })
+      },
+    })
+    const fbSession = createSession({
+      context: fbContext,
+      page: fbPage,
+      botId: 'b2',
+      actionTimeout: 150,
+      downloadDir: async () => dir,
+      uploadRoots: async () => [dir],
+    })
+    await assert.rejects(
+      gateScope.run(() => {}, () => fbSession.runScript(`await upload("e1", [${JSON.stringify(fileA)}])`)),
+      /looks like a delete action/i,
+    )
+    assert.equal(fallbackClicks, 0)
+    // No snapshot() needed because the fallback refused before touching the page.
+    fallbackReject = false
+    await gateScope.run(() => {}, () => fbSession.upload('e1', [fileA]))
+    assert.equal(fallbackClicks, 1)
+    assert.equal(fallbackChosen?.length, 1)
+    await fbSession.close()
+  }
+
+  // 4. Script throwing after a click-triggered upload marks origin unknown until snapshot().
   mode = 'noop'
   await assert.rejects(
     gateScope.run(() => {}, () => session.runScript(`await upload("e1", [${JSON.stringify(fileA)}])`)),

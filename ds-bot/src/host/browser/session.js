@@ -422,12 +422,8 @@ function inspectUploadTarget(el) {
   return 'filechooser'
 }
 
-function inspectWriteTarget(el, { url, mode, active = false, closestButton = false }) {
-  const rawTarget = active ? document.activeElement : el
-  const target = closestButton && rawTarget?.nodeType === 1
-    && !rawTarget.matches?.('input, textarea, select') && !rawTarget.isContentEditable
-    ? (rawTarget.closest?.('button, [role="button"], [role="menuitem"]') || rawTarget)
-    : rawTarget
+function inspectWriteTarget(el, { url, mode, active = false, uploadTrigger = false }) {
+  const target = active ? document.activeElement : el
   const labelOf = node => String(
     node?.getAttribute('aria-label')
       || node?.innerText
@@ -459,7 +455,7 @@ function inspectWriteTarget(el, { url, mode, active = false, closestButton = fal
   const origin = parsedUrl.origin
   const host = parsedUrl.hostname
   const action = (kind, label, submitter = target) => {
-    const form = formOf(target)
+    const form = formOf(submitter) ?? formOf(target)
     const fields = []
     for (const input of Array.from(form?.elements ?? [])) {
       const type = String(input.type ?? '').toLowerCase()
@@ -493,6 +489,66 @@ function inspectWriteTarget(el, { url, mode, active = false, closestButton = fal
       // Page scripts can replace even native submissions; DOM data cannot bind their effects.
       evidenceComplete: false,
     }
+  }
+
+  if (mode === 'click' && uploadTrigger) {
+    const raw = target?.nodeType === 1 ? target : target?.parentElement
+    if (!raw) return null
+    const uploadTextOf = node => {
+      if (!node || node.nodeType !== 1) return ''
+      const labelledBy = node.getAttribute?.('aria-labelledby')
+      const referenced = labelledBy
+        ? labelledBy.trim().split(/\s+/).map(id => node.ownerDocument?.getElementById?.(id)?.textContent ?? '').join(' ').trim()
+        : ''
+      return String(
+        node.getAttribute?.('aria-label')
+          || referenced
+          || node.innerText
+          || node.value
+          || node.getAttribute?.('title')
+          || node.getAttribute?.('alt')
+          || node.textContent
+          || '',
+      ).trim().slice(0, 1000)
+    }
+    const candidates = []
+    const addCandidate = node => {
+      if (node && node.nodeType === 1 && !candidates.includes(node)) candidates.push(node)
+    }
+    const isFileInput = node => node?.tagName?.toLowerCase() === 'input'
+      && String(node.type ?? '').toLowerCase() === 'file'
+    addCandidate(raw)
+    if (!raw.matches?.('input, textarea, select') && !raw.isContentEditable) {
+      addCandidate(raw.closest?.('button, [role="button"], [role="menuitem"]'))
+    }
+    const closestLink = raw.closest?.('a[href]')
+    addCandidate(closestLink)
+    const closestLabel = raw.closest?.('label')
+    addCandidate(closestLabel)
+    if (closestLabel?.control && !isFileInput(closestLabel.control)) {
+      addCandidate(closestLabel.control)
+      addCandidate(closestLabel.control.closest?.('a[href]'))
+    }
+    // Check every activated candidate (including `<label>` + `label.control`, `a[href]`,
+    // GET/dialog submitters, and clickable non-button nodes like `[cursor=pointer] <div>`).
+    // Payment takes precedence over delete/post/link so it always triggers handoff guidance.
+    let firstWrite = null
+    for (const candidate of candidates) {
+      const text = uploadTextOf(candidate) || (candidate === closestLabel?.control ? uploadTextOf(closestLabel) : '')
+      const kind = kindOf(text)
+      if (kind === 'payment') return action(kind, text.slice(0, 80), candidate)
+      if (kind && !firstWrite) firstWrite = action(kind, text.slice(0, 80), candidate)
+    }
+    if (firstWrite) return firstWrite
+    if (closestLink) {
+      const rawHref = (closestLink.getAttribute?.('href') ?? '').trim()
+      const nonNavigating = rawHref === '' || rawHref.startsWith('#') || /^javascript:/i.test(rawHref)
+      if (!nonNavigating) {
+        const label = (uploadTextOf(closestLink) || uploadTextOf(raw) || rawHref).slice(0, 80)
+        return action('link', label, closestLink)
+      }
+    }
+    return null
   }
 
   if (mode === 'click') {
@@ -1806,7 +1862,7 @@ export function createSession({ context, browser, page, botId, userDataDir, cook
       return await bounded(locator.evaluate(inspectWriteTarget, {
         url: target.url(),
         mode: 'click',
-        closestButton: true,
+        uploadTrigger: true,
       }))
     } catch (error) {
       const unknown = unknownByOrigin.get(originOf(target))
@@ -1836,6 +1892,9 @@ export function createSession({ context, browser, page, botId, userDataDir, cook
     if (clickAction.kind === 'payment') {
       await clearPendingDelete()
       throw paymentError(clickAction)
+    }
+    if (clickAction.kind === 'link') {
+      throw new Error(`Element ${reference} is a navigation link ("${clickAction.label}"), not a file upload control. Nothing was uploaded.`)
     }
     throw new Error(`Element ${reference} looks like a ${clickAction.kind} action ("${clickAction.label}"), not a file upload control. Nothing was uploaded.`)
   }
@@ -2232,30 +2291,55 @@ export function createSession({ context, browser, page, botId, userDataDir, cook
       // File selection can send bytes through arbitrary page handlers.
       const uploadAction = { kind: 'upload', label, origin: url.origin, host: url.hostname, files, evidenceComplete: false }
       await authorizeWrite(uploadAction)
-      if (inspection.mode === 'filechooser') {
-        // Re-verify after approval wait so a page script cannot mutate an upload trigger
-        // into a payment, delete, or publish button before the click lands.
-        inspection = await inspectUpload(target, locator, reference)
-        if (inspection.mode === 'filechooser') {
-          await assertSafeUploadTrigger(inspection.writeAction, reference)
+      const assertSameUploadOrigin = () => {
+        let currentOrigin = ''
+        try {
+          currentOrigin = new URL(target.url()).origin
+        } catch {}
+        if (target.isClosed?.() || currentOrigin !== uploadAction.origin) {
+          throw new Error('The action changed while approval was pending. Inspect it and ask again. Nothing was done.')
         }
       }
+      assertSameUploadOrigin()
+      // Always re-inspect after approval wait (even for initially direct inputs such as a
+      // `<label for="f1">` mutated to `label.htmlFor = 'pay'`) before touching the page.
+      inspection = await inspectUpload(target, locator, reference)
+      if (inspection.mode === 'filechooser') {
+        await assertSafeUploadTrigger(inspection.writeAction, reference)
+      }
       const scriptState = activeScriptState
-      const writeRecord = scriptState ? { action: uploadAction, target, settledBeforeFinish: false } : null
-      if (writeRecord) scriptState.writes.push(writeRecord)
+      let writeRecord = null
+      const recordWrite = () => {
+        if (!scriptState || writeRecord) return
+        writeRecord = { action: uploadAction, target, settledBeforeFinish: false }
+        scriptState.writes.push(writeRecord)
+      }
+      const dropWrite = () => {
+        if (!scriptState || !writeRecord) return
+        const idx = scriptState.writes.lastIndexOf(writeRecord)
+        if (idx !== -1) scriptState.writes.splice(idx, 1)
+        writeRecord = null
+      }
       const performUpload = async () => {
         if (inspection.mode === 'filechooser') {
+          recordWrite()
           await uploadViaFileChooser(target, locator, reference, files)
           return
         }
+        recordWrite()
         try {
           await locator.setInputFiles(files, { timeout: actionTimeout })
         } catch (error) {
           if (!NOT_FILE_INPUT_ERROR_RE.test(String(error?.message ?? ''))) {
             throw compactPlaywrightError(error)
           }
+          // Playwright rejected before modifying any input; drop the tentative record so
+          // a pre-click refusal in the fallback path never leaves a false unknown-write lock.
+          dropWrite()
+          assertSameUploadOrigin()
           const clickAction = await inspectUploadWriteAction(target, locator, reference)
           await assertSafeUploadTrigger(clickAction, reference)
+          recordWrite()
           await uploadViaFileChooser(target, locator, reference, files)
         }
       }
