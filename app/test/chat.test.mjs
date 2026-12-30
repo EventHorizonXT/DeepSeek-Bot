@@ -1369,6 +1369,64 @@ test('composer supports file picker, clipboard paste, drag-drop, attachment-only
   }
 })
 
+test('a sent message that will never arrive leaves, but not while disconnected', async () => {
+  const timers = new Map()
+  const realSetTimeout = sandbox.setTimeout
+  const realClearTimeout = sandbox.clearTimeout
+  let timerId = 0
+  sandbox.setTimeout = (fn, ms) => { timers.set(timerId += 1, { fn, ms }); return timerId }
+  sandbox.clearTimeout = id => { timers.delete(id) }
+  const waiting = ms => [...timers.values()].filter(timer => timer.ms === ms)
+  const status = new Map()
+  let connection = 'connected'
+  const bot = { id: 'b1', name: 'Chief', color: 'blue', sessionId: 'b1', parts: [] }
+  const roster = {
+    ready: true, prefs: { enterToSend: true }, bots: [bot], byId: { b1: bot },
+    rooms: [], roomsById: {}, questions: {}, views: {}, exchangeTurns: {},
+  }
+  const team = {
+    actions: {
+      noteSent() {}, noteLive() {}, send: async () => {}, stopChat: async () => {},
+      speech: () => undefined, openVoice() {}, clearQuote() {}, canReferenceChat: () => false,
+    },
+    hooks: {
+      useRoster: select => select(roster),
+      useUi: select => select({}),
+      useSessionStatus: select => select(status),
+      useConnection: select => select({ status: connection }),
+    },
+    chat: { on: () => () => {} },
+  }
+  const inst = mount({ sessionId: 'b1', team })
+  const pending = () => all(inst.render(), n => n.props?.['data-pending-claimed'] === '')
+  try {
+    textarea(inst.render()).props.onChange({ target: { value: 'hello' }, currentTarget: { value: 'hello' } })
+    all(inst.render(), n => n.type === 'button' && n.props?.className === 'dsb-send')[0].props.onClick()
+    await tick()
+    await tick()
+    assert.equal(pending().length, 1)
+    assert.equal(waiting(30_000).length, 1, 'accepted, but nothing has shown it since')
+
+    connection = 'reconnecting'
+    inst.render()
+    assert.equal(waiting(30_000).length, 0, 'disconnected: it stays')
+
+    connection = 'connected'
+    status.set('b1', { running: true })
+    inst.render()
+    assert.equal(waiting(30_000).length, 0, 'a turn may be about to read it')
+
+    status.clear()
+    inst.render()
+    waiting(30_000)[0].fn()
+    assert.equal(pending().length, 0)
+  } finally {
+    inst.unmount()
+    sandbox.setTimeout = realSetTimeout
+    sandbox.clearTimeout = realClearTimeout
+  }
+})
+
 test('composer guards read-only mode, resets Stop on queued turns, preserves blob URL across rollover failure, and matches pending attachments by counts', async () => {
   const createdUrls = []
   const revokedUrls = []

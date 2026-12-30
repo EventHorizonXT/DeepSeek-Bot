@@ -121,7 +121,6 @@ html[data-dsb-windows] :is(.bt-ubody,.dsb-dsh-user-bubble,.bt-ububble,.bt-bubble
 .dsb-flow :is(.bt-ubody,.dsb-dsh-user-bubble,.bt-ububble,.bt-uattach>:not(.dsb-send-state)){transition:opacity .18s ease-out}
 .dsb-flow [data-sending] :is(.bt-ubody,.dsb-dsh-user-bubble,.bt-ububble,.bt-uattach>:not(.dsb-send-state)){opacity:.76;transition:opacity .18s ease-out .26s}
 @starting-style{.dsb-flow [data-sending] :is(.bt-ubody,.dsb-dsh-user-bubble,.bt-ububble,.bt-uattach>:not(.dsb-send-state)){opacity:1}}
-.dsb-send-line{display:flex;justify-content:flex-end;width:100%}
 /* Desktop `UserRow` renders an accessible localized `Not read yet` label inside its own
    stack; suppress the plugin-mode pseudo-element and flex-wrap rule from `styles.js` so
    unread steering rows never double-render or misalign in Bot DM or Classic mode. */
@@ -129,7 +128,7 @@ html[data-dsb-windows] :is(.bt-ubody,.dsb-dsh-user-bubble,.bt-ububble,.bt-bubble
 .dsb-flow [data-pending-steering]::after{content:none}
 .dsb-pending-meta{display:inline-flex;align-items:center;gap:5px;align-self:flex-end;margin-top:2px;font-size:11px;line-height:16px;color:var(--bt-ink-3)}
 .dsb-send-state{position:absolute;inset-inline-end:100%;bottom:12px;margin:0;margin-inline-end:8px;white-space:nowrap}
-.dsb-send-line>.dsb-send-state{position:static;flex:none;margin-bottom:12px}
+.bt-uline>.dsb-send-state{position:static;flex:none;margin-bottom:12px}
 .dsb-send-state:not([data-reconnecting]){animation:bt-veil-in .18s ease-out .26s backwards}
 /* Zero wide, so it hangs off the first attachment without ever making the row wrap. */
 .bt-uattach>.dsb-send-state{position:static;justify-content:flex-end;width:0;margin:0 0 12px;margin-inline-start:-8px}

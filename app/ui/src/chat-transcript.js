@@ -11,6 +11,7 @@ import { noteScrollTop, reducedMotion } from '../../../ds-bot/src/client/motion.
 import { pageBefore, writingBlocks } from '../../../ds-bot/src/client/session-log.js'
 import { mentionableBots } from '../../../ds-bot/src/client/user-message.js'
 import { AgentEmptyHero } from './classic-sidebar.js'
+import { NO_OBJ_HOOK, NO_WORK_HOOK, NO_SESSIONS_HOOK } from './empty-hooks.js'
 import { EMPTY_AUTO_FILL_PAGE_SIZE, SessionTranscript, UserAttachments, baseTurnTailKey, rowSessionOf, useSessionFollow } from './session-chat.js'
 import { hasUserInputTurn, isBareHandoffTurn, resolvePendingInboxUsers, sendIdOf } from './session-transcript.js'
 import { resolveSubagentCatalog } from './subagent-job-tool-views.js'
@@ -277,12 +278,6 @@ function isAnchorVisibleInViewport(node, anchor, checkSavedOffset = false) {
   return true
 }
 
-const EMPTY_OBJ = {}
-const EMPTY_WORK = { bots: {}, approvals: [] }
-const EMPTY_SESSIONS = { ids: [], byId: {} }
-const NO_OBJ_HOOK = selector => selector(EMPTY_OBJ)
-const NO_WORK_HOOK = selector => selector(EMPTY_WORK)
-const NO_SESSIONS_HOOK = selector => selector(EMPTY_SESSIONS)
 const MemoChatRows = memo(ChatRows)
 
 function watchMessageCenter(node, row, onStop) {
@@ -1510,16 +1505,16 @@ export const Transcript = memo(function Transcript({
   }, [activeSessionId, contentLoading, contentMatches, locateAnchorInLoaded])
   const restorePositionRef = useRef(restorePosition)
   restorePositionRef.current = restorePosition
-  // Only a message sent from this window moves the view; the rest of `pending` changes quietly.
-  const lastSent = pending?.findLast(entry => !entry.adopted)?.requestId
+  // Only a message newly sent from this window moves the view; the rest of `pending` changes quietly.
+  const lastSent = pending?.findLast(entry => !entry.adopted)?.time ?? 0
   useLayoutEffect(() => {
     const prev = tailActivityRef.current
-    const sessionOrSendChanged = prev !== null && (
+    const newlySent = prev !== null && lastSent > prev.lastSent
+    const sessionOrSendChanged = newlySent || (prev !== null && (
       prev.activeSessionId !== activeSessionId
       || prev.viewedSessionId !== viewedSessionId
-      || (prev.lastSent !== lastSent && lastSent !== undefined)
-    )
-    if (prev !== null && prev.lastSent !== lastSent && lastSent !== undefined) clearPendingRestore({ syncViewport: false })
+    ))
+    if (newlySent) clearPendingRestore({ syncViewport: false })
     const disclosureActive = Date.now() < localDisclosureUntilRef.current
     const tailActivityChanged = sessionOrSendChanged || (prev !== null && !disclosureActive && (
       prev.contentRevision !== contentRevision

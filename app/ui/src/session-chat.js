@@ -12,6 +12,7 @@ import { AgentActivityRow, Bubbles, EarlierParts, NewDivider, PartLine, ReadAlou
 import { primeEarlierPages } from '../../../ds-bot/src/client/earlier-cache.js'
 import { MarkdownText, fileExtension, fileSizeText, writeClipboard } from '../../../ds-bot/src/client/dsh-primitives.js'
 import { JsonBlock } from './json-block.js'
+import { EMPTY_WORK, NO_OBJ_HOOK, NO_WORK_HOOK } from './empty-hooks.js'
 import { FOLD_HUGE, useFold } from '../../../ds-bot/src/client/fold.js'
 import { CheckIcon, CopyIcon, FileIcon } from '../../../ds-bot/src/client/icons.js'
 import { t } from '../../../ds-bot/src/client/i18n.js'
@@ -70,10 +71,6 @@ const MAX_SESSION_LOG_CACHE = 6
 const MAX_CACHED_SESSION_EVENTS = 250
 const MAX_SESSION_LOG_CACHE_BYTES = 16 * 1024 * 1024
 const SEPARATOR_GAP_MS = 30 * 60 * 1000
-const EMPTY_OBJ = {}
-const EMPTY_WORK = { bots: {}, approvals: [] }
-const NO_OBJECT_HOOK = selector => selector(EMPTY_OBJ)
-const NO_WORK_HOOK = selector => selector(EMPTY_WORK)
 const NO_HELD_CARDS_HOOK = () => undefined
 
 function estimateValueBytes(value, depth = 0) {
@@ -2338,7 +2335,7 @@ export function SessionTranscript({
     return committed === parts.committed && live === parts.live ? parts : { ...parts, committed, live }
   }, [log, roster, sessionId, classic])
   const showThinking = thinkingShown(roster?.prefs)
-  const resolvedUseUi = fnOr(useUi, NO_OBJECT_HOOK)
+  const resolvedUseUi = fnOr(useUi, NO_OBJ_HOOK)
   const resolvedUseWork = fnOr(useWork, NO_WORK_HOOK)
   const hasWorkHook = typeof useWork === 'function'
   const sessionApprovalsJson = resolvedUseWork((work) => {
@@ -3372,10 +3369,10 @@ export function SessionTranscript({
   const fallbackUseRoster = useCallback(selector => selector(safeRoster), [safeRoster])
   const resolvedUseRoster = fnOr(useRoster, fallbackUseRoster)
   const resolvedUseHeldCards = fnOr(useHeldCards, NO_HELD_CARDS_HOOK)
-  const resolvedUseBrowserHolds = fnOr(useBrowserHolds, NO_OBJECT_HOOK)
-  const resolvedUseBrowserTabs = fnOr(useBrowserTabs, NO_OBJECT_HOOK)
-  const resolvedUseBrowserPages = fnOr(useBrowserPages, NO_OBJECT_HOOK)
-  const resolvedUseComputer = fnOr(useComputer, NO_OBJECT_HOOK)
+  const resolvedUseBrowserHolds = fnOr(useBrowserHolds, NO_OBJ_HOOK)
+  const resolvedUseBrowserTabs = fnOr(useBrowserTabs, NO_OBJ_HOOK)
+  const resolvedUseBrowserPages = fnOr(useBrowserPages, NO_OBJ_HOOK)
+  const resolvedUseComputer = fnOr(useComputer, NO_OBJ_HOOK)
   // Sync turn start/end timestamps straight from `log.events` so `FailureCell` settles as
   // soon as a Retry turn starts, even before the new turn emits any assistant text. A
   // stream chunk replaces neither the events array nor any committed row (the cache in

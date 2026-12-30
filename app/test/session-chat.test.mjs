@@ -3654,6 +3654,7 @@ test('a sent message keeps its place while a part switch hands it on, and only a
   }
   let queues = {}
   let hostId = null
+  const status = new Map()
   const team = {
     actions: {
       noteSent() { return () => {} },
@@ -3669,7 +3670,7 @@ test('a sent message keeps its place while a part switch hands it on, and only a
     },
     hooks: {
       useRoster: s => s(roster), useUi: s => s({ visits: {} }), useTurnClock: s => s({}),
-      useSessionStatus: s => s(new Map()), useSessionQueues: s => s(queues), useWork: s => s({ bots: {}, approvals: [] }),
+      useSessionStatus: s => s(status), useSessionQueues: s => s(queues), useWork: s => s({ bots: {}, approvals: [] }),
     },
     chat: { on: () => () => {} },
   }
@@ -3762,6 +3763,25 @@ test('a sent message keeps its place while a part switch hands it on, and only a
     event(11, 'agent/inbox/spliced', { target: 'next-turn', start: 1, removedCount: 0, inserted: [retried] })
     tree = await settle()
     assert.equal(bubbles(tree).filter(n => textOf(n).includes('again')).length, 1, 'one bubble under either id')
+
+    // Told to a running turn, then taken back before it was read.
+    status.set('b1-p2', { running: true })
+    inst.render()
+    const input = () => all(inst.render(), n => n.type === 'textarea')[0].props
+    input().onChange({ target: { value: 'wait' } })
+    input().onKeyDown({ key: 'Enter', metaKey: true, preventDefault() {}, nativeEvent: {}, target: { value: 'wait' }, currentTarget: { value: 'wait' } })
+    await settle()
+    const steered = sent.at(-1)
+    assert.equal(steered.opts.mode, 'steer')
+    const steer = { id: 'm:wait', role: 'user', source: { kind: 'user', rpcId: steered.opts.requestId }, content: [{ type: 'text', text: 'wait' }] }
+    const step = (seq, removedCount, inserted) => event(seq, 'agent/inbox/spliced', { target: 'next-step', start: 0, removedCount, inserted, ...(removedCount ? { outcome: 'canceled' } : {}) })
+    const waits = tree => bubbles(tree).filter(n => textOf(n).includes('wait')).length
+    step(12, 0, [steer])
+    assert.equal(waits(await settle()), 1)
+    step(13, 1, [])
+    await settle()
+    await new Promise(resolve => setTimeout(resolve, 1600))
+    assert.equal(waits(await settle()), 0, 'gone, though the turn is still running')
   } finally {
     inst.unmount()
   }

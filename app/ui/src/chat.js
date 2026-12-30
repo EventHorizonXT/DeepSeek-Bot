@@ -7,6 +7,7 @@ import { newSendRequestId, updateSendRequest } from '../../../ds-bot/src/client/
 import { currentPart } from '../../../ds-bot/src/client/text.js'
 import { botTintStyle } from '../../../ds-bot/src/client/themes.js'
 import { Transcript, adaptRoomItem, adaptRoomItems, mergeIncrementalItems, mergeLatestPage } from './chat-transcript.js'
+import { EMPTY_OBJ, EMPTY_LIST, EMPTY_WORK, EMPTY_SESSIONS, CONNECTED_STATE, NO_OBJ_HOOK } from './empty-hooks.js'
 import { ChatTail } from './chat-tail.js'
 import { userMessageSummary } from './session-chat.js'
 import {
@@ -20,6 +21,7 @@ import {
 } from './composer-area.js'
 import { formatClassicFileMention } from './composer-menus.js'
 import { reconcileFailedSends, revokeUrl } from './failed-send-bar.js'
+import { sentPreviews } from './image-cache.js'
 import { ChatErrorBoundary } from './error-boundary.js'
 import { queueRowText } from './queue-dock.js'
 import { createClassicSessionData } from './classic-session-data.js'
@@ -28,13 +30,7 @@ import { consumeActiveWorkspaceDrag, matchesWorkspaceDragDrop, peekActiveWorkspa
 import { TextSelectionOverlay } from './text-selection-overlay.js'
 export { TextSelectionOverlay }
 
-const EMPTY_OBJ = Object.freeze({})
-const EMPTY_LIST = Object.freeze([])
-const EMPTY_WORK = Object.freeze({ bots: EMPTY_OBJ, rooms: EMPTY_OBJ, approvals: EMPTY_LIST })
-const EMPTY_SESSIONS = Object.freeze({ ids: EMPTY_LIST, byId: EMPTY_OBJ })
 const EMPTY_MAP = new Map()
-const CONNECTED_STATE = Object.freeze({ status: 'connected' })
-const NO_OBJ_HOOK = selector => selector(EMPTY_OBJ)
 // What the chat's parts read, and what each reads where the host gives no such hook.
 const HOOK_FALLBACKS = [
   ['useCards', EMPTY_OBJ],
@@ -275,10 +271,13 @@ function releaseParked(running, { store, key, pending, queuedRows, sessionId, vi
   for (const entry of pending) {
     if (entry.queued || !entry.settled) continue
     const row = queuedRows.find(each => matchesRequest(entry, each?.source?.rpcId))
+    const switched = entry.targetId !== sessionId
+    // Taken back before the running turn read it: that turn will not bring it.
+    const takenBack = !row && entry.steer && entry.seen && !switched
     // Read next: the chat is moving to a new part, or that part is still opening.
-    const onItsWay = row ? row.moving === true || (running && entry.targetId !== sessionId)
-      : !entry.seen || running || visibleIds?.has(entry.request.requestId)
-    if (!onItsWay) timers.push(setTimeout(() => removePendingEntry(store, key, entry), row ? PARKED_MS : ORPHANED_MS))
+    const onItsWay = row ? row.moving === true || (running && switched)
+      : (running && !takenBack) || visibleIds?.has(entry.request.requestId)
+    if (!onItsWay) timers.push(setTimeout(() => removePendingEntry(store, key, entry), row || takenBack ? PARKED_MS : ORPHANED_MS))
   }
   return () => { for (const timer of timers) clearTimeout(timer) }
 }
@@ -365,7 +364,16 @@ function revokeEntryUrls(entry) {
   if (entry?.settled !== true || entry.revoked === true) return
   entry.revoked = true
   // The stored copy may still be loading behind the preview.
-  if (entry.previewUrls?.length) setTimeout(() => entry.previewUrls.forEach(revokeUrl), ORPHANED_MS)
+  if (entry.previewUrls?.length) {
+    setTimeout(() => {
+      forgetPreviews(entry)
+      entry.previewUrls.forEach(revokeUrl)
+    }, ORPHANED_MS)
+  }
+}
+
+function forgetPreviews({ previewUrls }) {
+  for (const [key, { url }] of sentPreviews) if (previewUrls?.includes(url)) sentPreviews.delete(key)
 }
 
 // One conversation in the main view, split into `Transcript` (subscribes to the live
@@ -632,6 +640,7 @@ export function Chat({ sessionId, team, registry, classic = false, sessionContro
       updateSendRequest(request, error)
       if (typeof cancelSent === 'function') cancelSent()
       removePendingEntry(pendingStore, targetKey, entry)
+      forgetPreviews(entry)
       throw error
     }
   }, [composerSessionId, actions, pendingStore])

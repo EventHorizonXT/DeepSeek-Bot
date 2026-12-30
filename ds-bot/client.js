@@ -50348,6 +50348,7 @@ body[data-bt-layout=flat] .bt-think{max-width:calc(var(--bt-flat-w) * 100%)}
 .bt-earlier-top:empty{display:none}
 .bt-earlier-top .bt-soft{height:28px;font-size:12px;padding:0 12px}
 .bt-urow{display:flex;flex-direction:column;align-items:flex-end;gap:6px;margin:6px 0}
+.bt-uline{display:flex;justify-content:flex-end;width:100%}
 .bt-ububble{max-width:calc(var(--bt-msg-w) * 100%);background:var(--bt-user);color:var(--bt-user-ink);border-radius:16px;padding:8px 14px;font-size:var(--bt-content-fs,14px);line-height:var(--bt-line-height,calc(var(--bt-content-fs,14px) + 10px));box-sizing:border-box;overflow-wrap:anywhere;text-wrap:pretty;text-autospace:normal}
 .bt-ububble .bt-md,.bt-ububble a{color:inherit!important}
 .bt-ububble p{margin:0;line-height:inherit}
@@ -90784,7 +90785,7 @@ function EarlierUser({ row, sessionId, roster, actions, renderUserAttachments, r
     "div",
     { className: "bt-urow", "data-sending": row.sending, title: Number.isFinite(row.time) ? clockLabel(row.time) : void 0, ...messageAnchor(row.sessionId ?? sessionId, row.turn, "prompt", sessionEventMessageId(row.seq)) },
     attachments,
-    bubble && row.sending ? (0, import_react75.createElement)("div", { className: "dsb-send-line" }, (0, import_react75.createElement)(SendState, { state: row.sending }), bubble) : bubble,
+    bubble && (0, import_react75.createElement)("div", { className: "bt-uline" }, row.sending ? (0, import_react75.createElement)(SendState, { state: row.sending }) : null, bubble),
     row.via !== void 0 ? (0, import_react75.createElement)("div", { className: "bt-utime" }, (0, import_react75.createElement)(ViaTag, { via: row.via })) : null
   );
 }
