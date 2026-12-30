@@ -895,6 +895,7 @@ test('SettingsPages shares ref-counted inert locks with SettingsTour for .bt-set
     covered = false
     render()
     assert.equal(Boolean(mainEl.inert), false, 'closing cover releases final inert lock on .bt-settings-main')
+    await act(async () => { await Promise.resolve(); await Promise.resolve() })
   } finally {
     act(() => root.unmount())
     dom.window.Element.prototype.getBoundingClientRect = origRect

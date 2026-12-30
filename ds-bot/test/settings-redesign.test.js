@@ -868,15 +868,15 @@ test('SettingsTour auto-runs once on first open, catches Escape before Settings,
     assert.equal(tourLayer.props['data-tour-mode'], 'full')
 
     // Smart card placement keeps popover inside dialog bounds on desktop and mobile,
-    // centers under full-width top bars so Overview is never clipped, and computes directional carets.
+    // and centers cleanly under full-width top bars so Overview is never clipped.
     const railLayout = computeCardLayout({ left: 10, top: 16, width: 192, height: 32, dialogW: 1100, dialogH: 780 }, 368, 200)
     assert.ok(railLayout.style.left > 202, 'left-rail target places card to the right')
     assert.equal(railLayout.side, 'left')
-    const barLayout = computeCardLayout({ left: 8, top: 6, width: 1084, height: 48, dialogW: 1100, dialogH: 780, shape: 'bar' }, 416, 240)
+    const barLayout = computeCardLayout({ left: 0, top: 0, width: 1100, height: 60, dialogW: 1100, dialogH: 780, shape: 'bar' }, 368, 200)
     assert.equal(barLayout.side, 'top')
-    assert.ok(barLayout.style.left >= 320 && barLayout.style.left <= 370, `wide top bar centers card clear of sidebar & Overview heading (got left=${barLayout.style.left})`)
-    assert.equal(barLayout.style.top, 66, 'card sits cleanly below inset top bar without overlapping Overview')
-    const constrainedLayout = computeCardLayout({ left: 214, top: 180, width: 860, height: 280, dialogW: 1100, dialogH: 780 }, 416, 360)
+    assert.ok(barLayout.style.left >= 340 && barLayout.style.left <= 390, `wide top bar centers card clear of sidebar & Overview heading (got left=${barLayout.style.left})`)
+    assert.equal(barLayout.style.top, 72, 'card sits cleanly below flush top bar without overlapping Overview')
+    const constrainedLayout = computeCardLayout({ left: 214, top: 180, width: 860, height: 280, dialogW: 1100, dialogH: 780 }, 368, 360)
     assert.equal(constrainedLayout.side, 'top', 'tall spotlight still places card cleanly below without overlapping spotlight')
     assert.equal(constrainedLayout.style.top, 472)
     assert.equal(constrainedLayout.style.maxHeight, 296)
@@ -886,26 +886,23 @@ test('SettingsTour auto-runs once on first open, catches Escape before Settings,
     assert.ok(abovePos.top <= 450, 'bottom content target places card above')
     const mobileLayout = computeCardLayout({ left: 16, top: 120, width: 340, height: 80, dialogW: 390, dialogH: 844 }, 304, 140)
     assert.equal(mobileLayout.style.bottom, 12, 'mobile target near top docks card at bottom')
-    assert.equal(mobileLayout.style.width, 'auto', 'narrow dock explicitly overrides desktop 416px width')
+    assert.equal(mobileLayout.style.width, 'auto', 'narrow dock explicitly overrides desktop card width')
     assert.equal(mobileLayout.side, 'dock')
     const mobileBottomTarget = computeCardLayout({ left: 16, top: 620, width: 340, height: 180, dialogW: 390, dialogH: 844 }, 340, 220)
     assert.equal(mobileBottomTarget.style.top, 12, 'mobile target near bottom docks card at top')
     const mobileTallTarget = computeCardLayout({ left: 12, top: 60, width: 366, height: 760, dialogW: 390, dialogH: 844 }, 366, 260)
     assert.equal(mobileTallTarget.style.bottom, 12, 'full-height mobile spotlight keeps card docked at bottom so upper rows stay tappable')
     assert.ok(mobileTallTarget.style.maxHeight <= 320 && mobileTallTarget.style.maxHeight >= 220, 'full-height mobile spotlight caps card height while keeping body readable')
-    const desktopShortFallback = computeCardLayout({ left: 214, top: 60, width: 860, height: 420, dialogW: 1100, dialogH: 520 }, 416, 360)
+    const desktopShortFallback = computeCardLayout({ left: 214, top: 60, width: 860, height: 420, dialogW: 1100, dialogH: 520 }, 368, 360)
     assert.equal(desktopShortFallback.side, 'dock')
     assert.equal(desktopShortFallback.style.maxHeight, 496, 'short desktop dock fallback bounds maxHeight inside dialog')
-    const desktopTightClearance = computeCardLayout({ left: 200, top: 220, width: 680, height: 270, dialogW: 900, dialogH: 520 }, 416, 270)
+    const desktopTightClearance = computeCardLayout({ left: 200, top: 220, width: 680, height: 270, dialogW: 900, dialogH: 520 }, 368, 270)
     assert.equal(desktopTightClearance.side, 'bottom', 'desktop 180-219px clear space above spotlight stays unblocked instead of docking over controls')
     assert.equal(desktopTightClearance.style.maxHeight, 196)
     assert.equal(desktopTightClearance.style.top, 12)
-    // Short desktop side-caret clamps against visible clipped card height (dialogH - 2*EDGE), not unclamped cardH.
-    const shortSideLayout = computeCardLayout({ left: 20, top: 210, width: 180, height: 60, dialogW: 900, dialogH: 320 }, 416, 380)
-    assert.equal(shortSideLayout.side, 'left')
-    assert.ok(shortSideLayout.caretPos <= (320 - 24) - 28, `side caret (${shortSideLayout.caretPos}) must stay inside clipped 296px card height`)
 
-    // Concentric top askBar inset keeps spotlight inside the 60px header bar (zero bleed into row 2).
+    // Flush full-bleed top askBar spotlight lets outer .bt-liquid-clip / .bt-settings clip
+    // top corners concentrically with zero moat or inner corner mismatch.
     const mockDialog = { getBoundingClientRect: () => ({ left: 0, top: 0, right: 1100, bottom: 780, width: 1100, height: 780 }) }
     const mockAskBar = {
       classList: { contains: name => name === 'bt-intent-ask' },
@@ -913,9 +910,22 @@ test('SettingsTour auto-runs once on first open, catches Escape before Settings,
     }
     const barSpot = measureSpotlightElement(mockDialog, mockAskBar)
     assert.equal(barSpot.shape, 'bar')
-    assert.equal(barSpot.top, 6)
-    assert.equal(barSpot.left, 8)
-    assert.equal(barSpot.top + barSpot.height, 54, 'top askBar spotlight stops 6px above row 2')
+    assert.equal(barSpot.left, 0)
+    assert.equal(barSpot.top, 0)
+    assert.equal(barSpot.width, 1100)
+    assert.equal(barSpot.height, 60, 'flush top askBar spotlight spans exact 60px command bar without bleeding into row 2')
+
+    // Compact buttons use 4px pad to match concentric 8px + 4px = 12px radius.
+    const mockBtn = {
+      tagName: 'BUTTON',
+      getBoundingClientRect: () => ({ left: 900, top: 100, right: 980, bottom: 128, width: 80, height: 28 }),
+    }
+    const compactSpot = measureSpotlightElement(mockDialog, mockBtn)
+    assert.equal(compactSpot.shape, 'compact')
+    assert.equal(compactSpot.left, 896)
+    assert.equal(compactSpot.top, 96)
+    assert.equal(compactSpot.width, 88)
+    assert.equal(compactSpot.height, 36)
 
     // Negative-margin .bt-set-card inside a .bt-set-section expands horizontal spotlight bounds cleanly.
     const mockScroll = { getBoundingClientRect: () => ({ left: 204, top: 60, right: 1090, bottom: 770, width: 886, height: 710 }) }

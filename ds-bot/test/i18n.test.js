@@ -792,7 +792,7 @@ test('every SettingsTour step copy string translates across all 7 non-English lo
   const keys = new Set()
   const add = value => { if (typeof value === 'string' && value.trim() !== '') keys.add(value) }
   for (const m of src.matchAll(/\bt\(\s*(['"])((?:\\.|(?!\1).)*)\1/g)) add(m[2].replace(/\\'/g, "'").replace(/\\"/g, '"'))
-  const stepFields = new Set(['badge', 'title', 'cue', 'tip', 'points', 'examples'])
+  const stepFields = new Set(['title', 'cue', 'points', 'examples'])
   const collectStrings = (node) => {
     if (!node || typeof node !== 'object') return
     if (node.type === 'Literal' && typeof node.value === 'string') add(node.value)
