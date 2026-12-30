@@ -12,6 +12,7 @@ export const FR = {
   "No Worker Sessions yet.": 'Aucune session de travail pour le moment.',
   'New Worker Session': 'Nouvelle session de travail',
   'Started Worker Session': 'Session de travail lancée',
+  '{name} started the Worker Session “{text}”': '{name} a lancé la session de travail « {text} »',
   'Started {count} Worker Sessions': '{count} sessions de travail lancées',
   "Couldn't start the Worker Session": 'Impossible de lancer la session de travail',
   'Worker profiles': 'Profils de travail',

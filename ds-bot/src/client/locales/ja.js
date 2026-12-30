@@ -12,6 +12,7 @@ export const JA = {
   "No Worker Sessions yet.": '作業セッションはまだありません。',
   'New Worker Session': '新しい作業セッション',
   'Started Worker Session': '作業セッションを開始',
+  '{name} started the Worker Session “{text}”': '{name} が作業セッション「{text}」を開始',
   'Started {count} Worker Sessions': '{count} 件の作業セッションを開始',
   "Couldn't start the Worker Session": '作業セッションを開始できませんでした',
   'Worker profiles': '作業プロファイル',

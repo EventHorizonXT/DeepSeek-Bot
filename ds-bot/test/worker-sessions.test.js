@@ -1065,6 +1065,42 @@ test('Stop all cancels only the targeted group snapshot, including waiting and q
   await settle(() => !journal.pendingRooms().length)
 })
 
+test('a started Worker is announced in its group once, and stays in the earlier chat', async t => {
+  const host = await createRealDshWebHost(t)
+  const { rt } = host
+  const state = (await host.postBot('state', {})).body.value
+  const owner = rt.botOf(state.mainBotId)
+  owner.workMode = 'router'
+  owner.workerModel = 'durability-test/m1'
+  const peer = (await host.postBot('create-bot', { name: 'Peer', role: 'Writer' })).body.value
+  const created = (await host.postBot('create-room', { name: 'Launch', members: [owner.id, peer.id], admin: owner.id })).body.value
+  const room = rt.roomOf(created.id)
+  room.sessions = { ...room.sessions, [owner.id]: 'member' }
+  rt.groupOwners.set('member', { botId: owner.id, roomId: room.id })
+  const start = (callId, args = {}) => rt.teamTools.find(tool => tool.name === 'worker_start').execute({ title: 'Draft', goal: 'Write it', ...args }, {
+    agent: { id: 'member', session: { snapshotEvents: () => [] } }, callId,
+  })
+  const result = await start('once')
+  await start('once')
+  const { id } = JSON.parse(result)
+  const said = room.log.filter(line => line.kind === 'worker')
+  assert.deepEqual(said.map(line => [line.botId, line.workerId, line.text]), [[owner.id, id, 'Draft']])
+  const [row] = rt.groupRows(room.id, said[0].seq, said[0].seq)
+  assert.equal(row.kind, 'worker')
+  assert.equal(row.workerId, id)
+  await rt.stopWorker(owner.id, id, room.id)
+
+  const events = (name, text) => [
+    { type: 'turn/start', seq: 1, data: { turn: 1 } },
+    { type: 'tool/call', seq: 2, data: { turn: 1, callId: 'c', name, arguments: {} } },
+    { type: 'tool/result', seq: 3, time: 9, data: { turn: 1, message: { toolCallId: 'c', content: [{ type: 'text', text }] } } },
+  ]
+  const items = (...args) => rt.displayItems(rt.chatOf(owner.id), events(...args)).map(item => item.reply?.workers)
+  assert.deepEqual(items('worker_start', result), [[{ id, title: 'Draft' }]])
+  assert.deepEqual(items('worker_start', 'Error: no'), [])
+  assert.deepEqual(items('worker_list', result), [])
+})
+
 test('a failed ledger fsync leaves the receipt in the outbox until the same row is durable and drawn once', async t => {
   const host = await createRealDshWebHost(t)
   const { rt } = host

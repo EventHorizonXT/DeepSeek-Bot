@@ -770,6 +770,8 @@ export function install(rt) {
   function startWorker(bot, args, exec, key) {
     const { worker, created } = journal().accept(makeBrief(bot, args, exec), key)
     if (created) {
+      const room = worker.roomId && rt.roomOf(worker.roomId)
+      if (room) rt.sayWorkerStarted?.(room, bot, worker)
       changed(worker)
       schedule()
     }
