@@ -1099,6 +1099,9 @@ test('a started Worker is announced in its group once, and stays in the earlier 
   assert.deepEqual(items('worker_start', result), [[{ id, title: 'Draft' }]])
   assert.deepEqual(items('worker_start', 'Error: no'), [[]], 'a failed start is said too')
   assert.deepEqual(items('worker_list', result), [])
+  const reused = [...events('worker_start', result), ...events('read', 'plain text').map(event => ({ ...event, seq: event.seq + 3, data: { ...event.data, turn: 2 } }))]
+  assert.equal(rt.displayItems(rt.chatOf(owner.id), reused).length, 1, 'a reused call ID is not taken for a second start')
+  assert.equal(rt.displayItems(rt.chatOf(owner.id), [reused[0], reused[1], ...reused.slice(3)]).length, 0, 'nor when the first call never returned')
 })
 
 test('a failed ledger fsync leaves the receipt in the outbox until the same row is durable and drawn once', async t => {

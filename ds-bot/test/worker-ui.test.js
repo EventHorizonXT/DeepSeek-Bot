@@ -60,6 +60,7 @@ test('the chat says where work was handed on, and to which Workers', () => {
   assert.match(sent('Error: Unknown Worker profile'), /start the Worker Session/)
   const said = reply => render(RelayEvent, { reply: { kind: 'worker', ...reply }, bot: { name: 'Chief' }, room: { workers: [row({ look })] }, sessionId: 'room', actions })
   assert.match(said({ workerId: 'w', text: 'Draft' }), /Chief.*Started Worker Session.*--bt-ink-green.*Draft/, 'a group names who started it')
+  assert.doesNotMatch(said({ text: 'Draft' }), /<button|start the Worker/, 'a line without its Worker opens nothing')
   assert.doesNotMatch(said({ workers: [{ id: 'w', title: 'Draft' }] }), /Chief/)
 })
 
