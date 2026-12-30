@@ -77785,7 +77785,7 @@ function PopupModelMenu({ bot, roster, actions, run: run2, wide = false, compact
       hasEfforts || manage ? (0, import_react53.createElement)(
         "div",
         { className: "bt-model-foot" },
-        hasEfforts ? (0, import_react53.createElement)(EffortBar, { reasoning: picker.reasoning, current: picker.picked, onPick: picker.chooseEffort }) : null,
+        hasEfforts ? (0, import_react53.createElement)(EffortBar, { key: picker.current ?? "", reasoning: picker.reasoning, current: picker.picked, onPick: picker.chooseEffort }) : null,
         hasEfforts && manage ? (0, import_react53.createElement)("div", { className: "bt-menu-sep", role: "separator" }) : null,
         manage ? manageButton(manage, close, isLocalTab) : null
       ) : null
@@ -77879,7 +77879,7 @@ function InlineModelMenu({ bot, roster, actions, run: run2, wide = false, disabl
     (0, import_react53.createElement)(
       Collapse,
       { open: hasEfforts },
-      hasEfforts ? (0, import_react53.createElement)("div", { className: "bt-model-effort" }, (0, import_react53.createElement)(EffortBar, { reasoning: picker.reasoning, current: picker.picked, onPick: picker.chooseEffort })) : null
+      hasEfforts ? (0, import_react53.createElement)("div", { className: "bt-model-effort" }, (0, import_react53.createElement)(EffortBar, { key: picker.current ?? "", reasoning: picker.reasoning, current: picker.picked, onPick: picker.chooseEffort })) : null
     )
   );
 }

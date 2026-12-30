@@ -1159,7 +1159,8 @@ export function install(rt) {
     if (before.memoryReview !== state.prefs.memoryReview) rt.memoryReviewChanged?.()
     if (before.learning !== state.prefs.learning) rt.learningChanged?.()
     // The appearance and the user themes (appearance.js); a picture a change stops using is removed later.
-    await rt.save()
+    if (body.workerChange === undefined) await rt.save()
+    else await saveWorkerChange(body.workerChange)
     if (body.workerConfig !== undefined || body.workerChange !== undefined) rt.syncLocalAgentRoutes?.()
     if (secretChanges.secretShellModeChanged || secretChanges.secretProvidersChanged) {
       rt.onSecretPrefsChanged?.({
@@ -1169,6 +1170,21 @@ export function install(rt) {
     }
     if (body.appearance !== undefined || body.themes !== undefined) void rt.backgroundSweep()
     if (body.defaultBotModel !== undefined) await rt.syncRoomSessions?.()
+  }
+
+  // The next change builds on this one, so it counts only once it is on disk: a removal that
+  // was reported as failed must not go through with a later save.
+  async function saveWorkerChange(change) {
+    const apply = () => {
+      const { prefs } = state
+      const before = prefs.workerConfig
+      prefs.workerConfig = changeWorkerConfig(before, change)
+      return () => {
+        if (before === undefined) delete prefs.workerConfig
+        else prefs.workerConfig = before
+      }
+    }
+    await rt.save({ required: true, stage: apply, commit: apply })
   }
 
   // The model new Bots start on when a create names none. It resolves now, so the
@@ -1381,11 +1397,13 @@ export function install(rt) {
     }
     if (body.workerConfig !== undefined || body.workerChange !== undefined) {
       try {
-        const config = body.workerChange !== undefined
-          ? changeWorkerConfig(state.prefs.workerConfig, body.workerChange)
-          : normalizeWorkerConfig(body.workerConfig)
-        if (config) state.prefs.workerConfig = config
-        else delete state.prefs.workerConfig
+        // Only checked here: saveWorkerChange applies it.
+        if (body.workerChange !== undefined) changeWorkerConfig(state.prefs.workerConfig, body.workerChange)
+        else {
+          const config = normalizeWorkerConfig(body.workerConfig)
+          if (config) state.prefs.workerConfig = config
+          else delete state.prefs.workerConfig
+        }
       } catch (error) {
         throw invalid(error.message)
       }

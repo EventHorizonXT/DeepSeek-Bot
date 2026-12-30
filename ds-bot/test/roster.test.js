@@ -898,6 +898,34 @@ test('saving Worker routing registers a previously unseen local profile without 
   assert.deepEqual(rt.state.prefs.workerConfig.profiles.map(entry => entry.model), ['p/m'])
 })
 
+test('a Worker change that could not be saved does not go through with the next one', async (t) => {
+  const { call, stop, home } = start(TEAM_WITH_ROOM_PARTS)
+  const statePath = join(home, 'state.json')
+  const writeFile = fsp.writeFile
+  let failWrite = false
+  fsp.writeFile = async (path, ...args) => {
+    if (failWrite && String(path).startsWith(`${statePath}.`)) throw Object.assign(new Error('disk error'), { code: 'EISDIR' })
+    return writeFile(path, ...args)
+  }
+  syncBuiltinESMExports()
+  t.after(async () => {
+    fsp.writeFile = writeFile
+    syncBuiltinESMExports()
+    await stop()
+  })
+  await call('state', {})
+  const change = workerChange => call('set-prefs', { workerChange })
+  assert.equal((await change({ model: 'p/m' })).ok, true)
+  assert.equal((await change({ add: { id: 'coding', model: 'p/m' } })).ok, true)
+  failWrite = true
+  assert.equal((await change({ remove: 'coding' })).ok, false)
+  failWrite = false
+  assert.equal((await change({ model: 'p/m', effort: 'high' })).ok, true)
+  const { workerConfig } = JSON.parse(readFileSync(statePath, 'utf8')).prefs
+  assert.equal(workerConfig.defaultEffort, 'high')
+  assert.deepEqual(workerConfig.profiles.map(entry => entry.id), ['coding'])
+})
+
 test('moving a group member to a new part clears its persisted block and rejects Retry from the old part', async (t) => {
   const state = structuredClone(TEAM_WITH_ROOM_PARTS)
   state.bots.w1.blocked = { code: 'LOCAL_AGENT_ERROR', roomId: 'r1', sessionId: 'gw2', at: 42 }
