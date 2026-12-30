@@ -864,12 +864,20 @@ export function createApiAuth(rt) {
       updates.scopes = scopes
     }
     if (patch.targetScope !== undefined || patch.botIds !== undefined || patch.roomIds !== undefined || patch.privateBotIds !== undefined) {
-      const existingPrivate = new Set(entry.privateBotIds ?? [])
+      const existingPrivate = new Set(uniqueIds(entry.privateBotIds))
       const requestedPrivate = uniqueIds(patch.privateBotIds ?? entry.privateBotIds)
-      const addedPrivate = requestedPrivate.some(id => !existingPrivate.has(id))
+      // When `botIds` is omitted, strip Bots that have since turned private from
+      // the stored `entry.botIds` so editing unrelated target fields (such as
+      // `roomIds` or `targetScope`) keeps them revoked instead of re-authorizing
+      // or rejecting an unrelated edit.
+      const requestedBots = patch.botIds !== undefined
+        ? uniqueIds(patch.botIds)
+        : uniqueIds(entry.botIds).filter(id => rt.botOf(id)?.private !== true)
+      const hiddenPrivateInBots = requestedBots.filter(id => rt.botOf(id)?.private === true)
+      const addedPrivate = [...requestedPrivate, ...hiddenPrivateInBots].some(id => !existingPrivate.has(id))
       const targets = validateTargets(rt, {
         targetScope: patch.targetScope ?? entry.targetScope,
-        botIds: patch.botIds ?? entry.botIds,
+        botIds: requestedBots,
         roomIds: patch.roomIds ?? entry.roomIds,
         privateBotIds: requestedPrivate,
         confirmPrivate: patch.confirmPrivate === true || !addedPrivate,
