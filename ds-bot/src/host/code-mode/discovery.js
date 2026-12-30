@@ -87,6 +87,13 @@ function collectSchemaText(schema, root, parts, seen, budget) {
     if (target && typeof target === 'object') collectSchemaText(target, root, parts, seen, budget)
   }
   if (typeof schema.description === 'string') pushPart(schema.description)
+  if (typeof schema.const === 'string') pushPart(schema.const)
+  if (Array.isArray(schema.enum)) {
+    for (const val of schema.enum) {
+      if (budget.chars >= MAX_SEARCH_TEXT_CHARS) break
+      if (typeof val === 'string') pushPart(val)
+    }
+  }
   if (schema.properties && typeof schema.properties === 'object') {
     for (const [k, v] of Object.entries(schema.properties)) {
       if (budget.chars >= MAX_SEARCH_TEXT_CHARS) break
@@ -113,10 +120,11 @@ function collectSchemaText(schema, root, parts, seen, budget) {
 function extractToolSearchText(rawDesc, schema) {
   const parts = []
   const budget = { chars: 0 }
+  const maxDescBudget = Math.floor(MAX_SEARCH_TEXT_CHARS / 2)
   if (typeof rawDesc === 'string') {
     const cleaned = rawDesc.replace(/\s+/g, ' ').trim()
     if (cleaned) {
-      const slice = cleaned.length > MAX_SEARCH_TEXT_CHARS ? cleaned.slice(0, MAX_SEARCH_TEXT_CHARS) : cleaned
+      const slice = cleaned.length > maxDescBudget ? cleaned.slice(0, maxDescBudget) : cleaned
       parts.push(slice)
       budget.chars += slice.length + 1
     }

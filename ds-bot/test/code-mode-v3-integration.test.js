@@ -1092,7 +1092,10 @@ test('lean discovery & ergonomics: async api(), searchTools object-arg + param s
       description: `GitHub operation ${i}.`,
       parameters: {
         repo: { type: 'string', required: true, description: 'Repository owner/name.' },
-        ...(i === 1 ? { secret_rotation: { type: 'boolean', description: `${'Rotate signing token. '.repeat(12)}Supports beyond_cap_depth_token.` } } : {}),
+        ...(i === 1 ? {
+          secret_rotation: { type: 'boolean', description: `${'Rotate signing token. '.repeat(12)}Supports beyond_cap_depth_token.` },
+          status: { type: 'string', enum: ['active', 'disabled'] },
+        } : {}),
       },
       output: { schema: { type: 'string' }, render: (_a, v) => [{ type: 'text', text: String(v) }] },
       execute: async ({ repo }) => `op_${i}:${repo}`,
@@ -1127,6 +1130,7 @@ test('lean discovery & ergonomics: async api(), searchTools object-arg + param s
       const browserSearch = tool_search({ query: 'browser' });
       const objSearch = searchTools({ query: 'secret_rotation', limit: 3 });
       const deepSearch = searchTools({ query: 'beyond_cap_depth_token', limit: 3 });
+      const enumSearch = searchTools({ query: 'disabled', namespace: 'mcp.gh', limit: 3 });
       const camelSearch = searchTools({ query: 'browserClick', limit: 3 });
       const tsNoise = searchTools('promise');
       const leafDoc = describeTool('op_1');
@@ -1143,6 +1147,7 @@ test('lean discovery & ergonomics: async api(), searchTools object-arg + param s
         browserSearch,
         objTop: objSearch.matches[0]?.name ?? null,
         deepTop: deepSearch.matches[0]?.name ?? null,
+        enumTop: enumSearch.matches[0]?.name ?? null,
         camelTop: camelSearch.matches[0]?.name ?? null,
         tsNoiseCount: tsNoise.matches.length,
         leafDoc,
@@ -1165,6 +1170,7 @@ test('lean discovery & ergonomics: async api(), searchTools object-arg + param s
   assert.match(discOut.browserSearch, /Direct top-level tool\(s\)[^\n]*browser_handoff[^\n]*open_browser/)
   assert.equal(discOut.objTop, 'mcp__gh__op_1')
   assert.equal(discOut.deepTop, 'mcp__gh__op_1')
+  assert.equal(discOut.enumTop, 'mcp__gh__op_1')
   assert.equal(discOut.camelTop, 'browser_click')
   assert.equal(discOut.tsNoiseCount, 0)
   assert.match(discOut.leafDoc, /tools\.mcp\.gh\.op_1\(/)
@@ -1185,7 +1191,7 @@ test('lean discovery & ergonomics: async api(), searchTools object-arg + param s
   assert.equal(memberErr.isError, true)
   assert.doesNotMatch(memberErr.content.map(b => b.text).join('\n'), /shadowed the global api\(\) helper/)
 
-  const nestedCallErr = await runCall('run_code', { code: 'const broken = {};\nbroken.fn(text("ok"));' })
+  const nestedCallErr = await runCall('run_code', { code: 'const cfg = { a: 1, text: "hi" };\nconst broken = {};\nbroken.fn(text("ok"));' })
   assert.equal(nestedCallErr.isError, true)
   assert.doesNotMatch(nestedCallErr.content.map(b => b.text).join('\n'), /shadowed the global text\(\) helper/)
 

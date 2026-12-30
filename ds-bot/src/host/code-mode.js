@@ -119,7 +119,7 @@ function scrubJsLiteralsAndComments(source) {
 function hasLocalHelperBinding(scrubbedCode, name) {
   if (!scrubbedCode) return false
   const declRe = new RegExp(
-    `(?:\\b(?:const|let|var)\\s+(?:[^;\\n]*?,\\s*)?(?:${name}\\b|\\{[^};]*\\b${name}\\b(?!\\s*:)|\\[[^\\];]*\\b${name}\\b)|\\bfunction\\s+${name}\\b|\\b(?:function(?:\\s+[\\w$]+)?|catch)\\s*\\([^)]*\\b${name}\\b(?!\\s*:)|\\([^)]*\\b${name}\\b(?!\\s*:)[^)]*\\)\\s*=>|\\b${name}\\s*=>)`,
+    `(?:\\b(?:const|let|var)\\s+(?:${name}\\b|\\{[^};()]*?(?:[{,:]\\s*)${name}\\b(?!\\s*:)|\\[[^\\];()]*\\b${name}\\b)|\\bfunction\\s+${name}\\b|\\b(?:function(?:\\s+[\\w$]+)?|catch)\\s*\\([^)]*\\b${name}\\b(?!\\s*:)|\\([^)]*\\b${name}\\b(?!\\s*:)[^)]*\\)\\s*=>|\\b${name}\\s*=>)`,
   )
   return declRe.test(scrubbedCode)
 }
@@ -779,7 +779,7 @@ export class CodeModeRegistry extends NativeToolRegistry {
         ]
         if (matches.length > fullCount) {
           lines.push(
-            'Other matches (inspect via `api("<name>")` or `describeTool("<name>")`):',
+            'Other matches (inspect via `await api("<name>")` or `describeTool("<name>")`):',
             ...matches.slice(fullCount).map(m => `- ${m.path}: ${m.description}`),
           )
         }
