@@ -127,7 +127,8 @@ const navigatorState = { onLine: true, platform: 'MacIntel', userAgent: 'Mozilla
 
 const sandbox = {
   console,
-  setTimeout,
+  // Previews are let go half a minute after a send; that must not hold the test process.
+  setTimeout: (fn, ms, ...args) => { const timer = setTimeout(fn, ms, ...args); if (ms === 30_000) timer.unref(); return timer },
   clearTimeout,
   setInterval,
   clearInterval,

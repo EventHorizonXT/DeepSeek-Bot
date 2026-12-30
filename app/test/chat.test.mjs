@@ -1380,6 +1380,11 @@ test('composer guards read-only mode, resets Stop on queued turns, preserves blo
     },
     revokeObjectURL: (url) => { revokedUrls.push(url) },
   }
+  // Previews outlive their send by a moment, so the stored copy can load behind them.
+  const releases = []
+  const realSetTimeout = sandbox.setTimeout
+  sandbox.setTimeout = (fn, ms) => { if (ms === 30_000) releases.push(fn); return 0 }
+  const release = () => { for (const fn of releases.splice(0)) fn() }
   let resolveSend = null
   let rejectSend = null
   let stopCalls = 0
@@ -1494,6 +1499,8 @@ test('composer guards read-only mode, resets Stop on queued turns, preserves blo
     resolveSend()
     await tick()
     await tick()
+    assert.equal(revokedUrls.filter(url => url.includes('keep.png')).length, 0, 'preview survives until the stored copy had time to load')
+    release()
     assert.equal(revokedUrls.filter(url => url.includes('keep.png')).length, 1, 'settled & already-removed preview URL is revoked exactly once')
   } finally {
     inst.unmount()
@@ -1578,10 +1585,12 @@ test('composer guards read-only mode, resets Stop on queued turns, preserves blo
     fastResolve()
     await tick()
     await tick()
+    release()
     assert.equal(revokedUrls.filter(url => url.includes('fast-sse.png')).length, 1, 'revoked once on settle even with no intermediate render')
   } finally {
     fast.unmount()
     sandbox.__testCall = defaultCall
+    sandbox.setTimeout = realSetTimeout
   }
 })
 

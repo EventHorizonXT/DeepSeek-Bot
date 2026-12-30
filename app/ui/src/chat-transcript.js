@@ -12,7 +12,7 @@ import { pageBefore, writingBlocks } from '../../../ds-bot/src/client/session-lo
 import { mentionableBots } from '../../../ds-bot/src/client/user-message.js'
 import { AgentEmptyHero } from './classic-sidebar.js'
 import { EMPTY_AUTO_FILL_PAGE_SIZE, SessionTranscript, UserAttachments, baseTurnTailKey, rowSessionOf, useSessionFollow } from './session-chat.js'
-import { hasUserInputTurn, isBareHandoffTurn, resolvePendingInboxUsers } from './session-transcript.js'
+import { hasUserInputTurn, isBareHandoffTurn, resolvePendingInboxUsers, sendIdOf } from './session-transcript.js'
 import { resolveSubagentCatalog } from './subagent-job-tool-views.js'
 import { SubagentLineageBar } from './subagent-viewer.js'
 import { useTailEase } from './use-tail-ease.js'
@@ -758,7 +758,8 @@ function useRoomChat(roomId, part, feed, keep, onUserMatch) {
         // Inbox rows are not in the conversation yet: a sent message keeps its row until it is.
         for (const item of pagePendingInbox.length > 0 ? [...pageItems, ...pagePendingInbox.map(row => ({ ...row, fromQueue: true }))] : pageItems) {
           if (item.kind !== 'user') continue
-          const key = userItemKey(item)
+          // Seen in the inbox is not seen in the conversation.
+          const key = `${item.fromQueue ? 'inbox:' : ''}${userItemKey(item)}`
           const alreadySeen = knownUserIds.current.has(key)
           const newlyDurable = item.durable === true && !knownDurableUserIds.current.has(key)
           if (alreadySeen && !newlyDurable) continue
@@ -2370,7 +2371,7 @@ export const Transcript = memo(function Transcript({
       ...(Array.isArray(row.fileRefs) ? row.fileRefs.map(ref => ({ type: 'file', attachment: ref })) : []),
     ]
     if (blocks.length === 0) return null
-    return h(UserAttachments, { attachments: blocks, sessionId: row.sessionId ?? activeSessionId, sending: row.text === '' ? row.sending : undefined })
+    return h(UserAttachments, { attachments: blocks, sessionId: row.sessionId ?? activeSessionId, sending: row.text === '' ? row.sending : undefined, sentKey: row.requestId })
   }, [activeSessionId])
 
   const scopeRoomTarget = (target, extra) => (typeof target === 'string'
@@ -2486,15 +2487,16 @@ export const Transcript = memo(function Transcript({
     for (const item of tail) if (item?.requestId) committedRids.add(item.requestId)
     // Sent messages the room does not have yet take the same row they will keep.
     for (const entry of sends) {
-      if (committedRids.has(entry.requestId)) continue
+      const requestId = sendIdOf(entry)
+      if (committedRids.has(requestId)) continue
       const refs = type => (entry.attachments ?? []).filter(block => block.type === type).map(block => block.attachment)
       tail.push({
-        id: `send:${entry.requestId}`,
+        id: `send:${requestId}`,
         kind: 'user',
         sessionId,
         text: entry.text,
         time: entry.time,
-        requestId: entry.requestId,
+        requestId,
         imageRefs: refs('image'),
         fileRefs: refs('file'),
         ...(entry.settled || entry.seen ? {} : { sending: feedDisconnected ? 'waiting' : 'sending' }),

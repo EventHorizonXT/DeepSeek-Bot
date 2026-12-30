@@ -1545,11 +1545,15 @@ function userDomKey(message) {
 }
 
 /** A sent message the conversation does not have yet, drawn as the row it will become. */
+// A retry may go out under an id the host chose, so the one in use is the request's.
+export const sendIdOf = entry => entry.request?.requestId ?? entry.requestId
+
 export function pendingSendRow(entry, reconnecting) {
+  const requestId = sendIdOf(entry)
   return {
     kind: 'user',
-    key: `inbox-user:${entry.requestId}`,
-    domKey: `u:rpc:${entry.requestId}`,
+    key: `inbox-user:${requestId}`,
+    domKey: `u:rpc:${requestId}`,
     seq: null,
     time: entry.steer ? null : entry.time,
     queuedAt: entry.time,
@@ -1557,7 +1561,7 @@ export function pendingSendRow(entry, reconnecting) {
     attachments: entry.attachments,
     pendingClaimed: true,
     ...(entry.settled || entry.seen ? {} : { sending: reconnecting ? 'waiting' : 'sending' }),
-    requestId: entry.requestId,
+    requestId,
   }
 }
 

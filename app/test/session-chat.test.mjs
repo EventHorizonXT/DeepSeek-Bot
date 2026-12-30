@@ -3653,10 +3653,17 @@ test('a sent message keeps its place while a part switch hands it on, and only a
     questions: {}, views: {}, exchangeTurns: {}, readOnly: null,
   }
   let queues = {}
+  let hostId = null
   const team = {
     actions: {
       noteSent() { return () => {} },
-      send: async (id, text, opts) => { sent.push({ id, text, opts }) },
+      send: async (id, text, opts) => {
+        sent.push({ id, text, opts })
+        if (hostId === null) return
+        const requestId = hostId
+        hostId = null
+        throw Object.assign(new Error('Not stored yet'), { code: 'bot/unavailable', details: { requestId } })
+      },
       updateSessionQueue: async () => ({ accepted: true }),
       stopChat() {}, clearQuote() {}, speech: () => undefined, openVoice() {}, canReferenceChat: () => false,
     },
@@ -3726,6 +3733,35 @@ test('a sent message keeps its place while a part switch hands it on, and only a
     tree = await settle()
     assert.equal(bubbles(tree).length, 1, 'parked: leaves the conversation')
     assert.deepEqual(docked(tree), [parked.id], 'and shows in the queue')
+
+    // Read, put back, and read again: the second time it holds its place through a switch too.
+    const splice = (seq, removedCount, inserted) => event(seq, 'agent/inbox/spliced', { target: 'next-turn', start: 0, removedCount, inserted })
+    event(2, 'turn/start', { turn: 1 })
+    splice(3, 0, [parked])
+    splice(4, 1, [])
+    assert.equal(bubbles(await settle()).length, 2)
+    splice(5, 0, [parked])
+    event(6, 'turn/end', { turn: 1, reason: { kind: 'aborted' } })
+    await settle()
+    await new Promise(resolve => setTimeout(resolve, 1600))
+    assert.deepEqual(docked(await settle()), [parked.id], 'put back: in the queue again')
+    event(7, 'turn/start', { turn: 2 })
+    splice(8, 1, [])
+    await settle()
+    queues = { 'b1-p2': [{ ...queues['b1-p2'][0], moving: true }] }
+    splice(9, 0, [parked])
+    event(10, 'turn/end', { turn: 2, reason: { kind: 'completed' } })
+    tree = await settle()
+    assert.deepEqual(docked(tree), [], 'handed on: not in the queue')
+    assert.equal(bubbles(tree).length, 2, 'but in the conversation')
+
+    // A retry under the host's own id is still one message.
+    hostId = 'host-id'
+    const retried = await send('again')
+    assert.equal(retried.source.rpcId, 'host-id')
+    event(11, 'agent/inbox/spliced', { target: 'next-turn', start: 1, removedCount: 0, inserted: [retried] })
+    tree = await settle()
+    assert.equal(bubbles(tree).filter(n => textOf(n).includes('again')).length, 1, 'one bubble under either id')
   } finally {
     inst.unmount()
   }

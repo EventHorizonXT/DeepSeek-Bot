@@ -1,4 +1,4 @@
-import { createElement as h, memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { createElement as h, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { chatOfSession } from '../../../ds-bot/src/client/draft-keep.js'
 import { t } from '../../../ds-bot/src/client/i18n.js'
 import { lruSet } from '../../../ds-bot/src/shared/lru.js'
@@ -258,10 +258,10 @@ function releaseParked(running, { store, key, pending, queuedRows, sessionId, vi
   const timers = []
   for (const entry of pending) {
     if (entry.queued || !entry.settled) continue
-    const row = queuedRows.find(each => each?.source?.rpcId === entry.requestId)
+    const row = queuedRows.find(each => matchesRequest(entry, each?.source?.rpcId))
     // Read next: the chat is moving to a new part, or that part is still opening.
     const onItsWay = row ? row.moving === true || (running && entry.targetId !== sessionId)
-      : !entry.seen || running || visibleIds?.has(entry.requestId)
+      : !entry.seen || running || visibleIds?.has(entry.request.requestId)
     if (!onItsWay) timers.push(setTimeout(() => removePendingEntry(store, key, entry), row ? PARKED_MS : ORPHANED_MS))
   }
   return () => { for (const timer of timers) clearTimeout(timer) }
@@ -348,7 +348,8 @@ function parseWorkspaceFilePayload(raw) {
 function revokeEntryUrls(entry) {
   if (entry?.settled !== true || entry.revoked === true) return
   entry.revoked = true
-  for (const url of entry.previewUrls ?? []) revokeUrl(url)
+  // The stored copy may still be loading behind the preview.
+  if (entry.previewUrls?.length) setTimeout(() => entry.previewUrls.forEach(revokeUrl), ORPHANED_MS)
 }
 
 // One conversation in the main view, split into `Transcript` (subscribes to the live
@@ -468,7 +469,8 @@ export function Chat({ sessionId, team, registry, classic = false, sessionContro
     }
   }, [openSubagentRef, openSubagent])
   const prevComposerSessionRef = useRef(composerSessionId)
-  useEffect(() => {
+  // Before the transcript's effects, which record what the new session has already committed.
+  useLayoutEffect(() => {
     if (prevComposerSessionRef.current === composerSessionId) return
     prevComposerSessionRef.current = composerSessionId
     committedIdsRef.current = new Map()
@@ -530,7 +532,8 @@ export function Chat({ sessionId, team, registry, classic = false, sessionContro
     const freshFirstAttempt = options?.fresh === true || generatedFresh
     const request = options.request ?? { requestId: explicitRequestId ?? newSendRequestId() }
     const sendMode = options?.mode === 'steer' ? 'steer' : (options?.mode === 'queue' ? 'queue' : undefined)
-    const pendingAttachments = items.map(item => (item.isImage
+    // Images first, as the host stores them.
+    const pendingAttachments = [...items].sort((a, b) => Boolean(b.isImage) - Boolean(a.isImage)).map(item => (item.isImage
       ? { type: 'image', attachment: { name: item.name, previewUrl: item.previewUrl } }
       : { type: 'file', attachment: { name: item.name, bytes: item.size } }))
     const imageCount = items.filter(item => item.isImage).length
@@ -590,6 +593,7 @@ export function Chat({ sessionId, team, registry, classic = false, sessionContro
           request.phase = DELIVERY_PHASE.DELIVERED_UNKNOWN
         }
         if (updateSendRequest(request, firstError) || (firstError?.code === 'bot/stale' && staged?.hadPreStaged)) {
+          touchPending(pendingStore, targetKey)
           await dispatchSend(firstError.code === 'bot/stale', false)
         } else {
           throw firstError

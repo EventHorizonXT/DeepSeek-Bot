@@ -59,7 +59,7 @@ function useUiLanguage() {
   }, [])
   return useSyncExternalStore(subscribe, snapshot, snapshot)
 }
-import { buildImageUrl, computeImageCacheBudgetBytes, createImageCache, decodeBase64ToBytes, previewImageCache } from './image-cache.js'
+import { buildImageUrl, computeImageCacheBudgetBytes, createImageCache, decodeBase64ToBytes, previewImageCache, sentPreviews } from './image-cache.js'
 import { ClassicToolRow } from './tool-card.js'
 
 export { TurnProcessBar, computeImageCacheBudgetBytes, createImageCache, decodeBase64ToBytes }
@@ -577,18 +577,22 @@ export function useSessionFollow({ sessionId, parent, mode, enabled, feed, readO
     const notifyPendingInbox = (nextLog, isInitial) => {
       const entries = resolvePendingInboxUsers(nextLog)
       syncPendingIds(entries)
+      const claims = new Set()
       for (let i = 0; i < entries.length; i += 1) {
         const entry = entries[i]
         const summary = userMessageSummary(entry.message)
         const claimed = entry.status === 'claimed'
-        const stage = claimed && summary.requestId ? ':claimed' : ''
-        const key = entry.message?.id ? `id:${entry.message.id}${stage}`
-          : (summary.requestId ? `rpc:${summary.requestId}${stage}` : `anon:${entry.origin}:${i}:${entry.time ?? ''}:${summary.text}`)
+        const stage = claimed && summary.requestId ? 'claimed:' : ''
+        const key = stage + (entry.message?.id ? `id:${entry.message.id}`
+          : (summary.requestId ? `rpc:${summary.requestId}` : `anon:${entry.origin}:${i}:${entry.time ?? ''}:${summary.text}`))
+        if (stage) claims.add(key)
         if (seenInboxKeysRef.current.has(key)) continue
         seenInboxKeysRef.current.add(key)
         const time = isInitial && !summary.requestId && !Number.isFinite(entry.time) ? 0 : entry.time
         notifyUser(summary.text, time, isInitial, { ...summary, sessionId, claimed, attachments: contentParts(entry.message?.content).attachments })
       }
+      // Put back in the queue: its next claim is news again.
+      for (const key of seenInboxKeysRef.current) if (key.startsWith('claimed:') && !claims.has(key)) seenInboxKeysRef.current.delete(key)
     }
 
     const fillGap = async (myGapGen, prevLastSeq, openingFirstSeq, snapshotCursor, snapshotHasMore) => {
@@ -1044,12 +1048,18 @@ function CopyTextButton({ text, className = 'bt-tool' }) {
   }, copied ? h(CheckIcon) : h(CopyIcon))
 }
 
-export function UserAttachments({ attachments, sessionId, parent, mode, ancestors, sending }) {
+export function UserAttachments({ attachments, sessionId, parent, mode, ancestors, sending, sentKey }) {
   if (!attachments || attachments.length === 0) return null
+  let images = 0
   return h('div', { className: 'bt-uattach' }, sending ? h(SendState, { state: sending }) : null, attachments.map((block, index) => {
     const file = block.attachment ?? {}
     if (block.type === 'image') {
-      return h(UserImageThumb, { key: index, sessionId, parent, mode, ancestors, attachment: file, loadImage: loadAttachmentImage })
+      // Counted among the images only: the host may put files after them.
+      const place = images++
+      const previewKey = sentKey && `${sentKey}:${place}`
+      // Noted here: the thumbnail's own chunk may load only after the message has landed.
+      if (previewKey && file.previewUrl && !sentPreviews.has(previewKey)) sentPreviews.set(previewKey, { url: file.previewUrl })
+      return h(UserImageThumb, { key: `image:${place}`, sentKey: previewKey, sessionId, parent, mode, ancestors, attachment: file, loadImage: loadAttachmentImage })
     }
     const meta = [fileExtension(file.name)?.toUpperCase().slice(0, 8), fileSizeText(file.bytes)].filter(Boolean).join(' · ')
     const fallbackName = file.name || t('File')
@@ -1138,7 +1148,7 @@ const UserRow = memo(function UserRow({ row, sessionId, parent, mode, ancestors,
     'data-pending-claimed': pendingClaimed ? '' : undefined,
     'data-sending': row.sending,
   }
-  const attachNode = h(UserAttachments, { attachments: row.attachments, sessionId, parent, mode, ancestors, sending: row.text === '' ? row.sending : undefined })
+  const attachNode = h(UserAttachments, { attachments: row.attachments, sessionId, parent, mode, ancestors, sending: row.text === '' ? row.sending : undefined, sentKey: row.domKey })
   const sendState = row.sending ? h(SendState, { state: row.sending }) : null
   const bubbleNode = (row.text !== '' || hasRest) ? h('div', {
     className: classic ? 'dsb-dsh-user-bubble' : 'bt-ubody',
