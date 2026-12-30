@@ -48,6 +48,7 @@ export function streamDecodeSample(event) {
   let lastTokTime = null
   let chunks = 0
   let streamedChars = 0
+  let sawReasoningStream = false
 
   const note = (time, charLen) => {
     if (typeof time !== 'number' || !Number.isFinite(time)) return
@@ -66,7 +67,10 @@ export function streamDecodeSample(event) {
       for (let i = 0; i < texts.length; i += 1) {
         if (i > 0) time += typeof dt[i - 1] === 'number' && Number.isFinite(dt[i - 1]) && dt[i - 1] > 0 ? dt[i - 1] : 0
         const fragment = texts[i]
-        if (typeof fragment === 'string' && fragment.length > 0) note(time, fragment.length)
+        if (typeof fragment === 'string' && fragment.length > 0) {
+          if (record.type === 'reasoning-chunks') sawReasoningStream = true
+          note(time, fragment.length)
+        }
       }
     } else if (record.type === 'tool-call-chunks') {
       const args = Array.isArray(record.args) ? record.args : []
@@ -83,7 +87,10 @@ export function streamDecodeSample(event) {
     } else if (record.type === 'chunk' && record.chunk !== null && typeof record.chunk === 'object') {
       const chunk = record.chunk
       if (chunk.type === 'text-delta' || chunk.type === 'reasoning-delta') {
-        if (typeof chunk.text === 'string' && chunk.text.length > 0) note(record.time, chunk.text.length)
+        if (typeof chunk.text === 'string' && chunk.text.length > 0) {
+          if (chunk.type === 'reasoning-delta') sawReasoningStream = true
+          note(record.time, chunk.text.length)
+        }
       } else if (chunk.type === 'tool-call-delta') {
         const len = (typeof chunk.name === 'string' ? chunk.name.length : 0)
           + (typeof chunk.argumentsDelta === 'string' ? chunk.argumentsDelta.length : 0)
@@ -92,14 +99,23 @@ export function streamDecodeSample(event) {
     }
   }
 
+  // When reasoning tokens were billed without any streamed reasoning chunks,
+  // their generation time elapsed during TTFT before `firstTokTime`, so only
+  // the remaining visible output tokens belong to `decodeMs`.
+  const reasoningTokens = nonNegativeNum(usage.reasoningTokens) ?? 0
+  const decodeTokens = reasoningTokens > 0 && !sawReasoningStream
+    ? outputTokens - reasoningTokens
+    : outputTokens
+  if (decodeTokens <= 0) return { streamed: false }
+
   if (firstTokTime === null || lastTokTime === null) return { streamed: false }
   const decodeMs = Math.max(0, event.time - firstTokTime)
   const spanMs = Math.max(0, lastTokTime - firstTokTime)
   if (decodeMs <= 0 || spanMs < MIN_STREAM_SPAN_MS) return { streamed: false }
-  if (chunks < 2 || outputTokens / chunks > MAX_TOKENS_PER_CHUNK) return { streamed: false }
-  if (streamedChars < outputTokens * MIN_CHARS_PER_TOKEN) return { streamed: false }
+  if (chunks < 2 || decodeTokens / chunks > MAX_TOKENS_PER_CHUNK) return { streamed: false }
+  if (streamedChars < decodeTokens * MIN_CHARS_PER_TOKEN) return { streamed: false }
 
-  return { streamed: true, decodeMs, decodeTokens: outputTokens }
+  return { streamed: true, decodeMs, decodeTokens }
 }
 
 const runStatsStateSchema = {
@@ -141,8 +157,11 @@ export const runStatsProjection = {
 
 export function registerRunStats(ctx) {
   const register = (projections) => {
-    if (typeof projections?.register === 'function') {
+    if (typeof projections?.register !== 'function') return
+    try {
       void Promise.resolve(projections.register(runStatsProjection)).catch(() => {})
+    } catch {
+      // Registration failure must not block channel install.
     }
   }
   if (typeof ctx.inject === 'function') {

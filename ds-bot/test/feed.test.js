@@ -558,6 +558,7 @@ test('the run-stats endpoint reads DSH\'s figures for the current part of a Bot\
 
 test('run-stats registers dsBotRunStats, substitutes streamed speed, and recovers zeroed API contextPressure', async (t) => {
   const registered = new Map()
+  const eventsBySession = new Map()
   const views = {
     sessionStats: { turns: 4, decodeMs: 20, decodeTokens: 5000 },
     tokenUsage: { uncachedInputTokens: 2000, cacheReadTokens: 8000, cacheWriteTokens: 0, outputTokens: 5000 },
@@ -567,8 +568,13 @@ test('run-stats registers dsBotRunStats, substitutes streamed speed, and recover
     register: (def) => { registered.set(def.key, def) },
     snapshot: () => ({ asOfSeq: 9, values: views }),
     stateOf: (session, key) => {
-      if (key !== 'dsBotRunStats') return undefined
-      return { decodeMs: 2000, decodeTokens: 240, streamedSteps: 2, unstreamedSteps: 3 }
+      const def = registered.get(key)
+      if (!def) return undefined
+      let state = def.init()
+      for (const event of eventsBySession.get(session.id) ?? []) {
+        state = def.apply(state, event)
+      }
+      return def.stateSchema.parse(state)
     },
   }
   const tokenMeter = { measure: () => ({ totalTokens: 160_000 }) }
@@ -576,9 +582,49 @@ test('run-stats registers dsBotRunStats, substitutes streamed speed, and recover
   t.after(stop)
   await call('state')
   assert.equal(registered.has('dsBotRunStats'), true)
-  const result = (await call('run-stats', { botId: 'm1' })).value
-  assert.deepEqual(result.sessionStats, { turns: 4, decodeMs: 2000, decodeTokens: 240 })
-  assert.deepEqual(result.contextPressure, { pressureTokens: 160_000, projectedTokens: 160_000, contextWindow: 400_000 })
+
+  // Mixed streamed + buffered steps: only streamed decode timing survives, and zeroed pressure recovers.
+  eventsBySession.set('m1c', [
+    {
+      type: 'assistant/message',
+      time: 2000,
+      data: {
+        usage: { inputTokens: 100, outputTokens: 120 },
+        stream: [{
+          type: 'text-chunks',
+          time0: 1000,
+          index: 0,
+          dt: Array.from({ length: 11 }, () => 90),
+          texts: Array.from({ length: 12 }, () => 'streamed '),
+        }],
+      },
+    },
+    {
+      type: 'assistant/message',
+      time: 5010,
+      data: {
+        usage: { inputTokens: 100, outputTokens: 4880 },
+        stream: [{ type: 'text-chunks', time0: 5000, index: 0, dt: [], texts: ['x'.repeat(6000)] }],
+      },
+    },
+  ])
+  const mixed = (await call('run-stats', { botId: 'm1' })).value
+  assert.deepEqual(mixed.sessionStats, { turns: 4, decodeMs: 1000, decodeTokens: 120 })
+  assert.deepEqual(mixed.contextPressure, { pressureTokens: 160_000, projectedTokens: 160_000, contextWindow: 400_000 })
+
+  // All-unstreamed/buffered API session omits decode speed cleanly.
+  eventsBySession.set('m1c', [
+    {
+      type: 'assistant/message',
+      time: 5010,
+      data: {
+        usage: { inputTokens: 100, outputTokens: 5000 },
+        stream: [{ type: 'text-chunks', time0: 5000, index: 0, dt: [], texts: ['x'.repeat(6000)] }],
+      },
+    },
+  ])
+  const bufferedOnly = (await call('run-stats', { botId: 'm1' })).value
+  assert.deepEqual(bufferedOnly.sessionStats, { turns: 4 })
 })
 
 test('without DSH\'s session projections the run-stats endpoint has nothing to show', async (t) => {

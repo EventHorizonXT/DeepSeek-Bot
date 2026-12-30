@@ -5,6 +5,7 @@ import { runStatsValues } from '../src/host/channel.js'
 import {
   RUN_STATS_PROJECTION_KEY,
   recoverZeroContextPressure,
+  registerRunStats,
   resolveRunStats,
   runStatsProjection,
   streamDecodeSample,
@@ -142,7 +143,7 @@ test('streamDecodeSample accepts streamed deltas and rejects buffered, hidden-re
   }
   assert.deepEqual(streamDecodeSample(buffered), { streamed: false })
 
-  // Hidden/unstreamed reasoning: 82 output tokens billed (78 hidden thinking) but only "[PASS]" streamed.
+  // Hidden/unstreamed reasoning: 82 output tokens billed (78 hidden thinking) with only 4 visible tokens streamed.
   const hiddenReasoning = {
     type: 'assistant/message',
     time: 10060,
@@ -153,7 +154,67 @@ test('streamDecodeSample accepts streamed deltas and rejects buffered, hidden-re
       ],
     },
   }
-  assert.deepEqual(streamDecodeSample(hiddenReasoning), { streamed: false })
+  // Subtracting 78 hidden reasoning tokens leaves 4 visible tokens over 60ms (streamed only the visible tail).
+  assert.deepEqual(streamDecodeSample(hiddenReasoning), { streamed: true, decodeMs: 60, decodeTokens: 4 })
+
+  // Moderate hidden reasoning alongside a genuinely streamed reply subtracts unstreamed reasoningTokens
+  // instead of inflating tok/s by 2x.
+  const moderateHiddenReasoning = {
+    type: 'assistant/message',
+    time: 2000,
+    data: {
+      usage: { inputTokens: 1000, outputTokens: 300, reasoningTokens: 150 },
+      stream: [
+        {
+          type: 'text-chunks',
+          time0: 1000,
+          index: 0,
+          dt: Array.from({ length: 29 }, () => 34),
+          texts: Array.from({ length: 30 }, () => 'word '),
+        },
+      ],
+    },
+  }
+  assert.deepEqual(streamDecodeSample(moderateHiddenReasoning), { streamed: true, decodeMs: 1000, decodeTokens: 150 })
+
+  // When reasoning chunks ARE streamed, reasoningTokens remain part of decodeTokens.
+  const streamedReasoning = {
+    type: 'assistant/message',
+    time: 2000,
+    data: {
+      usage: { inputTokens: 1000, outputTokens: 60, reasoningTokens: 30 },
+      stream: [
+        {
+          type: 'reasoning-chunks',
+          time0: 1000,
+          index: 0,
+          dt: [100, 100, 100, 100],
+          texts: ['think ', 'about ', 'the ', 'answer ', 'now.'],
+        },
+        {
+          type: 'text-chunks',
+          time0: 1500,
+          index: 1,
+          dt: [100, 100, 100, 100],
+          texts: ['Here ', 'is ', 'the ', 'final ', 'reply.'],
+        },
+      ],
+    },
+  }
+  assert.deepEqual(streamDecodeSample(streamedReasoning), { streamed: true, decodeMs: 1000, decodeTokens: 60 })
+
+  // Unreported hidden reasoning (no reasoningTokens field) is still rejected by char-to-token consistency.
+  const unreportedHiddenReasoning = {
+    type: 'assistant/message',
+    time: 10060,
+    data: {
+      usage: { inputTokens: 9047, outputTokens: 82 },
+      stream: [
+        { type: 'text-chunks', time0: 10000, index: 0, dt: [55], texts: ['[PA', 'SS]'] },
+      ],
+    },
+  }
+  assert.deepEqual(streamDecodeSample(unreportedHiddenReasoning), { streamed: false })
 
   // Multi-call aggregated usage (e.g. a local CLI turn with calls > 1).
   const multiCall = {
@@ -228,4 +289,12 @@ test('runStatsProjection folds streamed steps and resolveRunStats applies stream
   // Valid non-zero pressure is left untouched by recoverZeroContextPressure.
   const healthy = { pressureTokens: 50_000, projectedTokens: 51_000, contextWindow: 400_000 }
   assert.equal(recoverZeroContextPressure(healthy, 60_000), healthy)
+
+  // registerRunStats absorbs both synchronous throws and async rejections from projections.register.
+  assert.doesNotThrow(() => registerRunStats({
+    get: () => ({ register() { throw new Error('duplicate key') } }),
+  }))
+  assert.doesNotThrow(() => registerRunStats({
+    inject: (_deps, fn) => fn({ sessionProjections: { register: () => Promise.reject(new Error('async fail')) } }),
+  }))
 })
