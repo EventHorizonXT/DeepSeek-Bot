@@ -348,7 +348,7 @@ const SECTION_TOURS = {
       title: 'Bots',
       cue: 'Open any Bot to edit its profile, work mode, and safety settings.',
       points: [
-        'Configure instructions, model, thinking level, Code Mode, workspace, and tools.',
+        'Configure instructions, model, thinking level, work mode, workspace, and tools.',
         'Mark a Bot as Private to isolate its folder, memory, and chats from the team.',
       ],
     },
