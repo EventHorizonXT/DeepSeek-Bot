@@ -450,6 +450,8 @@ export function watchReleases({ current, arch, fetch = globalThis.fetch, ask, op
             const nextEtag = response.headers?.get?.('etag')
             if (typeof nextEtag === 'string' && nextEtag.trim() !== '') {
               feedEtagCache = { feed, etag: nextEtag.trim(), releases }
+            } else {
+              feedEtagCache = null
             }
           }
         } catch (error) {

@@ -1868,6 +1868,111 @@ describe('createMacUpdater (real macOS bundle contract)', { skip: process.platfo
     await updater.checkForUpdates()
     assert.equal(etagsSent[2], null, 'setFeedURL must clear prior ETag cache')
 
+    // 200 OK without ETag clears stale ETag cache; setFeedURL during in-flight check aborts it cleanly.
+    const noEtagSent = []
+    let noEtagCall = 0
+    const noEtagUpdater = createMacUpdater({
+      current: '0.4.15',
+      arch: 'arm64',
+      appPath: '/Applications/DS Bot.app',
+      stagingRoot: join(root, 'staging-noetag'),
+      execFile,
+      log: quietLog(),
+      fetch: async (url, init) => {
+        noEtagCall += 1
+        noEtagSent.push({ url, inm: init?.headers?.['if-none-match'] ?? null })
+        if (noEtagCall === 1) return makeResponse([], { url, headers: { etag: '"e-one"' } })
+        return makeResponse([], { url })
+      },
+    })
+    noEtagUpdater.autoDownload = false
+    await noEtagUpdater.checkForUpdates()
+    await noEtagUpdater.checkForUpdates()
+    await noEtagUpdater.checkForUpdates()
+    assert.equal(noEtagSent[0].inm, null)
+    assert.equal(noEtagSent[1].inm, '"e-one"')
+    assert.equal(noEtagSent[2].inm, null, '200 OK without ETag must clear cached validator')
+
+    let resolveInFlight
+    let inFlightSignal = null
+    let startedResolve
+    const started = new Promise(resolve => { startedResolve = resolve })
+    const raceSent = []
+    const raceUpdater = createMacUpdater({
+      current: '0.4.15',
+      arch: 'arm64',
+      appPath: '/Applications/DS Bot.app',
+      stagingRoot: join(root, 'staging-race'),
+      execFile,
+      log: quietLog(),
+      fetch: async (url, init) => {
+        raceSent.push({ url, inm: init?.headers?.['if-none-match'] ?? null })
+        if (raceSent.length === 1) {
+          inFlightSignal = init?.signal ?? null
+          startedResolve()
+          return await new Promise(resolve => { resolveInFlight = () => resolve(makeResponse([], { url, headers: { etag: '"old-feed-etag"' } })) })
+        }
+        return makeResponse([], { url })
+      },
+    })
+    raceUpdater.autoDownload = false
+    const firstCheck = raceUpdater.checkForUpdates()
+    await started
+    raceUpdater.setFeedURL('https://other.example/releases.json')
+    assert.equal(inFlightSignal?.aborted, true, 'setFeedURL must abort an in-flight check')
+    resolveInFlight()
+    await firstCheck
+    await raceUpdater.checkForUpdates()
+    assert.equal(raceSent[1].url, 'https://other.example/releases.json')
+    assert.equal(raceSent[1].inm, null, 'aborted in-flight check must not poison new feed ETag cache')
+
+    // Missing checksum entry in SHA256SUMS.txt surfaces failedStage:'download' & errorKind:'verify'.
+    const missingChecksumUpdater = createMacUpdater({
+      current: '0.4.15',
+      arch: 'arm64',
+      appPath: '/Applications/DS Bot.app',
+      stagingRoot: join(root, 'staging-missing-sum'),
+      execFile,
+      log: quietLog(),
+      fetch: async (url) => {
+        if (url === RELEASES_URL) return makeResponse([makeRelease('0.5.0')], { url })
+        if (url.endsWith('SHA256SUMS.txt')) return makeResponse(`${'0'.repeat(64)}  DS-Bot-0.5.0-win-x64.exe\n`, { url })
+        return makeResponse(Buffer.from('zip'), { url })
+      },
+    })
+    const missingSumWatch = watchUpdates({ updater: missingChecksumUpdater, current: '0.4.15', beforeInstall: async () => {}, log: quietLog() })
+    t.after(missingSumWatch.stop)
+    const missingSumLatest = await missingSumWatch.latest()
+    assert.equal(await missingSumLatest?.downloaded, false)
+    assert.equal(missingSumWatch.state().phase, 'failed')
+    assert.equal(missingSumWatch.state().failedStage, 'download')
+    assert.equal(missingSumWatch.state().errorKind, 'verify')
+
+    // HTTP 403 rate limit while downloading SHA256SUMS.txt surfaces failedStage:'download' & errorKind:'rate-limit'.
+    const sumsRateLimitUpdater = createMacUpdater({
+      current: '0.4.15',
+      arch: 'arm64',
+      appPath: '/Applications/DS Bot.app',
+      stagingRoot: join(root, 'staging-sums-rl'),
+      execFile,
+      log: quietLog(),
+      fetch: async (url) => {
+        if (url === RELEASES_URL) return makeResponse([makeRelease('0.5.0')], { url })
+        return makeResponse('{"message":"API rate limit exceeded"}', {
+          status: 403,
+          url,
+          headers: { 'x-ratelimit-remaining': '0' },
+        })
+      },
+    })
+    const sumsRlWatch = watchUpdates({ updater: sumsRateLimitUpdater, current: '0.4.15', beforeInstall: async () => {}, log: quietLog() })
+    t.after(sumsRlWatch.stop)
+    const sumsRlLatest = await sumsRlWatch.latest()
+    assert.equal(await sumsRlLatest?.downloaded, false)
+    assert.equal(sumsRlWatch.state().phase, 'failed')
+    assert.equal(sumsRlWatch.state().failedStage, 'download')
+    assert.equal(sumsRlWatch.state().errorKind, 'rate-limit')
+
     // Download verification failure surfaces failedStage:'download' & errorKind:'verify'.
     const badVerifyUpdater = createMacUpdater({
       current: '0.4.15',

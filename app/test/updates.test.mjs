@@ -20,6 +20,7 @@ import {
 import {
   GITHUB_LATEST_RELEASE_WEB_URL,
   GITHUB_RELEASES_ATOM_URL,
+  makeHttpStatusError,
 } from '../src/update-feed-helpers.mjs'
 
 // electron-updater's AppUpdater, as far as the app uses it. `found` makes the answer of a
@@ -3418,6 +3419,63 @@ describe('GitHub web/Atom fallback, ETag caching, and error classification', () 
     const found = await updates.latest()
     assert.equal(found?.version, '0.5.0-alpha.3')
     assert.equal(headersSeen[1]['if-none-match'], 'W/"etag-1"')
+
+    // A subsequent 200 OK without an ETag header must clear stale ETag cache.
+    let call = 0
+    const headersSeenNoEtag = []
+    const clearUpdates = watchReleases({
+      current: '0.4.15',
+      arch: 'arm64',
+      channel: 'stable',
+      autoUpdate: false,
+      log: quietLog(),
+      fetch: async (url, init) => {
+        call += 1
+        headersSeenNoEtag.push(init?.headers ?? {})
+        if (call === 1) {
+          return { ok: true, status: 200, url, headers: new Headers({ etag: 'W/"e1"' }), json: async () => [release('0.4.15')] }
+        }
+        return { ok: true, status: 200, url, headers: new Headers(), json: async () => [release('0.4.15')] }
+      },
+    })
+    t.after(clearUpdates.stop)
+    clearUpdates.check()
+    await clearUpdates.latest()
+    clearUpdates.check()
+    await clearUpdates.latest()
+    clearUpdates.check()
+    await clearUpdates.latest()
+    assert.equal(headersSeenNoEtag[0]['if-none-match'], undefined)
+    assert.equal(headersSeenNoEtag[1]['if-none-match'], 'W/"e1"')
+    assert.equal(headersSeenNoEtag[2]['if-none-match'], undefined, '200 OK without ETag must clear cached validator')
+  })
+
+  test('makeHttpStatusError caps streaming 403 body reads at 2 KiB and preserves optional prefix', async () => {
+    let reads = 0
+    let cancelled = false
+    const chunk = new Uint8Array(1500).fill(0x78) // 'x'
+    const streamResponse = {
+      status: 403,
+      headers: new Headers(),
+      body: {
+        getReader() {
+          return {
+            async read() {
+              reads += 1
+              if (reads === 1) return { done: false, value: new TextEncoder().encode('API rate limit exceeded ' + 'a'.repeat(1200)) }
+              return { done: false, value: chunk }
+            },
+            async cancel() { cancelled = true },
+          }
+        },
+      },
+    }
+    const err = await makeHttpStatusError(streamResponse, 'Failed to download SHA256SUMS.txt')
+    assert.equal(err.message, 'Failed to download SHA256SUMS.txt: HTTP 403')
+    assert.equal(err.status, 403)
+    assert.equal(err.code, 'ERR_UPDATE_RATE_LIMIT')
+    assert.equal(cancelled, true, 'streaming 403 body reader must be cancelled once 2 KiB cap is reached')
+    assert.equal(reads, 2)
   })
 
   test('watchReleases falls back to releases.atom + /releases/latest + SHA256SUMS.txt on API 403 rate limit', async (t) => {
@@ -3475,6 +3533,58 @@ describe('GitHub web/Atom fallback, ETag caching, and error classification', () 
     assert.equal(await stableUpToDate.latest(), null)
     assert.equal(stableUpToDate.state().phase, 'current')
     assert.equal(sumsFetched, 0)
+
+    // Stable: API 403 + /releases/latest returns v0.4.15 (same as current), while Atom lists a higher stable v0.4.16 -> probes & selects 0.4.16.
+    const higherAtomXml = [
+      '<feed xmlns="http://www.w3.org/2005/Atom">',
+      '<entry><title>v0.4.16</title><link rel="alternate" href="https://github.com/Fei-Craft/DS-Bot/releases/tag/v0.4.16"/><content type="html">&lt;p&gt;Higher stable&lt;/p&gt;</content></entry>',
+      '<entry><title>v0.4.15</title><link rel="alternate" href="https://github.com/Fei-Craft/DS-Bot/releases/tag/v0.4.15"/><content type="html">&lt;p&gt;Current&lt;/p&gt;</content></entry>',
+      '</feed>',
+    ].join('')
+    const probedWhenLatestCurrent = []
+    const stableHigherThanInstalledLatest = watchReleases({
+      current: '0.4.15',
+      arch: 'arm64',
+      channel: 'stable',
+      log: quietLog(),
+      fetch: async (url) => {
+        if (url === RELEASES_URL) return { ok: false, status: 403, url, headers: new Headers({ 'x-ratelimit-remaining': '0' }) }
+        if (url === GITHUB_RELEASES_ATOM_URL) return { ok: true, status: 200, url, text: async () => higherAtomXml }
+        if (url === GITHUB_LATEST_RELEASE_WEB_URL) return { ok: true, status: 200, url, json: async () => ({ tag_name: 'v0.4.15' }) }
+        if (url.endsWith('SHA256SUMS.txt')) {
+          probedWhenLatestCurrent.push(url)
+          return { ok: true, status: 200, url, text: async () => `${hash}  DS-Bot-0.4.16-mac-arm64.zip\n` }
+        }
+        return { ok: false, status: 404, url }
+      },
+    })
+    t.after(stableHigherThanInstalledLatest.stop)
+    const foundHigherFromCurrent = await stableHigherThanInstalledLatest.latest()
+    assert.equal(foundHigherFromCurrent?.version, '0.4.16')
+    assert.deepEqual(probedWhenLatestCurrent, ['https://github.com/Fei-Craft/DS-Bot/releases/download/v0.4.16/SHA256SUMS.txt'])
+
+    // Stable: API 403 + /releases/latest returns eligible v0.4.15 while Atom lists higher v0.4.16 -> probes v0.4.16 before v0.4.15.
+    const probedOrder = []
+    const stableHigherThanOlderLatest = watchReleases({
+      current: '0.4.14',
+      arch: 'arm64',
+      channel: 'stable',
+      log: quietLog(),
+      fetch: async (url) => {
+        if (url === RELEASES_URL) return { ok: false, status: 403, url, headers: new Headers({ 'x-ratelimit-remaining': '0' }) }
+        if (url === GITHUB_RELEASES_ATOM_URL) return { ok: true, status: 200, url, text: async () => higherAtomXml }
+        if (url === GITHUB_LATEST_RELEASE_WEB_URL) return { ok: true, status: 200, url, json: async () => ({ tag_name: 'v0.4.15' }) }
+        if (url.endsWith('SHA256SUMS.txt')) {
+          probedOrder.push(url)
+          return { ok: true, status: 200, url, text: async () => `${hash}  DS-Bot-0.4.16-mac-arm64.zip\n${hash}  DS-Bot-0.4.15-mac-arm64.zip\n` }
+        }
+        return { ok: false, status: 404, url }
+      },
+    })
+    t.after(stableHigherThanOlderLatest.stop)
+    const foundHigherSorted = await stableHigherThanOlderLatest.latest()
+    assert.equal(foundHigherSorted?.version, '0.4.16')
+    assert.deepEqual(probedOrder, ['https://github.com/Fei-Craft/DS-Bot/releases/download/v0.4.16/SHA256SUMS.txt'])
 
     // Both API 403 (rate limit) and web endpoints fail -> surfaces failedStage:'check' & errorKind:'rate-limit'.
     const bothFailed = watchReleases({

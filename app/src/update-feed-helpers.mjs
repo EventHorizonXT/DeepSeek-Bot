@@ -199,14 +199,44 @@ export function parseGitHubAtomEntries(xml) {
   return entries
 }
 
+const HTTP_ERROR_SNIPPET_MAX_BYTES = 2048
+
+async function readResponseTextPrefix(response, maxBytes = HTTP_ERROR_SNIPPET_MAX_BYTES) {
+  const reader = response?.body?.getReader?.()
+  if (reader) {
+    const decoder = new TextDecoder()
+    let out = ''
+    let remaining = maxBytes
+    try {
+      while (remaining > 0) {
+        const { done, value } = await reader.read()
+        if (done) break
+        if (!(value instanceof Uint8Array) || value.byteLength === 0) continue
+        const slice = value.byteLength > remaining ? value.subarray(0, remaining) : value
+        out += decoder.decode(slice, { stream: true })
+        remaining -= slice.byteLength
+      }
+      out += decoder.decode()
+    } finally {
+      try { await reader.cancel() } catch { /* ignore cancel error */ }
+    }
+    return out
+  }
+  if (typeof response?.text === 'function') {
+    return (await response.text()).slice(0, maxBytes)
+  }
+  return ''
+}
+
 /**
  * Create an HTTP status error preserving status metadata and tagging GitHub API rate
  * limits (HTTP 429 or HTTP 403 with exhausted rate-limit headers/body) without altering
  * the concise `HTTP <status>` log message.
  */
-export async function makeHttpStatusError(response) {
+export async function makeHttpStatusError(response, messagePrefix = '') {
   const status = Number(response?.status) || 0
-  const error = new Error(`HTTP ${String(status)}`)
+  const statusText = `HTTP ${String(status)}`
+  const error = new Error(messagePrefix ? `${messagePrefix}: ${statusText}` : statusText)
   error.status = status
   error.statusCode = status
   const remaining = response?.headers?.get?.('x-ratelimit-remaining')
@@ -215,9 +245,9 @@ export async function makeHttpStatusError(response) {
     error.code = 'ERR_UPDATE_RATE_LIMIT'
     return error
   }
-  if (status === 403 && typeof response?.text === 'function') {
+  if (status === 403) {
     try {
-      const snippet = (await response.text()).slice(0, 2048)
+      const snippet = await readResponseTextPrefix(response, HTTP_ERROR_SNIPPET_MAX_BYTES)
       if (/rate\s*limit|secondary rate|abuse/iu.test(snippet)) {
         error.code = 'ERR_UPDATE_RATE_LIMIT'
       }
@@ -477,9 +507,6 @@ export async function resolveGitHubAssetFromWebFallback({
   if (resolvedChannel === 'stable') {
     const latestVer = latestTag ? cleanReleaseVersion(latestTag) : null
     latestIsStable = latestVer !== null && parseVersion(latestVer)?.pre === null
-    if (latestIsStable && !isEligibleUpdate(latestVer, current, 'stable')) {
-      return { stale: false, found: undefined }
-    }
     const seen = new Set()
     if (latestIsStable && isEligibleUpdate(latestVer, current, 'stable')) {
       seen.add(latestTag)
@@ -489,7 +516,6 @@ export async function resolveGitHubAssetFromWebFallback({
         notes: atomByTag.get(latestTag)?.notes ?? '',
       })
     }
-    const stableAtom = []
     for (const entry of atomEntries ?? []) {
       const parsed = parseVersion(entry.version)
       if (parsed === null || parsed.pre !== null) continue
@@ -498,10 +524,9 @@ export async function resolveGitHubAssetFromWebFallback({
       }
       if (!isEligibleUpdate(entry.version, current, 'stable') || seen.has(entry.tag)) continue
       seen.add(entry.tag)
-      stableAtom.push({ tag: entry.tag, version: entry.version, notes: entry.notes })
+      candidates.push({ tag: entry.tag, version: entry.version, notes: entry.notes })
     }
-    stableAtom.sort((a, b) => compareVersionDesc(a.version, b.version))
-    candidates.push(...stableAtom)
+    candidates.sort((a, b) => compareVersionDesc(a.version, b.version))
 
     if (candidates.length === 0) {
       if (!latestIsStable && !sawCurrentOrNewerStableInAtom) throw apiError

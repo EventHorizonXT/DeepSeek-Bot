@@ -504,16 +504,20 @@ export function createMacUpdater({
 
         const headers = { 'user-agent': `DS-Bot/${current}` }
         const sumsResponse = await fetch(release.sumsUrl, { headers, signal })
-        if (!sumsResponse.ok) throw new Error(`Failed to download ${SUMS_ASSET}: HTTP ${String(sumsResponse.status)}`)
+        if (!sumsResponse.ok) throw await makeHttpStatusError(sumsResponse, `Failed to download ${SUMS_ASSET}`)
         if (sumsResponse.url && !isAllowedAssetUrl(sumsResponse.url, localHttp)) {
           throw new Error(`${SUMS_ASSET} redirected to a non-HTTPS URL`)
         }
         const sums = parseSha256Sums(await sumsResponse.text())
         const expectedHash = sums.get(release.assetName)
-        if (!expectedHash) throw new Error(`${SUMS_ASSET} does not list ${release.assetName}`)
+        if (!expectedHash) {
+          const err = new Error(`${SUMS_ASSET} does not list ${release.assetName}`)
+          err.code = 'ERR_UPDATER_NO_CHECKSUM'
+          throw err
+        }
 
         const zipResponse = await fetch(release.zipUrl, { headers, signal })
-        if (!zipResponse.ok) throw new Error(`Failed to download ${release.assetName}: HTTP ${String(zipResponse.status)}`)
+        if (!zipResponse.ok) throw await makeHttpStatusError(zipResponse, `Failed to download ${release.assetName}`)
         if (zipResponse.url && !isAllowedAssetUrl(zipResponse.url, localHttp)) {
           throw new Error(`${release.assetName} redirected to a non-HTTPS URL`)
         }
@@ -732,7 +736,8 @@ export function createMacUpdater({
     try {
       emitter.emit('checking-for-update')
       if (isStale()) return null
-      if (!isAllowedFeedUrl(feedUrl)) {
+      const requestFeedUrl = feedUrl
+      if (!isAllowedFeedUrl(requestFeedUrl)) {
         throw new Error('Update feed URL must use HTTPS (or loopback HTTP)')
       }
 
@@ -743,10 +748,10 @@ export function createMacUpdater({
       let apiSecurityFailure = false
 
       try {
-        const cachedFeed = feedEtagCache !== null && feedEtagCache.feedUrl === feedUrl ? feedEtagCache : null
+        const cachedFeed = feedEtagCache !== null && feedEtagCache.feedUrl === requestFeedUrl ? feedEtagCache : null
         const reqHeaders = { accept: 'application/vnd.github+json', 'user-agent': `DS-Bot/${current}` }
         if (cachedFeed !== null) reqHeaders['if-none-match'] = cachedFeed.etag
-        const response = await fetch(feedUrl, { headers: reqHeaders, signal })
+        const response = await fetch(requestFeedUrl, { headers: reqHeaders, signal })
         if (isStale()) return null
         if (response.url && !isAllowedFeedUrl(response.url)) {
           apiSecurityFailure = true
@@ -755,8 +760,8 @@ export function createMacUpdater({
         if (response.status === 304 && cachedFeed !== null) {
           releases = cachedFeed.releases
           const refreshedEtag = response.headers?.get?.('etag')
-          if (typeof refreshedEtag === 'string' && refreshedEtag.trim() !== '') {
-            feedEtagCache = { feedUrl, etag: refreshedEtag.trim(), releases }
+          if (feedUrl === requestFeedUrl && typeof refreshedEtag === 'string' && refreshedEtag.trim() !== '') {
+            feedEtagCache = { feedUrl: requestFeedUrl, etag: refreshedEtag.trim(), releases }
           }
         } else if (!response.ok) {
           throw await makeHttpStatusError(response)
@@ -765,14 +770,18 @@ export function createMacUpdater({
           if (isStale()) return null
           if (!Array.isArray(parsed)) throw new Error('releases response is not an array')
           releases = parsed
-          const nextEtag = response.headers?.get?.('etag')
-          if (typeof nextEtag === 'string' && nextEtag.trim() !== '') {
-            feedEtagCache = { feedUrl, etag: nextEtag.trim(), releases }
+          if (feedUrl === requestFeedUrl) {
+            const nextEtag = response.headers?.get?.('etag')
+            if (typeof nextEtag === 'string' && nextEtag.trim() !== '') {
+              feedEtagCache = { feedUrl: requestFeedUrl, etag: nextEtag.trim(), releases }
+            } else {
+              feedEtagCache = null
+            }
           }
         }
       } catch (error) {
         if (isStale()) return null
-        if (apiSecurityFailure || feedUrl !== RELEASES_URL) throw error
+        if (apiSecurityFailure || requestFeedUrl !== RELEASES_URL) throw error
         apiError = error instanceof Error ? error : new Error(String(error))
       }
 
@@ -837,7 +846,7 @@ export function createMacUpdater({
 
         for (const release of releases) consider(release)
 
-        if (!sawCurrentOrNewerStable && feedUrl === RELEASES_URL && releases.length >= 100) {
+        if (!sawCurrentOrNewerStable && requestFeedUrl === RELEASES_URL && releases.length >= 100) {
           try {
             const latestResponse = await fetch(LATEST_RELEASE_API_URL, {
               headers: { accept: 'application/vnd.github+json', 'user-agent': `DS-Bot/${current}` },
@@ -953,6 +962,7 @@ export function createMacUpdater({
       const next = typeof options === 'string' ? options : options?.url
       if (typeof next === 'string' && next.trim() !== '') {
         feedUrl = next.trim()
+        abortInFlightCheck()
         feedEtagCache = null
         rollbackListGen += 1
         rollbackCache = { at: 0, locale: '', versions: [], releases: new Map() }
