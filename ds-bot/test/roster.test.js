@@ -888,6 +888,14 @@ test('saving Worker routing registers a previously unseen local profile without 
   assert.equal(rt.isLocalAgentAvailable(route), true)
   assert.equal((await save(null)).ok, true)
   assert.equal(rt.isLocalAgentAvailable(route), false)
+  const change = workerChange => call('set-prefs', { workerChange })
+  assert.equal((await change({ model: `${route}/default` })).ok, true)
+  assert.equal(rt.isLocalAgentAvailable(route), true)
+  assert.equal((await change({ add: { id: 'coding', model: 'p/m' } })).ok, true)
+  assert.equal((await change({ add: { id: 'coding', model: 'p/n' } })).ok, false)
+  assert.equal((await change({ model: null })).ok, true)
+  assert.equal(rt.isLocalAgentAvailable(route), false)
+  assert.deepEqual(rt.state.prefs.workerConfig.profiles.map(entry => entry.model), ['p/m'])
 })
 
 test('moving a group member to a new part clears its persisted block and rejects Retry from the old part', async (t) => {

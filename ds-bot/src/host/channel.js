@@ -33,7 +33,7 @@ import { REMOTE_CORRUPT_SESSION_MESSAGE } from '../shared/session-corruption.js'
 import { sessionRecoveryRoutes } from './session-recovery.js'
 import { settingsIntentRoutes } from './settings-intent.js'
 import { inboxRoutes } from './inbox.js'
-import { normalizeWorkerConfig } from './worker-routing.js'
+import { changeWorkerConfig, normalizeWorkerConfig } from './worker-routing.js'
 import { resolvedViewsRoutes } from './resolved-views.js'
 import { LIVE_DOMAINS, REMOTE_EXCLUDED_LIVE_DOMAINS, install as installLiveVersions } from './live-versions.js'
 import { initiativeRoutes } from './initiative.js'
@@ -1160,7 +1160,7 @@ export function install(rt) {
     if (before.learning !== state.prefs.learning) rt.learningChanged?.()
     // The appearance and the user themes (appearance.js); a picture a change stops using is removed later.
     await rt.save()
-    if (body.workerConfig !== undefined) rt.syncLocalAgentRoutes?.()
+    if (body.workerConfig !== undefined || body.workerChange !== undefined) rt.syncLocalAgentRoutes?.()
     if (secretChanges.secretShellModeChanged || secretChanges.secretProvidersChanged) {
       rt.onSecretPrefsChanged?.({
         shellModeChanged: secretChanges.secretShellModeChanged,
@@ -1379,9 +1379,11 @@ export function install(rt) {
       if (approvalModel) state.prefs.approvalModel = approvalModel
       else delete state.prefs.approvalModel
     }
-    if (body.workerConfig !== undefined) {
+    if (body.workerConfig !== undefined || body.workerChange !== undefined) {
       try {
-        const config = normalizeWorkerConfig(body.workerConfig)
+        const config = body.workerChange !== undefined
+          ? changeWorkerConfig(state.prefs.workerConfig, body.workerChange)
+          : normalizeWorkerConfig(body.workerConfig)
         if (config) state.prefs.workerConfig = config
         else delete state.prefs.workerConfig
       } catch (error) {

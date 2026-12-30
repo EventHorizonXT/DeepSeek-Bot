@@ -118550,41 +118550,16 @@ function WorkerRoutingSection({ roster, actions, run: run2, readOnly = false }) 
       setSavingMode(false);
     }
   };
-  const shown = roster?.prefs?.workerConfig;
-  const saves = (0, import_react116.useRef)({ shown, taken: shown ?? {}, ahead: false, waiting: 0, last: Promise.resolve() }).current;
-  const follow = () => {
-    if (saves.waiting === 0 && !saves.ahead) saves.taken = saves.shown ?? {};
-  };
-  if (saves.shown !== shown) {
-    Object.assign(saves, { shown, ahead: false });
-    follow();
-  }
-  const saveConfig = (change) => {
+  const saves = (0, import_react116.useRef)({ waiting: 0, last: Promise.resolve() }).current;
+  const saveChange = (workerChange) => {
     if (readOnly) return Promise.resolve(false);
-    const save = async () => {
-      const patch = change(saves.taken);
-      if (!patch) return false;
-      const next = { ...saves.taken, ...patch };
-      const cleaned = {
-        ...next.defaultModel ? { defaultModel: next.defaultModel } : {},
-        ...next.defaultEffort ? { defaultEffort: next.defaultEffort } : {},
-        ...next.defaultPreset ? { defaultPreset: next.defaultPreset } : {},
-        ...Array.isArray(next.profiles) && next.profiles.length > 0 ? { profiles: next.profiles } : {}
-      };
-      const done = await run2(actions.setPrefs({ workerConfig: Object.keys(cleaned).length > 0 ? cleaned : null }));
-      if (done !== false) Object.assign(saves, { taken: cleaned, ahead: true });
-      return done;
-    };
     saves.waiting += 1;
     setSaving(true);
-    const result = saves.last.then(save).finally(() => {
+    saves.last = saves.last.then(() => run2(actions.setPrefs({ workerChange }))).finally(() => {
       saves.waiting -= 1;
-      follow();
       if (saves.waiting === 0) setSaving(false);
     });
-    saves.last = result.catch(() => {
-    });
-    return result;
+    return saves.last;
   };
   const close = () => setEditing(null);
   const form = (current2) => (0, import_react116.createElement)(ProfileForm2, {
@@ -118596,7 +118571,7 @@ function WorkerRoutingSection({ roster, actions, run: run2, readOnly = false }) 
     profiles,
     saving,
     close,
-    save: (edit) => saveConfig(({ profiles: list = [] }) => ({ profiles: edit(list) }))
+    save: saveChange
   });
   return (0, import_react116.createElement)(
     SettingSection,
@@ -118701,10 +118676,7 @@ function WorkerRoutingSection({ roster, actions, run: run2, readOnly = false }) 
         actions,
         unsetLabel: t("Same model as Bot"),
         disabled: readOnly,
-        pick: (change) => saveConfig(({ defaultModel, defaultEffort }) => {
-          const next = change({ model: defaultModel, effort: defaultEffort });
-          return next && { defaultModel: next.model, defaultEffort: next.effort };
-        })
+        pick: saveChange
       })
     ),
     ...profiles.map((profile) => editing === profile.id ? form(profile) : (0, import_react116.createElement)(
@@ -118722,7 +118694,7 @@ function WorkerRoutingSection({ roster, actions, run: run2, readOnly = false }) 
   );
 }
 function ExecutorMenu({ name, model, effort, roster, actions, disabled, unsetLabel, pick: pick2 }) {
-  const pickModel = (ref) => pick2((now3) => ({ model: ref || void 0, effort: ref === now3.model ? now3.effort : void 0 }));
+  const pickModel = (ref) => pick2({ model: ref || null });
   return (0, import_react116.createElement)(ModelMenu, {
     bot: { id: "worker-model", name, model, effort },
     roster,
@@ -118736,15 +118708,15 @@ function ExecutorMenu({ name, model, effort, roster, actions, disabled, unsetLab
       if (staged) pickModel(staged.target);
     },
     // The slider can still be sending a level of the model that was there before.
-    onPickEffort: (next) => pick2((now3) => now3.model === model ? { model, effort: next } : null)
+    onPickEffort: (next) => model ? pick2({ model, effort: next ?? null }) : void 0
   });
 }
 function ProfileForm2({ current: current2, profiles, roster, actions, readOnly, saving, save, close }) {
   const [draft, setDraft] = (0, import_react116.useState)({ id: "", name: "", model: "", description: "", ...current2 });
   const [error, setError] = (0, import_react116.useState)("");
   const set = (key) => (event) => setDraft({ ...draft, [key]: event.target.value });
-  const store = async (edit) => {
-    if (await save(edit) !== false) close();
+  const store = async (change) => {
+    if (await save(change) !== false) close();
   };
   const submit = () => {
     const id = draft.id.trim().toLowerCase();
@@ -118752,7 +118724,7 @@ function ProfileForm2({ current: current2, profiles, roster, actions, readOnly, 
     if (!current2 && profiles.some((entry2) => entry2.id === id)) return setError(t("A profile with that id already exists."));
     if (!draft.model) return setError(t("Choose a model or local agent for this profile."));
     const entry = { ...draft, id, name: draft.name.trim() || id, description: draft.description.trim() };
-    return void store((list) => current2 ? list.map((item) => item.id === id ? entry : item) : [...list, entry]);
+    return void store(current2 ? { edit: entry } : { add: entry });
   };
   return (0, import_react116.createElement)(
     "div",
@@ -118784,7 +118756,10 @@ function ProfileForm2({ current: current2, profiles, roster, actions, readOnly, 
         roster,
         actions,
         disabled: saving || readOnly,
-        pick: (change) => setDraft((prev) => ({ ...prev, ...change(prev) }))
+        pick: ({ model, effort }) => setDraft((prev) => {
+          if (effort !== void 0) return prev.model === model ? { ...prev, effort: effort ?? void 0 } : prev;
+          return prev.model === model ? prev : { ...prev, model, effort: void 0 };
+        })
       })
     ),
     (0, import_react116.createElement)(
@@ -118801,7 +118776,7 @@ function ProfileForm2({ current: current2, profiles, roster, actions, readOnly, 
         type: "button",
         className: "bt-soft bt-soft-sm bt-danger bt-wk-remove",
         disabled: saving || readOnly,
-        onClick: () => void store((list) => list.filter((entry) => entry.id !== current2.id))
+        onClick: () => void store({ remove: current2.id })
       }, t("Remove")) : null,
       (0, import_react116.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", disabled: saving, onClick: close }, t("Cancel")),
       (0, import_react116.createElement)("button", { type: "button", className: "bt-send bt-soft-sm", disabled: saving || readOnly, onClick: submit }, t("Save"))
@@ -136448,7 +136423,7 @@ function atSources({ roster, sessions: sessions3, launched, iconFor }) {
 function workerEffort({ profile, model, primary, bot, config }) {
   if (profile) return profile.effort;
   if (model && model === config?.defaultModel) return config.defaultEffort;
-  return model === primary ? bot.effort : void 0;
+  return model && model === primary ? bot.effort : void 0;
 }
 
 // src/client/side-model.js

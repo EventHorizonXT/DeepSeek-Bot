@@ -35,6 +35,27 @@ export function normalizeWorkerConfig(raw) {
   }
 }
 
+// One change from Settings, applied to the config as it is now, so two windows or two quick picks
+// never write back what the other one changed.
+export function changeWorkerConfig(config = {}, change) {
+  const profiles = config.profiles ?? []
+  if (change?.model !== undefined && change.effort !== undefined) {
+    // A level belongs to the model it was picked for, which may be gone by now.
+    return change.model === config.defaultModel ? normalizeWorkerConfig({ ...config, defaultEffort: change.effort }) : config
+  }
+  if (change?.model !== undefined) {
+    return change.model === config.defaultModel ? config
+      : normalizeWorkerConfig({ ...config, defaultModel: change.model, defaultEffort: undefined })
+  }
+  if (change?.add) return normalizeWorkerConfig({ ...config, profiles: [...profiles, change.add] })
+  if (change?.edit) {
+    const known = profiles.some(profile => profile.id === change.edit.id)
+    return normalizeWorkerConfig({ ...config, profiles: known ? profiles.map(profile => (profile.id === change.edit.id ? change.edit : profile)) : [...profiles, change.edit] })
+  }
+  if (change?.remove) return normalizeWorkerConfig({ ...config, profiles: profiles.filter(profile => profile.id !== change.remove) })
+  throw new Error('Invalid Worker routing configuration')
+}
+
 // Resolve once at acceptance. Changing a profile must not silently move an
 // existing CLI conversation or its follow-ups onto a different executor.
 export function workerRoute(bot, config = {}, args = {}) {

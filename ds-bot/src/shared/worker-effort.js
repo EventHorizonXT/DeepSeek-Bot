@@ -4,5 +4,5 @@
 export function workerEffort({ profile, model, primary, bot, config }) {
   if (profile) return profile.effort
   if (model && model === config?.defaultModel) return config.defaultEffort
-  return model === primary ? bot.effort : undefined
+  return model && model === primary ? bot.effort : undefined
 }

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { build } from 'esbuild'
-import { workerRoute } from '../src/host/worker-routing.js'
+import { changeWorkerConfig, workerRoute } from '../src/host/worker-routing.js'
 import { workerEffort } from '../src/shared/worker-effort.js'
 
 const { outputFiles } = await build({
@@ -49,138 +49,96 @@ const menusIn = tree => find(tree, node => typeof node.props?.pick === 'function
 const roster = workerConfig => ({ bots: [], models: [{ ref: 'p/m', name: 'M' }, { ref: 'p/n', name: 'N' }], prefs: { workerConfig } })
 const profile = { id: 'coding', name: 'Coding', model: 'p/m', effort: 'max', agentPreset: 'code', description: '' }
 
-test('the default Worker keeps its thinking level until its model changes', async () => {
-  const saved = []
-  const section = render(mod.exports.WorkerRoutingSection, {
-    roster: roster({ defaultModel: 'p/m', defaultEffort: 'high', profiles: [profile] }), run: value => value,
-    actions: { setPrefs: async ({ workerConfig }) => { saved.push(workerConfig) } },
-  })
-  const [menu] = menusIn(section())
-  assert.equal(menu.bot.effort, 'high')
-  await menu.onPickEffort('max')
-  await menu.onPick('p/m')
-  await menu.onPick('p/n')
-  await menu.onStageEngineSwitch({ target: 'local-codex/default' })
-  await menu.onPick(null)
-  await new Promise(resolve => setImmediate(resolve))
-  assert.deepEqual(saved, [
-    { defaultModel: 'p/m', defaultEffort: 'max', profiles: [profile] },
-    { defaultModel: 'p/m', defaultEffort: 'max', profiles: [profile] },
-    { defaultModel: 'p/n', profiles: [profile] },
-    { defaultModel: 'local-codex/default', profiles: [profile] },
-    { profiles: [profile] },
-  ])
-})
-
 const tick = () => new Promise(resolve => setImmediate(resolve))
-/** The section on a host that answers each save only when told to. */
-const slowSection = (workerConfig) => {
-  const saved = []
+/** The section on a host that applies each change only when told to; `false` refuses it. */
+const slowSection = (config) => {
+  const host = { config, sent: [] }
   const answers = []
-  const section = render(mod.exports.WorkerRoutingSection, {
-    roster: roster(workerConfig), run: value => value,
-    actions: { setPrefs: ({ workerConfig: next }) => new Promise((resolve) => { saved.push(next); answers.push(resolve) }) },
-  })
-  return { section, saved, answer: async (at, value) => { answers[at](value); await tick() } }
+  const props = {
+    roster: roster(config), run: value => value,
+    actions: {
+      setPrefs: ({ workerChange }) => new Promise((resolve) => {
+        host.sent.push(workerChange)
+        answers.push((ok) => {
+          if (ok !== false) host.config = changeWorkerConfig(host.config, JSON.parse(JSON.stringify(workerChange)))
+          resolve(ok)
+        })
+      }),
+    },
+  }
+  const section = render(mod.exports.WorkerRoutingSection, props)
+  return { host, section, show: (next) => { props.roster = roster(next); section() }, answer: async (at, ok) => { answers[at](ok); await tick() } }
 }
 
-test('a pick made while another is being saved waits for it and builds on it', async () => {
-  const { section, saved, answer } = slowSection({ defaultModel: 'p/m' })
+test('the default Worker keeps its thinking level until its model changes', () => {
+  const start = { defaultModel: 'p/m', defaultEffort: 'high', profiles: [profile] }
+  const after = change => changeWorkerConfig(start, change)
+  assert.deepEqual(after({ model: 'p/m', effort: 'max' }), { ...start, defaultEffort: 'max' })
+  assert.deepEqual(after({ model: 'p/m', effort: null }), { defaultModel: 'p/m', profiles: [profile] })
+  assert.deepEqual(after({ model: 'p/m' }), start)
+  assert.deepEqual(after({ model: 'p/n' }), { defaultModel: 'p/n', profiles: [profile] })
+  assert.deepEqual(after({ model: null }), { profiles: [profile] })
+  assert.deepEqual(after({ model: 'p/n', effort: 'low' }), start, 'a level for a model that is gone changes nothing')
+})
+
+test('a profile change leaves the rest of the config alone', () => {
+  const start = { defaultModel: 'p/m', defaultEffort: 'high', profiles: [profile] }
+  const other = { id: 'research', name: 'Research', model: 'p/n', description: '' }
+  const both = changeWorkerConfig(start, { add: other })
+  assert.deepEqual(both, { ...start, profiles: [profile, other] })
+  assert.deepEqual(changeWorkerConfig(both, { edit: { ...profile, effort: 'low' } }), { ...start, profiles: [{ ...profile, effort: 'low' }, other] })
+  assert.deepEqual(changeWorkerConfig(both, { remove: 'coding' }), { ...start, profiles: [other] })
+  assert.deepEqual(changeWorkerConfig({ profiles: [] }, { edit: profile }), { profiles: [profile] }, 'saving a profile another window removed keeps it')
+  assert.deepEqual(changeWorkerConfig(undefined, { add: profile }), { profiles: [profile] })
+  assert.throws(() => changeWorkerConfig(start, { add: profile }), /Duplicate/)
+  for (const bad of [null, {}, { effort: 'max' }, 'x']) assert.throws(() => changeWorkerConfig(start, bad), /Invalid/)
+})
+
+test('picks go out one at a time and the last one stands', async () => {
+  const { host, section, answer } = slowSection({ defaultModel: 'p/m' })
   const [menu] = menusIn(section())
   void menu.onPickEffort('max')
-  void menu.onPick('p/m')
   void menu.onPick('p/n')
   // The slider of the model that is gone by then still has a level to send.
-  const late = menu.onPickEffort('low')
+  void menu.onPickEffort('low')
   await tick()
-  assert.deepEqual(saved, [{ defaultModel: 'p/m', defaultEffort: 'max' }])
+  assert.equal(host.sent.length, 1)
   await answer(0)
-  assert.deepEqual(saved[1], { defaultModel: 'p/m', defaultEffort: 'max' })
+  assert.equal(host.config.defaultEffort, 'max')
   await answer(1)
-  assert.deepEqual(saved[2], { defaultModel: 'p/n' })
   await answer(2)
-  assert.equal(await late, false)
-  assert.equal(saved.length, 3)
+  assert.deepEqual(host.config, { defaultModel: 'p/n', profiles: [] })
 })
 
-test('a level picked before the roster shows a new profile keeps that profile', async () => {
-  const { section, saved, answer } = slowSection({ defaultModel: 'p/m' })
-  const [menu] = menusIn(section())
-  find(section(), node => node.props?.label === 'Add profile')[0].props.onClick()
-  const form = find(section(), node => typeof node.props?.save === 'function')[0]
-  void form.props.save(list => [...list, profile])
-  await tick()
-  await answer(0)
-  section()
-  void menu.onPickEffort('max')
-  await tick()
-  assert.deepEqual(saved[1], { defaultModel: 'p/m', defaultEffort: 'max', profiles: [profile] })
-  await answer(1)
-})
-
-test('a roster from between two saves does not undo the second', async () => {
-  const saved = []
-  const answers = []
-  const props = {
-    roster: roster({ defaultModel: 'p/m' }), run: value => value,
-    actions: { setPrefs: ({ workerConfig }) => new Promise((resolve) => { saved.push(workerConfig); answers.push(resolve) }) },
-  }
-  const section = render(mod.exports.WorkerRoutingSection, props)
-  const [menu] = menusIn(section())
-  void menu.onPick('p/n')
-  void menu.onPick('p/o')
-  await tick()
-  props.roster = roster({ defaultModel: 'p/n' })
-  answers[0]()
-  await tick()
-  section()
-  answers[1]()
-  await tick()
-  find(section(), node => node.props?.label === 'Add profile')[0].props.onClick()
-  void find(section(), node => typeof node.props?.save === 'function')[0].props.save(list => [...list, profile])
-  await tick()
-  assert.deepEqual(saved[2], { defaultModel: 'p/o', profiles: [profile] })
-  answers[2]()
-  await tick()
-})
-
-test('a change from another window during a save that failed is kept', async () => {
-  const saved = []
-  const answers = []
-  const props = {
-    roster: roster({ defaultModel: 'p/m' }), run: value => value,
-    actions: { setPrefs: ({ workerConfig }) => new Promise((resolve) => { saved.push(workerConfig); answers.push(resolve) }) },
-  }
-  const section = render(mod.exports.WorkerRoutingSection, props)
+test('an old roster or another window never makes a pick undo what the host has', async () => {
+  const { host, section, show, answer } = slowSection({ defaultModel: 'p/m' })
   void menusIn(section())[0].onPick('p/n')
   await tick()
-  props.roster = roster({ defaultModel: 'p/m', profiles: [profile] })
-  section()
-  answers[0](false)
+  await answer(0)
+  host.config = changeWorkerConfig(host.config, { add: profile })
+  show({ defaultModel: 'p/m' })
+  void menusIn(section())[0].onStageEngineSwitch({ target: 'local-codex/default' })
   await tick()
-  void menusIn(section())[0].onPickEffort('max')
-  await tick()
-  assert.deepEqual(saved[1], { defaultModel: 'p/m', defaultEffort: 'max', profiles: [profile] })
-  answers[1]()
-  await tick()
+  await answer(1)
+  assert.deepEqual(host.config, { defaultModel: 'local-codex/default', profiles: [profile] })
 })
 
 test('a save that failed leaves nothing in the next one', async () => {
-  const { section, saved, answer } = slowSection({ defaultModel: 'p/m', defaultEffort: 'high' })
+  const { host, section, answer } = slowSection({ defaultModel: 'p/m', defaultEffort: 'high' })
   const [menu] = menusIn(section())
   void menu.onPick('p/n')
   void menu.onPickEffort('max')
   await tick()
   await answer(0, false)
-  assert.deepEqual(saved[1], { defaultModel: 'p/m', defaultEffort: 'max' })
   await answer(1)
+  assert.deepEqual(host.config, { defaultModel: 'p/m', defaultEffort: 'max', profiles: [] })
 })
 
 test('a profile saves the level picked in its form and keeps the rest of itself', async () => {
   const saved = []
   const section = render(mod.exports.WorkerRoutingSection, {
     roster: roster({ profiles: [profile] }), run: value => value,
-    actions: { setPrefs: async ({ workerConfig }) => { saved.push(workerConfig) } },
+    actions: { setPrefs: async ({ workerChange }) => { saved.push(workerChange) } },
   })
   find(section(), node => node.props?.['aria-label'] === 'Edit: Coding')[0].props.onClick()
   const [form] = find(section(), node => node.props?.current?.id === 'coding')
@@ -189,7 +147,7 @@ test('a profile saves the level picked in its form and keeps the rest of itself'
   menusIn(draw())[0].onPickEffort('low')
   find(draw(), node => node.props?.className === 'bt-send bt-soft-sm')[0].props.onClick()
   await new Promise(resolve => setImmediate(resolve))
-  assert.deepEqual(saved, [{ profiles: [{ ...profile, effort: 'low' }] }])
+  assert.deepEqual(saved, [{ edit: { ...profile, effort: 'low' } }])
 })
 
 test('a Worker runs at the level Settings shows for it', () => {
@@ -198,6 +156,7 @@ test('a Worker runs at the level Settings shows for it', () => {
   const plain = { id: 'plain', model: 'p/m' }
   assert.equal(level({}), 'max')
   assert.equal(workerEffort({ bot: {} }), undefined, 'a Bot without a model has no level yet')
+  assert.equal(workerEffort({ bot: { effort: 'max' } }), undefined)
   assert.equal(workerEffort({ bot: {}, config: { defaultEffort: 'high' } }), undefined)
   assert.equal(level({ defaultModel: 'p/m' }), undefined)
   assert.equal(level({ defaultModel: 'p/m', defaultEffort: 'low' }), 'low')
