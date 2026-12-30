@@ -619,8 +619,13 @@ const DESCRIBE_TOOL_SOURCE = `  const _API_NAMESPACE_CHAR_BUDGET = 4500
         const lim = Number.isInteger(item.limit) && item.limit > 0 ? Math.min(25, item.limit) : 6
         if (!q && ns) {
           const allNs = searchTools('', { limit: allTools.length || 50, namespace: ns }).matches
+          const relatedDirect = matchDirectTools(ns, false)
           if (allNs.length === 0) {
-            blocks.push('// no namespace named "' + ns + '"')
+            if (relatedDirect.length > 0) {
+              blocks.push('// Direct top-level tool(s) for "' + ns + '" (call directly outside run_code, NOT via tools.*): ' + relatedDirect.join(', '))
+            } else {
+              blocks.push('// no namespace named "' + ns + '"')
+            }
           } else {
             const limited = Number.isInteger(item.limit) && item.limit > 0 ? allNs.slice(0, lim) : allNs
             const joined = limited.map(e => toolDocsExact[e.name] || '').filter(Boolean).join('\\n')
@@ -632,6 +637,9 @@ const DESCRIBE_TOOL_SOURCE = `  const _API_NAMESPACE_CHAR_BUDGET = 4500
             } else {
               blocks.push('// ' + ns + ' (showing ' + limited.length + ' of ' + allNs.length + ' tools; pass specific names to api(...)):\\n'
                 + limited.map(e => '// - ' + e.path + ': ' + e.description).join('\\n'))
+            }
+            if (relatedDirect.length > 0) {
+              blocks.push('// Direct top-level tool(s) for "' + ns + '" (call directly outside run_code, NOT via tools.*): ' + relatedDirect.join(', '))
             }
           }
           continue
@@ -666,10 +674,22 @@ const DESCRIBE_TOOL_SOURCE = `  const _API_NAMESPACE_CHAR_BUDGET = 4500
           for (let k = 0; k < docs.length; k++) pushDoc(docs[k])
         } else {
           const nsMatches = searchTools('', { namespace: sel, limit: allTools.length || 50 }).matches
-          blocks.push('// ' + sel + ' (' + nsMatches.length + ' tools; pass specific names to api(...)):\\n'
-            + nsMatches.map(e => '// - ' + e.path + ': ' + e.description).join('\\n'))
+          if (nsMatches.length > 0) {
+            blocks.push('// ' + sel + ' (' + nsMatches.length + ' tools; pass specific names to api(...)):\\n'
+              + nsMatches.map(e => '// - ' + e.path + ': ' + e.description).join('\\n'))
+          } else {
+            let usedChars = 0
+            for (let k = 0; k < docs.length; k++) {
+              if (k > 0 && usedChars + docs[k].length > _API_NAMESPACE_CHAR_BUDGET) {
+                blocks.push('// ...and ' + (docs.length - k) + ' more match(es) for "' + sel + '"; pass full tool paths to api(...).')
+                break
+              }
+              pushDoc(docs[k])
+              usedChars += docs[k].length + 1
+            }
+          }
         }
-        const relatedDirect = matchDirectTools(sel, true)
+        const relatedDirect = matchDirectTools(sel, false)
         if (relatedDirect.length > 0) {
           blocks.push('// Direct top-level tool(s) for "' + sel + '" (call directly outside run_code, NOT via tools.*): ' + relatedDirect.join(', '))
         }

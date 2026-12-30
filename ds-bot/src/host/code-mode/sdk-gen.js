@@ -8,73 +8,7 @@ import {
 
 export { CONTROL_PLANE_TOOLS, HOT_DATA_PLANE_TOOLS, classifyToolTier }
 
-export const TOP_LEVEL_ONLY_TOOLS = new Set([
-  // Interactive / cards / handoffs / secrets / connectors / approvals
-  'ask_user',
-  'ask_user_question',
-  'show_view',
-  'present',
-  'request_secret',
-  'request_connector',
-  'retry_connector',
-  'browser_handoff',
-  'browser_resume',
-  'browser_exec',
-  'computer_handoff',
-  'open_canvas',
-  'open_reader',
-  'open_browser',
-  'group_relay',
-  'mail_send',
-  'approve_agent_action',
-  'prepare_ds_bot_issue',
-  // Team / async / schedules / todos / packs / skills
-  'delegate_work',
-  'ask_back',
-  'answer_work',
-  'cancel_work',
-  'note_bot',
-  'post_to_group',
-  'list_bots',
-  'stop_bot',
-  'create_bot',
-  'update_bot',
-  'create_group',
-  'update_group',
-  'delete_group',
-  'delete_section',
-  'group_goal',
-  'group_task',
-  'group_todo',
-  'group_schedule_create',
-  'schedule_script',
-  'schedule_create',
-  'schedule_edit',
-  'watch',
-  'come_back',
-  'todo_write',
-  'create_goal',
-  'update_goal',
-  'save_capability',
-  'delete_capability',
-  'attach_capability',
-  'detach_capability',
-  'job_list',
-  'job_output',
-  'job_kill',
-  'use_pack',
-  'drop_pack',
-  'skill',
-  'send_message',
-  'interrupt_agent',
-  'team_task_create',
-  'team_task_update',
-  // Code mode itself
-  'run_code',
-  'wait_for_script',
-])
-
-export const DEFAULT_PROGRAM_TOOLS = new Set([
+const CORE_NAMESPACE_TOOLS = new Set([
   'bash',
   'pwsh',
   'vault_shell',
@@ -94,13 +28,6 @@ export const DEFAULT_PROGRAM_TOOLS = new Set([
   'bot_remember',
   'bot_forget',
   'bot_recall',
-  // Office tools: `document_*` since DSH 0.3.0, `office_*` before it.
-  'document_render',
-  'document_convert',
-  'document_recalculate',
-  'office_render',
-  'office_convert',
-  'office_recalculate',
 ])
 
 export const ADAPTED_RETURN_TYPES = {
@@ -119,30 +46,15 @@ export const ADAPTED_RETURN_TYPES = {
 
 const MAX_RETURN_TYPE_CHARS = 220
 
-// Code Mode adapts `read` (raw string + 16 MiB auto-pagination) and `grep` (structured match array),
-// and compacts verbose Tier-2 static comments while keeping exact TypeScript signatures.
-function adaptedToolDescription(toolName, rawDesc, mode) {
+// Code Mode adapts `read` (raw string + 16 MiB auto-pagination) and `grep` (structured match array)
+// whenever the upstream description still describes the pre-adapter text format.
+function adaptedToolDescription(toolName, rawDesc) {
   const text = String(rawDesc ?? '').trim()
-  if (toolName === 'read') {
+  if (toolName === 'read' && /line-numbered/i.test(text)) {
     return 'Read a UTF-8 text file as raw string (pass lineNumbers: true for numbered lines; omit offset and limit to auto-read the entire file up to 16 MiB).'
   }
-  if (toolName === 'grep') {
+  if (toolName === 'grep' && /grouped by file/i.test(text)) {
     return 'Search file contents with ripgrep regex (include: single glob like "*.ts"). Returns up to 250 { path, lineNumber, line } matches.'
-  }
-  if (mode === 'layered' || mode === 'code-only') {
-    if (toolName === 'edit') return 'Replace literal old_string with new_string in an existing UTF-8 file (replace_all: false requires unique match; "" deletes).'
-    if (toolName === 'write') return 'Create or fully replace a UTF-8 text file.'
-    if (toolName === 'bash') return 'Run a fresh shell command (`bash -c`; pass workdir instead of cd).'
-    if (toolName === 'glob') return 'Find file paths matching a glob pattern (e.g. "**/*.ts"), up to 100 in mtime order; path defaults to session workspace.'
-    if (toolName === 'read_image') return 'Read a PNG/JPEG/WebP/GIF image (auto-downscaled); pass result to image() to view it.'
-    if (toolName === 'read_own_chat') return 'Search/browse your archived chat parts, background tasks, or group history.'
-    if (toolName === 'bot_remember') return 'Save or replace one durable memory entry (only when asked).'
-    if (toolName === 'bot_recall') return 'Search own/team/group memory or read a topic (no args lists topics).'
-    if (toolName === 'bot_forget') return 'Remove one entry from memory when outdated.'
-    if (toolName === 'list_bots') return 'List team Bots, roles, capabilities, and group chats.'
-    if (toolName === 'job_output') return 'Read output/result of a background job (wait: true blocks).'
-    if (toolName === 'job_list') return 'List running and finished background jobs.'
-    if (toolName === 'job_kill') return 'Cancel a running background job.'
   }
   return text
 }
@@ -207,16 +119,6 @@ function renderReturnType(tool) {
   }
   return 'unknown'
 }
-
-const MAIL_DATA_TOOLS = new Set(['mail_read', 'mail_search', 'mail_list'])
-const EXTRA_DATA_TOOLS = new Set([
-  'read_browser',
-  'read_document',
-  'list_connectors',
-  'list_capabilities',
-  'list_secrets',
-])
-
 const VALID_IDENT_RE = /^[A-Za-z_$][\w$]*$/
 const MAX_DESC_CHARS = 220
 const MAX_PARAM_DESC_CHARS = 120
@@ -236,44 +138,20 @@ export function safeIdent(raw) {
   return /^[0-9]/.test(cleaned) ? `_${cleaned}` : cleaned
 }
 
-export function isProgramTool(tool, mode = 'script') {
+export function isProgramTool(tool) {
   const name = toolNameOf(tool)
+  // Meta-tools are top-level entrypoints. `browser_exec` is intentionally suppressed under
+  // Code Mode (both direct and nested) because `run_code` + `tools.browser_*` already provides
+  // the scripted browser sandbox; `browser_exec` stays available directly when Code Mode is off.
   if (!name || name === 'run_code' || name === 'wait_for_script' || name === 'tool_search' || name === 'browser_exec') return false
-  if (mode === 'off') return false
-  if (mode === 'code-only') return true
-  if (mode === 'layered') return !CONTROL_PLANE_TOOLS.has(name)
-  if (TOP_LEVEL_ONLY_TOOLS.has(name)) return false
-  // Script mode shows nothing else at top level, so a tool left out here could not be called at all.
-  if (mode === 'script') return true
-  if (DEFAULT_PROGRAM_TOOLS.has(name)) return true
-  if (name.startsWith('mcp__')) return true
-  if (name.startsWith('browser_')) return true
-  if (name.startsWith('office_') || name.startsWith('document_')) return true
-  if (name.startsWith('computer_')) return true
-  if (MAIL_DATA_TOOLS.has(name) || EXTRA_DATA_TOOLS.has(name)) return true
-  if (
-    tool && typeof tool === 'object' &&
-    (tool.connector || tool.plugin || tool.source === 'connector' || tool.source === 'plugin' || tool.source === 'mcp')
-  ) {
-    return true
-  }
-  return false
+  return !CONTROL_PLANE_TOOLS.has(name)
 }
 
-export function isDirectTool(tool, mode = 'script', options = {}) {
+export function isDirectTool(tool) {
   const name = toolNameOf(tool)
   if (!name) return false
-  if (mode === 'off') return true
-  if (name === 'run_code' || name === 'wait_for_script') return true
-  if (mode === 'code-only') return false
-  if (mode === 'layered') return CONTROL_PLANE_TOOLS.has(name)
-  if (mode === 'script') return TOP_LEVEL_ONLY_TOOLS.has(name)
-  if (mode === 'hybrid') {
-    const foldMcp = options.foldMcpInHybrid ?? true
-    if (foldMcp && name.startsWith('mcp__')) return false
-    return true
-  }
-  return true
+  if (name === 'run_code' || name === 'wait_for_script' || name === 'tool_search') return true
+  return CONTROL_PLANE_TOOLS.has(name)
 }
 
 function rawPathForTool(toolName) {
@@ -370,7 +248,7 @@ export function classifyToolNamespace(toolName) {
   if (name.endsWith('_capability') || name === 'list_capabilities') return 'capabilities'
   if (NAMESPACE_CONNECTOR_TOOLS.has(name)) return 'connectors'
   if (NAMESPACE_TEAM_TOOLS.has(name)) return 'team'
-  if (DEFAULT_PROGRAM_TOOLS.has(name)) return 'core'
+  if (CORE_NAMESPACE_TOOLS.has(name)) return 'core'
   return 'other'
 }
 
@@ -403,9 +281,9 @@ function renderCompactNamespaceIndex(tools, maxSamplesPerNamespace = 16) {
   return lines.join('\n')
 }
 
-export function buildBindings(tools, mode = 'script') {
+export function buildBindings(tools) {
   const selected = (Array.isArray(tools) ? tools : [])
-    .filter(tool => isProgramTool(tool, mode))
+    .filter(tool => isProgramTool(tool))
     .slice()
     .sort((a, b) => cmpCodeUnit(toolNameOf(a), toolNameOf(b)))
 
@@ -748,7 +626,6 @@ function renderMethodLines(leafName, tool, {
   indent,
   includeParamDocs,
   includeSummaryDoc = false,
-  mode = 'script',
   fingerprint,
   maxDescChars = MAX_DESC_CHARS,
   maxParamDescChars = MAX_PARAM_DESC_CHARS,
@@ -760,7 +637,7 @@ function renderMethodLines(leafName, tool, {
   const returnType = renderReturnType(tool)
 
   if (includeParamDocs || includeSummaryDoc) {
-    const rawDesc = adaptedToolDescription(toolName, tool?.description, mode)
+    const rawDesc = adaptedToolDescription(toolName, tool?.description)
     const desc = truncateDescription(rawDesc, maxDescChars)
     const fpTag = fingerprint ? ` [sha256:${fingerprint}]` : ''
     if (desc || fpTag) {
@@ -799,11 +676,10 @@ function renderMethodLines(leafName, tool, {
   return lines
 }
 
-function renderTreeNodes(node, { indent, mode, foldMcpInHybrid, includeFingerprint, forceParamDocs }) {
+function renderTreeNodes(node, { indent, includeFingerprint, compactStatic = false }) {
   const entries = node instanceof Map ? node.entries() : node.children.entries()
   const lines = []
-  const isCompactLayeredStatic = mode === 'layered' && !forceParamDocs
-  const effectiveMaxDesc = isCompactLayeredStatic ? 165 : MAX_DESC_CHARS
+  const effectiveMaxDesc = compactStatic ? 165 : MAX_DESC_CHARS
   for (const [key, entry] of entries) {
     const hasChildren = entry?.children instanceof Map && entry.children.size > 0
     const hasLeaf = Boolean(entry?.leaf)
@@ -811,15 +687,11 @@ function renderTreeNodes(node, { indent, mode, foldMcpInHybrid, includeFingerpri
       lines.push(`${indent}${formatPropKey(key)}: {`)
       if (hasLeaf) {
         const { tool } = entry.leaf
-        const isDirectInHybrid = mode === 'hybrid' && isDirectTool(tool, mode, { foldMcpInHybrid })
-        const includeParamDocs = forceParamDocs || (!isDirectInHybrid && !isCompactLayeredStatic)
-        const includeSummaryDoc = isCompactLayeredStatic
         const fingerprint = includeFingerprint ? toolFingerprint(tool) : undefined
         const leafLines = renderMethodLines('__call__', tool, {
           indent: `${indent}  `,
-          includeParamDocs,
-          includeSummaryDoc,
-          mode,
+          includeParamDocs: !compactStatic,
+          includeSummaryDoc: compactStatic,
           fingerprint,
           maxDescChars: effectiveMaxDesc,
         })
@@ -828,24 +700,18 @@ function renderTreeNodes(node, { indent, mode, foldMcpInHybrid, includeFingerpri
       lines.push(
         ...renderTreeNodes(entry, {
           indent: `${indent}  `,
-          mode,
-          foldMcpInHybrid,
           includeFingerprint,
-          forceParamDocs,
+          compactStatic,
         }),
       )
       lines.push(`${indent}};`)
     } else if (hasLeaf) {
       const { tool } = entry.leaf
-      const isDirectInHybrid = mode === 'hybrid' && isDirectTool(tool, mode, { foldMcpInHybrid })
-      const includeParamDocs = forceParamDocs || (!isDirectInHybrid && !isCompactLayeredStatic)
-      const includeSummaryDoc = isCompactLayeredStatic
       const fingerprint = includeFingerprint ? toolFingerprint(tool) : undefined
       lines.push(...renderMethodLines(key, tool, {
         indent,
-        includeParamDocs,
-        includeSummaryDoc,
-        mode,
+        includeParamDocs: !compactStatic,
+        includeSummaryDoc: compactStatic,
         fingerprint,
         maxDescChars: effectiveMaxDesc,
       }))
@@ -865,99 +731,76 @@ const PREFERRED_CONTROL_EXAMPLES = [
   'tool_search',
 ]
 
-function buildGuidance(mode, visibleTools = [], directToolNames = null) {
-  if (mode === 'layered') {
-    const visibleNames = new Set([
-      ...(Array.isArray(visibleTools) ? visibleTools : []).map(toolNameOf),
-      ...(Array.isArray(directToolNames) ? directToolNames : []).map(toolNameOf),
-    ].filter(Boolean))
-    const examples = visibleNames.size > 0
-      ? PREFERRED_CONTROL_EXAMPLES.filter(name => name === 'tool_search' || visibleNames.has(name))
-      : ['ask_user', 'show_view', 'delegate_work', 'post_to_group', 'tool_search']
-    const shownExamples = examples.length > 0 ? examples.slice(0, 8) : ['tool_search']
-    const exampleText = shownExamples.map(name => `\`${name}\``).join(', ')
-    return [
-      `Call control-plane tools (${exampleText}) directly; never call them via \`tools.*\`.`,
-      'Use `run_code` for core file, search, shell, web, memory, and long-tail tools.',
-      '- Batch related work into ONE script: chain discovery, reads, filtering, edits, and verification in JS (`Promise.all` for independent read-only calls; `try/catch` or `Promise.allSettled` for partial failures) instead of one small script per step. Emit compact summaries and avoid redundant re-reads or re-checks.',
-      '```js',
-      '// Inspect namespaces or tools once (plain text, do NOT JSON.stringify):',
-      'console.log(await api("mcp.<server>", "<tool_name>"));',
+function buildGuidance(visibleTools = []) {
+  const visibleNames = new Set(
+    (Array.isArray(visibleTools) ? visibleTools : [])
+      .map(toolNameOf)
+      .filter(Boolean),
+  )
+  const examples = visibleNames.size > 0
+    ? PREFERRED_CONTROL_EXAMPLES.filter(name => name === 'tool_search' || visibleNames.has(name))
+    : ['ask_user', 'show_view', 'delegate_work', 'post_to_group', 'tool_search']
+  const shownExamples = examples.length > 0 ? examples.slice(0, 8) : ['tool_search']
+  const exampleText = shownExamples.map(name => `\`${name}\``).join(', ')
+  const hasFileBatch = visibleNames.has('glob') && visibleNames.has('read')
+  const hasBash = visibleNames.has('bash')
+  const fileTools = ['read', 'glob', 'grep', 'edit', 'write'].filter(n => visibleNames.has(n))
+  return [
+    `Call control-plane tools (${exampleText}) directly. Never call them via \`tools.*\`.`,
+    'Use `run_code` for core file, search, shell, web, memory, and long-tail tools.',
+    '- Batch related work into ONE script: chain discovery, reads, filtering, edits, and verification in JS (`Promise.all` for independent read-only calls; `try/catch` or `Promise.allSettled` for partial failures) instead of one small script per step. Emit compact summaries and avoid redundant re-reads or re-checks.',
+    '```js',
+    '// Inspect namespaces or tools once (plain text, do NOT JSON.stringify):',
+    'console.log(await api("mcp.<server>", "<tool_name>"));',
+    ...(hasFileBatch ? [
       '// Chain glob -> parallel read -> filter/edit -> return compact summary in ONE script:',
       'const paths = await tools.glob({ pattern: "src/**/*.ts" });',
       'const bodies = await Promise.all(paths.map(f => tools.read({ file_path: f })));',
-      '```',
-      '- Sandbox: QuickJS ES2023 + top-level `await` (no `fs`/`require`/`fetch`/`process`). Prefer JS + `tools.read`/`glob`/`grep`/`edit`/`write` over shelling out to `python3`/`node` via `tools.bash` for workspace file and text processing.',
-      '- Helpers: `await api(...namesOrNamespacesOrQueries)` (plus `ALL_TOOLS`, `searchTools(query)`, `describeTool(name)`); `store(key, value, desc?)` / `load(key)` / `storeKeys()` for cross-turn state; `inputs.<name>` or `// @input: <name> <<\'TAG\'` heredocs; `// @script: {"startInBackground": true}` + `wait_for_script`; output via `return`, `console.log()`, `text()`, `image()`, `notify()` (64 KiB budget; overflow saved to log file).',
-    ].join('\n')
-  }
-  const modeNote = mode === 'hybrid'
-    ? 'Use native tools directly for a single simple call; use run_code for multi-step work, batching, filtering, and all folded MCP tools.'
-    : 'Call programmatic tools through run_code instead of issuing repeated turn-by-turn calls.'
-  return [
-    `Run JavaScript via run_code to combine reads, edits, searches, and verification in one turn. ${modeNote}`,
-    '- Invoke tools with `await tools.<path>(input)` (for MCP tools, `await tools.mcp.<server>.<tool>(input)`, returning JSON or text). Run independent read-only calls concurrently with `Promise.all([...])`.',
-    '- Pass multiline text, files, or patches without JSON escaping via `// @input: <name> <<\'TAG\'` heredoc blocks (leading or inline) and read them from `inputs.<name>`.',
-    '- Emit output with `text(str)` / `image(img)` or stream progress with `notify(str)`. Output is budgeted to 64 KiB (overflow is saved to a log file pointer), so filter and summarize in code instead of dumping raw payloads.',
-    '- Inspect tools with `await api(...)`, `searchTools(q)`, `describeTool(name)`, or `ALL_TOOLS`; persist cross-turn data with `store(k, v)` / `load(k)` / `storeKeys()`.',
-    '- For long-running scripts, add a leading `// @script: {"startInBackground": true}` directive and collect results later with `wait_for_script`.',
+    ] : []),
+    '```',
+    fileTools.length > 0 && hasBash
+      ? `- Sandbox: QuickJS ES2023 + top-level \`await\` (no \`fs\`/\`require\`/\`fetch\`/\`process\`). Prefer JS + \`tools.${fileTools.join('/')}\` over shelling out to \`python3\`/\`node\` via \`tools.bash\` for workspace file and text processing.`
+      : '- Sandbox: QuickJS ES2023 + top-level `await` (no `fs`/`require`/`fetch`/`process`). Process and filter tool results directly in JS.',
+    '- Helpers: `await api(...namesOrNamespacesOrQueries)` (plus `ALL_TOOLS`, `searchTools(query)`, `describeTool(name)`); `store(key, value, desc?)` / `load(key)` / `storeKeys()` for cross-turn state; `inputs.<name>` or `// @input: <name> <<\'TAG\'` heredocs; `// @script: {"startInBackground": true}` + `wait_for_script`; output via `return`, `console.log()`, `text()`, `image()`, `notify()` (64 KiB budget; overflow saved to log file).',
   ].join('\n')
 }
 
-export function renderScriptSdk(tools, { mode = 'script', includeGuidance = true, foldMcpInHybrid = true, storeSummary = '', directToolNames } = {}) {
-  if (mode === 'off') return ''
+export function renderScriptSdk(tools, { includeGuidance = true, storeSummary = '' } = {}) {
   const list = Array.isArray(tools) ? tools : []
   const toolMap = new Map(list.map(tool => [toolNameOf(tool), tool]))
 
   const parts = []
-  if (includeGuidance) parts.push(buildGuidance(mode, list, directToolNames))
+  if (includeGuidance) parts.push(buildGuidance(list))
 
-  if (mode === 'layered') {
-    const hotDataTools = []
-    const longTailTools = []
-    for (const tool of list) {
-      if (!isProgramTool(tool, 'layered')) continue
-      const tier = classifyToolTier(tool)
-      if (tier === 'hot-data') hotDataTools.push(tool)
-      else if (tier === 'long-tail') longTailTools.push(tool)
-    }
+  const hotDataTools = []
+  const longTailTools = []
+  for (const tool of list) {
+    if (!isProgramTool(tool)) continue
+    const tier = classifyToolTier(tool)
+    if (tier === 'hot-data') hotDataTools.push(tool)
+    else if (tier === 'long-tail') longTailTools.push(tool)
+  }
 
-    const hotBindings = buildBindings(hotDataTools, 'layered')
-    if (hotBindings.length > 0) {
-      const tree = buildBindingTree(hotBindings, toolMap)
-      const bodyLines = renderTreeNodes(tree, {
-        indent: '  ',
-        mode,
-        foldMcpInHybrid,
-        includeFingerprint: false,
-        forceParamDocs: false,
-      })
-      parts.push(`\`\`\`ts\ndeclare const tools: {\n${bodyLines.join('\n')}\n};\n\`\`\``)
-    }
+  const hotBindings = buildBindings(hotDataTools)
+  if (hotBindings.length > 0) {
+    const tree = buildBindingTree(hotBindings, toolMap)
+    const bodyLines = renderTreeNodes(tree, {
+      indent: '  ',
+      includeFingerprint: false,
+      compactStatic: true,
+    })
+    parts.push(`\`\`\`ts\ndeclare const tools: {\n${bodyLines.join('\n')}\n};\n\`\`\``)
+  }
 
-    if (longTailTools.length > 0) {
-      const indexText = renderCompactNamespaceIndex(longTailTools)
-      if (indexText) {
-        parts.push(
-          [
-            'More tools, listed by name only. Inspect signatures in one call with in-script `await api("tool_or_ns", ...)` (or top-level `tool_search`). Call them inside `run_code` as `tools.<name>(args)` or `tools.mcp.<server>.<tool>(args)` (MCP tools return parsed JSON or text directly, without a `content` wrapper):',
-            indexText,
-          ].join('\n'),
-        )
-      }
-    }
-  } else {
-    const bindings = buildBindings(list, mode)
-    if (bindings.length > 0) {
-      const tree = buildBindingTree(bindings, toolMap)
-      const bodyLines = renderTreeNodes(tree, {
-        indent: '  ',
-        mode,
-        foldMcpInHybrid,
-        includeFingerprint: false,
-        forceParamDocs: false,
-      })
-      parts.push(`\`\`\`ts\ndeclare const tools: {\n${bodyLines.join('\n')}\n};\n\`\`\``)
+  if (longTailTools.length > 0) {
+    const indexText = renderCompactNamespaceIndex(longTailTools)
+    if (indexText) {
+      parts.push(
+        [
+          'More tools, listed by name only. Inspect signatures in one call with in-script `await api("tool_or_ns", ...)` (or top-level `tool_search`). Call them inside `run_code` as `tools.<name>(args)` or `tools.mcp.<server>.<tool>(args)` (MCP tools return parsed JSON or text directly, without a `content` wrapper):',
+          indexText,
+        ].join('\n'),
+      )
     }
   }
 
@@ -970,7 +813,7 @@ export function renderScriptSdk(tools, { mode = 'script', includeGuidance = true
 
 // The locked prompt keeps its first tool list, so tools that arrive later are listed apart.
 export function renderAddedTools(tools) {
-  const indexText = renderCompactNamespaceIndex((Array.isArray(tools) ? tools : []).filter(tool => isProgramTool(tool, 'layered') && classifyToolTier(tool) === 'long-tail'))
+  const indexText = renderCompactNamespaceIndex((Array.isArray(tools) ? tools : []).filter(tool => isProgramTool(tool) && classifyToolTier(tool) === 'long-tail'))
   return indexText ? `More tools are now available inside \`run_code\`. Get their parameters with \`tool_search\`:\n${indexText}` : ''
 }
 
@@ -978,7 +821,7 @@ export function renderAddedTools(tools) {
 export function renderRemovedTools(names, present) {
   const groups = new Map()
   for (const name of [...names].sort(cmpCodeUnit)) {
-    if (!isProgramTool(name, 'layered') || classifyToolTier(name) !== 'long-tail') continue
+    if (!isProgramTool(name) || classifyToolTier(name) !== 'long-tail') continue
     const ns = classifyToolNamespace(name)
     groups.set(ns, [...(groups.get(ns) ?? []), name])
   }
@@ -989,10 +832,9 @@ export function renderRemovedTools(names, present) {
   return `These tools are not available at the moment, so do not call them:\n${lines.join('\n')}`
 }
 
-export function renderDeltaBindings(newTools, mode = 'script', explicitBindings, options = {}) {
-  if (mode === 'off') return ''
+export function renderDeltaBindings(newTools, explicitBindings, options = {}) {
   const list = Array.isArray(newTools) ? newTools : []
-  const bindings = Array.isArray(explicitBindings) ? explicitBindings : buildBindings(list, mode)
+  const bindings = Array.isArray(explicitBindings) ? explicitBindings : buildBindings(list)
   if (bindings.length === 0) return ''
 
   const includeFingerprint = options.includeFingerprint !== false
@@ -1023,10 +865,8 @@ export function renderDeltaBindings(newTools, mode = 'script', explicitBindings,
   const tree = buildBindingTree(bindings, toolMap)
   const bodyLines = renderTreeNodes(tree, {
     indent: '  ',
-    mode,
-    foldMcpInHybrid: true,
     includeFingerprint,
-    forceParamDocs: true,
+    compactStatic: false,
   })
   return `Script tools loaded:\n\`\`\`ts\ndeclare const tools: {\n${bodyLines.join('\n')}\n};\n\`\`\``
 }

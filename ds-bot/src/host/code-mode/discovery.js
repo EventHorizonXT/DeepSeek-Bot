@@ -68,40 +68,64 @@ function isCatalogArray(items) {
   )
 }
 
-function collectSchemaText(schema, root, parts, seen) {
-  if (!schema || typeof schema !== 'object' || seen.has(schema)) return
+const MAX_SEARCH_TEXT_CHARS = 4096
+
+function collectSchemaText(schema, root, parts, seen, budget) {
+  if (!schema || typeof schema !== 'object' || seen.has(schema) || budget.chars >= MAX_SEARCH_TEXT_CHARS) return
   seen.add(schema)
+  const pushPart = (text) => {
+    if (budget.chars >= MAX_SEARCH_TEXT_CHARS) return
+    const cleaned = String(text ?? '').replace(/\s+/g, ' ').trim()
+    if (!cleaned) return
+    const remaining = MAX_SEARCH_TEXT_CHARS - budget.chars
+    const slice = cleaned.length > remaining ? cleaned.slice(0, remaining) : cleaned
+    parts.push(slice)
+    budget.chars += slice.length + 1
+  }
   if (typeof schema.$ref === 'string') {
     const target = resolveRef(schema.$ref, root)
-    if (target && typeof target === 'object') collectSchemaText(target, root, parts, seen)
+    if (target && typeof target === 'object') collectSchemaText(target, root, parts, seen, budget)
   }
-  if (typeof schema.description === 'string' && schema.description.trim()) parts.push(schema.description)
+  if (typeof schema.description === 'string') pushPart(schema.description)
   if (schema.properties && typeof schema.properties === 'object') {
     for (const [k, v] of Object.entries(schema.properties)) {
-      parts.push(k)
-      collectSchemaText(v, root, parts, seen)
+      if (budget.chars >= MAX_SEARCH_TEXT_CHARS) break
+      pushPart(k)
+      collectSchemaText(v, root, parts, seen, budget)
     }
   }
   if (schema.items && typeof schema.items === 'object') {
     for (const item of Array.isArray(schema.items) ? schema.items : [schema.items]) {
-      collectSchemaText(item, root, parts, seen)
+      if (budget.chars >= MAX_SEARCH_TEXT_CHARS) break
+      collectSchemaText(item, root, parts, seen, budget)
     }
   }
   for (const key of ['anyOf', 'oneOf', 'allOf']) {
     if (Array.isArray(schema[key])) {
-      for (const branch of schema[key]) collectSchemaText(branch, root, parts, seen)
+      for (const branch of schema[key]) {
+        if (budget.chars >= MAX_SEARCH_TEXT_CHARS) break
+        collectSchemaText(branch, root, parts, seen, budget)
+      }
     }
   }
 }
 
 function extractToolSearchText(rawDesc, schema) {
   const parts = []
-  if (typeof rawDesc === 'string' && rawDesc.trim()) parts.push(rawDesc)
-  if (schema && typeof schema === 'object') collectSchemaText(schema, schema, parts, new Set())
+  const budget = { chars: 0 }
+  if (typeof rawDesc === 'string') {
+    const cleaned = rawDesc.replace(/\s+/g, ' ').trim()
+    if (cleaned) {
+      const slice = cleaned.length > MAX_SEARCH_TEXT_CHARS ? cleaned.slice(0, MAX_SEARCH_TEXT_CHARS) : cleaned
+      parts.push(slice)
+      budget.chars += slice.length + 1
+    }
+  }
+  if (schema && typeof schema === 'object') collectSchemaText(schema, schema, parts, new Set(), budget)
   return parts.join(' ')
 }
 
-export function buildToolCatalog(tools, { mode = 'script', bindings } = {}) {
+export function buildToolCatalog(tools, { bindings } = {}) {
   const list = Array.isArray(tools) ? tools : []
   const toolMap = new Map()
   for (const tool of list) {
@@ -111,7 +135,7 @@ export function buildToolCatalog(tools, { mode = 'script', bindings } = {}) {
 
   const resolvedBindings = Array.isArray(bindings)
     ? bindings.slice().sort((a, b) => cmpCodeUnit(a.dotPath, b.dotPath))
-    : buildBindings(list, mode)
+    : buildBindings(list)
 
   const catalog = []
   for (const binding of resolvedBindings) {
@@ -332,7 +356,7 @@ export function describeToolCatalog(catalog, namesOrPaths, options = {}) {
     }
   })
 
-  // Render via sdk-gen in 'code-only' mode using the exact pre-computed catalog paths
+  // Render via sdk-gen using the exact pre-computed catalog paths
   // so collision-renamed bindings (e.g. mcp.a_b.x_2) never collapse back to mcp.a_b.x.
   const explicitBindings = entries.map(entry => {
     const meta = CATALOG_TOOL_META.get(entry)
@@ -342,7 +366,7 @@ export function describeToolCatalog(catalog, namesOrPaths, options = {}) {
       dotPath: entry.dotPath,
     }
   })
-  const rendered = renderDeltaBindings(tools, 'code-only', explicitBindings, {
+  const rendered = renderDeltaBindings(tools, explicitBindings, {
     includeFingerprint: options.includeFingerprint !== false,
     compact: Boolean(options.compact),
     maxDescChars: options.maxDescChars,
@@ -352,8 +376,8 @@ export function describeToolCatalog(catalog, namesOrPaths, options = {}) {
   return `${rendered}\nNot found: ${missing.join(', ')}`
 }
 
-export function renderNamespaceIndex(tools, { maxSamplesPerNamespace = DEFAULT_SAMPLES_PER_NS, mode = 'script' } = {}) {
-  const catalog = isCatalogArray(tools) ? tools : buildToolCatalog(tools, { mode })
+export function renderNamespaceIndex(tools, { maxSamplesPerNamespace = DEFAULT_SAMPLES_PER_NS } = {}) {
+  const catalog = isCatalogArray(tools) ? tools : buildToolCatalog(tools)
   if (catalog.length === 0) return ''
 
   const sampleCap = typeof maxSamplesPerNamespace === 'number' && Number.isFinite(maxSamplesPerNamespace)
