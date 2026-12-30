@@ -1137,11 +1137,10 @@ const UserRow = memo(function UserRow({ row, sessionId, parent, mode, ancestors,
   const pendingSteering = row.pendingSteering === true
   const pendingClaimed = row.pendingClaimed === true
   const steering = pendingSteering || (pendingClaimed && row.claimedFrom === 'next-step')
-  const hasTime = Number.isFinite(row.time)
-  const tooltipTime = hasTime ? row.time : (Number.isFinite(row.queuedAt) ? row.queuedAt : undefined)
+  const landed = !pendingSteering && !pendingClaimed
+  const tooltipTime = [row.time, row.queuedAt].find(Number.isFinite)
   const timeTitle = tooltipTime !== undefined ? clockLabel(tooltipTime) : undefined
   const unreadLabel = pendingSteering ? t('Not read yet') : undefined
-  const metaText = unreadLabel
   const pendingAttrs = {
     'data-steering': steering ? '' : undefined,
     'data-pending-steering': pendingSteering ? '' : undefined,
@@ -1159,7 +1158,7 @@ const UserRow = memo(function UserRow({ row, sessionId, parent, mode, ancestors,
   row.text !== '' ? (control ? h('div', { className: 'bt-fold-body' }, body) : body) : null,
   classic && row.text !== '' ? control : null,
   restBlocks) : null
-  const anchor = (pendingSteering || pendingClaimed) ? {} : messageAnchor(sessionId, row.turn, 'prompt', sessionEventMessageId(row.seq))
+  const anchor = landed ? messageAnchor(sessionId, row.turn, 'prompt', sessionEventMessageId(row.seq)) : {}
   if (classic) {
     return h('div', {
       ref: container,
@@ -1186,8 +1185,8 @@ const UserRow = memo(function UserRow({ row, sessionId, parent, mode, ancestors,
   return h('div', {
     ref: container,
     className: 'bt-umsg',
-    'data-bt-row-key': (pendingSteering || pendingClaimed) ? undefined : (rowKey || undefined),
-    'data-bt-row-session': (pendingSteering || pendingClaimed) ? undefined : (rowKey && sessionId ? sessionId : undefined),
+    'data-bt-row-key': (landed && rowKey) || undefined,
+    'data-bt-row-session': (landed && rowKey && sessionId) || undefined,
     ...pendingAttrs,
     ...anchor,
   },
@@ -1195,13 +1194,13 @@ const UserRow = memo(function UserRow({ row, sessionId, parent, mode, ancestors,
     attachNode,
     row.text !== '' && control ? h('div', { className: 'bt-uhost' }, bubbleLine, control) : bubbleLine,
     refLine,
-    (metaText || row.via) ? h('div', {
+    (unreadLabel || row.via) ? h('div', {
       className: 'bt-utime',
       title: timeTitle,
       'data-pending-steering-label': pendingSteering ? '' : undefined,
     },
     row.via ? h(ViaTag, { via: row.via }) : null,
-    metaText) : null))
+    unreadLabel) : null))
 })
 
 function SpeakerHead({ bot, time }) {

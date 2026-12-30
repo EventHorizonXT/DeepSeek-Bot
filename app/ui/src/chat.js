@@ -35,6 +35,22 @@ const EMPTY_SESSIONS = Object.freeze({ ids: EMPTY_LIST, byId: EMPTY_OBJ })
 const EMPTY_MAP = new Map()
 const CONNECTED_STATE = Object.freeze({ status: 'connected' })
 const NO_OBJ_HOOK = selector => selector(EMPTY_OBJ)
+// What the chat's parts read, and what each reads where the host gives no such hook.
+const HOOK_FALLBACKS = [
+  ['useCards', EMPTY_OBJ],
+  ['useHeldCards', EMPTY_OBJ],
+  ['useComputer', EMPTY_OBJ],
+  ['useBrowserHolds', EMPTY_OBJ],
+  ['useBrowserTabs', EMPTY_OBJ],
+  ['useBrowserPages', EMPTY_OBJ],
+  ['useWork', EMPTY_WORK],
+  ['useUserQuestions', EMPTY_LIST],
+  ['useConnection', CONNECTED_STATE],
+  ['useUi', EMPTY_OBJ],
+  ['useSessionStatus', EMPTY_MAP],
+  ['useSessions', EMPTY_SESSIONS],
+  ['useSessionQueues', EMPTY_OBJ],
+]
 const MAX_CONFIRMED_SENDS = 256
 const MAX_PENDING_PER_CHAT = 32
 const hasRequestId = id => typeof id === 'string' && id !== ''
@@ -774,39 +790,10 @@ export function Chat({ sessionId, team, registry, classic = false, sessionContro
   )
 
   const stableHooks = useMemo(() => {
-    const bind = (fn, fallback) => (typeof fn === 'function' ? fn : s => s(fallback))
-    return {
-      useRoster: hooks.useRoster,
-      useCards: bind(hooks.useCards, EMPTY_OBJ),
-      useHeldCards: bind(hooks.useHeldCards, EMPTY_OBJ),
-      useComputer: bind(hooks.useComputer, EMPTY_OBJ),
-      useBrowserHolds: bind(hooks.useBrowserHolds, EMPTY_OBJ),
-      useBrowserTabs: bind(hooks.useBrowserTabs, EMPTY_OBJ),
-      useBrowserPages: bind(hooks.useBrowserPages, EMPTY_OBJ),
-      useWork: bind(hooks.useWork, EMPTY_WORK),
-      useUserQuestions: bind(hooks.useUserQuestions, EMPTY_LIST),
-      useConnection: bind(hooks.useConnection, CONNECTED_STATE),
-      useUi: bind(hooks.useUi, EMPTY_OBJ),
-      useSessionStatus: bind(hooks.useSessionStatus, EMPTY_MAP),
-      useSessions: bind(hooks.useSessions, EMPTY_SESSIONS),
-      useSessionQueues: bind(hooks.useSessionQueues, EMPTY_OBJ),
-    }
-  }, [
-    hooks.useRoster,
-    hooks.useCards,
-    hooks.useHeldCards,
-    hooks.useComputer,
-    hooks.useBrowserHolds,
-    hooks.useBrowserTabs,
-    hooks.useBrowserPages,
-    hooks.useWork,
-    hooks.useUserQuestions,
-    hooks.useConnection,
-    hooks.useUi,
-    hooks.useSessionStatus,
-    hooks.useSessions,
-    hooks.useSessionQueues,
-  ])
+    const bound = { useRoster: hooks.useRoster }
+    for (const [name, fallback] of HOOK_FALLBACKS) bound[name] = typeof hooks[name] === 'function' ? hooks[name] : s => s(fallback)
+    return bound
+  }, [hooks.useRoster, ...HOOK_FALLBACKS.map(([name]) => hooks[name])])
   const subagentSessionId = viewingSubagent?.sessionId ?? null
   const isViewingSubagent = Boolean(viewingSubagent)
   const tail = useMemo(() => h(ChatTail, {
