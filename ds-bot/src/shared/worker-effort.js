@@ -3,6 +3,6 @@
 // on the Bot's own model works at the Bot's level.
 export function workerEffort({ profile, model, primary, bot, config }) {
   if (profile) return profile.effort
-  if (model === config?.defaultModel) return config.defaultEffort
+  if (model && model === config?.defaultModel) return config.defaultEffort
   return model === primary ? bot.effort : undefined
 }

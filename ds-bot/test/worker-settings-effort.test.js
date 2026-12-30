@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { build } from 'esbuild'
 import { workerRoute } from '../src/host/worker-routing.js'
+import { workerEffort } from '../src/shared/worker-effort.js'
 
 const { outputFiles } = await build({
   stdin: { contents: "export { WorkerRoutingSection } from './src/client/worker-settings.js'", resolveDir: fileURLToPath(new URL('..', import.meta.url)) },
@@ -143,6 +144,27 @@ test('a roster from between two saves does not undo the second', async () => {
   await tick()
 })
 
+test('a change from another window during a save that failed is kept', async () => {
+  const saved = []
+  const answers = []
+  const props = {
+    roster: roster({ defaultModel: 'p/m' }), run: value => value,
+    actions: { setPrefs: ({ workerConfig }) => new Promise((resolve) => { saved.push(workerConfig); answers.push(resolve) }) },
+  }
+  const section = render(mod.exports.WorkerRoutingSection, props)
+  void menusIn(section())[0].onPick('p/n')
+  await tick()
+  props.roster = roster({ defaultModel: 'p/m', profiles: [profile] })
+  section()
+  answers[0](false)
+  await tick()
+  void menusIn(section())[0].onPickEffort('max')
+  await tick()
+  assert.deepEqual(saved[1], { defaultModel: 'p/m', defaultEffort: 'max', profiles: [profile] })
+  answers[1]()
+  await tick()
+})
+
 test('a save that failed leaves nothing in the next one', async () => {
   const { section, saved, answer } = slowSection({ defaultModel: 'p/m', defaultEffort: 'high' })
   const [menu] = menusIn(section())
@@ -175,6 +197,8 @@ test('a Worker runs at the level Settings shows for it', () => {
   const level = (config, args) => workerRoute(bot, config, args).effort
   const plain = { id: 'plain', model: 'p/m' }
   assert.equal(level({}), 'max')
+  assert.equal(workerEffort({ bot: {} }), undefined, 'a Bot without a model has no level yet')
+  assert.equal(workerEffort({ bot: {}, config: { defaultEffort: 'high' } }), undefined)
   assert.equal(level({ defaultModel: 'p/m' }), undefined)
   assert.equal(level({ defaultModel: 'p/m', defaultEffort: 'low' }), 'low')
   assert.equal(level({ defaultModel: 'p/m', defaultEffort: 'low', profiles: [plain] }, { profile: 'plain' }), undefined)

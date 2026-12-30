@@ -118551,10 +118551,13 @@ function WorkerRoutingSection({ roster, actions, run: run2, readOnly = false }) 
     }
   };
   const shown = roster?.prefs?.workerConfig;
-  const saves = (0, import_react116.useRef)({ shown, taken: shown ?? {}, waiting: 0, last: Promise.resolve() }).current;
+  const saves = (0, import_react116.useRef)({ shown, taken: shown ?? {}, ahead: false, waiting: 0, last: Promise.resolve() }).current;
+  const follow = () => {
+    if (saves.waiting === 0 && !saves.ahead) saves.taken = saves.shown ?? {};
+  };
   if (saves.shown !== shown) {
-    saves.shown = shown;
-    if (saves.waiting === 0) saves.taken = shown ?? {};
+    Object.assign(saves, { shown, ahead: false });
+    follow();
   }
   const saveConfig = (change) => {
     if (readOnly) return Promise.resolve(false);
@@ -118569,13 +118572,14 @@ function WorkerRoutingSection({ roster, actions, run: run2, readOnly = false }) 
         ...Array.isArray(next.profiles) && next.profiles.length > 0 ? { profiles: next.profiles } : {}
       };
       const done = await run2(actions.setPrefs({ workerConfig: Object.keys(cleaned).length > 0 ? cleaned : null }));
-      if (done !== false) saves.taken = cleaned;
+      if (done !== false) Object.assign(saves, { taken: cleaned, ahead: true });
       return done;
     };
     saves.waiting += 1;
     setSaving(true);
     const result = saves.last.then(save).finally(() => {
       saves.waiting -= 1;
+      follow();
       if (saves.waiting === 0) setSaving(false);
     });
     saves.last = result.catch(() => {
@@ -136443,7 +136447,7 @@ function atSources({ roster, sessions: sessions3, launched, iconFor }) {
 // src/shared/worker-effort.js
 function workerEffort({ profile, model, primary, bot, config }) {
   if (profile) return profile.effort;
-  if (model === config?.defaultModel) return config.defaultEffort;
+  if (model && model === config?.defaultModel) return config.defaultEffort;
   return model === primary ? bot.effort : void 0;
 }
 
