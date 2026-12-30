@@ -378,16 +378,20 @@ test('upload() enforces single-file filechooser check and refuses dangerous trig
     await session.close()
   }
 
-  // 4. Fallback safety check fails closed if evaluate throws.
+  // 4. Fallback safety check fails closed if evaluate throws, and rejects unsupported form controls.
   {
     let clicks = 0
+    let setFailed = false
     const { page, context } = createUploadMock({
       onEvaluate: fn => {
-        if (fn.name === 'inspectUploadTarget') return 'direct'
+        if (fn.name === 'inspectUploadTarget') return setFailed ? 'filechooser' : 'direct'
         if (fn.name === 'inspectWriteTarget') throw new Error('renderer detached')
         return null
       },
-      onSetInputFiles: () => { throw new Error('locator.setInputFiles: Error: Node is not an HTMLInputElement') },
+      onSetInputFiles: () => {
+        setFailed = true
+        throw new Error('locator.setInputFiles: Error: Node is not an HTMLInputElement')
+      },
       onClick: () => { clicks += 1 },
     })
     const session = createSession({
@@ -401,6 +405,33 @@ test('upload() enforces single-file filechooser check and refuses dangerous trig
     await assert.rejects(
       gateScope.run(() => {}, () => session.upload('e1', [fileA])),
       /renderer detached/,
+    )
+    assert.equal(clicks, 0)
+    await session.close()
+  }
+
+  {
+    let clicks = 0
+    let setFailed = false
+    const { page, context } = createUploadMock({
+      onEvaluate: fn => (fn.name === 'inspectUploadTarget' ? (setFailed ? 'unsupported' : 'direct') : null),
+      onSetInputFiles: () => {
+        setFailed = true
+        throw new Error('locator.setInputFiles: Error: Node is not an HTMLInputElement')
+      },
+      onClick: () => { clicks += 1 },
+    })
+    const session = createSession({
+      context,
+      page,
+      botId: 'b1-fb-unsupported',
+      actionTimeout: 500,
+      downloadDir: async () => dir,
+      uploadRoots: async () => [dir],
+    })
+    await assert.rejects(
+      gateScope.run(() => {}, () => session.upload('e1', [fileA])),
+      /not a file input or upload trigger button/i,
     )
     assert.equal(clicks, 0)
     await session.close()
@@ -559,16 +590,18 @@ test('runScript upload() preserves activeScriptState write tracking for filechoo
   {
     let fallbackClicks = 0
     let fallbackReject = true
+    let fallbackSetFailed = false
     let fallbackChosen = null
     const { page: fbPage, context: fbContext } = createUploadMock({
       onEvaluate: fn => {
-        if (fn.name === 'inspectUploadTarget') return 'direct'
+        if (fn.name === 'inspectUploadTarget') return fallbackSetFailed ? 'filechooser' : 'direct'
         if (fn.name === 'inspectWriteTarget') {
           return fallbackReject ? { kind: 'delete', label: 'Delete item', host: 'example.test', origin: 'https://example.test' } : null
         }
         return null
       },
       onSetInputFiles: () => {
+        fallbackSetFailed = true
         throw new Error('locator.setInputFiles: Error: Node is not an HTMLInputElement')
       },
       onClick: async () => {
@@ -673,6 +706,7 @@ test('upload() cancels unexpected downloads without download approval and rethro
     }, () => dlStartSession.upload('e1', [fileA])),
     error => {
       assert.match(error.message, /Download is starting/i)
+      assert.match(error.message, /browser_snapshot/i)
       assert.match(error.message, /canceled/i)
       return true
     },
@@ -682,6 +716,11 @@ test('upload() cancels unexpected downloads without download approval and rethro
   assert.equal(saved, 0)
   assert.equal(canceled, 1)
   assert.equal(deleted, 1)
+  // Because the click dispatched a download before throwing, unknownByOrigin must be locked.
+  await assert.rejects(
+    gateScope.run(() => {}, () => dlStartSession.upload('e1', [fileA])),
+    /unknown result|browser_snapshot/i,
+  )
 
   seenKinds.length = 0
   await assert.rejects(
@@ -714,6 +753,8 @@ test('inspectUploadTarget and inspectWriteTarget handle descendant img[alt], Sha
     textContent = innerText,
     value = '',
     hidden = false,
+    isContentEditable = false,
+    form = null,
     control = null,
     labels = [],
     children = [],
@@ -732,6 +773,7 @@ test('inspectUploadTarget and inspectWriteTarget handle descendant img[alt], Sha
       if (selector === 'textarea') return t === 'textarea'
       if (selector === 'select') return t === 'select'
       if (selector === 'label') return t === 'label'
+      if (selector === 'form') return t === 'form'
       if (selector === 'a') return t === 'a'
       if (selector === 'a[href]') return t === 'a' && node.getAttribute('href') !== null
       if (selector === 'img[alt]') return t === 'img' && node.getAttribute('alt') !== null
@@ -764,7 +806,8 @@ test('inspectUploadTarget and inspectWriteTarget handle descendant img[alt], Sha
       textContent,
       value,
       hidden,
-      isContentEditable: false,
+      isContentEditable,
+      form,
       assignedSlot,
       assignedNodes: assignedNodes ? () => assignedNodes : undefined,
       parentElement: null,
@@ -820,6 +863,12 @@ test('inspectUploadTarget and inspectWriteTarget handle descendant img[alt], Sha
   const resetInput = domNode({ tag: 'input', attrs: { type: 'reset' } })
   const textareaEl = domNode({ tag: 'textarea' })
   const selectEl = domNode({ tag: 'select' })
+  const resetBtn = domNode({ tag: 'button', attrs: { type: 'reset' }, innerText: 'Clear' })
+  const switchSpan = domNode({ tag: 'span', innerText: 'Toggle' })
+  const roleSwitch = domNode({ tag: 'div', attrs: { role: 'switch' }, children: [switchSpan] })
+  const roleTextbox = domNode({ tag: 'div', attrs: { role: 'textbox' }, innerText: 'Edit' })
+  const roleLink = domNode({ tag: 'span', attrs: { role: 'link' }, innerText: 'Next' })
+  const editableDiv = domNode({ tag: 'div', isContentEditable: true, innerText: 'Editable' })
   const checkboxLabel = domNode({ tag: 'label', control: checkboxInput, innerText: 'Select file' })
   assert.equal(inspectUploadTarget(fileInput), 'direct')
   assert.equal(inspectUploadTarget(nativeLabel), 'direct')
@@ -830,6 +879,12 @@ test('inspectUploadTarget and inspectWriteTarget handle descendant img[alt], Sha
   assert.equal(inspectUploadTarget(checkboxInput), 'unsupported')
   assert.equal(inspectUploadTarget(textInput), 'unsupported')
   assert.equal(inspectUploadTarget(resetInput), 'unsupported')
+  assert.equal(inspectUploadTarget(resetBtn), 'unsupported')
+  assert.equal(inspectUploadTarget(roleSwitch), 'unsupported')
+  assert.equal(inspectUploadTarget(switchSpan), 'unsupported')
+  assert.equal(inspectUploadTarget(roleTextbox), 'unsupported')
+  assert.equal(inspectUploadTarget(roleLink), 'unsupported')
+  assert.equal(inspectUploadTarget(editableDiv), 'unsupported')
   assert.equal(inspectUploadTarget(textareaEl), 'unsupported')
   assert.equal(inspectUploadTarget(selectEl), 'unsupported')
   assert.equal(inspectUploadTarget(checkboxLabel), 'unsupported')
@@ -955,9 +1010,27 @@ test('inspectUploadTarget and inspectWriteTarget handle descendant img[alt], Sha
   })
   assert.equal(inspectWriteTarget(roleBtnWithShadowText, opts)?.kind, 'payment')
 
-  // 9. Default `<input type="submit">` (no value) & `<input type="image">` (no alt) are refused as post.
+  // 9. Native form submit controls (bare or harmless-labeled `<input type="submit|image">`,
+  //    `<button type="submit">` / default submit `<button>` inside a `<form>`) are refused as post,
+  //    while `<input type="submit" value="Pay">` keeps payment precedence and `<button type="button">`
+  //    inside a `<form>` or a standalone `<button>` outside `<form>` stays allowed.
   assert.equal(inspectWriteTarget(submitInput, opts)?.kind, 'post')
   assert.equal(inspectWriteTarget(imageInput, opts)?.kind, 'post')
+  const uploadSubmitInput = domNode({ tag: 'input', attrs: { type: 'submit', value: 'Upload' }, value: 'Upload' })
+  const uploadImageInput = domNode({ tag: 'input', attrs: { type: 'image', alt: 'Upload' } })
+  const paySubmitInput = domNode({ tag: 'input', attrs: { type: 'submit', value: 'Pay' }, value: 'Pay' })
+  const formSubmitBtn = domNode({ tag: 'button', attrs: { type: 'submit' }, innerText: 'Upload' })
+  const formDefaultBtn = domNode({ tag: 'button', innerText: 'Upload' })
+  const formSafeTypeBtn = domNode({ tag: 'button', attrs: { type: 'button' }, innerText: 'Upload' })
+  domNode({ tag: 'form', attrs: { method: 'post', action: '/upload' }, children: [formSubmitBtn, formDefaultBtn, formSafeTypeBtn] })
+  const standaloneBtn = domNode({ tag: 'button', innerText: 'Select from computer' })
+  assert.equal(inspectWriteTarget(uploadSubmitInput, opts)?.kind, 'post')
+  assert.equal(inspectWriteTarget(uploadImageInput, opts)?.kind, 'post')
+  assert.equal(inspectWriteTarget(paySubmitInput, opts)?.kind, 'payment')
+  assert.equal(inspectWriteTarget(formSubmitBtn, opts)?.kind, 'post')
+  assert.equal(inspectWriteTarget(formDefaultBtn, opts)?.kind, 'post')
+  assert.equal(inspectWriteTarget(formSafeTypeBtn, opts), null)
+  assert.equal(inspectWriteTarget(standaloneBtn, opts), null)
 
   // 10. External `<label for="go">Pay $10</label>` associated via `candidate.labels` is caught.
   const extPayLabel = domNode({ tag: 'label', innerText: 'Pay $10' })

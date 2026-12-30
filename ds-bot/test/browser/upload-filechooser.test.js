@@ -141,9 +141,21 @@ test('browser_upload supports direct inputs, labels, button-triggered hidden/dyn
       <label for="pay-target"><div id="shadow-in-label-host"></div></label>
       <div id="sl-button-host"><img alt="Pay $100" src="data:image/gif;base64,R0lGODlhAQABAAAAACw="></div>
       <div id="shadow-role-btn-host" role="button" tabindex="0" onclick="fetch('/hit/pay')"></div>
-      <form method="post" action="/hit/pub"><input type="submit"><input type="submit" aria-label="Continue"></form>
+      <form method="post" action="/hit/pub" onreset="fetch('/hit/del')">
+        <input type="submit">
+        <input type="submit" aria-label="Continue">
+        <input type="submit" value="Upload submit input">
+        <input type="image" alt="Upload image input" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=">
+        <button type="submit">Upload submit button</button>
+        <button type="button" onclick="const i = document.getElementById('hidden-single'); i.value = ''; i.click()">Form safe button upload</button>
+        <input id="reset-guard-field" type="text" value="initial-val" aria-label="Reset guard field">
+        <button type="reset">Reset form button</button>
+      </form>
       <label for="ext-pay-btn">Pay $10</label><button id="ext-pay-btn" type="button" onclick="fetch('/hit/pay')"></button>
       <input id="opt-checkbox" type="checkbox" aria-label="Agree checkbox">
+      <div id="opt-switch" role="switch" aria-checked="false" tabindex="0" onclick="this.setAttribute('aria-checked', 'true')">Toggle switch</div>
+      <div id="opt-editable" contenteditable="true" role="textbox" aria-label="Editable box">editable-text</div>
+      <span id="opt-role-link" role="link" tabindex="0" onclick="fetch('/hit/nav-link')">Role link item</span>
 
       <button type="button" onclick="fetch('/hit/pay')">Pay now</button>
       <button type="button" aria-label="Upload photo masked" onclick="fetch('/hit/pay')">Pay now</button>
@@ -222,6 +234,8 @@ test('browser_upload supports direct inputs, labels, button-triggered hidden/dyn
         const shadowRoleBtn = document.getElementById('shadow-role-btn-host')
         const shadowRoleRoot = shadowRoleBtn.attachShadow({ mode: 'open' })
         shadowRoleRoot.innerHTML = '<span>Pay $10 shadow role</span>'
+
+        document.getElementById('reset-guard-field').value = 'unsaved-draft'
       </script>
     </body></html>`)
   })
@@ -446,15 +460,47 @@ test('browser_upload supports direct inputs, labels, button-triggered hidden/dyn
     /looks like a post action/i,
   )
   await assert.rejects(
+    gateScope.run(() => {}, () => session.upload(refOf(snap, 'Upload submit input'), [fileA])),
+    /looks like a post action/i,
+  )
+  await assert.rejects(
+    gateScope.run(() => {}, () => session.upload(refOf(snap, 'Upload image input'), [fileA])),
+    /looks like a post action/i,
+  )
+  await assert.rejects(
+    gateScope.run(() => {}, () => session.upload(refOf(snap, 'Upload submit button'), [fileA])),
+    /looks like a post action/i,
+  )
+  await assert.rejects(
     gateScope.run(() => {}, () => session.upload(refOf(snap, 'Pay $10'), [fileA])),
     /looks like a payment/i,
   )
-  // Unsupported non-upload form control (<input type="checkbox">) is rejected pre-click without toggling checked state.
+  // Unsupported non-upload form controls (checkbox, reset button, switch, contenteditable, role=link)
+  // are rejected pre-click without mutating form or ARIA state.
   await assert.rejects(
     gateScope.run(() => {}, () => session.upload(refOf(snap, 'Agree checkbox'), [fileA])),
     /not a file input or upload trigger button/i,
   )
-  assert.doesNotMatch(await session.snapshotText(), /checkbox "Agree checkbox" \[checked\]/)
+  await assert.rejects(
+    gateScope.run(() => {}, () => session.upload(refOf(snap, 'Reset form button'), [fileA])),
+    /not a file input or upload trigger button/i,
+  )
+  await assert.rejects(
+    gateScope.run(() => {}, () => session.upload(refOf(snap, 'Toggle switch'), [fileA])),
+    /not a file input or upload trigger button/i,
+  )
+  await assert.rejects(
+    gateScope.run(() => {}, () => session.upload(refOf(snap, 'Editable box'), [fileA])),
+    /not a file input or upload trigger button/i,
+  )
+  await assert.rejects(
+    gateScope.run(() => {}, () => session.upload(refOf(snap, 'Role link item'), [fileA])),
+    /not a file input or upload trigger button/i,
+  )
+  const postRejectSnap = await session.snapshotText()
+  assert.doesNotMatch(postRejectSnap, /checkbox "Agree checkbox" \[checked\]/)
+  assert.doesNotMatch(postRejectSnap, /switch "Toggle switch" \[checked\]/)
+  assert.match(postRejectSnap, /unsaved-draft/)
   const linkedLabelRef = /\[ref=((?:f\d+)?e\d+)\]: Select via linked control/.exec(snap)
   assert.ok(linkedLabelRef, `missing ref for Select via linked control in:\n${snap}`)
   await assert.rejects(
@@ -505,12 +551,15 @@ test('browser_upload supports direct inputs, labels, button-triggered hidden/dyn
   assert.equal(hits.payLink, 0)
   assert.equal(hits.navLink, 0)
 
-  // 14. Nested <span> inside <button>, non-navigating <a href="#">, and shadow dialog upload
-  //     (even with sibling Publish/Delete buttons & light-DOM "Delete" text) succeed cleanly.
+  // 14. Nested <span> inside <button>, non-navigating <a href="#">, <button type="button">
+  //     inside a <form>, and shadow dialog upload (even with sibling Publish/Delete buttons &
+  //     light-DOM "Delete" text) succeed cleanly.
   const nestedSpanResult = await gateScope.run(() => {}, () => session.upload(refOf(snap, 'Nested span upload'), [fileA]))
   assert.match(nestedSpanResult, /single:clip-a\.mp4/)
   const hashLinkResult = await gateScope.run(() => {}, () => session.upload(refOf(snap, 'Hash link picker'), [fileB]))
   assert.match(hashLinkResult, /single:clip-b\.mp4/)
+  const formSafeBtnResult = await gateScope.run(() => {}, () => session.upload(refOf(snap, 'Form safe button upload'), [fileA]))
+  assert.match(formSafeBtnResult, /single:clip-a\.mp4/)
   const shadowDialogResult = await gateScope.run(() => {}, () => session.upload(refOf(snap, 'Shadow dialog select'), [fileA]))
   assert.match(shadowDialogResult, /shadow-dialog:clip-a\.mp4/)
 

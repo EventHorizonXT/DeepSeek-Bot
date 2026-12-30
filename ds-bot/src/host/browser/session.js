@@ -405,25 +405,36 @@ const NOT_FILE_INPUT_ERROR_RE = /Node is not an HTMLInputElement/i
 // Mirrors Playwright's `retarget(node, 'follow-label')` check for `setInputFiles`:
 // direct `<input type="file">` and `<label>` targets associated with a file input keep
 // using `locator.setInputFiles` without clicking, non-upload form controls (checkbox,
-// radio, text, reset, textarea, select) are rejected pre-click as `'unsupported'`, and
-// buttons/custom controls use the click + `filechooser` flow.
+// radio, switch, text/search/combobox/spinbutton, link role, reset, textarea, select,
+// contenteditable) are rejected pre-click as `'unsupported'`, and buttons/custom controls
+// use the click + `filechooser` flow.
 export function inspectUploadTarget(el) {
   let element = el?.nodeType === 1 ? el : el?.parentElement
   if (!element) return 'direct'
   if (!element.matches?.('input, textarea, select') && !element.isContentEditable) {
-    element = element.closest?.('button, [role="button"], [role="checkbox"], [role="radio"]') || element
+    element = element.closest?.(
+      'button, [role="button"], [role="checkbox"], [role="radio"], [role="switch"], [role="textbox"], [role="searchbox"], [role="combobox"], [role="spinbutton"], [role="link"]',
+    ) || element
   }
+  const unsupportedRoles = new Set([
+    'checkbox', 'radio', 'switch', 'textbox', 'searchbox', 'combobox', 'spinbutton', 'link',
+  ])
   const isFileInput = node => node?.tagName?.toLowerCase() === 'input'
     && String(node.type ?? node.getAttribute?.('type') ?? '').toLowerCase() === 'file'
   const isUnsupportedFormControl = node => {
     if (!node || node.nodeType !== 1) return false
+    if (node.isContentEditable === true) return true
     const tag = node.tagName?.toLowerCase() ?? ''
     if (tag === 'textarea' || tag === 'select') return true
+    if (tag === 'button') {
+      return String(node.type || node.getAttribute?.('type') || '').toLowerCase() === 'reset'
+    }
     if (tag === 'input') {
       const type = String(node.type ?? node.getAttribute?.('type') ?? '').toLowerCase()
       return !['file', 'button', 'submit', 'image'].includes(type)
     }
-    return false
+    const role = String(node.getAttribute?.('role') ?? '').toLowerCase()
+    return unsupportedRoles.has(role)
   }
   if (isFileInput(element)) return 'direct'
   if (!element.matches?.('a, input, textarea, button, select, [role="link"], [role="button"], [role="checkbox"], [role="radio"]') && !element.isContentEditable) {
@@ -719,6 +730,21 @@ export function inspectWriteTarget(el, { url, mode, active = false, uploadTrigge
       if (hit && !firstWrite) firstWrite = action(hit.kind, hit.label, candidate)
     }
     if (firstWrite) return firstWrite
+    // Reject native form submit controls (`<input type="submit|image">` anywhere, or
+    // `<button type="submit">` / default submit `<button>` owned by a `<form>`) even
+    // when their label is harmless (e.g. "Upload"), since clicking submits the form.
+    for (const candidate of candidates) {
+      if (attrOnlyCandidates.has(candidate)) continue
+      const tag = candidate.tagName?.toLowerCase() ?? ''
+      const effectiveType = String(candidate.type || candidate.getAttribute?.('type') || '').toLowerCase()
+      const isButtonSubmit = tag === 'button' && (!effectiveType || effectiveType === 'submit')
+      const isNativeSubmit = (tag === 'input' && (effectiveType === 'submit' || effectiveType === 'image'))
+        || ((isButtonSubmit || isSubmitter(candidate)) && Boolean(formOf(candidate)))
+      if (isNativeSubmit) {
+        const label = (uploadTextPartsOf(candidate).join(' ') || 'submit').slice(0, 80)
+        return action('post', label, candidate)
+      }
+    }
     for (const link of [closestLink, controlLink]) {
       if (!link) continue
       const rawHref = (link.getAttribute?.('href') ?? '').trim()
@@ -2087,10 +2113,10 @@ export function createSession({ context, browser, page, botId, userDataDir, cook
       if (await bounded(locator.count()).catch(() => 0) === 0) throw missingRef(reference)
       throw compactPlaywrightError(error)
     }
-    if (mode === 'unsupported') return { mode: 'unsupported', writeAction: null }
-    if (mode !== 'filechooser') return { mode: 'direct', writeAction: null }
+    if (mode === 'unsupported') return { mode: 'unsupported', writeAction: null, inferred: false }
+    if (mode !== 'filechooser') return { mode: 'direct', writeAction: null, inferred: mode == null }
     const writeAction = await inspectUploadWriteAction(target, locator, reference)
-    return { mode: 'filechooser', writeAction }
+    return { mode: 'filechooser', writeAction, inferred: false }
   }
 
   async function assertSafeUploadTrigger(clickAction, reference) {
@@ -2156,7 +2182,9 @@ export function createSession({ context, browser, page, botId, userDataDir, cook
         await locator.click({ timeout: actionTimeout, noWaitAfter: true })
         noteClicked()
       } catch (error) {
-        if (chooser || chooserError || target.isClosed?.() || crashedPages.has(target)) noteClicked()
+        if (chooser || chooserError || target.isClosed?.() || crashedPages.has(target) || (activeDownloads?.items?.length ?? 0) > 0) {
+          noteClicked()
+        }
         throw wrapAfterClick(error)
       }
       if (!chooser) {
@@ -2575,7 +2603,16 @@ export function createSession({ context, browser, page, botId, userDataDir, cook
           didDirectInput = false
           dropWrite()
           assertSameUploadOrigin()
-          const clickAction = await inspectUploadWriteAction(target, locator, reference)
+          const fallbackInspection = await inspectUpload(target, locator, reference)
+          if (fallbackInspection.mode === 'unsupported') {
+            throw new Error(`Element ${reference} is not a file input or upload trigger button. Nothing was uploaded.`)
+          }
+          if (fallbackInspection.mode === 'direct' && !fallbackInspection.inferred) {
+            throw compactPlaywrightError(error)
+          }
+          const clickAction = fallbackInspection.mode === 'filechooser'
+            ? fallbackInspection.writeAction
+            : await inspectUploadWriteAction(target, locator, reference)
           await assertSafeUploadTrigger(clickAction, reference)
           assertSameUploadOrigin()
           recordWrite()
