@@ -504,6 +504,7 @@ test('real DSH LlmRuntime + frozen options + usage meter: expireIdle aborts down
   let transportCleanedUp = Promise.withResolvers()
   let adapterStreamCalls = 0
   let downstreamSignalSeen
+  let downstreamOptionsSeen
 
   class HungTransportAdapter extends LlmAdapter {
     async resolveModel(provider, id) {
@@ -511,6 +512,7 @@ test('real DSH LlmRuntime + frozen options + usage meter: expireIdle aborts down
     }
     async *stream(options) {
       adapterStreamCalls += 1
+      downstreamOptionsSeen = options
       downstreamSignalSeen = options.signal
       transportEntered.resolve()
       // Emit partial usage before hanging, simulating a real mid-stream socket stall
@@ -559,7 +561,7 @@ test('real DSH LlmRuntime + frozen options + usage meter: expireIdle aborts down
     load: async () => {},
   }
   ctx.on('llm/stream', (options, next) => {
-    if (!rt.isCacheAffinityRewritten?.(options)) earlierHookCalls += 1
+    if (!isProviderGateRewritten(options) && !rt.isCacheAffinityRewritten?.(options)) earlierHookCalls += 1
     return next()
   })
   installAutoReviewNormalizer(ctx)
@@ -591,6 +593,8 @@ test('real DSH LlmRuntime + frozen options + usage meter: expireIdle aborts down
   await transportEntered.promise
   assert.equal(adapterStreamCalls, 1, 'adapter stream invoked exactly once')
   assert.equal(earlierHookCalls, 1, 'earlier DS Bot llm/stream hook must not double-run on re-entry')
+  assert.equal(isProviderGateRewritten(downstreamOptionsSeen), true, 'provider-gate re-entry marks rewritten request')
+  assert.equal(rt.isCacheAffinityRewritten(downstreamOptionsSeen), false, 'non-pi-ai provider-gate re-entry must not falsely mark cacheAffinityRewritten')
   assert.equal(autoReviewOuterCalls, 0)
   assert.notEqual(downstreamSignalSeen, turnAc.signal, 'downstream adapter must receive a linked idle-abort signal')
   assert.equal(downstreamSignalSeen.aborted, false)

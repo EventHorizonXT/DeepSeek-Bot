@@ -306,8 +306,12 @@ export function install(rt, { env = process.env, request = appChatGPTRequest, ip
   // secrets) observe the real child sessionId first, while `usage` stays the last
   // `llm/stream` listener and still journals the real child via `originalSessionId`.
   const affinityOriginal = new WeakMap()
-  const isCacheAffinityRewritten = options => options !== null && typeof options === 'object'
-    && (affinityOriginal.has(options) || isProviderGateRewritten(options))
+  const isCacheAffinityRewritten = (options) => {
+    if (options === null || typeof options !== 'object') return false
+    if (affinityOriginal.has(options)) return true
+    const unwrapped = providerGateOriginalOf(options)
+    return unwrapped !== undefined && affinityOriginal.has(unwrapped)
+  }
   const originalSessionId = (options) => {
     if (options === null || typeof options !== 'object') return undefined
     const direct = affinityOriginal.get(options)
