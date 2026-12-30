@@ -125776,7 +125776,7 @@ function useIslandStretch(inline) {
     const fit3 = () => {
       const label = text.parentElement;
       const rest = island.querySelector(".bt-island-top").offsetWidth + label.parentElement.offsetWidth - label.offsetWidth;
-      const room2 = Math.min(STRETCH_MAX, (head.clientWidth - rest) / 2 - HEAD_EDGE);
+      const room2 = Math.min(STRETCH_MAX, head.clientWidth - rest - 2 * HEAD_EDGE);
       island.style.setProperty("--bt-fit-w", `${Math.max(0, Math.min(text.offsetWidth, room2))}px`);
       island.toggleAttribute("data-fit-cut", text.offsetWidth > room2);
     };
@@ -125863,7 +125863,7 @@ body:is([data-bt-effects=reduced],[data-bt-effects=off]) .bt-island::before{disp
 .bt-island .bt-pill{width:100%;max-width:none;background:none;-webkit-backdrop-filter:none;backdrop-filter:none;border:0;box-shadow:none;border-radius:20px}
 .bt-island[data-compact] .bt-pill{width:auto;padding-right:10px}
 .bt-island[data-compact] .bt-pill-go{display:none}
-.bt-island[data-inline]{--bt-fit-w:0px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,auto) auto minmax(0,1fr);transition:${spring(SPRING_SHAPE, "border-radius", "margin-right")}}
+.bt-island[data-inline]{--bt-fit-w:0px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,auto) auto minmax(0,1fr);transition:${spring(SPRING_SHAPE, "border-radius")}}
 .bt-island[data-inline] .bt-island-top{grid-area:1/2}
 .bt-island[data-inline]:not([data-open]){width:auto;max-width:calc(100% - 96px)}
 .bt-island[data-inline][data-open]{width:min(440px,calc(100% - 48px))}
@@ -125875,9 +125875,10 @@ body:is([data-bt-effects=reduced],[data-bt-effects=off]) .bt-island::before{disp
 .bt-island[data-inline] :is(.bt-island-pod-label,.bt-apv-label){flex:none;width:0;max-width:none;margin-left:-6px;overflow:hidden;text-overflow:clip;white-space:nowrap;transition:${spring(SPRING_SHAPE, "width", "margin-left")}}
 .bt-island[data-inline] .bt-island-fit{display:inline-block;opacity:0;filter:blur(6px);transform:translateX(-6px);transition:opacity .18s ease,filter .18s ease,${spring(SPRING_SHAPE, "transform")}}
 .bt-island[data-inline][data-fit-cut] :is(.bt-island-pod-label,.bt-apv-label){mask-image:linear-gradient(to right,#000 calc(100% - 20px),transparent)}
-.bt-island[data-inline]:not([data-open],[data-morph]):is(:hover,:has(:focus-visible)){margin-right:calc(-1 * var(--bt-fit-w) - 6px)}
 .bt-island[data-inline]:not([data-open],[data-morph]):is(:hover,:has(:focus-visible)) :is(.bt-island-pod-label,.bt-apv-label){width:var(--bt-fit-w);margin-left:0}
 .bt-island[data-inline]:not([data-open],[data-morph]):is(:hover,:has(:focus-visible)) .bt-island-fit{opacity:1;filter:none;transform:none}
+/* The name moves aside as the capsule grows, so a press aimed at it goes first. */
+.bt-island[data-inline]:has(.bt-pill:hover) :is(.bt-island-pod-label,.bt-apv-label,.bt-island-fit){transition-delay:.2s}
 @media (prefers-reduced-motion:reduce){.bt-island[data-inline],.bt-island[data-inline] :is(.bt-island-pod-label,.bt-apv-label,.bt-island-fit){transition:none}.bt-island[data-inline] .bt-island-fit{filter:none;transform:none}}
 .bt-island[data-inline] :is(.bt-goal-chev,.bt-goal-faces){display:none}
 .bt-island[data-inline] :is(.bt-island-pod-dot,.bt-apv-dot){position:relative;width:8px;height:8px;margin:0}
