@@ -85402,15 +85402,6 @@ function metaToolTextName(text) {
   return metaToolName(first);
 }
 
-// src/shared/started-workers.js
-function startedWorkers(result) {
-  try {
-    return [JSON.parse(result)].flat().filter((worker) => worker?.worker_id).map(({ worker_id: id, title }) => ({ id, title }));
-  } catch {
-    return [];
-  }
-}
-
 // src/client/repeated-calls.js
 var CALL_ROW_KIND = "ds-bot:tool-call";
 var SAME_ID_KIND = "ds-bot:same-id-calls";
@@ -86822,30 +86813,6 @@ function peekEarlierPage(sessionId) {
   return entries3?.[0]?.page ?? null;
 }
 
-// src/client/worker-dispatch.js
-var import_react71 = require("react");
-init_i18n();
-function WorkerDispatch({ started, bot, rows: rows2, sessionId, actions }) {
-  if (started.length === 0) return (0, import_react71.createElement)("div", { className: "bt-event" }, t("Couldn't start the Worker Session"));
-  return (0, import_react71.createElement)(
-    "div",
-    { className: "bt-event", "data-worker-dispatch": "" },
-    bot && (0, import_react71.createElement)("span", { className: "bt-event-name" }, bot.name),
-    (0, import_react71.createElement)("span", null, started.length > 1 ? t("Started {count} Worker Sessions", { count: started.length }) : t("Started Worker Session")),
-    started.map(({ id, title }) => {
-      const name = (0, import_react71.createElement)("span", { className: "bt-event-name" }, title);
-      if (!id) return (0, import_react71.createElement)("span", { key: title }, name);
-      const look = rows2?.find((worker) => worker.id === id)?.look;
-      return (0, import_react71.createElement)(
-        "button",
-        { key: id, type: "button", className: "bt-event-whole", title, onClick: () => actions.openWorker?.(sessionId, { id, title }) },
-        look && (0, import_react71.createElement)(WorkerFace, { id, look, size: 18 }),
-        name
-      );
-    })
-  );
-}
-
 // src/shared/learning-answer.js
 var answerKeepsCard = (failure) => failure?.code !== "bot/stale";
 function proposalPlacement(proposal, turns2) {
@@ -87568,7 +87535,7 @@ function isConsecutiveRecoverableCode(code, status) {
 }
 
 // src/client/turn-error.js
-var import_react72 = require("react");
+var import_react71 = require("react");
 init_text();
 init_i18n();
 var OFFICIAL = "deepseek-official";
@@ -87732,10 +87699,10 @@ var NO_SUBSCRIBE = () => () => {
 var NO_VIEW = () => null;
 function useAccountView(actions) {
   const entry = actions.signInEntry?.() ?? null;
-  const ops = (0, import_react72.useMemo)(() => entry?.inject?.() ?? {}, [entry]);
+  const ops = (0, import_react71.useMemo)(() => entry?.inject?.() ?? {}, [entry]);
   const source = ops.hooks?.account;
   const read = source ? () => source.getSnapshot()?.view ?? null : NO_VIEW;
-  return (0, import_react72.useSyncExternalStore)(source?.subscribe ?? NO_SUBSCRIBE, read, read);
+  return (0, import_react71.useSyncExternalStore)(source?.subscribe ?? NO_SUBSCRIBE, read, read);
 }
 var topUpOf = (view) => {
   const url = view?.links?.topUpUrl;
@@ -87763,7 +87730,7 @@ function failureFacts(data, blocked) {
   return facts2;
 }
 function TechnicalDetails({ facts: facts2 }) {
-  const [copied, setCopied] = (0, import_react72.useState)(false);
+  const [copied, setCopied] = (0, import_react71.useState)(false);
   if (facts2.length === 0) return null;
   const copy2 = () => {
     const text = facts2.map(([name, , value]) => `${name}: ${value}`).join("\n");
@@ -87773,17 +87740,17 @@ function TechnicalDetails({ facts: facts2 }) {
     }).catch(() => {
     });
   };
-  return (0, import_react72.createElement)(
+  return (0, import_react71.createElement)(
     "details",
     { className: "bt-fail-tech" },
-    (0, import_react72.createElement)(
+    (0, import_react71.createElement)(
       "summary",
       null,
-      (0, import_react72.createElement)("span", { className: "bt-fail-tech-chev", "aria-hidden": true }, (0, import_react72.createElement)(ChevronRightIcon)),
+      (0, import_react71.createElement)("span", { className: "bt-fail-tech-chev", "aria-hidden": true }, (0, import_react71.createElement)(ChevronRightIcon)),
       t("Technical details")
     ),
-    (0, import_react72.createElement)("dl", null, facts2.map(([name, label, value]) => [(0, import_react72.createElement)("dt", { key: `${name}:t` }, label), (0, import_react72.createElement)("dd", { key: `${name}:d` }, value)])),
-    (0, import_react72.createElement)("button", { type: "button", className: "bt-mini bt-fail-copy", onClick: copy2 }, copied ? (0, import_react72.createElement)(CheckIcon) : (0, import_react72.createElement)(CopyIcon), copied ? t("Copied") : t("Copy"))
+    (0, import_react71.createElement)("dl", null, facts2.map(([name, label, value]) => [(0, import_react71.createElement)("dt", { key: `${name}:t` }, label), (0, import_react71.createElement)("dd", { key: `${name}:d` }, value)])),
+    (0, import_react71.createElement)("button", { type: "button", className: "bt-mini bt-fail-copy", onClick: copy2 }, copied ? (0, import_react71.createElement)(CheckIcon) : (0, import_react71.createElement)(CopyIcon), copied ? t("Copied") : t("Copy"))
   );
 }
 var FAILURE_ROSTER_FIELDS = ["byId", "rooms", "models", "defaultModel", "exchangeTurns"];
@@ -87798,11 +87765,11 @@ function retryShownForFailure(bot, code, sessionId) {
 function renderRepeatBadge(count, key) {
   if (!Number.isInteger(count) || count <= 1) return null;
   const label = t("Repeated {count} times", { count });
-  return (0, import_react72.createElement)(
+  return (0, import_react71.createElement)(
     "span",
     { ...key !== void 0 ? { key } : {}, className: "bt-fail-count", title: label },
-    (0, import_react72.createElement)("span", { "aria-hidden": true }, `×${count}`),
-    (0, import_react72.createElement)("span", { className: "bt-sr" }, label)
+    (0, import_react71.createElement)("span", { "aria-hidden": true }, `×${count}`),
+    (0, import_react71.createElement)("span", { className: "bt-sr" }, label)
   );
 }
 function groupFailureOwner(roster, sessionId) {
@@ -87824,11 +87791,11 @@ function FailureCell({ node, sessionId, useRoster, useTurnClock, actions, dataAt
   const account = useAccountView(actions);
   const signedIn = account?.status === "credential-stored";
   const topUp = topUpOf(account);
-  const [keying, setKeying] = (0, import_react72.useState)(false);
-  const [retry, setRetry] = (0, import_react72.useState)("idle");
-  const [switching, setSwitching] = (0, import_react72.useState)("idle");
-  const [error, setError] = (0, import_react72.useState)("");
-  const [joining, setJoining] = (0, import_react72.useState)(null);
+  const [keying, setKeying] = (0, import_react71.useState)(false);
+  const [retry, setRetry] = (0, import_react71.useState)("idle");
+  const [switching, setSwitching] = (0, import_react71.useState)("idle");
+  const [error, setError] = (0, import_react71.useState)("");
+  const [joining, setJoining] = (0, import_react71.useState)(null);
   const blocked = blockedForFailure(bot, data.code, sessionId);
   const provider = blocked?.provider ?? host?.provider ?? providerOf(bot, roster);
   const status = data.status ?? blocked?.status;
@@ -87848,7 +87815,7 @@ function FailureCell({ node, sessionId, useRoster, useTurnClock, actions, dataAt
     void Promise.resolve(actions.updateBot(bot.id, { model })).catch((failure) => setError(hostText(failure?.message ?? String(failure))));
   };
   const listed = accountModel(roster);
-  (0, import_react72.useEffect)(() => {
+  (0, import_react71.useEffect)(() => {
     if (joining === null || !signedIn) return void 0;
     if (bot === void 0 || bot.model !== joining.from) {
       setJoining(null);
@@ -87868,12 +87835,12 @@ function FailureCell({ node, sessionId, useRoster, useTurnClock, actions, dataAt
   }, [joining, signedIn, listed]);
   const mergedRepeat = Number.isInteger(data.repeatCount) && data.repeatCount > 1 ? data.repeatCount : 1;
   const repeatBadge = renderRepeatBadge(mergedRepeat);
-  const settled = () => (0, import_react72.createElement)(
+  const settled = () => (0, import_react71.createElement)(
     "div",
     { className: "bt-fail", "data-settled": "", role: "status", ...dataAttrs },
-    (0, import_react72.createElement)("div", { className: "bt-fail-head" }, (0, import_react72.createElement)("span", { className: "bt-fail-dot", "aria-hidden": true }), (0, import_react72.createElement)("span", { className: "bt-fail-text" }, text), repeatBadge),
-    reason ? (0, import_react72.createElement)("div", { className: "bt-fail-reason", "data-provider-reason": "" }, reason) : null,
-    (0, import_react72.createElement)(TechnicalDetails, { facts: facts2 })
+    (0, import_react71.createElement)("div", { className: "bt-fail-head" }, (0, import_react71.createElement)("span", { className: "bt-fail-dot", "aria-hidden": true }), (0, import_react71.createElement)("span", { className: "bt-fail-text" }, text), repeatBadge),
+    reason ? (0, import_react71.createElement)("div", { className: "bt-fail-reason", "data-provider-reason": "" }, reason) : null,
+    (0, import_react71.createElement)(TechnicalDetails, { facts: facts2 })
   );
   if (!current2) return settled();
   const official = provider === OFFICIAL;
@@ -87924,17 +87891,17 @@ function FailureCell({ node, sessionId, useRoster, useTurnClock, actions, dataAt
   const button = (fix, primary) => {
     const className = primary ? "bt-send bt-fail-go" : "bt-soft bt-soft-sm";
     if (fix === "top-up") {
-      return (0, import_react72.createElement)("a", { key: fix, className: `${className} bt-fail-link`, href: data.code === "ACCOUNT_QUOTA" ? topUp : TOP_UP_URL, target: "_blank", rel: "noopener noreferrer" }, FIX_LABELS[fix]());
+      return (0, import_react71.createElement)("a", { key: fix, className: `${className} bt-fail-link`, href: data.code === "ACCOUNT_QUOTA" ? topUp : TOP_UP_URL, target: "_blank", rel: "noopener noreferrer" }, FIX_LABELS[fix]());
     }
     if (fix === "new-part") {
-      return (0, import_react72.createElement)("button", { key: fix, type: "button", className, disabled: switching !== "idle", onClick: () => startNewPart() }, switching === "idle" ? FIX_LABELS[fix](data.code) : t("Starting a new part…"));
+      return (0, import_react71.createElement)("button", { key: fix, type: "button", className, disabled: switching !== "idle", onClick: () => startNewPart() }, switching === "idle" ? FIX_LABELS[fix](data.code) : t("Starting a new part…"));
     }
     const toggles = keyHere && (fix === "key" || fix === "rekey");
-    return (0, import_react72.createElement)("button", { key: fix, type: "button", className, "aria-expanded": toggles ? keying : void 0, onClick: () => runs[fix]() }, FIX_LABELS[fix](signedIn));
+    return (0, import_react71.createElement)("button", { key: fix, type: "button", className, "aria-expanded": toggles ? keying : void 0, onClick: () => runs[fix]() }, FIX_LABELS[fix](signedIn));
   };
   const paused = PAUSED_CODES.has(data.code);
-  const retryButton = (primary) => (0, import_react72.createElement)("button", { key: "retry", type: "button", className: primary ? "bt-send bt-fail-go" : "bt-soft bt-soft-sm", disabled: retry !== "idle", onClick: resume }, retry === "idle" ? paused ? t("Continue") : t("Retry") : paused ? t("Continuing…") : t("Retrying…"));
-  const cleanPartButton = repeatedCleanPart ? (0, import_react72.createElement)("button", {
+  const retryButton = (primary) => (0, import_react71.createElement)("button", { key: "retry", type: "button", className: primary ? "bt-send bt-fail-go" : "bt-soft bt-soft-sm", disabled: retry !== "idle", onClick: resume }, retry === "idle" ? paused ? t("Continue") : t("Retry") : paused ? t("Continuing…") : t("Retrying…"));
+  const cleanPartButton = repeatedCleanPart ? (0, import_react71.createElement)("button", {
     key: "new-part",
     type: "button",
     className: "bt-soft bt-soft-sm",
@@ -87943,16 +87910,16 @@ function FailureCell({ node, sessionId, useRoster, useTurnClock, actions, dataAt
   }, switching === "idle" ? t("Start a clean part") : t("Starting a new part…")) : null;
   const row = retryFirst ? [retryButton(true), ...fixes.map((fix) => button(fix, false)), cleanPartButton] : [...fixes.map((fix, index) => button(fix, index === 0)), retrying ? retryButton(false) : null, cleanPartButton];
   if (!row.some(Boolean)) return settled();
-  return (0, import_react72.createElement)(
+  return (0, import_react71.createElement)(
     "div",
     { className: "bt-fail", role: "status", ...dataAttrs },
-    (0, import_react72.createElement)("div", { className: "bt-fail-head" }, (0, import_react72.createElement)("span", { className: "bt-fail-dot", "aria-hidden": true }), (0, import_react72.createElement)("span", { className: "bt-fail-text" }, text), repeatBadge),
-    reason ? (0, import_react72.createElement)("div", { className: "bt-fail-reason", "data-provider-reason": "" }, reason) : null,
-    repeatedCleanPart ? (0, import_react72.createElement)("div", { className: "bt-fail-hint" }, t("Failed {count} times in a row. Starting a clean part can clear stuck context or upstream blocks.", { count: repeatedCount })) : null,
-    (0, import_react72.createElement)("div", { className: "bt-fail-actions" }, row),
-    keying && keyHere ? (0, import_react72.createElement)(ModelKeyCard, { model: { provider, providerName: providerName(roster, provider) }, actions, onSaved: () => setKeying(false) }) : null,
-    error ? (0, import_react72.createElement)("div", { className: "bt-fail-error", role: "alert" }, error) : null,
-    (0, import_react72.createElement)(TechnicalDetails, { facts: facts2 })
+    (0, import_react71.createElement)("div", { className: "bt-fail-head" }, (0, import_react71.createElement)("span", { className: "bt-fail-dot", "aria-hidden": true }), (0, import_react71.createElement)("span", { className: "bt-fail-text" }, text), repeatBadge),
+    reason ? (0, import_react71.createElement)("div", { className: "bt-fail-reason", "data-provider-reason": "" }, reason) : null,
+    repeatedCleanPart ? (0, import_react71.createElement)("div", { className: "bt-fail-hint" }, t("Failed {count} times in a row. Starting a clean part can clear stuck context or upstream blocks.", { count: repeatedCount })) : null,
+    (0, import_react71.createElement)("div", { className: "bt-fail-actions" }, row),
+    keying && keyHere ? (0, import_react71.createElement)(ModelKeyCard, { model: { provider, providerName: providerName(roster, provider) }, actions, onSaved: () => setKeying(false) }) : null,
+    error ? (0, import_react71.createElement)("div", { className: "bt-fail-error", role: "alert" }, error) : null,
+    (0, import_react71.createElement)(TechnicalDetails, { facts: facts2 })
   );
 }
 function groupFailureHint(code) {
@@ -88015,8 +87982,8 @@ function groupFailureHint(code) {
   }
 }
 function GroupFailureEvent({ reply, bot }) {
-  const [open, setOpen] = (0, import_react72.useState)(false);
-  const [copied, setCopied] = (0, import_react72.useState)(false);
+  const [open, setOpen] = (0, import_react71.useState)(false);
+  const [copied, setCopied] = (0, import_react71.useState)(false);
   const reason = failureLabelWithStatus(reply.code, reply.status, reply.text);
   const hint = groupFailureHint(reply.code);
   const extracted = shouldShowProviderReason(reply.code, reply.status, reply.text) ? extractProviderReason(reply.text, reply.code, reply.status) : "";
@@ -88041,16 +88008,16 @@ function GroupFailureEvent({ reply, bot }) {
   const repeatCount = Number.isInteger(reply.repeatCount) && reply.repeatCount > 1 ? reply.repeatCount : 1;
   const failBadges = [
     renderRepeatBadge(repeatCount, "repeat"),
-    facts2.length > 0 ? (0, import_react72.createElement)("span", { key: "toggle", className: "bt-fail-row-toggle-label" }, open ? t("Hide details") : t("Details")) : null
+    facts2.length > 0 ? (0, import_react71.createElement)("span", { key: "toggle", className: "bt-fail-row-toggle-label" }, open ? t("Hide details") : t("Details")) : null
   ].filter(Boolean);
-  return (0, import_react72.createElement)(
+  return (0, import_react71.createElement)(
     DeepViewRow,
     {
       className: "bt-event bt-event-error bt-fail-row",
       headClassName: facts2.length > 0 ? "bt-fail-row-toggle" : "",
       isError: true,
       label: t("{name} stopped: {reason}. {hint}", { name: bot.name, reason, hint }),
-      summary: detail && !open ? (0, import_react72.createElement)("span", { className: "bt-fail-row-reason", "data-provider-reason": "" }, detail) : null,
+      summary: detail && !open ? (0, import_react71.createElement)("span", { className: "bt-fail-row-reason", "data-provider-reason": "" }, detail) : null,
       summaryTitle: detail || void 0,
       badges: failBadges.length > 0 ? failBadges : null,
       hasBody: facts2.length > 0,
@@ -88058,11 +88025,11 @@ function GroupFailureEvent({ reply, bot }) {
       onToggle: facts2.length > 0 ? () => setOpen((value) => !value) : null,
       dataAttrs: { role: "status", title }
     },
-    (0, import_react72.createElement)(
+    (0, import_react71.createElement)(
       "div",
       { className: "bt-fail-row-details" },
-      (0, import_react72.createElement)("dl", null, facts2.map(([name, label, value]) => [(0, import_react72.createElement)("dt", { key: `${name}:t` }, label), (0, import_react72.createElement)("dd", { key: `${name}:d` }, value)])),
-      (0, import_react72.createElement)("button", { type: "button", className: "bt-fail-copy", onClick: copy2 }, copied ? (0, import_react72.createElement)(CheckIcon) : (0, import_react72.createElement)(CopyIcon), copied ? t("Copied") : t("Copy"))
+      (0, import_react71.createElement)("dl", null, facts2.map(([name, label, value]) => [(0, import_react71.createElement)("dt", { key: `${name}:t` }, label), (0, import_react71.createElement)("dd", { key: `${name}:d` }, value)])),
+      (0, import_react71.createElement)("button", { type: "button", className: "bt-fail-copy", onClick: copy2 }, copied ? (0, import_react71.createElement)(CheckIcon) : (0, import_react71.createElement)(CopyIcon), copied ? t("Copied") : t("Copy"))
     )
   );
 }
@@ -88108,6 +88075,41 @@ body[data-bt-effects=off] .bt-fail-tech-chev{transition:none}
 .bt-event.bt-fail-row .bt-fail-copy{height:24px;padding:0 8px;border:0;border-radius:6px;background:var(--bt-hover);color:var(--bt-ink-2);font:inherit;font-size:12px;cursor:pointer}
 .bt-event.bt-fail-row .bt-fail-copy:hover{background:var(--bt-active);color:var(--bt-ink)}
 `;
+
+// src/shared/started-workers.js
+function startedWorkers(result) {
+  try {
+    return [JSON.parse(result)].flat().filter((worker) => worker?.worker_id).map(({ worker_id: id, title }) => ({ id, title }));
+  } catch {
+    return [];
+  }
+}
+
+// src/client/worker-dispatch.js
+var import_react72 = require("react");
+init_i18n();
+init_text();
+function WorkerDispatch({ call: call2, started = call2.isError ? [] : startedWorkers(contentText(call2.content)), bot, roster, sessionId, actions }) {
+  const rows2 = (roster?.byId?.[sessionId] ?? roster?.roomsById?.[sessionId])?.workers;
+  if (started.length === 0) return (0, import_react72.createElement)("div", { className: "bt-event" }, t("Couldn't start the Worker Session"));
+  return (0, import_react72.createElement)(
+    "div",
+    { className: "bt-event", "data-worker-dispatch": "" },
+    bot && (0, import_react72.createElement)("span", { className: "bt-event-name" }, bot.name),
+    (0, import_react72.createElement)("span", null, started.length > 1 ? t("Started {count} Worker Sessions", { count: started.length }) : t("Started Worker Session")),
+    started.map(({ id, title }) => {
+      const name = (0, import_react72.createElement)("span", { className: "bt-event-name" }, title);
+      if (!id) return (0, import_react72.createElement)("span", { key: title }, name);
+      const look = rows2?.find((worker) => worker.id === id)?.look;
+      return (0, import_react72.createElement)(
+        "button",
+        { key: id, type: "button", className: "bt-event-whole", title, onClick: () => actions.openWorker?.(sessionId, { id, title }) },
+        look && (0, import_react72.createElement)(WorkerFace, { id, look, size: 18 }),
+        name
+      );
+    })
+  );
+}
 
 // src/shared/group-replies.js
 var HANDLE_PREFIX = /^\s*§\d+§\s*/;
@@ -88772,9 +88774,9 @@ function RoomPauseEvent({ reply, bot, room: room2, canResume, actions }) {
     canResume ? (0, import_react73.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", disabled: busy, onClick: onContinue }, t("Continue")) : null
   );
 }
-function RelayEvent({ reply, bot, room: room2, sessionId, actions, workerRows = room2?.workers, latestPaused = false }) {
+function RelayEvent({ reply, bot, room: room2, sessionId, actions, roster, latestPaused = false }) {
   if (reply.kind === "worker") {
-    return (0, import_react73.createElement)(WorkerDispatch, { started: reply.workers ?? [{ id: reply.workerId, title: reply.text }], bot: reply.workers ? void 0 : bot, rows: workerRows, sessionId, actions });
+    return (0, import_react73.createElement)(WorkerDispatch, { call: reply.call, started: reply.call ? void 0 : reply.workers ?? [{ id: reply.workerId, title: reply.text }], bot: reply.workers ? void 0 : bot, roster, sessionId, actions });
   }
   if (reply.kind === "failed") {
     return (0, import_react73.createElement)(GroupFailureEvent, { reply, bot });
@@ -89075,7 +89077,7 @@ function GroupReplies({ sessionId, callId, done, content, roster, actions, useRo
         goalEventText(reply)
       );
     }
-    return (0, import_react73.createElement)(RelayEvent, { key: `${reply.botId ?? reply.kind}-${index}`, reply, bot, room: room2, sessionId, actions, latestPaused: at3 === lastPausedIndex });
+    return (0, import_react73.createElement)(RelayEvent, { key: `${reply.botId ?? reply.kind}-${index}`, reply, bot, room: room2, roster, sessionId, actions, latestPaused: at3 === lastPausedIndex });
   };
   return (0, import_react73.createElement)(
     "div",
@@ -91232,7 +91234,6 @@ var MemoPartLine = memo(PartLine, void 0, "PartLine");
 var MemoEventLine = memo(EventLine, void 0, "EventLine");
 var MemoGroupEvent = memo(GroupEvent, void 0, "GroupEvent");
 var MemoBubbles = memo(Bubbles, void 0, "Bubbles");
-var workerRowsOf = (roster, sessionId) => (roster?.byId?.[sessionId] ?? roster?.roomsById?.[sessionId])?.workers;
 var MemoRelayEvent = memo(RelayEvent, void 0, "RelayEvent");
 var fallbackBotCache = /* @__PURE__ */ new WeakMap();
 var wholeLoaderCache = /* @__PURE__ */ new WeakMap();
@@ -91364,7 +91365,7 @@ function chatRow(row, key, { sessionId, selfId, roster, actions, useUi, hasUi, c
       const reply = row.reply;
       if (!reply || typeof reply !== "object") return null;
       const speaker = roster?.byId?.[reply.botId] ?? stableFallbackBot(row, reply.botId, reply.name ?? t("a Bot"), reply.color ?? "gray");
-      return (0, import_react76.createElement)(MemoRelayEvent, { key, reply, bot: speaker, workerRows: reply.kind === "worker" ? workerRowsOf(roster, sessionId) : void 0, sessionId, actions, locale });
+      return (0, import_react76.createElement)(MemoRelayEvent, { key, reply, bot: speaker, roster: reply.kind === "worker" ? roster : void 0, sessionId, actions, locale });
     }
     case "event-group": {
       const items = Array.isArray(row.items) ? row.items : [];
@@ -92130,7 +92131,7 @@ function renderCall(call2, { sessionId, turn, roster, actions, useRoster, useUi,
     }
     case "worker_start":
     case "worker_batch":
-      return done ? (0, import_react76.createElement)(WorkerDispatch, { started: call2.isError ? [] : startedWorkers(contentText(call2.content)), rows: workerRowsOf(roster, sessionId), sessionId, actions }) : (0, import_react76.createElement)(CellEmpty);
+      return done ? (0, import_react76.createElement)(MemoRelayEvent, { reply: { kind: "worker", call: call2 }, roster, sessionId, actions }) : (0, import_react76.createElement)(CellEmpty);
     case "create_bot": {
       const created = findBot2(arg("name"));
       if (!done || created === void 0) return (0, import_react76.createElement)(CellEmpty);

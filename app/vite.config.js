@@ -179,7 +179,6 @@ const SCOPED_LAZY_ALIASES = new Map([
   ['questions.js', lazyTarget('questions-lazy.js')],
   ['learning-card.js', lazyTarget('learning-card-lazy.js')],
   ['worker-island.js', lazyTarget('worker-lazy.js')],
-  ['worker-dispatch.js', lazyTarget('worker-lazy.js')],
   ['goal.js', lazyTarget('goal-lazy.js')],
   ['member-status.js', lazyTarget('member-status-lazy.js')],
   ['model-menu.js', lazyTarget('model-menu-lazy.js')],

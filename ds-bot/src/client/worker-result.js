@@ -8,7 +8,6 @@ import { DeepViewActions, DeepViewFields, useCardAction } from './ui/deep-view-b
 import { asksUser, faceState, workerState, workerSummary } from './worker-model.js'
 import { WorkerFiles } from './worker-view.js'
 import { WorkerFace, WorkSource } from './work-source.js'
-export { WorkerDispatch } from './worker-dispatch.js'
 export { WorkerPillStatus } from './worker-island.js'
 export { WorkerDetail, WorkerInspectorView } from './worker-view.js'
 

@@ -1,12 +1,16 @@
 import { createElement as h } from 'react'
 import { t } from './i18n.js'
 import { WorkerFace } from './work-source.js'
+import { startedWorkers } from '../shared/started-workers.js'
+import { contentText } from './text.js'
 
 /**
  * Where a Bot hands work on, its chat says so: a Worker never turns up unannounced.
+ * It draws a settled `call`, or the `started` Workers a kept line names.
  * `bot` is named only where several could have started it.
  */
-export function WorkerDispatch({ started, bot, rows, sessionId, actions }) {
+export function WorkerDispatch({ call, started = call.isError ? [] : startedWorkers(contentText(call.content)), bot, roster, sessionId, actions }) {
+  const rows = (roster?.byId?.[sessionId] ?? roster?.roomsById?.[sessionId])?.workers
   if (started.length === 0) return h('div', { className: 'bt-event' }, t("Couldn't start the Worker Session"))
   return h('div', { className: 'bt-event', 'data-worker-dispatch': '' },
     bot && h('span', { className: 'bt-event-name' }, bot.name),

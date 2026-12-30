@@ -532,10 +532,10 @@ function RoomPauseEvent({ reply, bot, room, canResume, actions }) {
       : null)
 }
 
-export function RelayEvent({ reply, bot, room, sessionId, actions, workerRows = room?.workers, latestPaused = false }) {
+export function RelayEvent({ reply, bot, room, sessionId, actions, roster, latestPaused = false }) {
   if (reply.kind === 'worker') {
     // A group's line names the Bot; a chat's own history has only one.
-    return h(WorkerDispatch, { started: reply.workers ?? [{ id: reply.workerId, title: reply.text }], bot: reply.workers ? undefined : bot, rows: workerRows, sessionId, actions })
+    return h(WorkerDispatch, { call: reply.call, started: reply.call ? undefined : reply.workers ?? [{ id: reply.workerId, title: reply.text }], bot: reply.workers ? undefined : bot, roster, sessionId, actions })
   }
   if (reply.kind === 'failed') {
     return h(GroupFailureEvent, { reply, bot })
@@ -798,7 +798,7 @@ export function GroupReplies({ sessionId, callId, done, content, roster, actions
       return h('div', { key: `goal-${index}`, className: 'bt-event', title: reply.text || undefined },
         h('span', { className: 'bt-event-ico', 'aria-hidden': true }, h(GoalIcon)), goalEventText(reply))
     }
-    return h(RelayEvent, { key: `${reply.botId ?? reply.kind}-${index}`, reply, bot, room, sessionId, actions, latestPaused: at === lastPausedIndex })
+    return h(RelayEvent, { key: `${reply.botId ?? reply.kind}-${index}`, reply, bot, room, roster, sessionId, actions, latestPaused: at === lastPausedIndex })
   }
   return h('div', { className: 'bt-group-replies' },
     compacted.map((entry, at) => {

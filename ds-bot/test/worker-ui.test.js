@@ -9,11 +9,10 @@ import { ensureLocale, installLocale } from '../src/client/i18n.js'
 import { workerLive } from '../src/host/worker-live.js'
 import { workerHistory, workerReceipt } from '../src/host/worker-receipt.js'
 import { FAILURE_SHORT_LABELS } from '../src/shared/failure-reason.js'
-import { startedWorkers } from '../src/shared/started-workers.js'
 import { endedSteps, groupSteps, groupWorkers, reportFiles, workerState, workerSummary } from '../src/client/worker-model.js'
 
 const { outputFiles } = await build({
-  stdin: { contents: "export * from './src/client/worker-result.js'; export { RelayEvent } from './src/client/transcript-grouping.js'; export { WorkerFiles, WorkerPane } from './src/client/worker-view.js'; export { WorkMode } from './src/client/work-mode.js'; export { WorkerRoutingSection } from './src/client/worker-settings.js'", resolveDir: fileURLToPath(new URL('..', import.meta.url)) },
+  stdin: { contents: "export * from './src/client/worker-result.js'; export { RelayEvent } from './src/client/transcript-grouping.js'; export { WorkerDispatch } from './src/client/worker-dispatch.js'; export { WorkerFiles, WorkerPane } from './src/client/worker-view.js'; export { WorkMode } from './src/client/work-mode.js'; export { WorkerRoutingSection } from './src/client/worker-settings.js'", resolveDir: fileURLToPath(new URL('..', import.meta.url)) },
   bundle: true, write: false, format: 'cjs', platform: 'browser', jsx: 'automatic', logLevel: 'silent',
   external: ['react', 'react-dom', 'react/jsx-runtime', '@deepseek-ai/*'],
 })
@@ -52,13 +51,13 @@ test('a Worker shows its own face wherever it speaks, and the motion of its stat
 
 test('the chat says where work was handed on, and to which Workers', () => {
   const look = { shape: 'whale', color: 'green' }
-  const sent = result => render(WorkerDispatch, { started: startedWorkers(result), rows: [row({ look })], sessionId: 'dm', actions })
+  const sent = result => render(WorkerDispatch, { call: { content: [{ type: 'text', text: result }] }, roster: rosterOf({ ...owner, workers: [row({ look })] }), sessionId: 'dm', actions })
   assert.match(sent(JSON.stringify({ worker_id: 'w', title: 'Draft' })), /Started Worker Session.*--bt-ink-green.*Draft/)
   const batch = sent(JSON.stringify([{ worker_id: 'w', title: 'Draft' }, { worker_id: 'old', title: 'Audit' }]))
   assert.match(batch, /Started 2 Worker Sessions.*Draft.*Audit/)
   assert.equal(batch.match(/bt-wk-face/g).length, 1, 'one past the listed page keeps its name')
   assert.match(sent('Error: Unknown Worker profile'), /start the Worker Session/)
-  const said = reply => render(RelayEvent, { reply: { kind: 'worker', ...reply }, bot: { name: 'Chief' }, room: { workers: [row({ look })] }, sessionId: 'room', actions })
+  const said = reply => render(RelayEvent, { reply: { kind: 'worker', ...reply }, bot: { name: 'Chief' }, roster: { byId: {}, roomsById: { room: { workers: [row({ look })] } } }, sessionId: 'room', actions })
   assert.match(said({ workerId: 'w', text: 'Draft' }), /Chief.*Started Worker Session.*--bt-ink-green.*Draft/, 'a group names who started it')
   assert.doesNotMatch(said({ text: 'Draft' }), /<button|start the Worker/, 'a line without its Worker opens nothing')
   assert.doesNotMatch(said({ workers: [{ id: 'w', title: 'Draft' }] }), /Chief/)

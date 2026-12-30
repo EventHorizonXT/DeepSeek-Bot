@@ -30,14 +30,12 @@ import { turnReasoning, turnActivity, thinkingStep, opensReply, stepLiveActivity
 import { presentedFiles } from '../shared/presented-files.js'
 import { metaToolTextName } from '../shared/meta-tools.js'
 import { isWorkerResultSource } from '../shared/worker-source.js'
-import { startedWorkers } from '../shared/started-workers.js'
 import { callOf, sameIdKey } from './repeated-calls.js'
 import { FOLD_AT, FOLD_HUGE, stripLongNote, useFold } from './fold.js'
 import { useSessionMentions } from './session-mentions.js'
 import { ReplyGuide } from './reading.js'
 import { consumeEarlierPages, peekEarlierPage, peekEarlierPages, primeEarlierPage, primeEarlierPages } from './earlier-cache.js'
 import { noHover, useViewport, viewBottom } from './motion.js'
-import { WorkerDispatch } from './worker-dispatch.js'
 import { CARD_TOOLS, EVENT_TOOLS, compactChatRows, isCua as isComputerCall, walkCalls } from './transcript-compaction.js'
 import { EventGroup, GroupReplies, MemoryEvent, RelayEvent } from './transcript-grouping.js'
 import { HoverTip, createHoverGroup } from './ui/hover.js'
@@ -1376,7 +1374,6 @@ const MemoPartLine = memo(PartLine, undefined, 'PartLine')
 const MemoEventLine = memo(EventLine, undefined, 'EventLine')
 const MemoGroupEvent = memo(GroupEvent, undefined, 'GroupEvent')
 const MemoBubbles = memo(Bubbles, undefined, 'Bubbles')
-const workerRowsOf = (roster, sessionId) => (roster?.byId?.[sessionId] ?? roster?.roomsById?.[sessionId])?.workers
 const MemoRelayEvent = memo(RelayEvent, undefined, 'RelayEvent')
 
 // Stable per-row caches so fallback objects (`poster`, `whole`, `args`) keep exact
@@ -1521,7 +1518,7 @@ function chatRow(row, key, { sessionId, selfId, roster, actions, useUi, hasUi, c
       const reply = row.reply
       if (!reply || typeof reply !== 'object') return null
       const speaker = roster?.byId?.[reply.botId] ?? stableFallbackBot(row, reply.botId, reply.name ?? t('a Bot'), reply.color ?? 'gray')
-      return h(MemoRelayEvent, { key, reply, bot: speaker, workerRows: reply.kind === 'worker' ? workerRowsOf(roster, sessionId) : undefined, sessionId, actions, locale })
+      return h(MemoRelayEvent, { key, reply, bot: speaker, roster: reply.kind === 'worker' ? roster : undefined, sessionId, actions, locale })
     }
     case 'event-group': {
       const items = Array.isArray(row.items) ? row.items : []
@@ -2385,7 +2382,7 @@ function renderCall(call, { sessionId, turn, roster, actions, useRoster, useUi, 
     }
     case 'worker_start':
     case 'worker_batch':
-      return done ? h(WorkerDispatch, { started: call.isError ? [] : startedWorkers(contentText(call.content)), rows: workerRowsOf(roster, sessionId), sessionId, actions }) : h(CellEmpty)
+      return done ? h(MemoRelayEvent, { reply: { kind: 'worker', call }, roster, sessionId, actions }) : h(CellEmpty)
     case 'create_bot': {
       const created = findBot(arg('name'))
       if (!done || created === undefined) return h(CellEmpty)
