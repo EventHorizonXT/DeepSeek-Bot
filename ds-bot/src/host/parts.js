@@ -9101,7 +9101,7 @@ export function install(rt) {
         // Hidden turns and refused calls never showed a display card. Closed cards
         // stay at the call that asked them, including in a hidden Bot-to-Bot turn.
         const named = event.data?.name
-        if ((named === 'worker_start' || named === 'worker_batch') && !isHidden(event.data?.turn ?? turn, eventIndex)) dispatchCalls.add(event.data?.callId)
+        if ((named === 'worker_start' || named === 'worker_batch') && event.data?.callId && !isHidden(event.data.turn ?? turn, eventIndex)) dispatchCalls.add(event.data.callId)
         if (named === 'show_view' || named === 'ask_user') {
           let args = event.data?.arguments
           if (typeof args === 'string') { try { args = JSON.parse(args) } catch { args = undefined } }
@@ -9170,11 +9170,9 @@ export function install(rt) {
         const message = event.data?.message
         if (dispatchCalls.has(message?.toolCallId)) {
           // The line that says which Workers this chat started, as the live chat draws it.
-          const workers = startedWorkers(textOf(message.content))
-          if (workers.length > 0) {
-            const bot = rt.botOf(rt.selfOf(partId))
-            stamp(event, { kind: 'relay', reply: { kind: 'worker', botId: bot?.id, name: bot?.name, workers, text: workers.map(worker => worker.title).join(', ') }, time: event.time })
-          }
+          const workers = message.isError ? [] : startedWorkers(textOf(message.content))
+          const bot = rt.botOf(rt.selfOf(partId))
+          stamp(event, { kind: 'relay', reply: { kind: 'worker', botId: bot?.id, name: bot?.name, workers, text: workers.map(worker => worker.title).join(', ') }, time: event.time })
           continue
         }
         if (!relayCalls.has(message?.toolCallId)) continue

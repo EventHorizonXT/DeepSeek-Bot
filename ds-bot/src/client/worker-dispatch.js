@@ -13,7 +13,7 @@ export function WorkerDispatch({ started, bot, rows, sessionId, actions }) {
     h('span', null, started.length > 1 ? t('Started {count} Worker Sessions', { count: started.length }) : t('Started Worker Session')),
     started.map(({ id, title }) => {
       const look = rows?.find(worker => worker.id === id)?.look
-      return h('button', { key: id, type: 'button', className: 'bt-event-whole', title, onClick: () => actions.openWorker(sessionId, { id, title }) },
+      return h('button', { key: id, type: 'button', className: 'bt-event-whole', title, onClick: () => actions.openWorker?.(sessionId, { id, title }) },
         look && h(WorkerFace, { id, look, size: 18 }),
         h('span', { className: 'bt-event-name' }, title))
     }))

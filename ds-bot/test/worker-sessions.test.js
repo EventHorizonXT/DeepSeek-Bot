@@ -1097,7 +1097,7 @@ test('a started Worker is announced in its group once, and stays in the earlier 
   ]
   const items = (...args) => rt.displayItems(rt.chatOf(owner.id), events(...args)).map(item => item.reply?.workers)
   assert.deepEqual(items('worker_start', result), [[{ id, title: 'Draft' }]])
-  assert.deepEqual(items('worker_start', 'Error: no'), [])
+  assert.deepEqual(items('worker_start', 'Error: no'), [[]], 'a failed start is said too')
   assert.deepEqual(items('worker_list', result), [])
 })
 
