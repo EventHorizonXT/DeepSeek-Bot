@@ -564,18 +564,19 @@ test('run-stats registers dsBotRunStats, substitutes streamed speed, and recover
     tokenUsage: { uncachedInputTokens: 2000, cacheReadTokens: 8000, cacheWriteTokens: 0, outputTokens: 5000 },
     contextPressure: { pressureTokens: 0, projectedTokens: 0, contextWindow: 400_000 },
   }
+  const foldFor = (session, def) => {
+    let state = def.init()
+    for (const event of eventsBySession.get(session.id) ?? []) {
+      state = def.apply(state, event)
+    }
+    return def.stateSchema.parse(state)
+  }
   const sessionProjections = {
-    register: (def) => { registered.set(def.key, def) },
-    snapshot: () => ({ asOfSeq: 9, values: views }),
-    stateOf: (session, key) => {
-      const def = registered.get(key)
-      if (!def) return undefined
-      let state = def.init()
-      for (const event of eventsBySession.get(session.id) ?? []) {
-        state = def.apply(state, event)
-      }
-      return def.stateSchema.parse(state)
+    register: async (def) => {
+      registered.set(def.key, def)
+      return { stateOf: session => foldFor(session, def) }
     },
+    snapshot: () => ({ asOfSeq: 9, values: views }),
   }
   const tokenMeter = { measure: () => ({ totalTokens: 160_000 }) }
   const { call, stop } = start({ services: { sessionProjections, tokenMeter } })

@@ -61,6 +61,7 @@ export function streamDecodeSample(event) {
   for (const record of stream) {
     if (record === null || typeof record !== 'object') continue
     if (record.type === 'text-chunks' || record.type === 'reasoning-chunks') {
+      if (typeof record.time0 !== 'number' || !Number.isFinite(record.time0)) continue
       const texts = Array.isArray(record.texts) ? record.texts : []
       const dt = Array.isArray(record.dt) ? record.dt : []
       let time = record.time0
@@ -73,6 +74,7 @@ export function streamDecodeSample(event) {
         }
       }
     } else if (record.type === 'tool-call-chunks') {
+      if (typeof record.time0 !== 'number' || !Number.isFinite(record.time0)) continue
       const args = Array.isArray(record.args) ? record.args : []
       const dt = Array.isArray(record.dt) ? record.dt : []
       const hasName = typeof record.name === 'string' && record.name.length > 0
@@ -199,7 +201,13 @@ export function registerRunStats(ctx, warn) {
         return undefined
       }
     }
-    if (typeof projections?.stateOf === 'function') return projections.stateOf(session, RUN_STATS_PROJECTION_KEY)
+    if (typeof projections?.stateOf === 'function') {
+      try {
+        return projections.stateOf(session, RUN_STATS_PROJECTION_KEY)
+      } catch {
+        return undefined
+      }
+    }
     return undefined
   }
 }

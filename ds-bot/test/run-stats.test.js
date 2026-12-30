@@ -227,6 +227,17 @@ test('streamDecodeSample accepts streamed deltas and rejects buffered, hidden-re
   }
   assert.deepEqual(streamDecodeSample(multiCall), { streamed: false })
 
+  // Malformed record.time0: null must not coerce null + dt[0] into an epoch-near timestamp.
+  const nullTime0 = {
+    type: 'assistant/message',
+    time: 1_798_000_000_000,
+    data: {
+      usage: { inputTokens: 100, outputTokens: 20 },
+      stream: [{ type: 'text-chunks', time0: null, index: 0, dt: [100, 100], texts: ['hello ', 'world ', 'test'] }],
+    },
+  }
+  assert.deepEqual(streamDecodeSample(nullTime0), { streamed: false })
+
   // Messages without output usage return null so they do not alter step counters.
   assert.equal(streamDecodeSample({ type: 'assistant/message', time: 1000, data: { stream: [] } }), null)
 })
