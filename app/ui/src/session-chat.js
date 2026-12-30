@@ -26,7 +26,7 @@ import { messageAnchor, sessionEventMessageId } from '../../../ds-bot/src/client
 import { deepEqual } from '../../../ds-bot/src/client/sources.js'
 import { clockLabel, contentText, normalizeFileLinks, toolArgs, toolName } from '../../../ds-bot/src/client/text.js'
 import { layoutOf, thinkingShown } from '../../../ds-bot/src/client/themes.js'
-import { ViaTag, contentParts, mentionableBots, userMessageBody } from '../../../ds-bot/src/client/user-message.js'
+import { SendState, ViaTag, contentParts, mentionableBots, userMessageBody } from '../../../ds-bot/src/client/user-message.js'
 import { AnsweredReply } from '../../../ds-bot/src/client/widget-cell.js'
 import { openSessionFollow } from './api.js'
 import { claimPrefetchedSessionFollow } from './boot-prefetch.js'
@@ -38,7 +38,7 @@ import { resolveSubagentCatalog } from './subagent-job-tool-views.js'
 import { getAppLocale } from './locale.js'
 import { MarkdownImageSession } from './markdown-image.js'
 import { ClassicGroupedRows, CompactionRow, ContextInjectionRow, DeliverablesRow, ModelRetryRow, SessionChangesRow, SessionEventGroupRow, SessionEventRow, TurnErrorRow, TurnProcessBar, TurnStatusRow, TurnTriggerRow } from './session-rare-rows.js'
-import { buildSessionRowParts, compactSessionRows, extractTurnFacts, resolvePendingInboxUsers, visibleTurnTailSet } from './session-transcript.js'
+import { buildSessionRowParts, compactSessionRows, extractTurnFacts, pendingSendRow, resolvePendingInboxUsers, visibleTurnTailSet } from './session-transcript.js'
 import { CHAT_NODE_SLOT, SlotErrorBoundary, SlotOutlet, slots as defaultSlots, useSlotEntries } from './slots.js'
 import { UserMessageText, copyableUserText } from './user-text.js'
 
@@ -269,36 +269,22 @@ export function loadAttachmentImage(sessionId, attachmentId, { parent, mode, anc
   return promise
 }
 
-function userMessageSummary(data) {
+export function userMessageSummary(data) {
   const { text, attachments } = contentParts(data?.content)
-  let images = 0
-  let files = 0
-  const imageList = []
-  const fileList = []
-  for (const block of attachments) {
-    if (block?.type === 'image') {
-      images += 1
-      imageList.push({
-        name: typeof block.attachment?.name === 'string' ? block.attachment.name : '',
-        mediaType: block.attachment?.mediaType ?? block.attachment?.mime ?? block.attachment?.mimeType ?? '',
-        bytes: Number.isFinite(block.attachment?.bytes) ? block.attachment.bytes : null,
-      })
-    } else if (block?.type === 'file') {
-      files += 1
-      fileList.push({
-        name: typeof block.attachment?.name === 'string' ? block.attachment.name : '',
-        mediaType: block.attachment?.mediaType ?? block.attachment?.mime ?? block.attachment?.mimeType ?? '',
-        bytes: Number.isFinite(block.attachment?.bytes) ? block.attachment.bytes : null,
-      })
-    }
-  }
+  const listOf = type => attachments.filter(block => block?.type === type).map(({ attachment: file }) => ({
+    name: typeof file?.name === 'string' ? file.name : '',
+    mediaType: file?.mediaType ?? file?.mime ?? file?.mimeType ?? '',
+    bytes: Number.isFinite(file?.bytes) ? file.bytes : null,
+  }))
+  const imageList = listOf('image')
+  const fileList = listOf('file')
   const requestId = typeof data?.source?.rpcId === 'string' && data.source.rpcId.trim() !== ''
     ? data.source.rpcId.trim()
     : undefined
   return {
     text,
-    images,
-    files,
+    images: imageList.length,
+    files: fileList.length,
     imageList,
     fileList,
     ...(data?.id !== undefined ? { id: data.id } : {}),
@@ -535,6 +521,18 @@ export function useSessionFollow({ sessionId, parent, mode, enabled, feed, readO
       nextState.quietSeq = initialQuietSeq
       setState(current => (sameFollowState(current, nextState) ? current : nextState))
     }
+    // While a part switch still shows the old part, its messages must not count as landed.
+    let heldUsers = []
+    const notifyUser = (...args) => {
+      if (holdingRolloverRef.current) heldUsers.push(args)
+      else onUserRef.current?.(...args)
+    }
+    const releaseRollover = () => {
+      holdingRolloverRef.current = false
+      const users = heldUsers
+      heldUsers = []
+      for (const args of users) onUserRef.current?.(...args)
+    }
     const syncPendingIds = (entries) => {
       let sig = ''
       if (entries.length > 0) {
@@ -565,7 +563,7 @@ export function useSessionFollow({ sessionId, parent, mode, enabled, feed, readO
         seenUserSeqsRef.current.add(userEv.seq)
         if (userEv.durable === true) seenDurableUserSeqsRef.current.add(userEv.seq)
         const summary = userSummaryOf(userEv, sid)
-        onUserRef.current?.(
+        notifyUser(
           summary.text,
           userEv.time,
           isInitial,
@@ -582,12 +580,14 @@ export function useSessionFollow({ sessionId, parent, mode, enabled, feed, readO
       for (let i = 0; i < entries.length; i += 1) {
         const entry = entries[i]
         const summary = userMessageSummary(entry.message)
-        const key = entry.message?.id ? `id:${entry.message.id}`
-          : (summary.requestId ? `rpc:${summary.requestId}` : `anon:${entry.origin}:${i}:${entry.time ?? ''}:${summary.text}`)
+        const claimed = entry.status === 'claimed'
+        const stage = claimed && summary.requestId ? ':claimed' : ''
+        const key = entry.message?.id ? `id:${entry.message.id}${stage}`
+          : (summary.requestId ? `rpc:${summary.requestId}${stage}` : `anon:${entry.origin}:${i}:${entry.time ?? ''}:${summary.text}`)
         if (seenInboxKeysRef.current.has(key)) continue
         seenInboxKeysRef.current.add(key)
         const time = isInitial && !summary.requestId && !Number.isFinite(entry.time) ? 0 : entry.time
-        onUserRef.current?.(summary.text, time, isInitial, summary)
+        notifyUser(summary.text, time, isInitial, { ...summary, sessionId, claimed, attachments: contentParts(entry.message?.content).attachments })
       }
     }
 
@@ -802,13 +802,13 @@ export function useSessionFollow({ sessionId, parent, mode, enabled, feed, readO
         if (!rolloverPreloadDone && rolloverPreloadPromise) {
           void rolloverPreloadPromise.then(() => {
             if (genRef.current !== myGen || !holdingRolloverRef.current) return
-            holdingRolloverRef.current = false
+            releaseRollover()
             commitLogState()
           })
           if (needReopen) reopenFollow()
           return
         }
-        holdingRolloverRef.current = false
+        releaseRollover()
       }
       commitLogState()
       if (needReopen) reopenFollow()
@@ -885,7 +885,7 @@ export function useSessionFollow({ sessionId, parent, mode, enabled, feed, readO
           || data?.code === 'bot/stale'
           || data?.code === 'bot/stream-overflow'
           || data?.code === 'bot/session-corrupt'
-        holdingRolloverRef.current = false
+        releaseRollover()
         setState(current => ({
           ...current,
           displaySessionId: sessionId,
@@ -895,7 +895,7 @@ export function useSessionFollow({ sessionId, parent, mode, enabled, feed, readO
         }))
       } else if (event === 'lost') {
         if (pendingFrames.length > 0) flushFrames()
-        holdingRolloverRef.current = false
+        releaseRollover()
         setState(current => (openedRef.current ? current : { ...current, displaySessionId: sessionId, failed: true, loading: false }))
       }
     }
@@ -1044,12 +1044,12 @@ function CopyTextButton({ text, className = 'bt-tool' }) {
   }, copied ? h(CheckIcon) : h(CopyIcon))
 }
 
-export function UserAttachments({ attachments, sessionId, parent, mode, ancestors }) {
+export function UserAttachments({ attachments, sessionId, parent, mode, ancestors, sending }) {
   if (!attachments || attachments.length === 0) return null
-  return h('div', { className: 'bt-uattach' }, attachments.map((block, index) => {
+  return h('div', { className: 'bt-uattach' }, sending ? h(SendState, { state: sending }) : null, attachments.map((block, index) => {
     const file = block.attachment ?? {}
     if (block.type === 'image') {
-      return h(UserImageThumb, { key: file.attachmentId ?? file.previewUrl ?? index, sessionId, parent, mode, ancestors, attachment: file, loadImage: loadAttachmentImage })
+      return h(UserImageThumb, { key: index, sessionId, parent, mode, ancestors, attachment: file, loadImage: loadAttachmentImage })
     }
     const meta = [fileExtension(file.name)?.toUpperCase().slice(0, 8), fileSizeText(file.bytes)].filter(Boolean).join(' · ')
     const fallbackName = file.name || t('File')
@@ -1060,6 +1060,9 @@ export function UserAttachments({ attachments, sessionId, parent, mode, ancestor
         meta ? h('span', { className: 'bt-ufile-meta' }, meta) : null))
   }))
 }
+
+const EMPTY_SENDS = Object.freeze([])
+
 // Message rows are memoized: while a reply streams in, the transcript rebuilds per chunk
 // but the rows before it are the very same objects (the committed-row cache in
 // session-transcript.js), so a memoized row renders once and the stream never re-renders
@@ -1133,8 +1136,10 @@ const UserRow = memo(function UserRow({ row, sessionId, parent, mode, ancestors,
     'data-steering': steering ? '' : undefined,
     'data-pending-steering': pendingSteering ? '' : undefined,
     'data-pending-claimed': pendingClaimed ? '' : undefined,
+    'data-sending': row.sending,
   }
-  const attachNode = h(UserAttachments, { attachments: row.attachments, sessionId, parent, mode, ancestors })
+  const attachNode = h(UserAttachments, { attachments: row.attachments, sessionId, parent, mode, ancestors, sending: row.text === '' ? row.sending : undefined })
+  const sendState = row.sending ? h(SendState, { state: row.sending }) : null
   const bubbleNode = (row.text !== '' || hasRest) ? h('div', {
     className: classic ? 'dsb-dsh-user-bubble' : 'bt-ubody',
     'data-folded': folded || undefined,
@@ -1156,7 +1161,7 @@ const UserRow = memo(function UserRow({ row, sessionId, parent, mode, ancestors,
     },
     h('div', { className: 'dsb-dsh-user-stack', title: timeTitle },
       attachNode,
-      bubbleNode,
+      bubbleNode && h('div', { className: 'bt-ubody-line' }, bubbleNode, sendState),
       refLine,
       pendingSteering ? h('div', {
         className: 'dsb-pending-meta dsb-steer-unread',
@@ -1166,7 +1171,7 @@ const UserRow = memo(function UserRow({ row, sessionId, parent, mode, ancestors,
     row.text !== '' ? h('div', { className: 'dsb-dsh-user-actions' },
       h(CopyTextButton, { text: copyText, className: 'dsb-dsh-act-btn' })) : null)
   }
-  const tools = row.text === '' ? null : h('div', { className: 'bt-utools', 'data-open': toolsOpen || undefined }, h(CopyTextButton, { text: copyText }))
+  const tools = row.text === '' ? null : sendState ?? h('div', { className: 'bt-utools', 'data-open': toolsOpen || undefined }, h(CopyTextButton, { text: copyText }))
   const bubbleLine = userMessageBody(bubbleNode, tools)
   return h('div', {
     ref: container,
@@ -2293,7 +2298,7 @@ export function SessionTranscript({
   thinkingAt, hasMore = false, quietSeq = -1, reloadEpoch = 0, forceFullMount = false, forceEarlierParts = false,
   scrollerRef, following = true, initialScrollTop, followRef, beforeBreakFollowRef, reconcileAnchorRef,
   onDeferState, onTailHydrated, onProgrammaticScroll, registry = defaultSlots, resolveAnchorRef = null,
-  earlierRestoreRef = null, onEarlierState = null,
+  earlierRestoreRef = null, onEarlierState = null, pendingSends = EMPTY_SENDS, reconnecting = false,
 }) {
   // The memoized rows read `t()` at render time, so the language travels as a prop:
   // a switch re-renders them in the new language, and a stream chunk never changes it.
@@ -3708,15 +3713,24 @@ export function SessionTranscript({
     : []
   // Memoized independently of `rowParts.live` and `thinkingAt` so streaming chunks never
   // repaint pending steered or claimed user rows sitting below the active reply.
-  const pendingInboxElements = useMemo(() => (rowParts.pendingInbox.length === 0
+  // Sent messages the log does not show (yet, or for a moment while the chat moves to a new
+  // part) take the same rows, so nothing shifts when the real one arrives.
+  const pendingRows = useMemo(() => {
+    if (pendingSends.length === 0) return rowParts.pendingInbox
+    const shown = new Set()
+    for (const row of [...rowParts.committed, ...rowParts.pendingInbox]) if (row.kind === 'user' && row.domKey) shown.add(row.domKey)
+    const sends = pendingSends.map(entry => pendingSendRow(entry, reconnecting)).filter(row => !shown.has(row.domKey))
+    return sends.length === 0 ? rowParts.pendingInbox : [...rowParts.pendingInbox, ...sends]
+  }, [rowParts.committed, rowParts.pendingInbox, pendingSends, reconnecting])
+  const pendingInboxElements = useMemo(() => (pendingRows.length === 0
     ? []
     : renderTranscriptRows({
       ...baseRowProps,
       thinkingAt: undefined,
-      rows: rowParts.pendingInbox,
+      rows: pendingRows,
       omitRowKey: true,
       initialPrevTime: committedLastTime,
-    })), [baseRowProps, rowParts.pendingInbox, committedLastTime])
+    })), [baseRowProps, pendingRows, committedLastTime])
   const projected = pendingInboxElements.length === 0
     ? [...topSpacer, ...committedElements, ...bottomSpacer, ...liveElements]
     : [...topSpacer, ...committedElements, ...bottomSpacer, ...liveElements, ...pendingInboxElements]

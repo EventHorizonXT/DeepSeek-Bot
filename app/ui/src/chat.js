@@ -8,6 +8,7 @@ import { currentPart } from '../../../ds-bot/src/client/text.js'
 import { botTintStyle } from '../../../ds-bot/src/client/themes.js'
 import { Transcript, adaptRoomItem, adaptRoomItems, mergeIncrementalItems, mergeLatestPage } from './chat-transcript.js'
 import { ChatTail } from './chat-tail.js'
+import { userMessageSummary } from './session-chat.js'
 import {
   ComposerArea,
   bytesToBase64,
@@ -37,6 +38,7 @@ const NO_OBJ_HOOK = selector => selector(EMPTY_OBJ)
 const MAX_CONFIRMED_SENDS = 256
 const MAX_PENDING_PER_CHAT = 32
 const hasRequestId = id => typeof id === 'string' && id !== ''
+const requestIdOf = item => [item?.requestId, item?.source?.rpcId].find(hasRequestId)?.trim() ?? ''
 const matchesRequest = (entry, id) => entry.requestId === id || entry.request.requestId === id
 
 // Per-feed optimistic pending bubble store so switching chats (unmounting/remounting `Chat`)
@@ -100,19 +102,12 @@ function addPendingEntry(store, key, entry) {
     || isPendingConfirmed(store, key, entry.requestId)
     || list.some(item => matchesRequest(item, entry.request.requestId))
   ) {
-    entry.removed = true
-    revokeEntryUrls(entry)
+    dropEntry(entry)
     return
   }
-  const next = list.length >= MAX_PENDING_PER_CHAT ? [...list.slice(list.length - MAX_PENDING_PER_CHAT + 1), entry] : [...list, entry]
-  if (list.length >= MAX_PENDING_PER_CHAT) {
-    for (const dropped of list.slice(0, list.length - MAX_PENDING_PER_CHAT + 1)) {
-      dropped.removed = true
-      revokeEntryUrls(dropped)
-    }
-  }
-  store.entriesByKey.set(key, next)
-  notifyPendingKey(store, key)
+  const over = Math.max(0, list.length - MAX_PENDING_PER_CHAT + 1)
+  list.slice(0, over).forEach(dropEntry)
+  setPendingList(store, key, [...list.slice(over), entry])
 }
 
 function removePendingEntry(store, key, entry) {
@@ -121,33 +116,75 @@ function removePendingEntry(store, key, entry) {
   if (!list || list.length === 0) return
   const next = list.filter(item => item !== entry)
   if (next.length === list.length) return
+  dropEntry(entry)
+  setPendingList(store, key, next)
+}
+
+function dropEntry(entry) {
   entry.removed = true
   revokeEntryUrls(entry)
-  if (next.length === 0) store.entriesByKey.delete(key)
-  else store.entriesByKey.set(key, next)
+}
+
+function setPendingList(store, key, list) {
+  if (list.length === 0) store.entriesByKey.delete(key)
+  else store.entriesByKey.set(key, list)
   notifyPendingKey(store, key)
+}
+
+// Entries are updated in place; a new list reference is what tells the views.
+function touchPending(store, key) {
+  const list = store.entriesByKey.get(key)
+  if (!list) return
+  setPendingList(store, key, list.slice())
+}
+
+// The host's inbox knows this message, but it is not in the conversation yet, and a part
+// switch may still hand it back to the queue. A message already shown as sent keeps its
+// place until its committed row lands; only one waiting in the Queue Dock moves on.
+function holdPendingUser(store, key, item, requestId) {
+  const entry = (store.entriesByKey.get(key) ?? EMPTY_LIST).find(each => matchesRequest(each, requestId))
+  if (entry) {
+    if (entry.queued && item.claimed !== true) return false
+    if (entry.queued || !entry.seen) {
+      entry.queued = false
+      entry.seen = true
+      touchPending(store, key)
+    }
+    return true
+  }
+  if (item.claimed === true && !isPendingConfirmed(store, key, requestId)) {
+    addPendingEntry(store, key, {
+      request: { requestId },
+      requestId,
+      adopted: true,
+      text: item.text,
+      attachments: item.attachments,
+      settled: true,
+      seen: true,
+      time: Number.isFinite(item.time) ? item.time : Date.now(),
+      targetId: item.sessionId,
+    })
+  }
+  return true
 }
 
 function clearPendingForUsers(store, key, freshUsers, initial) {
   if (!key || !Array.isArray(freshUsers) || freshUsers.length === 0) return
   for (const item of freshUsers) {
     if (!item) continue
-    const itemRequestId = typeof item.requestId === 'string' && item.requestId.trim() !== ''
-      ? item.requestId.trim()
-      : (typeof item.source?.rpcId === 'string' && item.source.rpcId.trim() !== '' ? item.source.rpcId.trim() : '')
+    const itemRequestId = requestIdOf(item)
     if (item.fromQueue !== true && hasRequestId(itemRequestId)) {
       markPendingConfirmed(store, key, itemRequestId)
     }
   }
+  const held = freshUsers.filter(item => item?.fromQueue === true && requestIdOf(item) !== '' && holdPendingUser(store, key, item, requestIdOf(item)))
   const list = store.entriesByKey.get(key)
   if (!list || list.length === 0) return
   const next = list.slice()
   const removed = []
   for (const item of freshUsers) {
-    if (item?.pendingAlreadyCleared === true) continue
-    const itemRequestId = typeof item?.requestId === 'string' && item.requestId.trim() !== ''
-      ? item.requestId.trim()
-      : (typeof item?.source?.rpcId === 'string' && item.source.rpcId.trim() !== '' ? item.source.rpcId.trim() : '')
+    if (item?.pendingAlreadyCleared === true || held.includes(item)) continue
+    const itemRequestId = requestIdOf(item)
     const itemImages = item.images ?? item.imageRefs?.length ?? 0
     const itemFiles = item.fileCount ?? item.fileRefs?.length ?? (Array.isArray(item.files) ? item.files.length : 0)
     const at = hasRequestId(itemRequestId)
@@ -159,18 +196,13 @@ function clearPendingForUsers(store, key, freshUsers, initial) {
     if (at >= 0) removed.push(...next.splice(at, 1))
   }
   if (removed.length === 0) return
-  for (const entry of removed) {
-    entry.removed = true
-    revokeEntryUrls(entry)
-  }
-  if (next.length === 0) store.entriesByKey.delete(key)
-  else store.entriesByKey.set(key, next)
-  notifyPendingKey(store, key)
+  removed.forEach(dropEntry)
+  setPendingList(store, key, next)
 }
 
 function resetPendingStore(store) {
   const keys = Array.from(store.entriesByKey.keys())
-  for (const list of store.entriesByKey.values()) clearPendingEntries(list)
+  for (const list of store.entriesByKey.values()) list.forEach(dropEntry)
   store.entriesByKey.clear()
   store.confirmedByKey.clear()
   for (const key of keys) notifyPendingKey(store, key)
@@ -178,8 +210,7 @@ function resetPendingStore(store) {
 
 function prunePendingStore(store, chatIds) {
   for (const key of chatIds ?? []) {
-    const list = store.entriesByKey.get(key)
-    if (list) clearPendingEntries(list)
+    store.entriesByKey.get(key)?.forEach(dropEntry)
     store.entriesByKey.delete(key)
     store.confirmedByKey.delete(key)
     notifyPendingKey(store, key)
@@ -209,21 +240,31 @@ function pruneSettledPending(store, key) {
   if (!key) return
   const list = store.entriesByKey.get(key)
   if (!list || list.length === 0) return
-  const kept = []
-  let removedAny = false
-  for (const entry of list) {
-    if (entry.settled === true) {
-      entry.removed = true
-      revokeEntryUrls(entry)
-      removedAny = true
-    } else {
-      kept.push(entry)
-    }
+  const kept = list.filter(entry => entry.settled !== true)
+  if (kept.length === list.length) return
+  list.filter(entry => entry.settled === true).forEach(dropEntry)
+  setPendingList(store, key, kept)
+}
+
+// How long a sent message may sit in the queue, with nothing about to read it, before it is
+// shown there instead; and how long one the host no longer knows of stays on screen.
+const PARKED_MS = 1500
+const ORPHANED_MS = 30_000
+
+// Lets go of sent messages that will not reach the conversation by themselves: one parked in
+// the queue (work paused, or another turn got there first) belongs to the Queue Dock, and one
+// withdrawn from another window is gone.
+function releaseParked(running, { store, key, pending, queuedRows, sessionId, visibleIds }) {
+  const timers = []
+  for (const entry of pending) {
+    if (entry.queued || !entry.settled) continue
+    const row = queuedRows.find(each => each?.source?.rpcId === entry.requestId)
+    // Read next: the chat is moving to a new part, or that part is still opening.
+    const onItsWay = row ? row.moving === true || (running && entry.targetId !== sessionId)
+      : !entry.seen || running || visibleIds?.has(entry.requestId)
+    if (!onItsWay) timers.push(setTimeout(() => removePendingEntry(store, key, entry), row ? PARKED_MS : ORPHANED_MS))
   }
-  if (!removedAny) return
-  if (kept.length === 0) store.entriesByKey.delete(key)
-  else store.entriesByKey.set(key, kept)
-  notifyPendingKey(store, key)
+  return () => { for (const timer of timers) clearTimeout(timer) }
 }
 
 function usePendingEntries(store, key) {
@@ -303,13 +344,6 @@ function parseWorkspaceFilePayload(raw) {
   return { path: text, kind: isDir ? 'directory' : 'file' }
 }
 
-function clearPendingEntries(list) {
-  for (const entry of list) {
-    entry.removed = true
-    revokeEntryUrls(entry)
-  }
-  return []
-}
 
 function revokeEntryUrls(entry) {
   if (entry?.settled !== true || entry.revoked === true) return
@@ -390,43 +424,27 @@ export function Chat({ sessionId, team, registry, classic = false, sessionContro
 
   const clearPendingUsers = useCallback((freshUsers, initial) => {
     const key = activeChatKeyRef.current
-    if (Array.isArray(freshUsers)) {
-      const durableUsers = []
-      for (const item of freshUsers) {
-        if (!item) continue
-        if (item.fromQueue !== true && item.durable === true) durableUsers.push(item)
-      }
-      if (key && durableUsers.length > 0) {
-        reconcileFailedSends(key, durableUsers)
-      }
-    }
+    const durableUsers = (freshUsers ?? []).filter(item => item && item.fromQueue !== true && item.durable === true)
+    if (key && durableUsers.length > 0) reconcileFailedSends(key, durableUsers)
     clearPendingForUsers(pendingStore, key, freshUsers, initial)
   }, [pendingStore])
 
   const onSessionUser = useCallback((text, time, initial, summary) => {
     if (summary?.committed === true) {
-      const id = typeof summary.id === 'string' && summary.id !== '' ? summary.id : ''
-      const rpcId = hasRequestId(summary.requestId) ? summary.requestId : ''
-      const freshId = id !== '' && !committedIdsRef.current.has(id)
-      const freshRpc = rpcId !== '' && !committedIdsRef.current.has(rpcId)
-      if (freshId) lruSet(committedIdsRef.current, id, true, MAX_CONFIRMED_SENDS)
-      if (freshRpc) lruSet(committedIdsRef.current, rpcId, true, MAX_CONFIRMED_SENDS)
-      if ((freshId || freshRpc) && queuedRowsRef.current.some(row => (freshId && row?.id === id) || (freshRpc && row?.source?.rpcId === rpcId))) {
+      const fresh = [summary.id, summary.requestId].filter(id => hasRequestId(id) && !committedIdsRef.current.has(id))
+      for (const id of fresh) lruSet(committedIdsRef.current, id, true, MAX_CONFIRMED_SENDS)
+      if (queuedRowsRef.current.some(row => fresh.includes(row?.id) || fresh.includes(row?.source?.rpcId))) {
         setHiddenQueueRev(rev => rev + 1)
       }
     }
+    const { files = 0, ...rest } = summary ?? {}
     clearPendingUsers([{
+      ...rest,
       text,
       time,
-      images: summary?.images ?? 0,
-      fileCount: summary?.files ?? 0,
-      ...(Array.isArray(summary?.imageList) ? { imageList: summary.imageList } : {}),
-      ...(Array.isArray(summary?.fileList) ? { fileList: summary.fileList } : {}),
-      ...(summary?.sessionId ? { sessionId: summary.sessionId } : {}),
-      ...(Number.isSafeInteger(summary?.seq) ? { seq: summary.seq } : {}),
-      ...(summary?.requestId ? { requestId: summary.requestId } : {}),
-      ...(summary?.durable === true ? { durable: true } : {}),
-      ...(summary?.pendingAlreadyCleared === true ? { pendingAlreadyCleared: true } : {}),
+      images: rest.images ?? 0,
+      fileCount: files,
+      fromQueue: summary !== undefined && summary.committed !== true,
     }], initial)
   }, [clearPendingUsers])
 
@@ -521,6 +539,7 @@ export function Chat({ sessionId, team, registry, classic = false, sessionContro
       request,
       requestId: request.requestId,
       queued: runningRef.current && !isRoomRef.current && sendMode !== 'steer',
+      steer: runningRef.current && !isRoomRef.current && sendMode === 'steer',
       kind: 'user',
       text,
       attachments: pendingAttachments,
@@ -531,6 +550,7 @@ export function Chat({ sessionId, team, registry, classic = false, sessionContro
       removed: false,
       revoked: false,
       time: Date.now(),
+      targetId: composerSessionId,
     }
     const targetId = composerSessionId
     const targetKey = activeChatKeyRef.current ?? targetId
@@ -538,7 +558,7 @@ export function Chat({ sessionId, team, registry, classic = false, sessionContro
       || isPendingConfirmed(pendingStore, targetKey, entry.requestId)
     addPendingEntry(pendingStore, targetKey, entry)
     const pendingPlacement = entry.queued ? 'queued'
-      : (runningRef.current && !isRoomRef.current && sendMode === 'steer' ? 'steering' : 'transcript')
+      : (entry.steer ? 'steering' : 'transcript')
     const cancelSent = confirmed() ? undefined
       : actions.noteSent(targetId, { requestId: entry.requestId, text: entry.text, time: entry.time, placement: pendingPlacement })
     let staged
@@ -582,6 +602,8 @@ export function Chat({ sessionId, team, registry, classic = false, sessionContro
       if (confirmed() || !isPendingKeyViewed(pendingStore, targetKey)) {
         if (typeof cancelSent === 'function') cancelSent()
         removePendingEntry(pendingStore, targetKey, entry)
+      } else {
+        touchPending(pendingStore, targetKey)
       }
     } catch (error) {
       if (deliveryPhaseOf(error) === DELIVERY_PHASE.DELIVERED_UNKNOWN) {
@@ -621,72 +643,29 @@ export function Chat({ sessionId, team, registry, classic = false, sessionContro
   const locked = waitingForModel || readOnly
   const useSessionQueues = hooks.useSessionQueues ?? NO_OBJ_HOOK
 
-  // Once an optimistic message lands in the live Queue Dock, drop its faded pending bubble
-  // from the transcript so queued messages are never shown twice. Track seen queue item IDs
+  // Once a message sent to the queue lands in the live Queue Dock, drop its optimistic row so
+  // it is never shown twice; one already shown in the transcript stays there and its queue row
+  // is hidden instead (see `holdPendingUser`). Track seen queue item IDs
   // so an already-queued identical message never clears a second in-flight send early.
   const queuedRows = useSessionQueues(map => map?.[composerSessionId] ?? EMPTY_LIST)
   queuedRowsRef.current = queuedRows
+  const watchParked = useCallback(running => releaseParked(running, {
+    store: pendingStore, key: activeChatKey, pending, queuedRows, sessionId: composerSessionId, visibleIds: activePendingIds,
+  }), [pendingStore, activeChatKey, pending, queuedRows, composerSessionId, activePendingIds])
   const hiddenQueueIds = useMemo(() => {
-    const committed = committedIdsRef.current
-    if (!Array.isArray(queuedRows) || queuedRows.length === 0 || (committed.size === 0 && !activePendingIds)) return null
-    let set = null
-    for (const row of queuedRows) {
-      const id = typeof row?.id === 'string' ? row.id : ''
-      const rpc = hasRequestId(row?.source?.rpcId) ? row.source.rpcId : ''
-      const hit = (id !== '' && (committed.has(id) || activePendingIds?.has(id)) && id)
-        || (rpc !== '' && (committed.has(rpc) || activePendingIds?.has(rpc)) && rpc)
-      if (hit) (set ??= new Set()).add(hit)
-    }
-    return set
-  }, [queuedRows, hiddenQueueRev, activePendingIds])
+    const shown = id => hasRequestId(id) && (committedIdsRef.current.has(id) || activePendingIds?.has(id)
+      || pending.some(entry => !entry.queued && matchesRequest(entry, id)))
+    const ids = queuedRows.flatMap(row => [row?.id, row?.source?.rpcId].filter(shown))
+    return ids.length > 0 ? new Set(ids) : null
+  }, [queuedRows, hiddenQueueRev, activePendingIds, pending])
   useEffect(() => {
-    if (!Array.isArray(queuedRows) || queuedRows.length === 0) return
     const seen = seenQueuedIdsRef.current
-    const freshRows = []
-    for (const row of queuedRows) {
-      const rowId = typeof row?.id === 'string' ? row.id : ''
-      if (rowId !== '') {
-        if (seen.has(rowId)) continue
-        seen.add(rowId)
-      }
-      freshRows.push(row)
-    }
+    const freshRows = queuedRows.filter(row => !hasRequestId(row?.id) || !seen.has(row.id))
+    for (const row of freshRows) if (hasRequestId(row?.id)) seen.add(row.id)
     if (freshRows.length === 0) return
     const queuedUsers = freshRows.map((row) => {
-      const blocks = Array.isArray(row?.content) ? row.content : []
-      let images = 0
-      let files = 0
-      const imageList = []
-      const fileList = []
-      for (const block of blocks) {
-        if (block?.type === 'image') {
-          images += 1
-          imageList.push({
-            name: typeof block.attachment?.name === 'string' ? block.attachment.name : '',
-            mediaType: block.attachment?.mediaType ?? block.attachment?.mime ?? block.attachment?.mimeType ?? '',
-            bytes: Number.isFinite(block.attachment?.bytes) ? block.attachment.bytes : null,
-          })
-        } else if (block?.type === 'file') {
-          files += 1
-          fileList.push({
-            name: typeof block.attachment?.name === 'string' ? block.attachment.name : '',
-            mediaType: block.attachment?.mediaType ?? block.attachment?.mime ?? block.attachment?.mimeType ?? '',
-            bytes: Number.isFinite(block.attachment?.bytes) ? block.attachment.bytes : null,
-          })
-        }
-      }
-      const rpcId = typeof row?.source?.rpcId === 'string' && row.source.rpcId.trim() !== ''
-        ? row.source.rpcId.trim()
-        : undefined
-      return {
-        text: queueRowText(blocks),
-        images,
-        fileCount: files,
-        imageList,
-        fileList,
-        fromQueue: true,
-        ...(rpcId ? { requestId: rpcId } : {}),
-      }
+      const { files, ...summary } = userMessageSummary(row)
+      return { ...summary, text: queueRowText(row.content), fileCount: files, fromQueue: true }
     })
     clearPendingUsers(queuedUsers, false)
   }, [queuedRows, clearPendingUsers])
@@ -888,6 +867,7 @@ export function Chat({ sessionId, team, registry, classic = false, sessionContro
       dmWriting,
       pendingQueue,
       hiddenQueueIds,
+      watchParked,
       composerRootRef: setComposerRootEl,
       addFilesRef,
       withdrawRef,

@@ -3182,6 +3182,7 @@ export const ComposerArea = memo(function ComposerArea({
   dmWriting,
   pendingQueue,
   hiddenQueueIds = null,
+  watchParked = null,
   composerRootRef,
   addFilesRef,
   withdrawRef,
@@ -3209,6 +3210,7 @@ export const ComposerArea = memo(function ComposerArea({
   const sessionRunning = hooks.useSessionStatus(map => map.get(composerSessionId)?.running === true)
   const running = sessionRunning || (!isRoom && dmWriting)
   if (runningRef) runningRef.current = running
+  useEffect(() => watchParked?.(running), [watchParked, running])
 
   const hasSharedSessionControls = typeof onExternalSessionControlsChange === 'function'
   const [localSessionControls, setLocalSessionControls] = useState(null)

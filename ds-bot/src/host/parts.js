@@ -6183,6 +6183,8 @@ export function install(rt) {
       })
       .finally(async () => {
         switches.delete(agent.id)
+        // Input that stayed behind is no longer on the move.
+        rt.notifyLive?.('sessionQueues')
         if (job.moved) {
           switchFailures.delete(agent.id)
           const retainedOrigin = job.kept === true && job.resumeOrigin !== undefined && (

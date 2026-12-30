@@ -1486,10 +1486,7 @@ test('Chat DM renders real recorded session, show_view via WidgetCell, legacy re
       btn.props.onClick()
       await tick()
     }
-    const pendingCount = () => {
-      const pendingRows = all(inst.render(), n => n.type === 'div' && n.props?.className === 'dsb-pending')
-      return pendingRows[0] ? all(pendingRows[0], n => n.type === 'div' && n.props?.className === 'bt-umsg').length : 0
-    }
+    const pendingCount = () => all(inst.render(), n => n.props?.['data-pending-claimed'] === '').length
     await sendText('继续')
     await sendText('继续')
     assert.equal(pendingCount(), 2)
@@ -3523,7 +3520,7 @@ test('resolvePendingInboxUsers handles cancellations, edits, restoreAbortedStep,
   assert.deepEqual(plain(resolvePendingInboxUsers(tailLog)), [], 'tail-sliced pre-baseline splice padding prevents ghost claimed rows')
 })
 
-test('Chat hands off direct steer from optimistic PendingUserRows to host-authoritative unread steering row with zero duplication', async () => {
+test('Chat hands off direct steer from the optimistic row to host-authoritative unread steering row with zero duplication', async () => {
   fetchCtrl.reset()
   const sentCalls = []
   const bot = { id: 'b1', name: 'agy1', sessionId: 'b1', parts: [] }
@@ -3576,7 +3573,7 @@ test('Chat hands off direct steer from optimistic PendingUserRows to host-author
     await tick()
     await tick()
 
-    // Send while busy with runningEnter: 'steer' -> optimistic PendingUserRows shows until host splice arrives.
+    // Send while busy with runningEnter: 'steer' -> the optimistic row shows until host splice arrives.
     const ta = all(inst.render(), n => n.type === 'textarea')[0]
     ta.props.onChange({ target: { value: '顺便看下 t3code' } })
     const btn = all(inst.render(), n => n.type === 'button' && n.props?.className === 'dsb-send')[0]
@@ -3587,7 +3584,7 @@ test('Chat hands off direct steer from optimistic PendingUserRows to host-author
     const rpcId = sentCalls[0].opts.requestId
 
     let tree = inst.render()
-    const pendingBefore = all(tree, n => n.type === 'div' && n.props?.className === 'dsb-pending')
+    const pendingBefore = all(tree, n => n.props?.['data-pending-claimed'] === '')
     assert.equal(pendingBefore.length, 1, 'optimistic pending bubble appears before host splice')
 
     // Host appends agent/inbox/spliced (target: next-step) -> optimistic pending clears AND unread steering row appears (no duplicate!).
@@ -3612,7 +3609,7 @@ test('Chat hands off direct steer from optimistic PendingUserRows to host-author
     await tick()
     await tick()
     tree = inst.render()
-    assert.equal(all(tree, n => n.type === 'div' && n.props?.className === 'dsb-pending').length, 0, 'optimistic pending clears on next-step splice')
+    assert.equal(all(tree, n => n.props?.['data-pending-claimed'] === '').length, 0, 'optimistic pending clears on next-step splice')
     const steerRows = all(tree, n => n.type === 'div' && n.props?.className === 'bt-umsg' && n.props?.['data-pending-steering'] === '')
     assert.equal(steerRows.length, 1, 'host-authoritative unread steering bubble renders immediately')
     assert.equal(all(tree, n => n.type === 'div' && n.props?.className === 'bt-umsg').length, 2, 'zero duplicate user bubbles (1 committed + 1 pending steering)')
@@ -3642,6 +3639,93 @@ test('Chat hands off direct steer from optimistic PendingUserRows to host-author
     tree = inst.render()
     assert.equal(all(tree, n => n.props?.['data-pending-steering'] === '').length, 0)
     assert.equal(all(tree, n => n.type === 'div' && n.props?.className === 'bt-umsg').length, 2, 'committed message replaces pending steering with zero duplicates')
+  } finally {
+    inst.unmount()
+  }
+})
+
+test('a sent message keeps its place while a part switch hands it on, and only a parked one moves to the queue', async () => {
+  fetchCtrl.reset()
+  const sent = []
+  const bot = { id: 'b1', name: 'Bot', sessionId: 'b1', parts: [] }
+  const roster = {
+    bots: [bot], byId: { b1: bot }, rooms: [], roomsById: {}, prefs: { enterToSend: true },
+    questions: {}, views: {}, exchangeTurns: {}, readOnly: null,
+  }
+  let queues = {}
+  const team = {
+    actions: {
+      noteSent() { return () => {} },
+      send: async (id, text, opts) => { sent.push({ id, text, opts }) },
+      updateSessionQueue: async () => ({ accepted: true }),
+      stopChat() {}, clearQuote() {}, speech: () => undefined, openVoice() {}, canReferenceChat: () => false,
+    },
+    hooks: {
+      useRoster: s => s(roster), useUi: s => s({ visits: {} }), useTurnClock: s => s({}),
+      useSessionStatus: s => s(new Map()), useSessionQueues: s => s(queues), useWork: s => s({ bots: {}, approvals: [] }),
+    },
+    chat: { on: () => () => {} },
+  }
+  const inst = mount(Chat, { sessionId: 'b1', team })
+  const settle = async () => { inst.render(); await tick(); await tick(); return inst.render() }
+  const bubbles = tree => all(tree, n => n.type === 'div' && n.props?.className === 'bt-umsg')
+  const docked = tree => all(tree, n => n.type === 'li' && typeof n.props?.['data-queue-id'] === 'string').map(n => n.props['data-queue-id'])
+  const event = (seq, type, data) => fetchCtrl.latest().push('frame', { type: 'event', event: { type, seq, time: 1000 + seq, data } })
+  const send = async (text) => {
+    all(inst.render(), n => n.type === 'textarea')[0].props.onChange({ target: { value: text } })
+    all(inst.render(), n => n.type === 'button' && n.props?.className === 'dsb-send')[0].props.onClick()
+    await settle()
+    const rpcId = sent.at(-1).opts.requestId
+    return { id: `m:${text}`, role: 'user', source: { kind: 'user', rpcId }, content: [{ type: 'text', text }] }
+  }
+  const snapshot = (id, records = [], cursor = 0) => fetchCtrl.latest().push('frame', {
+    type: 'snapshot', header: { id, cwd: '/repo' }, cursor, hasMore: false,
+    projections: { asOfSeq: cursor, values: { inbox: { 'next-turn': [], 'next-step': [] } } }, records,
+  })
+  try {
+    inst.render()
+    await tick()
+    snapshot('b1')
+    await settle()
+
+    const message = await send('hello')
+    assert.equal(bubbles(await settle()).length, 1)
+
+    // Claimed by a turn, then put back because the chat moves to a fresh part.
+    event(1, 'turn/start', { turn: 1 })
+    event(2, 'agent/inbox/spliced', { target: 'next-turn', start: 0, inserted: [message] })
+    event(3, 'agent/inbox/spliced', { target: 'next-turn', start: 0, removedCount: 1, inserted: [] })
+    assert.equal(bubbles(await settle()).length, 1, 'claimed: one bubble')
+    queues = { b1: [{ id: message.id, content: message.content, source: message.source, moving: true }] }
+    event(4, 'agent/inbox/spliced', { target: 'next-turn', start: 0, inserted: [message] })
+    event(5, 'turn/end', { turn: 1, reason: { kind: 'completed' } })
+    let tree = await settle()
+    assert.equal(bubbles(tree).length, 1, 'handed back: still in the conversation')
+    assert.equal(all(tree, n => n.props?.['data-sending'] !== undefined).length, 0, 'and not marked as sending again')
+    assert.deepEqual(docked(tree), [], 'its queue row stays hidden')
+    await new Promise(resolve => setTimeout(resolve, 1600))
+    assert.equal(bubbles(await settle()).length, 1, 'however long the switch takes')
+
+    // The new part opens and commits it.
+    queues = {}
+    const next = { ...bot, sessionId: 'b1-p2', parts: ['b1'] }
+    roster.bots = [next]
+    roster.byId = { b1: next, 'b1-p2': next }
+    inst.render({ sessionId: 'b1-p2', team })
+    await tick()
+    snapshot('b1-p2', [{ type: 'event', event: { type: 'user/message', seq: 1, time: 3000, data: message } }], 1)
+    tree = await settle()
+    assert.equal(bubbles(tree).length, 1, 'committed: the same single bubble')
+    assert.equal(all(tree, n => n.props?.['data-pending-claimed'] === '').length, 0)
+
+    // One nothing is about to read belongs to the Queue Dock.
+    const parked = await send('later')
+    queues = { 'b1-p2': [{ id: parked.id, content: parked.content, source: parked.source }] }
+    assert.equal(bubbles(await settle()).length, 2)
+    await new Promise(resolve => setTimeout(resolve, 1600))
+    tree = await settle()
+    assert.equal(bubbles(tree).length, 1, 'parked: leaves the conversation')
+    assert.deepEqual(docked(tree), [parked.id], 'and shows in the queue')
   } finally {
     inst.unmount()
   }
@@ -3777,7 +3861,7 @@ test('resolvePendingInboxUsers & useSessionFollow handle forward seq gaps (bot/s
   cutLog = applyFrame(cutLog, { type: 'event', event: { type: 'agent/inbox/spliced', seq: 1, time: 100, data: { target: 'next-step', start: 0, inserted: [m1] } } }).log
   assert.deepEqual(plain(resolvePendingInboxUsers(cutLog).map(e => [e.message.id, e.status])), [['m1', 'steering']])
   const steerKey = buildSessionRowParts(cutLog, { sessionId: 's-cut' }).pendingInbox[0].domKey
-  assert.equal(steerKey, 'u:id:m1')
+  assert.equal(steerKey, 'u:rpc:r1')
   cutLog = applyFrame(cutLog, { type: 'event', event: { type: 'agent/inbox/spliced', seq: 2, time: 101, data: { target: 'next-step', start: 0, removedCount: 1, inserted: [], outcome: 'canceled' } } }).log
   // steer.js:159-162 appends m1 to next-turn (index 1 behind m2), then removes and prepends m1 to index 0.
   cutLog = applyFrame(cutLog, { type: 'event', event: { type: 'agent/inbox/spliced', seq: 3, time: 102, data: { target: 'next-turn', start: 1, inserted: [m1] } } }).log

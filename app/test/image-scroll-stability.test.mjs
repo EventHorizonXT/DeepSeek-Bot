@@ -609,6 +609,24 @@ test('UserImageThumb and ToolImageThumb track pending decode, retry exhaustion, 
   }
 })
 
+test('a sent image keeps its local preview on screen until the stored one has loaded', async () => {
+  previewImageCache.clear()
+  let deliver
+  const loadImage = () => new Promise(resolve => { deliver = resolve })
+  const thumb = attachment => h(UserImageThumb, { sessionId: 's-sent', attachment, loadImage })
+  const view = mount(thumb({ previewUrl: 'blob:local', name: 'p.png' }))
+  const img = view.host.querySelector('img')
+  assert.equal(img.getAttribute('src'), 'blob:local')
+  view.rerender(thumb({ attachmentId: 'att-sent', name: 'p.png' }))
+  await flush()
+  assert.equal(view.host.querySelector('img'), img, 'the confirmed row reuses the same <img>')
+  assert.equal(img.getAttribute('src'), 'blob:local', 'no placeholder while the stored image loads')
+  await act(async () => { deliver(`data:image/png;base64,${PNG_B64}`) })
+  assert.equal(view.host.querySelector('img'), img)
+  assert.match(img.getAttribute('src'), /^data:image\/png/)
+  view.unmount()
+})
+
 test('Transcript onScroll breaks tail-following on upward scrollbar drag without breaking on bottom content shrink', async () => {
   const scrollMetrics = { scrollTop: 1200, scrollHeight: 2000, clientHeight: 800 }
   const scrollerRef = { current: null }

@@ -31,7 +31,11 @@ export function UserImageThumb({ sessionId, parent, mode, ancestors, attachment,
   const [decodedSrc, setDecodedSrc] = useState(null)
   const imgRef = useRef(null)
   const loaded = loadedState.key === cacheKey ? loadedState.url : cached
-  const src = direct ? (directFailed ? null : direct) : loaded
+  // A just-sent image keeps showing its local preview until the stored one has loaded.
+  const heldRef = useRef('')
+  if (direct) heldRef.current = directFailed ? '' : direct
+  else if (loaded) heldRef.current = ''
+  const src = loaded && !direct ? loaded : heldRef.current || null
   const dimKey = direct ? null : cacheKey
   useEffect(() => {
     const img = imgRef.current
@@ -83,6 +87,7 @@ export function UserImageThumb({ sessionId, parent, mode, ancestors, attachment,
       alive = false
       clearTimeout(timer)
       setRelease(() => {})
+      heldRef.current = ''
       setLoadedState(nextKeyedUrl(cacheKey, null))
       setPendingLoad(false)
       setZoomed(false)
@@ -173,7 +178,7 @@ export function UserImageThumb({ sessionId, parent, mode, ancestors, attachment,
         setDecodedSrc(src)
       },
       onError: () => {
-        if (direct) { setDirectFailed(true); return }
+        if (direct || src === heldRef.current) { heldRef.current = ''; setDirectFailed(true); return }
         const cur = previewImageCache.peek(cacheKey)
         if (effectReleaseRef.current.url === src) {
           effectReleaseRef.current.release()

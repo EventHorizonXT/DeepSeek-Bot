@@ -504,7 +504,7 @@ async function checkStoredSendRetry(withAttachment) {
     waitForSend,
     stageFile: async () => ({ id: `staged-${++staged}` }),
   })
-  const pendingCount = () => all(tree(), n => n.props?.className === 'dsb-pending-meta').length
+  const pendingCount = () => all(tree(), n => n.props?.['data-pending-claimed'] === '').length
   try {
     await tick()
     pushFrame({ type: 'snapshot', header: { id: 'b1', cwd: '/tmp' }, cursor: 0, records: [], hasMore: false })
@@ -793,9 +793,10 @@ function mountRoom(callImpl, ui = {}, uiActions = {}) {
   const rowsOf = () => {
     const t = instance.render()
     const rows = all(t, child => child.type === 'chat-rows')
-    const main = rows[0]?.props.items ?? []
-    const pendingWrap = all(t, child => child.type === 'div' && child.props?.className === 'dsb-pending')[0]
-    const pending = pendingWrap ? all(pendingWrap, child => child.type === 'div' && child.props?.className === 'bt-umsg') : []
+    const items = rows[0]?.props.items ?? []
+    const isSend = item => String(item?.id ?? '').startsWith('send:')
+    const main = items.filter(item => !isSend(item))
+    const pending = items.filter(isSend)
     return { tree: t, main, pending }
   }
   return {
@@ -1528,7 +1529,7 @@ test('composer guards read-only mode, resets Stop on queued turns, preserves blo
     room.emit('room', { roomId: 'r1' })
     await tick()
     assert.equal(room.rowsOf().pending.length, 1)
-    assert.equal(all(room.rowsOf().pending[0], n => n.props?.className === 'bt-ufile').length, 1, 'remaining pending entry is the file attachment')
+    assert.equal(room.rowsOf().pending[0].fileRefs.length, 1, 'remaining pending entry is the file attachment')
   } finally {
     room.unmount()
   }
@@ -2067,7 +2068,7 @@ test('composer stays editable when bot.waiting has a model, focuses on card clic
   }
 })
 
-test('room chat and classic controls skip hello reload when resumed: true, and PendingUserRows marks unconfirmed sends', async () => {
+test('room chat and classic controls skip hello reload when resumed: true, and unconfirmed sends are marked', async () => {
   // 1. Room chat skips room-chat reload on hello { resumed: true }, reloads on resumed: false.
   let roomCalls = 0
   const room = mountRoom(async (name) => {
@@ -2136,18 +2137,18 @@ test('room chat and classic controls skip hello reload when resumed: true, and P
     await tick()
     assert.equal(controlCalls, 2, 'unresumed hello must reload classic session controls')
 
-    // Send a message that stays in flight -> PendingUserRows marks it Sending…, then Waiting to confirm… when reconnecting.
+    // Send a message that stays in flight -> its row says Sending…, then Waiting to confirm… when reconnecting.
     textarea(inst.render()).props.onChange({ target: { value: 'pending msg' } })
     textarea(inst.render()).props.onKeyDown(enter())
     await tick()
     let tree = inst.render()
-    let meta = all(tree, n => n.props?.className === 'dsb-pending-meta')
+    let meta = all(tree, n => n.props?.className === 'dsb-pending-meta dsb-send-state')
     assert.equal(meta.length, 1)
     assert.match(JSON.stringify(meta[0]), /Sending/)
 
     connectionState = { status: 'reconnecting', lostSince: 1, fatal: false, message: null }
     tree = inst.render()
-    meta = all(tree, n => n.props?.className === 'dsb-pending-meta')
+    meta = all(tree, n => n.props?.className === 'dsb-pending-meta dsb-send-state')
     assert.equal(meta.length, 1)
     assert.match(JSON.stringify(meta[0]), /Waiting to confirm/)
 
@@ -2157,7 +2158,7 @@ test('room chat and classic controls skip hello reload when resumed: true, and P
     inst.unmount()
   }
 
-  // 3. Bot mode PendingUserRows also switches between Sending… and Waiting to confirm….
+  // 3. Bot mode also switches between Sending… and Waiting to confirm….
   let botConn = { status: 'connected', lostSince: null, fatal: false, message: null }
   let releaseBotSend = null
   const botRoster = { ready: true, prefs: { enterToSend: true }, byId: { b1: { id: 'b1', name: 'Bot' } }, roomsById: {}, questions: {} }
@@ -2184,12 +2185,12 @@ test('room chat and classic controls skip hello reload when resumed: true, and P
     textarea(botInst.render()).props.onChange({ target: { value: 'bot pending' } })
     textarea(botInst.render()).props.onKeyDown(enter())
     await tick()
-    let meta = all(botInst.render(), n => n.props?.className === 'dsb-pending-meta')
+    let meta = all(botInst.render(), n => n.props?.className === 'dsb-pending-meta dsb-send-state')
     assert.equal(meta.length, 1)
     assert.match(JSON.stringify(meta[0]), /Sending/)
 
     botConn = { status: 'reconnecting', lostSince: 1, fatal: false, message: null }
-    meta = all(botInst.render(), n => n.props?.className === 'dsb-pending-meta')
+    meta = all(botInst.render(), n => n.props?.className === 'dsb-pending-meta dsb-send-state')
     assert.equal(meta.length, 1)
     assert.match(JSON.stringify(meta[0]), /Waiting to confirm/)
     releaseBotSend?.()
@@ -2674,15 +2675,9 @@ test('Chat preserves in-flight Sending… bubble across chat switches, removes i
     },
     chat: sharedFeed,
   })
-  const extractText = (node) => {
-    if (typeof node === 'string' || typeof node === 'number') return String(node)
-    if (Array.isArray(node)) return node.map(extractText).join('')
-    if (node && typeof node === 'object') return extractText(node.props?.children)
-    return ''
-  }
-  const pendingTexts = (tree) => all(tree, n => n.type === 'div' && n.props?.className === 'dsb-pending')
-    .flatMap(node => all(node, child => child.type === 'div' && child.props?.className === 'bt-ubody'))
-    .map(node => extractText(node))
+  const pendingTexts = (tree) => all(tree, n => n.type === 'chat-rows')
+    .flatMap(node => node.props.items.filter(item => String(item?.id ?? '').startsWith('send:')))
+    .map(item => item.text)
 
   const team = makeTeam()
   let inst = mount({ sessionId: 'r1', team })
