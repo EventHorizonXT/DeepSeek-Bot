@@ -93,6 +93,7 @@ export function ReleaseNotesDialog({
   leaving = false,
   readOnly = false,
   prefs = null,
+  connectors,
   updateChannel = null,
   platform = 'desktop',
   actions = null,
@@ -223,6 +224,8 @@ export function ReleaseNotesDialog({
           cards.length > 0
             ? h(ReleaseNotesCardCarousel, {
                 cards,
+                version: cleanCurrent,
+                connectors,
                 key: cleanCurrent,
                 focusRef: deckRef,
                 changelogHref,
@@ -236,7 +239,9 @@ export function ReleaseNotesDialog({
             : null,
           cards.length > 0
             ? h('details', { key: cleanCurrent + '-updates', className: 'bt-rn-more' },
-                h('summary', null, t('All updates')), notes)
+                h('summary', null,
+                  h('span', { className: 'bt-rn-show-notes' }, t('All updates')),
+                  h('span', { className: 'bt-rn-show-cards' }, t('Feature highlights'))), notes)
             : notes)
       : h('p', { className: 'bt-rn-empty' }, t('No release notes for this version yet.'))),
   entry && sponsor
