@@ -120926,6 +120926,9 @@ function SettingsPages({ page, id, roster, actions: hostActions, useUpdate, leav
   const [usageOpened, setUsageOpened] = (0, import_react121.useState)(shown === "usage");
   if (shown === "usage" && !usageOpened) setUsageOpened(true);
   const mainRef = (0, import_react121.useRef)(null);
+  const usageRef = (0, import_react121.useRef)(null);
+  useInert(mainRef, covered);
+  useInert(usageRef, usageOpened && shown !== "usage");
   const errorLine = error ? (0, import_react121.createElement)(
     "div",
     { className: domainPages ? "bt-error bt-set-error-pin" : "bt-error", role: "alert", style: domainPages ? void 0 : { padding: 0 } },
@@ -121097,7 +121100,7 @@ function SettingsPages({ page, id, roster, actions: hostActions, useUpdate, leav
     ),
     (0, import_react121.createElement)(
       "div",
-      { ref: mainRef, className: "bt-settings-main", inert: covered },
+      { ref: mainRef, className: "bt-settings-main" },
       (0, import_react121.createElement)(
         "div",
         { className: "bt-settings-head", "data-parts": domainPages ? "" : void 0 },
@@ -121146,7 +121149,7 @@ function SettingsPages({ page, id, roster, actions: hostActions, useUpdate, leav
       body(),
       usageOpened ? (0, import_react121.createElement)(
         "div",
-        { key: "usage", className: "bt-settings-scroll bt-settings-usage", "data-off": shown === "usage" ? void 0 : "", "aria-hidden": shown === "usage" ? void 0 : true, inert: shown !== "usage" },
+        { key: "usage", ref: usageRef, className: "bt-settings-scroll bt-settings-usage", "data-off": shown === "usage" ? void 0 : "", "aria-hidden": shown === "usage" ? void 0 : true },
         shown === "usage" ? errorLine : null,
         (0, import_react121.createElement)(PageBoundary, { reset: shown }, (0, import_react121.createElement)(UsagePage, { roster, actions, focusId: usageFocus, active: shown === "usage" }))
       ) : null

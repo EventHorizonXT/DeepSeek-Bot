@@ -1,6 +1,7 @@
 import { createElement as h, Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ApiIcon, BlocksIcon, ChatsIcon, ChevronLeftIcon, ClockIcon, CompassIcon, ConnectorIcon, GaugeIcon, GearIcon, GlobeIcon, InfoIcon, KeyboardIcon, LayersIcon, MicIcon, MonitorIcon, OverviewIcon, PaletteIcon, PeopleIcon, PersonIcon, PhoneIcon, PuzzleIcon, SearchIcon, SendIcon, ShieldIcon, SlidersIcon, TerminalIcon, WaveIcon } from './icons.js'
 import { IconAgentPresetOutlineMedium, IconArchiveOutlineMedium, IconSettingsOutlineMedium, IconUserOutlineMedium } from './dsh-primitives.js'
+import { useInert } from './overlay-hooks.js'
 export { settingsOwnsKeyboard } from './overlay-hooks.js'
 import { useScrollFade } from './ui/scroll-fade.js'
 import { useGlide } from './motion.js'
@@ -783,6 +784,9 @@ export function SettingsPages({ page, id, roster, actions: hostActions, useUpdat
   if (shown === 'usage' && !usageOpened) setUsageOpened(true)
   // Over a domain's parts the error stays at the top of the view, whichever part failed.
   const mainRef = useRef(null)
+  const usageRef = useRef(null)
+  useInert(mainRef, covered)
+  useInert(usageRef, usageOpened && shown !== 'usage')
   const errorLine = error
     ? h('div', { className: domainPages ? 'bt-error bt-set-error-pin' : 'bt-error', role: 'alert', style: domainPages ? undefined : { padding: 0 } },
       h('span', null, error))
@@ -908,7 +912,7 @@ export function SettingsPages({ page, id, roster, actions: hostActions, useUpdat
               key, type: 'button', className: 'bt-settings-item', 'aria-current': section?.id === row.id ? 'page' : undefined,
               onClick: () => goUser('dsh', row.id),
             }, h('span', { className: 'bt-settings-icon', 'aria-hidden': true }, dshIcon(row, 16, section?.id === row.id)), h('span', { className: 'bt-settings-label' }, row.label)))))))),
-      h('div', { ref: mainRef, className: 'bt-settings-main', inert: covered },
+      h('div', { ref: mainRef, className: 'bt-settings-main' },
         h('div', { className: 'bt-settings-head', 'data-parts': domainPages ? '' : undefined },
           back ? h('button', { type: 'button', className: 'bt-icon-btn', 'aria-label': back, title: back, onClick: goBack }, h(ChevronLeftIcon)) : null,
           h('h2', { key: bot?.id ?? (creatingBot ? 'new' : null) ?? room?.id ?? section?.id ?? providerRoute ?? connectorRoute ?? (enginePlugins ? 'dsh' : activeGroup.id) }, bot?.name ?? room?.name ?? label),
@@ -943,7 +947,7 @@ export function SettingsPages({ page, id, roster, actions: hostActions, useUpdat
               onClick: () => goPart(key),
             }, t(partLabel), beta(key))))) : null,
         body(),
-        usageOpened ? h('div', { key: 'usage', className: 'bt-settings-scroll bt-settings-usage', 'data-off': shown === 'usage' ? undefined : '', 'aria-hidden': shown === 'usage' ? undefined : true, inert: shown !== 'usage' },
+        usageOpened ? h('div', { key: 'usage', ref: usageRef, className: 'bt-settings-scroll bt-settings-usage', 'data-off': shown === 'usage' ? undefined : '', 'aria-hidden': shown === 'usage' ? undefined : true },
           shown === 'usage' ? errorLine : null,
           h(PageBoundary, { reset: shown }, h(UsagePage, { roster, actions, focusId: usageFocus, active: shown === 'usage' }))) : null),
       searchSpot && !tour && !leaving ? h('div', {
