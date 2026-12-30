@@ -2313,3 +2313,11 @@ test('ReleaseNotesCardCarousel guards zero-size reflect rects and cleans up drag
   assert.equal(face(), 'alpha-channel')
   assert.equal('dragging' in carousel.dataset, false)
 }))
+
+test('release-notes holographic preview defines --bt-mark-ink for monochrome connector marks and prevents theme swatch text clipping', () => {
+  const cardsSrc = readFileSync(join(pluginDir, 'src', 'client', 'release-notes-cards.js'), 'utf8')
+  const marksSrc = readFileSync(join(pluginDir, 'src', 'client', 'connector-marks.js'), 'utf8')
+  assert.match(cardsSrc, /\.bt-rn-catalog\{[^}]*--bt-mark-ink:var\(--bt-ink\)/, 'extensions-hub preview catalog must define --bt-mark-ink for Notion/GitHub marks')
+  assert.match(cardsSrc, /\.bt-rn-surface \.bt-look-tname\{[^}]*overflow:hidden;text-overflow:ellipsis;white-space:nowrap/, 'compact 5-column theme swatch labels must not clip past their border')
+  assert.doesNotMatch(marksSrc, /var\(--bt-mark-ink\)/, 'connector marks must include a --bt-ink fallback so monochrome icons never disappear outside Settings')
+})
