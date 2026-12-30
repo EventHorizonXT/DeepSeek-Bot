@@ -191,8 +191,7 @@ export function ReleaseNotesDialog({
       block.items.map((item, idx) => h('li', { key: `${entry.version}-${idx}`, className: 'bt-rn-item' },
         h('span', { className: 'bt-rn-dot', 'aria-hidden': true }),
         h('span', { className: 'bt-rn-text' }, item)))),
-    block.outro ? h('p', { className: 'bt-rn-outro' }, block.outro) : null,
-    cards.length > 1 ? changelog : null) : null
+    block.outro ? h('p', { className: 'bt-rn-outro' }, block.outro) : null) : null
 
   return h(Dialog, {
     open: true,
@@ -237,12 +236,7 @@ export function ReleaseNotesDialog({
                 onClose,
               })
             : null,
-          cards.length > 0
-            ? h('details', { key: cleanCurrent + '-updates', className: 'bt-rn-more' },
-                h('summary', null,
-                  h('span', { className: 'bt-rn-show-notes' }, t('All updates')),
-                  h('span', { className: 'bt-rn-show-cards' }, t('Feature highlights'))), notes)
-            : notes)
+          notes)
       : h('p', { className: 'bt-rn-empty' }, t('No release notes for this version yet.'))),
   entry && sponsor
       ? h('aside', { className: 'bt-rn-sponsor', 'aria-label': t('Sponsored') },
@@ -270,7 +264,7 @@ export function ReleaseNotesDialog({
                   : null)
             : null)
       : null,
-  cards.length > 1 ? null : h('div', { className: 'bt-rn-foot' },
+  h('div', { className: 'bt-rn-foot' },
     changelog,
     h('button', {
       type: 'button',

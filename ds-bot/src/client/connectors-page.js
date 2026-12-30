@@ -84,7 +84,7 @@ function AppTile({ app, connect, busy = false, onOpen, readOnly = false }) {
     end)
 }
 
-export function ConnectorGrid({ apps, open, connect, busyId, readOnly = false }) {
+function Grid({ apps, open, connect, busyId, readOnly = false }) {
   return h('div', { className: 'bt-app-grid' }, apps.map(app => h(AppTile, {
     key: app.id, app, connect, readOnly, busy: busyId === app.id, onOpen: () => open(app.id),
   })))
@@ -96,7 +96,7 @@ function Section({ title, apps, onAll, tour = null, ...grid }) {
     h('div', { className: 'bt-app-section-head' },
       h('h3', null, title),
       onAll && apps.length > PREVIEW ? h('button', { type: 'button', className: 'bt-app-all', onClick: onAll }, t('See all')) : null),
-    h(ConnectorGrid, { apps: onAll ? apps.slice(0, PREVIEW) : apps, ...grid }))
+    h(Grid, { apps: onAll ? apps.slice(0, PREVIEW) : apps, ...grid }))
 }
 
 function Subview({ title, onBack, rootRef, bare = false, children }) {
@@ -334,7 +334,7 @@ export function ConnectorsPage({ roster, actions, route = null, routeStateRef = 
   const grid = { open, connect, busyId, readOnly }
   let body
   if (category !== '') {
-    body = h('section', { className: 'bt-app-section', 'data-tour': 'conn-grid' }, h(ConnectorGrid, { apps: inCategory(category), ...grid }))
+    body = h('section', { className: 'bt-app-section', 'data-tour': 'conn-grid' }, h(Grid, { apps: inCategory(category), ...grid }))
   } else {
     // An app is listed once: under what needs attention or Connected, else under Recommended, else under its category.
     const fresh = apps.filter(app => !connected.includes(app))

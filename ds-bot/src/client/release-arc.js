@@ -6,7 +6,11 @@ const clamp = x => Math.max(-1, Math.min(1, x))
 
 // One continuous position for the pointer, trackpad and spring. Only the selected
 // index belongs in React state. Repainting the track must not remount a setting.
-export function useReleaseArc(count, leaving) {
+export function useReleaseArc(cards, leaving) {
+  const count = cards.length
+  const ids = cards.map(card => card.id).join(',')
+  const exiting = useRef(leaving)
+  useLayoutEffect(() => { exiting.current = leaving }, [leaving])
   const ref = useRef(null)
   const control = useRef(null)
   const [index, setIndex] = useState(0)
@@ -74,7 +78,7 @@ export function useReleaseArc(count, leaving) {
       root.style.removeProperty('--rn-y')
     }
     function down(event) {
-      if (count < 2 || drag || event.isPrimary === false || event.button !== 0) return
+      if (exiting.current || count < 2 || drag || event.isPrimary === false || event.button !== 0) return
       if (event.target.closest('button,a,input,select,textarea,[contenteditable]')) return
       const slide = event.target.closest('.bt-rn-slide')
       drag = { id: event.pointerId, x: event.clientX, y: event.clientY, origin: position,
@@ -83,7 +87,7 @@ export function useReleaseArc(count, leaving) {
     }
     const matches = event => drag && (drag.id === undefined || event.pointerId === undefined || event.pointerId === drag.id)
     function hover(event) {
-      if (drag && !matches(event)) return
+      if (exiting.current || (drag && !matches(event))) return
       const box = root.getBoundingClientRect()
       if (!box.width || !box.height) return
       if (!reducedEffects() && !animation && !wheelTimer) {
@@ -120,6 +124,7 @@ export function useReleaseArc(count, leaving) {
       root.style.removeProperty('--rn-drag')
       reset()
       if (event.pointerId !== undefined && root.hasPointerCapture?.(event.pointerId)) root.releasePointerCapture(event.pointerId)
+      if (exiting.current) return
       if (event.type !== 'pointerup') {
         if (held.moving) settle(Math.round(position))
         return
@@ -136,7 +141,7 @@ export function useReleaseArc(count, leaving) {
       settle(next)
     }
     function wheel(event) {
-      if (count < 2 || drag || event.ctrlKey || Math.abs(event.deltaX) <= Math.abs(event.deltaY)) return
+      if (exiting.current || count < 2 || drag || event.ctrlKey || Math.abs(event.deltaX) <= Math.abs(event.deltaY)) return
       event.preventDefault()
       stop()
       reset()
@@ -161,6 +166,6 @@ export function useReleaseArc(count, leaving) {
       window.removeEventListener('resize', measure)
       for (const [name, fn] of Object.entries(handlers)) root.removeEventListener(name, fn)
     }
-  }, [count])
+  }, [count, ids])
   return { ref, index: Math.min(index, count - 1), move }
 }

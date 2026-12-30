@@ -22,7 +22,7 @@ export const ReleaseFoil = memo(function ReleaseFoil({ number, total, version })
     h('span', { className: 'bt-rn-seal' },
       h('svg', { viewBox: '0 0 100 100', fill: 'none', stroke: 'currentColor', strokeWidth: .52 },
         [0, 3, 6].map(angle => h('path', { key: angle, d: rosette, transform: `rotate(${angle} 50 50)` }))),
-      h(BotMark, { look: MAIN_LOOK, size: 40 })),
+      h(BotMark, { look: MAIN_LOOK, size: 18 })),
     h('span', { className: 'bt-rn-serial' },
       h('svg', { viewBox: '0 0 67 155', preserveAspectRatio: 'none', fill: 'currentColor' }, h('path', { d: bars.join('') })),
       'DS–', version.split('-')[0].replaceAll('.', ''), '–', pad(number)))

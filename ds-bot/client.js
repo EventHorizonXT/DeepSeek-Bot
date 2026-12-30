@@ -101233,7 +101233,7 @@ function AppTile({ app, connect, busy = false, onOpen, readOnly = false }) {
     end
   );
 }
-function ConnectorGrid({ apps, open, connect, busyId, readOnly = false }) {
+function Grid({ apps, open, connect, busyId, readOnly = false }) {
   return (0, import_react92.createElement)("div", { className: "bt-app-grid" }, apps.map((app) => (0, import_react92.createElement)(AppTile, {
     key: app.id,
     app,
@@ -101254,7 +101254,7 @@ function Section({ title, apps, onAll, tour = null, ...grid }) {
       (0, import_react92.createElement)("h3", null, title),
       onAll && apps.length > PREVIEW ? (0, import_react92.createElement)("button", { type: "button", className: "bt-app-all", onClick: onAll }, t("See all")) : null
     ),
-    (0, import_react92.createElement)(ConnectorGrid, { apps: onAll ? apps.slice(0, PREVIEW) : apps, ...grid })
+    (0, import_react92.createElement)(Grid, { apps: onAll ? apps.slice(0, PREVIEW) : apps, ...grid })
   );
 }
 function Subview({ title, onBack, rootRef, bare: bare3 = false, children }) {
@@ -101529,7 +101529,7 @@ function ConnectorsPage({ roster, actions, route = null, routeStateRef = null, o
   const grid = { open, connect, busyId, readOnly };
   let body;
   if (category !== "") {
-    body = (0, import_react92.createElement)("section", { className: "bt-app-section", "data-tour": "conn-grid" }, (0, import_react92.createElement)(ConnectorGrid, { apps: inCategory(category), ...grid }));
+    body = (0, import_react92.createElement)("section", { className: "bt-app-section", "data-tour": "conn-grid" }, (0, import_react92.createElement)(Grid, { apps: inCategory(category), ...grid }));
   } else {
     const fresh = apps.filter((app) => !connected.includes(app));
     const works = (app) => app.state === "ready" || app.state === "connecting";
@@ -123822,7 +123822,13 @@ var STARS = [[65, 79, 4], [304, 61, 5], [123, 42, 2], [344, 113, 3], [96, 128, 2
 var import_react124 = require("react");
 var wrap3 = (n, count) => (n % count + count) % count;
 var clamp5 = (x) => Math.max(-1, Math.min(1, x));
-function useReleaseArc(count, leaving) {
+function useReleaseArc(cards, leaving) {
+  const count = cards.length;
+  const ids = cards.map((card) => card.id).join(",");
+  const exiting = (0, import_react124.useRef)(leaving);
+  (0, import_react124.useLayoutEffect)(() => {
+    exiting.current = leaving;
+  }, [leaving]);
   const ref = (0, import_react124.useRef)(null);
   const control = (0, import_react124.useRef)(null);
   const [index, setIndex] = (0, import_react124.useState)(0);
@@ -123890,7 +123896,7 @@ function useReleaseArc(count, leaving) {
       root.style.removeProperty("--rn-y");
     }
     function down(event) {
-      if (count < 2 || drag || event.isPrimary === false || event.button !== 0) return;
+      if (exiting.current || count < 2 || drag || event.isPrimary === false || event.button !== 0) return;
       if (event.target.closest("button,a,input,select,textarea,[contenteditable]")) return;
       const slide = event.target.closest(".bt-rn-slide");
       drag = {
@@ -123906,7 +123912,7 @@ function useReleaseArc(count, leaving) {
     }
     const matches = (event) => drag && (drag.id === void 0 || event.pointerId === void 0 || event.pointerId === drag.id);
     function hover(event) {
-      if (drag && !matches(event)) return;
+      if (exiting.current || drag && !matches(event)) return;
       const box = root.getBoundingClientRect();
       if (!box.width || !box.height) return;
       if (!reducedEffects() && !animation && !wheelTimer) {
@@ -123942,6 +123948,7 @@ function useReleaseArc(count, leaving) {
       root.style.removeProperty("--rn-drag");
       reset();
       if (event.pointerId !== void 0 && root.hasPointerCapture?.(event.pointerId)) root.releasePointerCapture(event.pointerId);
+      if (exiting.current) return;
       if (event.type !== "pointerup") {
         if (held.moving) settle(Math.round(position));
         return;
@@ -123958,7 +123965,7 @@ function useReleaseArc(count, leaving) {
       settle(next);
     }
     function wheel(event) {
-      if (count < 2 || drag || event.ctrlKey || Math.abs(event.deltaX) <= Math.abs(event.deltaY)) return;
+      if (exiting.current || count < 2 || drag || event.ctrlKey || Math.abs(event.deltaX) <= Math.abs(event.deltaY)) return;
       event.preventDefault();
       stop();
       reset();
@@ -123988,7 +123995,7 @@ function useReleaseArc(count, leaving) {
       window.removeEventListener("resize", measure);
       for (const [name, fn2] of Object.entries(handlers)) root.removeEventListener(name, fn2);
     };
-  }, [count]);
+  }, [count, ids]);
   return { ref, index: Math.min(index, count - 1), move };
 }
 
@@ -124014,7 +124021,6 @@ function Appearance({ prefs, actions, disabled }) {
   return (0, import_react125.createElement)(
     "div",
     { className: "bt-rn-surface" },
-    (0, import_react125.createElement)("strong", null, t("Appearance")),
     (0, import_react125.createElement)(
       "div",
       { className: "bt-look-themes", role: "group", "aria-label": t("Theme") },
@@ -124031,22 +124037,23 @@ function Appearance({ prefs, actions, disabled }) {
     failed ? (0, import_react125.createElement)("span", { className: "bt-rn-card-error", role: "alert" }, t("Could not save. Try again.")) : null
   );
 }
-function ReleasePreview({ preview, connectors, prefs, actions, disabled, channel: channel3, setChannel, version: version2 }) {
+function ReleasePreview({ preview, connectors, prefs, actions, disabled, channel: channel3, setChannel }) {
   if (preview === "settings-layout") return (0, import_react125.createElement)(Appearance, { prefs, actions, disabled });
   if (preview === "extensions-hub" && connectors?.length) {
-    const apps = connectors.slice(0, 6).map(({ id, name, about }) => ({ id, name, about, state: "off" }));
     return (0, import_react125.createElement)(
       "div",
-      { className: "bt-rn-surface", inert: true },
-      (0, import_react125.createElement)("strong", null, t("Connectors")),
-      (0, import_react125.createElement)(ConnectorGrid, { apps, readOnly: true })
+      { className: "bt-rn-catalog", "aria-label": t("Connectors") },
+      connectors.slice(0, 5).map(({ id, name }) => (0, import_react125.createElement)(
+        "span",
+        { key: id, title: name },
+        (0, import_react125.createElement)(ConnectorMark, { connector: { id, name } })
+      ))
     );
   }
   if (preview === "alpha-channel" && setChannel) {
     return (0, import_react125.createElement)(
       "div",
       { className: "bt-rn-surface" },
-      (0, import_react125.createElement)("strong", null, "DS Bot · v", version2),
       (0, import_react125.createElement)(
         "div",
         { className: "bt-rn-row" },
@@ -124061,7 +124068,7 @@ function ReleasePreview({ preview, connectors, prefs, actions, disabled, channel
       )
     );
   }
-  return (0, import_react125.createElement)(BotMark, { look: MAIN_LOOK, size: 90 });
+  return (0, import_react125.createElement)(BotMark, { look: MAIN_LOOK, size: 42 });
 }
 
 // src/shared/release-notes-generated.js
@@ -125587,7 +125594,7 @@ var ReleaseFoil = memo(function ReleaseFoil2({ number, total, version: version2 
         { viewBox: "0 0 100 100", fill: "none", stroke: "currentColor", strokeWidth: 0.52 },
         [0, 3, 6].map((angle) => (0, import_react126.createElement)("path", { key: angle, d: rosette, transform: `rotate(${angle} 50 50)` }))
       ),
-      (0, import_react126.createElement)(BotMark, { look: MAIN_LOOK, size: 40 })
+      (0, import_react126.createElement)(BotMark, { look: MAIN_LOOK, size: 18 })
     ),
     (0, import_react126.createElement)(
       "span",
@@ -125761,22 +125768,14 @@ function FeatureCardSlide({ version: version2, connectors, card, changelogHref, 
     },
     (0, import_react127.createElement)(
       "div",
-      { className: "bt-rn-card-panel", inert: !active },
+      { className: "bt-rn-card-panel" },
       (0, import_react127.createElement)(
         "div",
         { className: "bt-rn-paper" },
-        (0, import_react127.createElement)(
-          "div",
-          { className: "bt-rn-brand", "aria-hidden": true },
-          (0, import_react127.createElement)(BotMark, { look: MAIN_LOOK, size: 30 }),
-          "DS BOT",
-          (0, import_react127.createElement)("span", null, card.preview.split("-")[0])
-        ),
         (0, import_react127.createElement)("h3", { className: "bt-rn-card-title" }, card.title),
         card.summary ? (0, import_react127.createElement)("p", { className: "bt-rn-card-summary" }, card.summary) : null,
         (0, import_react127.createElement)("div", { className: "bt-rn-stage" }, (0, import_react127.createElement)(ReleasePreview, {
           preview: card.preview,
-          version: version2,
           connectors,
           prefs,
           actions: settings && canPersist ? actions : null,
@@ -125866,7 +125865,7 @@ function ReleaseNotesCardCarousel({
 }) {
   useReleaseNotesCardsStyles();
   const count = cards.length;
-  const { index: safeIndex, ref, move: step } = useReleaseArc(count, leaving);
+  const { index: safeIndex, ref, move: step } = useReleaseArc(cards, leaving);
   const localRef = (0, import_react127.useRef)(null);
   const carouselRef = focusRef ?? localRef;
   (0, import_react127.useLayoutEffect)(() => {
@@ -125875,25 +125874,25 @@ function ReleaseNotesCardCarousel({
     const dots = root.querySelector(".bt-rn-dots");
     const dot2 = dots?.querySelector("[aria-current=true]");
     if (dot2 && dots.scrollWidth > dots.clientWidth) dots.scrollLeft = dot2.offsetLeft - (dots.clientWidth - dot2.offsetWidth) / 2;
-    const activeEl = document.activeElement;
-    if (!activeEl || !root.contains(activeEl)) return;
-    const hiddenSlide = activeEl.closest?.('.bt-rn-slide[data-active="false"]');
-    if (!hiddenSlide) return;
-    const activeSlide = root.querySelector('.bt-rn-slide[data-active="true"]');
-    const nextFocusable = activeSlide?.querySelector(".bt-rn-actions button:not(:disabled),.bt-rn-actions a[href]");
-    if (nextFocusable && typeof nextFocusable.focus === "function") {
-      nextFocusable.focus({ preventScroll: true });
-    } else if (typeof root.focus === "function") {
-      root.focus({ preventScroll: true });
+    const activeSlide = root.querySelector(".bt-rn-slide[data-active=true]");
+    const panel = activeSlide?.querySelector(".bt-rn-card-panel");
+    if (panel) panel.inert = false;
+    const focused = document.activeElement;
+    if (root.contains(focused) && focused?.closest(".bt-rn-slide[data-active=false]")) {
+      const next = activeSlide?.querySelector(".bt-rn-actions button:not(:disabled),.bt-rn-actions a[href]");
+      const target = next ?? root;
+      target.focus({ preventScroll: true });
     }
-  }, [safeIndex]);
+    for (const hidden of root.querySelectorAll(".bt-rn-slide[data-active=false] .bt-rn-card-panel")) hidden.inert = true;
+  }, [safeIndex, cards]);
   if (count === 0) return null;
   const hasMultiple = count > 1;
   const canPrev = count > 2 || safeIndex > 0;
   const canNext = count > 2 || safeIndex < count - 1;
   const handleKeyDown = (event) => {
     if (leaving || !hasMultiple) return;
-    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (!event.currentTarget.contains(event.target) || event.target.closest("[role=listbox],[aria-expanded=true]")) return;
     const tag = event.target?.tagName;
     if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
     if (event.key === "ArrowLeft" && canPrev) {
@@ -125983,34 +125982,12 @@ function ReleaseNotesCardCarousel({
     ) : null
   );
 }
-var RELEASE_NOTES_CARDS_CSS = THEME_CARD_CSS + CONNECTORS_PAGE_CSS + `
-.bt-ui-dialog-mask:has(>.bt-rn-dialog-rich){padding-inline:0;background:rgba(0,0,0,.58);backdrop-filter:blur(1px)}
-.bt-rn-dialog-rich{
- --rn-width:min(820px,max(590px,62vw),80vw);
- --rn-stub:clamp(110px,10vw,142px);
- --rn-white:${FOIL.sun}
-}
-.bt-rn-dialog-rich:not(:has(.bt-rn-more[open])){
- width:100%;max-width:none;max-height:calc(100dvh - 48px);background:transparent;box-shadow:none;border:0;border-radius:0
-}
-.bt-rn-dialog-rich:not(:has(.bt-rn-more[open])) .bt-rn-head{width:var(--rn-width);padding:0;margin:0 auto 18px;color:var(--rn-white)}
-.bt-rn-dialog-rich:not(:has(.bt-rn-more[open])) :is(.bt-rn-mark,.bt-rn-sub){display:none}
-.bt-rn-dialog-rich:not(:has(.bt-rn-more[open])) :is(.bt-rn-title,.bt-rn-close){color:inherit}
-.bt-rn-dialog-rich:not(:has(.bt-rn-more[open])) .bt-rn-body{padding:0;overflow-x:hidden}
-.bt-rn-dialog-rich:not(:has(.bt-rn-more[open])) .bt-rn-section{gap:0}
-.bt-rn-dialog-rich:not(:has(.bt-rn-more[open])) :is(.bt-rn-sponsor,.bt-rn-foot){width:var(--rn-width);margin:8px auto;background:var(--bt-main);border-radius:12px}
-.bt-rn-more summary{cursor:pointer;color:var(--bt-accent);font-size:14px;line-height:32px;list-style:none}
-.bt-rn-more summary::-webkit-details-marker{display:none}
-.bt-rn-more:not([open]) summary{position:absolute;top:0;right:calc((100% - var(--rn-width))/2 + 44px);color:var(--rn-white)}
-.bt-rn-more:not([open]) .bt-rn-show-cards,.bt-rn-more[open] .bt-rn-show-notes,.bt-rn-dialog-rich:has(.bt-rn-more[open]) .bt-rn-carousel-wrap{display:none}
-.bt-rn-more[open] summary{margin-bottom:10px}
-.bt-rn-more summary:hover{text-decoration:underline}
-.bt-rn-dialog-rich .bt-rn-head-copy{padding-right:106px}
-.bt-rn-dialog-rich:has(.bt-rn-more[open]) .bt-rn-head-copy{padding-right:0}
-.bt-rn-carousel-wrap{outline:none;min-width:0;padding:16px 0}
-.bt-rn-carousel{width:var(--rn-width);position:relative;margin:auto;touch-action:pan-y pinch-zoom;user-select:none;cursor:grab}
+var RELEASE_NOTES_CARDS_CSS = THEME_CARD_CSS + `
+.bt-rn-carousel-wrap{--rn-white:${FOIL.sun};--rn-stub:clamp(44px,13vw,58px);outline:none;min-width:0;overflow:hidden;margin:0 -20px;padding:6px 0 0;flex:none}
+.bt-rn-carousel{width:80%;position:relative;margin:auto;touch-action:pan-y pinch-zoom;user-select:none;cursor:grab}
+.bt-rn-carousel:has(.bt-rn-track:not([data-multiple])){width:calc(100% - 40px);cursor:default}
 .bt-rn-track{display:grid;isolation:isolate}
-.bt-rn-slide{grid-area:1/1;display:grid;min-width:0;filter:brightness(var(--rn-light,1)) drop-shadow(0 8px 14px rgba(0,0,0,.18))}
+.bt-rn-slide{grid-area:1/1;display:grid;min-width:0;filter:brightness(var(--rn-light,1)) drop-shadow(0 3px 5px rgba(0,0,0,.11))}
 .bt-rn-slide[data-active=false]{cursor:pointer}
 .bt-rn-slide[data-active=false]>*{pointer-events:none}
 .bt-rn-carousel[data-dragging] .bt-rn-slide{cursor:grabbing}
@@ -126022,95 +125999,78 @@ var RELEASE_NOTES_CARDS_CSS = THEME_CARD_CSS + CONNECTORS_PAGE_CSS + `
  --rn-beam:calc(54% + var(--x)*38% + var(--y)*10%);
  --rn-shine:calc(49% + var(--x)*21% + var(--y)*25%);
  display:grid;grid-template-columns:minmax(0,1fr) var(--rn-stub);min-width:0;overflow:hidden;position:relative;
- color:var(--bt-ink);background:var(--bt-main);border-radius:16px;
- mask:radial-gradient(circle 13px at calc(100% - var(--rn-stub)) 0,transparent 96%,#000) intersect,radial-gradient(circle 13px at calc(100% - var(--rn-stub)) 100%,transparent 96%,#000);
+ color:var(--bt-ink);background:var(--bt-main);border-radius:12px;box-shadow:inset 0 0 0 1px var(--bt-line);
+ mask:radial-gradient(circle 7px at calc(100% - var(--rn-stub)) 0,transparent 96%,#000) intersect,radial-gradient(circle 7px at calc(100% - var(--rn-stub)) 100%,transparent 96%,#000);
  transition:${spring(SPRING_TAP, "transform")}
 }
 .bt-rn-carousel:not([data-dragging]) .bt-rn-slide[data-active=true] .bt-rn-card-panel{
  --x:var(--rn-x,0);--y:var(--rn-y,0);transform:perspective(1450px) rotateX(calc(2.5deg * var(--y))) rotateY(calc(-3deg * var(--x)))
 }
-.bt-rn-paper{position:relative;min-width:0;display:flex;flex-direction:column;padding:24px 30px 27px;isolation:isolate;
+.bt-rn-paper{position:relative;min-width:0;display:flex;flex-direction:column;padding:14px 16px;isolation:isolate;box-shadow:inset 0 0 0 1px var(--bt-line);border-radius:12px 0 0 12px;
  background:linear-gradient(120deg,color-mix(in srgb,var(--bt-accent) 5%,var(--bt-main)),var(--bt-main) 48%,color-mix(in srgb,var(--bt-accent) 2%,var(--bt-main)))}
 .bt-rn-paper::before,.bt-rn-paper::after{content:"";position:absolute;inset:0;pointer-events:none;
  background:linear-gradient(var(--rn-axis),transparent calc(var(--rn-beam) - 26%),color-mix(in srgb,var(--bt-accent) 14%,transparent) calc(var(--rn-beam) - 10%),var(--rn-white) var(--rn-beam),color-mix(in srgb,${FOIL.gold[2]} 20%,transparent) calc(var(--rn-beam) + 8%),transparent calc(var(--rn-beam) + 20%))}
 .bt-rn-paper::before{z-index:-1;opacity:.65}
 body[data-ds-dark-theme] .bt-rn-paper::before{opacity:.13}
 .bt-rn-paper::after{opacity:.075}
-.bt-rn-brand,.bt-rn-actions,.bt-rn-row{display:flex;align-items:center;gap:8px}
-.bt-rn-brand{color:var(--bt-accent);--bt-ink-deepseek:var(--bt-accent);font:650 14px var(--bt-font);letter-spacing:.055em}
-.bt-rn-brand>span:last-child{margin-left:auto;font:11px var(--bt-mono,monospace);letter-spacing:.12em;text-transform:uppercase;color:var(--bt-ink-2)}
-.bt-rn-card-title{margin:20px 0 6px;font-size:clamp(24px,3vw,35px);line-height:1.16;letter-spacing:-.035em;font-weight:600;overflow-wrap:anywhere}
-.bt-rn-card-summary{margin:0;line-height:1.55;font-size:14px;color:var(--bt-ink-2);overflow-wrap:anywhere}
-.bt-rn-stage{flex:1 0 auto;display:grid;place-items:center;min-width:0;height:clamp(190px,40vh,355px);margin:19px 0;position:relative;overflow:hidden;border-radius:12px;background:color-mix(in srgb,var(--bt-sidebar) 94%,var(--bt-accent))}
+.bt-rn-actions,.bt-rn-row,.bt-rn-catalog{display:flex;align-items:center;gap:6px}
+.bt-rn-card-title{margin:0 0 4px;font-size:18px;line-height:23px;letter-spacing:-.02em;font-weight:600;overflow-wrap:anywhere}
+.bt-rn-card-summary{margin:0;line-height:18px;font-size:12px;color:var(--bt-ink-2);overflow-wrap:anywhere}
+.bt-rn-stage{flex:1;display:grid;align-items:center;justify-items:center;min-width:0;min-height:58px;margin:9px 0;position:relative;border-radius:8px;background:color-mix(in srgb,var(--bt-sidebar) 94%,var(--bt-accent))}
 .bt-rn-stage::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:var(--rn-gold);padding:1px;mask:linear-gradient(currentColor 0 0) content-box exclude,linear-gradient(currentColor 0 0);opacity:.68}
-.bt-rn-surface{width:86%;min-width:0;max-height:90%;overflow:auto;box-sizing:border-box;padding:20px;border-radius:22px;border:1px solid var(--bt-line);background:color-mix(in srgb,var(--bt-card) 82%,transparent);box-shadow:0 8px 25px rgba(0,0,0,.12);font-size:14px}
-.bt-rn-surface>strong{display:block;font-size:15px;margin-bottom:18px}
-.bt-rn-surface .bt-look-themes{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(74px,100%),1fr));gap:8px;padding:0}
-.bt-rn-surface .bt-look-theme{min-width:0;opacity:1}
-.bt-rn-surface .bt-look-tname{padding-inline:6px;font-size:11px}
-.bt-rn-surface .bt-app-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr));gap:8px}
-.bt-rn-surface .bt-app{min-width:0}
+.bt-rn-surface{width:100%;min-width:0;box-sizing:border-box;padding:8px;font-size:12px}
+.bt-rn-surface .bt-look-themes{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px;max-height:98px;overflow:auto;padding:1px}
+.bt-rn-surface .bt-look-theme{min-width:0;opacity:1;border-radius:6px}
+.bt-rn-surface .bt-look-swatch{height:25px}
+.bt-rn-surface .bt-look-swatch span:last-child::before{height:5px;top:5px;left:4px}
+.bt-rn-surface .bt-look-swatch span:last-child::after{height:5px;bottom:5px;right:4px}
+.bt-rn-surface .bt-look-tname{font-size:10px;padding:1px 0;line-height:14px;text-align:center;width:100%}
+.bt-rn-catalog{width:90%;justify-content:space-around}
+.bt-rn-catalog>span{display:grid;place-items:center;width:32px;height:32px;background:var(--bt-card);border:1px solid var(--bt-line);border-radius:8px}
+.bt-rn-catalog svg{width:20px;height:20px}
 .bt-rn-row{justify-content:space-between;flex-wrap:wrap}
 .bt-rn-actions{flex-wrap:wrap;justify-content:space-between}
-.bt-rn-settings{order:1;border:0;background:none;font:inherit;color:var(--bt-ink);font-size:13px;display:flex;align-items:center;gap:4px;cursor:pointer}
+.bt-rn-settings{order:1;border:0;background:none;font:inherit;color:var(--bt-ink);font-size:12px;display:flex;align-items:center;gap:2px;padding:4px 0;cursor:pointer}
 .bt-rn-settings svg{width:16px}
 .bt-rn-card-seg.bt-seg{max-width:100%;border-radius:12px;padding:3px}
-.bt-rn-actions .bt-rn-card-seg button{padding:8px 14px;white-space:normal;overflow-wrap:anywhere;min-height:36px}
+.bt-rn-actions .bt-rn-card-seg button{padding:4px 8px;font-size:12px;white-space:normal;overflow-wrap:anywhere;min-height:26px}
 .bt-rn-actions .bt-rn-card-seg button[aria-pressed=true],.bt-rn-actions .bt-rn-card-cta{border-radius:8px;background:var(--bt-accent);color:var(--bt-accent-ink)}
 .bt-rn-card-status{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
 .bt-rn-card-seg button svg{width:14px;height:14px;display:inline;vertical-align:-2px;margin-inline-end:4px}
 .bt-rn-card-toggle{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px 10px;border-radius:8px;background:var(--bt-sidebar)}
 .bt-rn-card-toggle-label{font-size:13px;line-height:18px}
-.bt-rn-card-cta.bt-soft{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:40px;text-decoration:none;font-size:13px}
+.bt-rn-card-cta.bt-soft{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:32px;text-decoration:none;font-size:13px}
 .bt-rn-card-cta svg{width:15px;height:15px}
 .bt-rn-card-error{margin:6px 0 0;font-size:12px;line-height:16px;color:var(--bt-danger)}
-.bt-rn-stub{display:flex;position:relative;flex-direction:column;align-items:center;justify-content:space-between;padding:28px 0;color:var(--bt-accent-ink);font:11px var(--bt-mono,monospace);letter-spacing:.12em;isolation:isolate;
+.bt-rn-stub{display:flex;position:relative;flex-direction:column;align-items:center;justify-content:space-between;padding:13px 0;color:var(--bt-accent-ink);font:9px var(--bt-mono,monospace);letter-spacing:.12em;isolation:isolate;
  background:linear-gradient(var(--rn-axis),transparent calc(var(--rn-shine) - 31%),rgba(0,0,0,.19) calc(var(--rn-shine) - 19%),transparent calc(var(--rn-shine) - 14%),color-mix(in srgb,${FOIL.spectrum[3]} 31%,transparent) calc(var(--rn-shine) - 9%),color-mix(in srgb,${FOIL.spectrum[0]} 46%,transparent) calc(var(--rn-shine) - 4%),color-mix(in srgb,var(--rn-white) 79%,transparent) var(--rn-shine),color-mix(in srgb,${FOIL.spectrum[1]} 50%,transparent) calc(var(--rn-shine) + 4%),transparent calc(var(--rn-shine) + 11%),rgba(0,0,0,.24) calc(var(--rn-shine) + 22%),transparent calc(var(--rn-shine) + 44%)),var(--bt-accent)}
 .bt-rn-stub::before{content:"";position:absolute;left:0;top:16px;bottom:16px;border-left:1px dashed;opacity:.48}
 .bt-rn-stub::after{content:"";position:absolute;inset:0;z-index:-1;background:repeating-linear-gradient(121deg,transparent 0 1px,currentColor 1.5px,transparent 2px 3px);opacity:.08}
-.bt-rn-number,.bt-rn-serial{display:flex;flex-direction:column;align-items:center;gap:10px;text-shadow:0 1px 2px rgba(0,0,0,.3)}
-.bt-rn-number b{font:300 62px/.99 "Helvetica Neue",sans-serif;letter-spacing:-.07em}
+.bt-rn-number,.bt-rn-serial{display:flex;flex-direction:column;align-items:center;gap:4px;text-shadow:0 1px 2px rgba(0,0,0,.3)}
+.bt-rn-number b{font:300 27px/.99 "Helvetica Neue",sans-serif;letter-spacing:-.07em}
 .bt-rn-seal{display:grid;place-items:center;position:relative;width:62%;max-width:86px;aspect-ratio:1;border-radius:50%;background:repeating-conic-gradient(from var(--rn-turn),${FOIL.gold.join(",")},${FOIL.gold[0]} 90deg);box-shadow:0 1px 2px rgba(0,0,0,.3)}
 .bt-rn-seal>svg{position:absolute;inset:0;color:var(--bt-ink);opacity:.66}
 .bt-rn-seal .bt-mark{--bt-ink-deepseek:${FOIL.glint};background:var(--bt-accent);border-radius:50%}
 .bt-rn-seal::after{content:"";position:absolute;inset:0;border-radius:50%;mix-blend-mode:screen;background:linear-gradient(var(--rn-turn),transparent 20%,var(--rn-white) 47%,transparent 59%);opacity:.65}
-.bt-rn-serial{font-size:10px}
-.bt-rn-serial svg{height:clamp(85px,19vh,155px);width:64px}
-.bt-rn-controls{display:flex;align-items:center;justify-content:center;gap:18px;margin:22px auto 0;max-width:var(--rn-width)}
-.bt-rn-nav,.bt-rn-dot-btn{display:inline-grid;place-items:center;cursor:pointer;width:44px;height:44px;flex:none;padding:0;border-radius:50%;border:1px solid color-mix(in srgb,var(--rn-white) 45%,transparent);background:rgba(0,0,0,.24);color:var(--rn-white);transition:${spring(SPRING_TAP, "transform")}}
-.bt-rn-nav svg{width:19px}
-.bt-rn-nav:hover{background:rgba(0,0,0,.42)}
+.bt-rn-serial{font-size:7px;letter-spacing:0}
+.bt-rn-serial svg{height:38px;width:28px}
+.bt-rn-controls{display:flex;align-items:center;justify-content:center;gap:8px;margin:7px auto 0;max-width:80%}
+.bt-rn-nav,.bt-rn-dot-btn{display:inline-grid;place-items:center;cursor:pointer;width:28px;height:28px;flex:none;padding:0;border-radius:50%;border:none;background:none;color:var(--bt-ink-2);transition:${spring(SPRING_TAP, "transform")}}
+.bt-rn-nav svg{width:16px}
+.bt-rn-nav:hover{background:var(--bt-hover)}
 .bt-rn-nav:disabled{opacity:.3;cursor:default}
 .bt-rn-dots{position:relative;display:flex;overflow-x:auto;scrollbar-width:thin;min-width:0}
-.bt-rn-dot-btn{border:none;background:none;width:34px;border-radius:0}
-.bt-rn-dot-pill{width:25px;height:2px;background:currentColor;opacity:.36;transition:${spring(SPRING_SHAPE, "width")}}
-.bt-rn-dot-btn[aria-current=true] .bt-rn-dot-pill{opacity:1;background:color-mix(in srgb,var(--bt-accent) 65%,var(--rn-white));height:3px}
+.bt-rn-dot-btn{width:22px;border-radius:0}
+.bt-rn-dot-pill{width:5px;height:5px;border-radius:999px;background:currentColor;opacity:.28;transition:${spring(SPRING_SHAPE, "width")}}
+.bt-rn-dot-btn[aria-current=true] .bt-rn-dot-pill{opacity:1;background:var(--bt-accent);width:16px}
 .bt-rn-carousel-wrap :is(button,a):focus-visible{outline:2px solid var(--bt-accent);outline-offset:1px}
-@media(max-width:1000px),(max-height:760px){
- .bt-rn-paper{padding:16px 20px}
- .bt-rn-card-title{margin-top:12px}
- .bt-rn-stage{height:clamp(158px,36vh,270px);margin:14px 0}
- .bt-rn-controls{margin-top:14px}
- .bt-rn-dialog-rich:not(:has(.bt-rn-more[open])) .bt-rn-head{margin-bottom:0}
-}
-@media(max-width:700px){
- .bt-rn-dialog-rich{--rn-width:min(calc(100vw - 12px),max(298px,77vw))}
- .bt-rn-paper{padding:14px}
- .bt-rn-card-panel{grid-template-columns:minmax(0,1fr);grid-template-rows:auto 82px;mask:radial-gradient(circle 10px at 0 calc(100% - 82px),transparent 96%,#000) intersect,radial-gradient(circle 10px at 100% calc(100% - 82px),transparent 96%,#000)}
- .bt-rn-stub{flex-direction:row;padding:0 15px}
- .bt-rn-stub::before{inset:0 10px auto;border-left:0;border-top:1px dashed}
- .bt-rn-seal{width:60px}
- .bt-rn-serial svg{width:80px;height:35px}
- .bt-rn-number b{font-size:32px}
- .bt-rn-surface{width:94%;padding:12px;border-radius:12px}
- .bt-rn-surface .bt-look-themes{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
- .bt-rn-surface .bt-look-swatch{height:40px}
- .bt-rn-surface .bt-look-tname{font-size:10px;padding-inline:3px}
- .bt-rn-actions .bt-rn-card-seg button{padding:6px 8px;font-size:12px}
+@media(max-width:480px){
+ .bt-rn-carousel{width:86%}
+ .bt-rn-paper{padding:12px}
+ .bt-rn-actions .bt-rn-card-seg button{padding-inline:5px}
  .bt-rn-settings{font-size:0}
- .bt-rn-card-summary{font-size:13px}
- .bt-rn-dialog-rich .bt-rn-head-copy{padding-right:86px}
- .bt-rn-more:not([open]) summary{font-size:12px}
+ .bt-rn-surface .bt-look-tname{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+ .bt-rn-surface .bt-look-swatch{height:34px}
 }
 body:is([data-bt-effects=off],[data-bt-effects=reduced]) :is(.bt-rn-card-panel,.bt-rn-nav,.bt-rn-dot-pill){transition:none}
 @media(prefers-reduced-motion:reduce){
@@ -126277,8 +126237,7 @@ function ReleaseNotesDialog({
         (0, import_react128.createElement)("span", { className: "bt-rn-text" }, item)
       ))
     ),
-    block.outro ? (0, import_react128.createElement)("p", { className: "bt-rn-outro" }, block.outro) : null,
-    cards.length > 1 ? changelog : null
+    block.outro ? (0, import_react128.createElement)("p", { className: "bt-rn-outro" }, block.outro) : null
   ) : null;
   return (0, import_react128.createElement)(
     Dialog,
@@ -126338,17 +126297,7 @@ function ReleaseNotesDialog({
           actions,
           onClose
         }) : null,
-        cards.length > 0 ? (0, import_react128.createElement)(
-          "details",
-          { key: cleanCurrent + "-updates", className: "bt-rn-more" },
-          (0, import_react128.createElement)(
-            "summary",
-            null,
-            (0, import_react128.createElement)("span", { className: "bt-rn-show-notes" }, t("All updates")),
-            (0, import_react128.createElement)("span", { className: "bt-rn-show-cards" }, t("Feature highlights"))
-          ),
-          notes
-        ) : notes
+        notes
       ) : (0, import_react128.createElement)("p", { className: "bt-rn-empty" }, t("No release notes for this version yet."))
     ),
     entry && sponsor ? (0, import_react128.createElement)(
@@ -126378,7 +126327,7 @@ function ReleaseNotesDialog({
         }, sponsorLinkLabel, (0, import_react128.createElement)(ArrowUpRightIcon)) : null
       ) : null
     ) : null,
-    cards.length > 1 ? null : (0, import_react128.createElement)(
+    (0, import_react128.createElement)(
       "div",
       { className: "bt-rn-foot" },
       changelog,
