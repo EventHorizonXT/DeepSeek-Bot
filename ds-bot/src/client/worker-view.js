@@ -336,7 +336,7 @@ export const WORKER_CSS = `
 .bt-wk-mark:is([data-tone=ask],[data-tone=warn])::before{background:var(--bt-star)}
 .bt-wk-mark[data-tone=fail]::before{background:var(--bt-danger)}
 .bt-wk-mark svg{width:14px;height:14px}
-.bt-wk-face{position:relative;flex:none;display:inline-grid;place-items:center;border-radius:28%;background:color-mix(in srgb,var(--bt-wk-ink) 15%,transparent)}
+.bt-wk-face{position:relative;flex:none;display:inline-grid;place-items:center;border-radius:6px;background:color-mix(in srgb,var(--bt-wk-ink) 15%,transparent)}
 .bt-wk-face .bt-badge{right:-6px;bottom:-6px}
 .bt-wk-foot{display:flex;align-items:baseline;gap:8px;min-width:0}
 .bt-wk-foot>.bt-wk-line{flex:1}
