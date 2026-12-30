@@ -3963,7 +3963,6 @@ export class LocalAgentAdapter extends LlmAdapter {
             })
             return
           }
-          if (failedModel !== requestedModel) throw llmError
         }
         throw llmError
       }
@@ -6570,7 +6569,7 @@ export class LocalAgentAdapter extends LlmAdapter {
         signal?.throwIfAborted()
         probeDir = this.deps.probeCwd()
       }
-      const hadGateOrClosing = route !== undefined && (this.hasRouteGate(route) || this.closingRoutes.has(route))
+      let hadGateOrClosing = route !== undefined && (this.hasRouteGate(route) || this.closingRoutes.has(route))
       const identityEpochBefore = route === undefined ? 0 : (this.routeIdentityEpochs.get(route) ?? 0)
       const awaitBarrier = (promise) => {
         if (signal === undefined) return promise
@@ -6589,28 +6588,38 @@ export class LocalAgentAdapter extends LlmAdapter {
       // unlike askModels, a side-ask never runs inside the invalidation chain —
       // and respects the caller's AbortSignal so a stuck barrier cannot wedge
       // background memory reviews.
-      while (route !== undefined && (this.hasRouteGate(route) || this.closingRoutes.has(route))) {
-        await awaitBarrier(this.gateOfRoute(route))
-        const closing = this.closingRoutes.get(route)
-        if (closing !== undefined) await awaitBarrier(closing.catch(() => {}))
-        signal?.throwIfAborted()
-        if (this.disposed) throw new LlmError('the local agents adapter is disposed', 'NO_ADAPTER')
+      const waitRouteBarriers = async () => {
+        while (route !== undefined && (this.hasRouteGate(route) || this.closingRoutes.has(route))) {
+          hadGateOrClosing = true
+          await awaitBarrier(this.gateOfRoute(route))
+          const closing = this.closingRoutes.get(route)
+          if (closing !== undefined) await awaitBarrier(closing.catch(() => {}))
+          signal?.throwIfAborted()
+          if (this.disposed) throw new LlmError('the local agents adapter is disposed', 'NO_ADAPTER')
+        }
       }
-      const spec = route === undefined ? undefined : this.specOf(route)
+      await waitRouteBarriers()
+      let spec = route === undefined ? undefined : this.specOf(route)
       if (spec === undefined) throw new LlmError('this conversation has no local agent', 'LOCAL_AGENT_MISSING')
-      const routeEpochNow = route === undefined ? 0 : (this.routeIdentityEpochs.get(route) ?? 0)
-      const originChanged = route === requestedRoute && (initialOriginGated || routeEpochNow !== initialOriginEpoch)
-      identityChanged = priorIdentityChanged || hadGateOrClosing || originChanged || routeEpochNow !== identityEpochBefore
-      // Resolve route-scoped prompt AFTER waiting behind any identity-change gate so
-      // an in-place account switch on the same route name cannot carry reference
-      // material authorized only for the prior account (or throw early if
-      // cross-account fallback is forbidden).
-      const effectivePrompt = typeof promptForRoute === 'function'
-        ? promptForRoute(identityChanged ? undefined : route)
-        : prompt
       await this.ensureCodexVersionForCwd(route, spec, probeDir)
       signal?.throwIfAborted()
       if (this.disposed) throw new LlmError('the local agents adapter is disposed', 'NO_ADAPTER')
+      // Re-check barriers after any async version probe so an in-place re-login that
+      // started or finished during ensureCodexVersionForCwd is reflected before
+      // selecting `effectivePrompt`, checking cooldowns, or registering `sideRequests`.
+      await waitRouteBarriers()
+      spec = this.specOf(route)
+      if (spec === undefined) throw new LlmError('this conversation has no local agent', 'LOCAL_AGENT_MISSING')
+      const routeEpochNow = this.routeIdentityEpochs.get(route) ?? 0
+      const originChanged = route === requestedRoute && (initialOriginGated || routeEpochNow !== initialOriginEpoch)
+      identityChanged = priorIdentityChanged || hadGateOrClosing || originChanged || routeEpochNow !== identityEpochBefore
+      // Resolve route-scoped prompt AFTER all async barriers/probes so an in-place
+      // account switch on the same route name cannot carry reference material
+      // authorized only for the prior account (or throw early if cross-account
+      // fallback is forbidden).
+      const effectivePrompt = typeof promptForRoute === 'function'
+        ? promptForRoute(identityChanged ? undefined : route)
+        : prompt
       if (typeof this.deps.checkQuotaCooldown === 'function') {
         const cooldown = this.deps.checkQuotaCooldown(requestedRoute, {
           model: requestedModel,

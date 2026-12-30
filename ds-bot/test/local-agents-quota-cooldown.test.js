@@ -10384,3 +10384,64 @@ test('ask() awaits routeGates before checking quota cooldown so in-place account
     rmSync(home, { recursive: true, force: true })
   }
 })
+
+test('ask() detects Codex in-place re-login completing during uncached ensureCodexVersionForCwd before resolving promptForRoute', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'dsb-ask-codex-relogin-version-'))
+  const records = new Map()
+  let seenPromptRoute = 'NOT_CALLED'
+  const sentPrompts = []
+  let releaseVersionProbe
+  const versionProbeStarted = Promise.withResolvers()
+
+  const adapter = new LocalAgentAdapter({
+    home,
+    rt: { warn() {} },
+    profiles: () => [],
+    customAgents: () => [],
+    findExecutable: () => '/usr/bin/codex',
+    versionForBase: () => undefined,
+    needsCodexVersionForCwd: () => true,
+    ensureVersionForBase: async () => {
+      versionProbeStarted.resolve()
+      await new Promise(resolve => { releaseVersionProbe = resolve })
+    },
+    spawnEngine: (_kind, route) => fakeEngine(route, async (session, blocks) => {
+      sentPrompts.push(Array.isArray(blocks) ? blocks.map(b => b.text ?? '').join('\n') : String(blocks ?? ''))
+      session.push({ type: 'text', text: 'redacted-reply' })
+      session.push({ type: 'done' })
+    }),
+    record: id => records.get(id),
+    saveRecord: (id, rec) => records.set(id, rec),
+    presetFor: () => 'workspace-write',
+    cwdFor: async () => home,
+    probeCwd: () => mkdtempSync(join(tmpdir(), 'dsb-probe-')),
+    toolsFor: () => [],
+  })
+
+  try {
+    const askPromise = adapter.ask('ask-codex-relogin', {
+      route: 'local-codex-cli',
+      model: 'gpt-5.4',
+      system: 'sys',
+      promptForRoute: (actualRoute) => {
+        seenPromptRoute = actualRoute
+        return actualRoute === undefined ? 'REDACTED_CROSS_ACCOUNT_PROMPT' : 'SECRET_OLD_ACCOUNT_PROMPT'
+      },
+    })
+
+    await versionProbeStarted.promise
+    // Re-login completes while ensureVersionForBase is in flight, bumping routeIdentityEpochs.
+    const releaseReloginGate = adapter.gateRoute('local-codex-cli')
+    releaseReloginGate()
+    releaseVersionProbe()
+
+    const reply = await askPromise
+    assert.equal(reply, 'redacted-reply')
+    assert.equal(seenPromptRoute, undefined, 're-login during ensureCodexVersionForCwd must mark identityChanged')
+    assert.equal(sentPrompts.some(p => p.includes('SECRET_OLD_ACCOUNT_PROMPT')), false, 'replacement account must NEVER receive unredacted prompt')
+    assert.equal(sentPrompts.some(p => p.includes('REDACTED_CROSS_ACCOUNT_PROMPT')), true)
+  } finally {
+    await adapter.dispose()
+    rmSync(home, { recursive: true, force: true })
+  }
+})
