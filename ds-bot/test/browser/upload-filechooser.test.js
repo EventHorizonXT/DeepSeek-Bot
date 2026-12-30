@@ -46,6 +46,12 @@ test('browser_upload supports direct inputs, labels, button-triggered hidden/dyn
     if (url.pathname === '/hit/pub') { hits.pub += 1; res.end('ok'); return }
     if (url.pathname === '/hit/pay-link') { hits.payLink += 1; res.end('<!doctype html><html><body>paid</body></html>'); return }
     if (url.pathname === '/hit/nav-link') { hits.navLink += 1; res.end('<!doctype html><html><body>navigated</body></html>'); return }
+    if (url.pathname === '/slow-nav') {
+      setTimeout(() => {
+        res.end('<!doctype html><html><body>slow nav done</body></html>')
+      }, 300)
+      return
+    }
     if (url.pathname === '/download-file') {
       res.writeHead(200, {
         'content-type': 'text/plain; charset=utf-8',
@@ -125,8 +131,13 @@ test('browser_upload supports direct inputs, labels, button-triggered hidden/dyn
       <a href="#" onclick="event.preventDefault(); const i = document.getElementById('hidden-single'); i.value = ''; i.click()">Hash link picker</a>
 
       <button type="button" onclick="document.getElementById('status').textContent = 'noop-clicked'">No picker button</button>
+      <button type="button" onclick="window.location.href = '/slow-nav'">Slow nav button</button>
       <button type="button" onclick="const a = document.createElement('a'); a.href = '/download-file'; a.download = 'surprise.txt'; a.click()">Download instead button</button>
       <button type="button" disabled>Disabled picker</button>
+
+      <div id="upload-dialog-host">Delete<button type="button">Dialog sibling Publish</button><button type="button">Dialog sibling Delete</button></div>
+      <div id="slotted-pay-host"><span role="button" tabindex="0">Slotted pay upload</span></div>
+      <div id="slotted-nav-host"><span role="button" tabindex="0">Slotted nav upload</span></div>
 
       <button type="button" onclick="fetch('/hit/pay')">Pay now</button>
       <button type="button" aria-label="Upload photo masked" onclick="fetch('/hit/pay')">Pay now</button>
@@ -171,6 +182,27 @@ test('browser_upload supports direct inputs, labels, button-triggered hidden/dyn
         const linkHost = document.getElementById('shadow-link-host')
         const linkRoot = linkHost.attachShadow({ mode: 'open' })
         linkRoot.innerHTML = '<button type="button">Shadow linked upload</button>'
+
+        const dialogHost = document.getElementById('upload-dialog-host')
+        const dialogRoot = dialogHost.attachShadow({ mode: 'open' })
+        dialogRoot.innerHTML = '<input id="sd-file" type="file" style="display:none"><button type="button">Shadow dialog select</button><button type="button">Shadow sibling Publish</button><button type="button">Shadow sibling Delete</button><slot></slot>'
+        dialogRoot.getElementById('sd-file').onchange = (e) => {
+          document.getElementById('status').textContent = 'shadow-dialog:' + Array.from(e.target.files).map(f => f.name).join(',')
+        }
+        dialogRoot.querySelector('button').addEventListener('click', () => {
+          const i = dialogRoot.getElementById('sd-file')
+          i.value = ''
+          i.click()
+        })
+
+        const slottedPayHost = document.getElementById('slotted-pay-host')
+        const slottedPayRoot = slottedPayHost.attachShadow({ mode: 'open' })
+        slottedPayRoot.innerHTML = '<button type="button" aria-label="Pay now"><slot></slot></button>'
+        slottedPayRoot.querySelector('button').addEventListener('click', () => fetch('/hit/pay'))
+
+        const slottedNavHost = document.getElementById('slotted-nav-host')
+        const slottedNavRoot = slottedNavHost.attachShadow({ mode: 'open' })
+        slottedNavRoot.innerHTML = '<a href="/hit/nav-link"><slot></slot></a>'
       </script>
     </body></html>`)
   })
@@ -358,6 +390,14 @@ test('browser_upload supports direct inputs, labels, button-triggered hidden/dyn
     gateScope.run(() => {}, () => session.upload(refOf(snap, 'Empty href upload'), [fileA])),
     /navigation link/i,
   )
+  await assert.rejects(
+    gateScope.run(() => {}, () => session.upload(refOf(snap, 'Slotted pay upload'), [fileA])),
+    /looks like a payment/i,
+  )
+  await assert.rejects(
+    gateScope.run(() => {}, () => session.upload(refOf(snap, 'Slotted nav upload'), [fileA])),
+    /navigation link/i,
+  )
   const linkedLabelRef = /\[ref=((?:f\d+)?e\d+)\]: Select via linked control/.exec(snap)
   assert.ok(linkedLabelRef, `missing ref for Select via linked control in:\n${snap}`)
   await assert.rejects(
@@ -408,11 +448,14 @@ test('browser_upload supports direct inputs, labels, button-triggered hidden/dyn
   assert.equal(hits.payLink, 0)
   assert.equal(hits.navLink, 0)
 
-  // 14. Nested <span> inside <button> and non-navigating <a href="#"> upload triggers succeed cleanly.
+  // 14. Nested <span> inside <button>, non-navigating <a href="#">, and shadow dialog upload
+  //     (even with sibling Publish/Delete buttons & light-DOM "Delete" text) succeed cleanly.
   const nestedSpanResult = await gateScope.run(() => {}, () => session.upload(refOf(snap, 'Nested span upload'), [fileA]))
   assert.match(nestedSpanResult, /single:clip-a\.mp4/)
   const hashLinkResult = await gateScope.run(() => {}, () => session.upload(refOf(snap, 'Hash link picker'), [fileB]))
   assert.match(hashLinkResult, /single:clip-b\.mp4/)
+  const shadowDialogResult = await gateScope.run(() => {}, () => session.upload(refOf(snap, 'Shadow dialog select'), [fileA]))
+  assert.match(shadowDialogResult, /shadow-dialog:clip-a\.mp4/)
 
   // 15. TOCTOU: button mutating into "Pay now" while approval is pending is refused before click.
   const btnDone = signalPromise('btn')
@@ -467,6 +510,23 @@ test('browser_upload supports direct inputs, labels, button-triggered hidden/dyn
     /action changed while approval was pending/i,
   )
   assert.equal(hits.modalButtonClick, clicksBeforeNav)
+
+  // 19. Clicking a button that triggers a slow navigation returns promptly from click (noWaitAfter: true),
+  //     fails cleanly without opening a file chooser, and locks unknownByOrigin until browser_snapshot.
+  const freshSnap = await session.open(`http://127.0.0.1:${port}/`)
+  await assert.rejects(
+    gateScope.run(() => {}, () => session.upload(refOf(freshSnap, 'Slow nav button'), [fileA])),
+    error => {
+      assert.match(error.message, /did not open a file chooser/i)
+      assert.match(error.message, /browser_snapshot/i)
+      return true
+    },
+  )
+  await assert.rejects(
+    gateScope.run(() => {}, () => session.click(refOf(freshSnap, 'Select from computer'))),
+    /unknown result|browser_snapshot/i,
+  )
+  await session.snapshotText()
 
   await new Promise(resolve => setTimeout(resolve, 30))
   assert.deepEqual(unhandled, [])

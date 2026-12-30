@@ -496,6 +496,7 @@ export function inspectWriteTarget(el, { url, mode, active = false, uploadTrigge
     if (!raw) return null
     const parentOf = node => {
       if (!node) return null
+      if (node.assignedSlot) return node.assignedSlot
       if (node.parentElement) return node.parentElement
       if (node.parentNode?.nodeType === 11 && node.parentNode.host) return node.parentNode.host
       const root = node.getRootNode?.()
@@ -549,9 +550,29 @@ export function inspectWriteTarget(el, { url, mode, active = false, uploadTrigge
       }
       return parts
     }
+    const dedupeParts = rawParts => {
+      const unique = []
+      for (const part of rawParts) {
+        const trimmed = String(part ?? '').trim()
+        if (trimmed && !unique.includes(trimmed)) unique.push(trimmed)
+      }
+      return unique
+    }
+    // Non-interactive shadow host containers (e.g. `<upload-dialog>`) must only be checked
+    // for their own explicit label attributes, never their light-DOM subtree text, so sibling
+    // Submit/Publish/Delete buttons in the same dialog do not block legitimate uploads.
+    const ownAttrPartsOf = node => {
+      if (!node || node.nodeType !== 1) return []
+      return dedupeParts([
+        node.getAttribute?.('aria-label'),
+        resolveLabelledBy(node),
+        node.getAttribute?.('title'),
+        node.getAttribute?.('alt'),
+      ])
+    }
     const uploadTextPartsOf = node => {
       if (!node || node.nodeType !== 1) return []
-      const rawParts = [
+      const unique = dedupeParts([
         node.getAttribute?.('aria-label'),
         resolveLabelledBy(node),
         node.innerText,
@@ -559,12 +580,7 @@ export function inspectWriteTarget(el, { url, mode, active = false, uploadTrigge
         node.getAttribute?.('title'),
         node.getAttribute?.('alt'),
         ...descendantLabelsOf(node),
-      ]
-      const unique = []
-      for (const part of rawParts) {
-        const trimmed = String(part ?? '').trim()
-        if (trimmed && !unique.includes(trimmed)) unique.push(trimmed)
-      }
+      ])
       if (unique.length === 0) {
         const fallback = String(node.textContent ?? '').trim()
         if (fallback) unique.push(fallback)
@@ -583,23 +599,31 @@ export function inspectWriteTarget(el, { url, mode, active = false, uploadTrigge
       const kind = kindOf(combined)
       return kind ? { kind, label: combined.slice(0, 80) } : null
     }
+    const INTERACTIVE_SELECTOR = 'button, [role="button"], [role="menuitem"], a[href]'
     const candidates = []
-    const addCandidate = node => {
-      if (node && node.nodeType === 1 && !candidates.includes(node)) candidates.push(node)
+    const attrOnlyCandidates = new Set()
+    const addCandidate = (node, { attrOnly = false } = {}) => {
+      if (!node || node.nodeType !== 1) return
+      if (!candidates.includes(node)) {
+        candidates.push(node)
+        if (attrOnly) attrOnlyCandidates.add(node)
+      } else if (!attrOnly) {
+        attrOnlyCandidates.delete(node)
+      }
     }
     const addInteractiveAncestors = start => {
       const seen = new Set()
       for (let cur = start; cur && cur.nodeType === 1 && !seen.has(cur);) {
         seen.add(cur)
-        if (cur.matches?.('button, [role="button"], [role="menuitem"], a[href]')) {
+        if (cur.matches?.(INTERACTIVE_SELECTOR)) {
           addCandidate(cur)
         }
-        const crossedShadowHost = !cur.parentElement
+        const crossedShadowHost = !cur.assignedSlot && !cur.parentElement
           && ((cur.parentNode?.nodeType === 11 && cur.parentNode.host)
             || (cur.getRootNode?.()?.nodeType === 11 && cur.getRootNode?.()?.host))
         const next = parentOf(cur)
         if (crossedShadowHost && next && next.nodeType === 1) {
-          addCandidate(next)
+          addCandidate(next, { attrOnly: !next.matches?.(INTERACTIVE_SELECTOR) })
         }
         cur = next
       }
@@ -617,12 +641,14 @@ export function inspectWriteTarget(el, { url, mode, active = false, uploadTrigge
       addInteractiveAncestors(control)
     }
     const controlLink = control ? closestComposed(control, 'a[href]') : null
-    // Check every activated candidate across light and shadow boundaries (including shadow
-    // hosts, interactive ancestors, `<label>` + `label.control`, `a[href]`, GET/dialog
-    // submitters, and non-button clickable nodes). Payment always takes precedence.
+    // Check every activated candidate across light, slot, and shadow boundaries (including
+    // explicit attributes on shadow hosts, interactive ancestors, `<label>` + `label.control`,
+    // `a[href]`, GET/dialog submitters, and non-button clickable nodes). Payment wins first.
     let firstWrite = null
     for (const candidate of candidates) {
-      const parts = uploadTextPartsOf(candidate)
+      const parts = attrOnlyCandidates.has(candidate)
+        ? ownAttrPartsOf(candidate)
+        : uploadTextPartsOf(candidate)
       const effectiveParts = parts.length > 0 ? parts : (candidate === control ? uploadTextPartsOf(closestLabel) : [])
       const hit = classifyParts(effectiveParts)
       if (hit?.kind === 'payment') return action(hit.kind, hit.label, candidate)
@@ -1510,7 +1536,7 @@ export function createSession({ context, browser, page, botId, userDataDir, cook
     return `${String(result ?? '')}\n\n${suffix}`
   }
 
-  async function captureAction(perform, { target = activePage(), waitForDownload = false, resolvedAt } = {}) {
+  async function captureAction(perform, { target = activePage(), waitForDownload = false, cancelDownloadsOnFailure = false, resolvedAt } = {}) {
     const parent = activeDownloads
     const batch = parent ?? {
       gate: gateScope.getStore(), items: [], pages: new Set(target ? [target] : []),
@@ -1526,7 +1552,8 @@ export function createSession({ context, browser, page, botId, userDataDir, cook
       } catch (error) {
         failure = error
       }
-      const openingDownload = failure && String(failure?.message ?? failure).includes('Download is starting')
+      const openingDownload = !cancelDownloadsOnFailure
+        && Boolean(failure && String(failure?.message ?? failure).includes('Download is starting'))
       if (!parent && !closed && batch.pages.size > 0 && batch.items.length === 0
         && (openingDownload || (!failure && batch.waitForDownload))) {
         // Async exports begin after click() resolves. Keep the original call's
@@ -1552,7 +1579,9 @@ export function createSession({ context, browser, page, botId, userDataDir, cook
         return result
       }
       const messages = []
-      const cancelUnexpectedDownloads = Boolean(failure && !openingDownload && !batch.waitForDownload && batch.items.length > 0)
+      const cancelUnexpectedDownloads = Boolean(
+        failure && !openingDownload && (cancelDownloadsOnFailure || !batch.waitForDownload) && batch.items.length > 0,
+      )
       if (cancelUnexpectedDownloads) {
         // A non-download action (such as browser_upload) failed after unexpectedly triggering
         // a download: cancel it immediately instead of running download approval or saving it.
@@ -2059,7 +2088,7 @@ export function createSession({ context, browser, page, botId, userDataDir, cook
     let timer
     try {
       try {
-        await locator.click({ timeout: actionTimeout })
+        await locator.click({ timeout: actionTimeout, noWaitAfter: true })
         noteClicked()
       } catch (error) {
         if (chooser || chooserError || target.isClosed?.() || crashedPages.has(target)) noteClicked()
@@ -2105,7 +2134,7 @@ export function createSession({ context, browser, page, botId, userDataDir, cook
     }
   }
 
-  async function finishAction(perform, target = activePage(), waitForDownload = true, { allowDiff = false } = {}) {
+  async function finishAction(perform, target = activePage(), waitForDownload = true, { allowDiff = false, cancelDownloadsOnFailure = false } = {}) {
     let resolvedAt
     return captureAction(async () => {
       await perform()
@@ -2113,7 +2142,7 @@ export function createSession({ context, browser, page, botId, userDataDir, cook
       await settle()
       // The observation wait and download approval can change the page and refs.
       return () => snapshotText({ allowDiff })
-    }, { target, waitForDownload, resolvedAt: () => resolvedAt })
+    }, { target, waitForDownload, cancelDownloadsOnFailure, resolvedAt: () => resolvedAt })
   }
 
   async function shot() {
@@ -2481,7 +2510,7 @@ export function createSession({ context, browser, page, botId, userDataDir, cook
         }
       }
       try {
-        const result = await finishAction(performUpload, target, false)
+        const result = await finishAction(performUpload, target, false, { cancelDownloadsOnFailure: true })
         if (writeRecord && !scriptState.finished) writeRecord.settledBeforeFinish = true
         return result
       } catch (error) {

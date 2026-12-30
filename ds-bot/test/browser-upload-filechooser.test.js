@@ -620,9 +620,45 @@ test('upload() cancels unexpected downloads without download approval and rethro
   })
   t.after(() => session.close())
 
-  // Even when a download fires during a failed upload click, the download must be canceled
-  // immediately without invoking authorizeWrite('download') or saving anything, and upload() must reject.
+  // Even when a download fires during a failed upload click (including when click() itself throws
+  // "Download is starting"), the download must be canceled immediately without invoking
+  // authorizeWrite('download') or saving anything, and upload() must reject.
   const seenKinds = []
+  let clickOpts = null
+  const { page: dlStartPage, context: dlStartCtx } = createUploadMock({
+    onEvaluate: fn => (fn.name === 'inspectUploadTarget' ? 'filechooser' : null),
+    onClick: async opts => {
+      clickOpts = opts
+      dlStartPage.emit('download', fakeDownload)
+      throw new Error('locator.click: Download is starting')
+    },
+  })
+  const dlStartSession = createSession({
+    context: dlStartCtx,
+    page: dlStartPage,
+    botId: 'b1-dl-start',
+    actionTimeout: 100,
+    downloadDir: async () => dir,
+    uploadRoots: async () => [dir],
+  })
+  t.after(() => dlStartSession.close())
+  await assert.rejects(
+    gateScope.run(action => {
+      seenKinds.push(action.kind)
+    }, () => dlStartSession.upload('e1', [fileA])),
+    error => {
+      assert.match(error.message, /Download is starting/i)
+      assert.match(error.message, /canceled/i)
+      return true
+    },
+  )
+  assert.equal(clickOpts?.noWaitAfter, true)
+  assert.deepEqual(seenKinds, ['upload'])
+  assert.equal(saved, 0)
+  assert.equal(canceled, 1)
+  assert.equal(deleted, 1)
+
+  seenKinds.length = 0
   await assert.rejects(
     gateScope.run(action => {
       seenKinds.push(action.kind)
@@ -636,8 +672,8 @@ test('upload() cancels unexpected downloads without download approval and rethro
   )
   assert.deepEqual(seenKinds, ['upload'])
   assert.equal(saved, 0)
-  assert.equal(canceled, 1)
-  assert.equal(deleted, 1)
+  assert.equal(canceled, 2)
+  assert.equal(deleted, 2)
   // Top-level upload that already dispatched a click locks origin until browser_snapshot.
   await assert.rejects(
     gateScope.run(() => {}, () => session.upload('e1', [fileA])),
@@ -657,6 +693,7 @@ test('inspectUploadTarget and inspectWriteTarget handle descendant img[alt], Sha
     children = [],
     rootMap = null,
     shadowHost = null,
+    assignedSlot = null,
     docMap = null,
   } = {}) {
     const matchToken = (node, selector) => {
@@ -700,6 +737,7 @@ test('inspectUploadTarget and inspectWriteTarget handle descendant img[alt], Sha
       value,
       hidden,
       isContentEditable: false,
+      assignedSlot,
       parentElement: null,
       parentNode: shadowRoot,
       control,
@@ -807,6 +845,27 @@ test('inspectUploadTarget and inspectWriteTarget handle descendant img[alt], Sha
   domNode({ tag: 'a', attrs: { href: '/checkout' }, children: [customHost] })
   const btnInLinkedHost = domNode({ tag: 'button', innerText: 'Upload', shadowHost: customHost })
   assert.equal(inspectWriteTarget(btnInLinkedHost, opts)?.kind, 'link')
+
+  // 4b. Non-interactive shadow host container with sibling Delete/Publish light-DOM text must NOT
+  //     false-positive on a legitimate shadow upload button inside it.
+  const uploadDialogHost = domNode({
+    tag: 'upload-dialog',
+    innerText: 'Publish Delete',
+    children: [domNode({ tag: 'button', innerText: 'Publish' }), domNode({ tag: 'button', innerText: 'Delete' })],
+  })
+  const safeShadowBtn = domNode({ tag: 'button', innerText: 'Select from computer', shadowHost: uploadDialogHost })
+  assert.equal(inspectWriteTarget(safeShadowBtn, opts), null)
+
+  // 4c. Slotted light-DOM trigger traverses assignedSlot into shadow button / shadow link.
+  const paySlot = domNode({ tag: 'slot' })
+  domNode({ tag: 'button', attrs: { 'aria-label': 'Pay now' }, children: [paySlot] })
+  const slottedPaySpan = domNode({ tag: 'span', attrs: { role: 'button' }, innerText: 'Upload', assignedSlot: paySlot })
+  assert.equal(inspectWriteTarget(slottedPaySpan, opts)?.kind, 'payment')
+
+  const navSlot = domNode({ tag: 'slot' })
+  domNode({ tag: 'a', attrs: { href: '/checkout' }, children: [navSlot] })
+  const slottedNavSpan = domNode({ tag: 'span', attrs: { role: 'button' }, innerText: 'Upload', assignedSlot: navSlot })
+  assert.equal(inspectWriteTarget(slottedNavSpan, opts)?.kind, 'link')
 
   // 5. <label> whose control is inside <a href="/checkout"> and <a href=""> empty href are both refused as links.
   const linkedBtn = domNode({ tag: 'button', innerText: 'Continue' })
