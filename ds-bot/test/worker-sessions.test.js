@@ -380,6 +380,7 @@ test('the user starts a Worker on any model: once per request, with a card and w
   try {
     const rt = runtime(new Context(), db, { chatTail: () => ({ latestTurn: 4 }) })
     const row = rt.startUserWorker('b', { goal: ' Fix login\nKeep the API ', model: 'other/model' }, 'k')
+    assert.deepEqual(rt.startUserWorker('b', { goal: 'Fix login', model: 'other/model' }, 'k').look, row.look, 'a Worker keeps its color')
     assert.equal(rt.startUserWorker('b', { goal: 'Fix login', model: 'other/model' }, 'k').id, row.id)
     assert.deepEqual([row.title, row.model, row.delivery, row.parentSessionId], ['Fix login', 'other/model', 'direct', 'dm'])
     assert.equal(row.parentTurn, 4, 'a chat not opened since a restart still has its last turn')

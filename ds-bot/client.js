@@ -57485,6 +57485,13 @@ function foregroundApprovalsOf(approvals, botId, sessionId = null, subagentSessi
 // src/client/work-source.js
 var import_react30 = require("react");
 init_i18n();
+var WorkerFace = ({ id, look, size, state, badge = false }) => (0, import_react30.createElement)(BotAvatar, {
+  bot: { id, avatar: { shape: look.shape }, color: look.color },
+  size,
+  state,
+  badge,
+  live: false
+});
 function WorkSource({ title, onOpen }) {
   const text = (0, import_react30.createElement)("span", { className: "bt-from-text" }, t("From “{title}”", { title }));
   return onOpen ? (0, import_react30.createElement)("button", { type: "button", className: "bt-from", title: t("View details"), onClick: onOpen }, text, (0, import_react30.createElement)(ChevronRightIcon)) : (0, import_react30.createElement)("div", { className: "bt-from" }, text);
@@ -57614,7 +57621,7 @@ function ToolApprovalCard({
       dataAttrs: { "data-approval-card": "" },
       role: allowShortcuts ? "region" : "group",
       tabIndex: allowShortcuts ? 0 : void 0,
-      icon: icon4,
+      icon: approval.workerLook ? (0, import_react31.createElement)(WorkerFace, { id: approval.workerId, look: approval.workerLook, size: 36, state: "alert" }) : icon4,
       title: shownTitle,
       detail: source || shownDetail ? (0, import_react31.createElement)(
         import_react31.Fragment,
@@ -131807,6 +131814,8 @@ function workerState(worker, approval) {
   const [label, tone] = STATES2[worker.status] ?? ["Worker", "idle"];
   return { label, tone };
 }
+var MOTION = { live: "working", ask: "alert", fail: "failed" };
+var faceState = (tone) => MOTION[tone] ?? "idle";
 function workerSummary({ status, report }) {
   const label = status === "failed" && Object.hasOwn(FAILURE_SHORT_LABELS, report?.summary) ? FAILURE_SHORT_LABELS[report.summary] : void 0;
   if (label) return t(label);
@@ -134025,7 +134034,7 @@ function WorkerListRow({ worker, approval, doing, owner, onOpen }) {
     (0, import_react141.createElement)(
       "button",
       { type: "button", className: "bt-wk-row", "data-worker-id": worker.id, onClick: () => onOpen(worker) },
-      (0, import_react141.createElement)(WorkerMark, { tone }),
+      worker.look ? (0, import_react141.createElement)(WorkerFace, { id: worker.id, look: worker.look, size: 32, state: faceState(tone), badge: true }) : (0, import_react141.createElement)(WorkerMark, { tone }),
       (0, import_react141.createElement)(
         "span",
         { className: "bt-wk-text" },
@@ -134263,10 +134272,11 @@ function NewWorker({ tab, bot, roster, actions, onBack }) {
     })
   );
 }
-var PaneHead = ({ title, onBack, children }) => (0, import_react141.createElement)(
+var PaneHead = ({ title, onBack, face: face2, children }) => (0, import_react141.createElement)(
   "div",
   { className: "bt-subhead" },
   (0, import_react141.createElement)("button", { type: "button", className: "bt-icon-btn", "aria-label": t("Back to details"), onClick: onBack }, (0, import_react141.createElement)(ChevronLeftIcon)),
+  face2,
   (0, import_react141.createElement)("span", { className: "bt-subhead-title bt-wk-title", title }, title),
   children
 );
@@ -134319,7 +134329,7 @@ function WorkerDetail({ worker, owner, roster, actions, useWork = NO_HOOK, visib
   return (0, import_react141.createElement)(
     import_react141.Fragment,
     null,
-    (0, import_react141.createElement)(PaneHead, { title: worker.title, onBack }, pending && !roster.readOnly ? (0, import_react141.createElement)(StopWorker, { worker, actions }) : null),
+    (0, import_react141.createElement)(PaneHead, { title: worker.title, onBack, face: worker.look && (0, import_react141.createElement)(WorkerFace, { id: worker.id, look: worker.look, size: 24, state: faceState(tone) }) }, pending && !roster.readOnly ? (0, import_react141.createElement)(StopWorker, { worker, actions }) : null),
     (0, import_react141.createElement)(
       "div",
       { className: "bt-wk-meta" },
@@ -134343,7 +134353,7 @@ function WorkerDetail({ worker, owner, roster, actions, useWork = NO_HOOK, visib
       tone === "live" ? (0, import_react141.createElement)("div", { className: "bt-wk-line" }, (0, import_react141.createElement)(Shimmer, null, `${workPhrase(doing)}…`)) : null,
       approval ? (
         // The view already names the Worker.
-        (0, import_react141.createElement)(ApprovalCard, { approval: { ...approval, workerTitle: void 0 }, bot, actions, readOnly: Boolean(roster.readOnly) })
+        (0, import_react141.createElement)(ApprovalCard, { approval: { ...approval, workerTitle: void 0, workerLook: void 0 }, bot, actions, readOnly: Boolean(roster.readOnly) })
       ) : null,
       worker.report ? (0, import_react141.createElement)(Result, { worker, bot, sessionId: owner?.sessionId ?? owner?.id, actions }) : null,
       worker.pending ? (0, import_react141.createElement)("div", { className: "bt-wk-note" }, `${t("Queued")} · ${worker.pending}`) : null
@@ -134434,6 +134444,7 @@ function WorkerReply({ botId, worker, actions, readOnly, sessionId }) {
     "div",
     { className: "bt-q-inline" },
     (0, import_react142.createElement)(DeepView, {
+      icon: worker.look && (0, import_react142.createElement)(WorkerFace, { id: worker.id, look: worker.look, size: 36, state: "alert" }),
       title: summary,
       busy,
       error,
@@ -134478,6 +134489,7 @@ function WorkerResult({ botId, worker, actions, sessionId, rowKey, rowSession })
       settled: true,
       wide: true,
       title: worker.title,
+      icon: worker.look && (0, import_react142.createElement)(WorkerFace, { id: worker.id, look: worker.look, size: 22, state: faceState(tone) }),
       checked: tone === "done",
       checkedLabel: t(label),
       badge: tone === "done" ? null : (0, import_react142.createElement)("span", { className: "bt-q-badge" }, t(label)),
@@ -140288,7 +140300,7 @@ var KINDS3 = {
     attr: ["data-worker", tab.id],
     label: tab.title,
     title: tab.title,
-    workerTone: tab.tone,
+    worker: tab,
     select: () => actions.openWorker(subject, tab),
     close: () => actions.closeWorker(subject, tab.id)
   })),
@@ -142683,7 +142695,7 @@ function PanelStrip({ bot, roomSubject, subject, workers = [], worker = null, br
                 setTabMenu({ key: tab.key, x: event.clientX, y: event.clientY });
               }
             },
-            tab.favicon !== void 0 ? (0, import_react164.createElement)(Favicon, { src: tab.favicon, className: "bt-ptab-fav" }) : "workerTone" in tab ? (0, import_react164.createElement)(WorkerMark, { tone: tab.workerTone }) : tab.icon ? (0, import_react164.createElement)("span", { className: "bt-ptab-globe", "aria-hidden": true }, (0, import_react164.createElement)(tab.icon)) : null,
+            tab.favicon !== void 0 ? (0, import_react164.createElement)(Favicon, { src: tab.favicon, className: "bt-ptab-fav" }) : tab.worker ? tab.worker.row?.look ? (0, import_react164.createElement)(WorkerFace, { id: tab.worker.id, look: tab.worker.row.look, size: 18, state: faceState(tab.worker.tone) }) : (0, import_react164.createElement)(WorkerMark, { tone: tab.worker.tone }) : tab.icon ? (0, import_react164.createElement)("span", { className: "bt-ptab-globe", "aria-hidden": true }, (0, import_react164.createElement)(tab.icon)) : null,
             (0, import_react164.createElement)("span", { className: "bt-ptab-title" }, tab.label)
           ),
           tab.closable ? (0, import_react164.createElement)("button", { type: "button", className: "bt-ptab-x", "aria-label": tab.closeLabel, title: tab.closeLabel, onClick: () => closeTab(tab) }, "×") : null

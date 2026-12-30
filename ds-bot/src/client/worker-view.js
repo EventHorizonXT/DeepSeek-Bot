@@ -18,7 +18,8 @@ import { DeepViewFileRows } from './ui/file-rows.js'
 import { useCardAction } from './ui/deep-view-blocks.js'
 import { isWorkerPending } from './transcript-compaction.js'
 import { plainMarkdownText } from '../shared/text-count.js'
-import { approvalOf, asksUser, endedSteps, groupSteps, groupWorkers, reportFiles, workerState, workerSummary } from './worker-model.js'
+import { WorkerFace } from './work-source.js'
+import { approvalOf, asksUser, endedSteps, faceState, groupSteps, groupWorkers, reportFiles, workerState, workerSummary } from './worker-model.js'
 
 const NO_WORK = {}
 const NO_HOOK = select => select(NO_WORK)
@@ -69,7 +70,7 @@ function WorkerListRow({ worker, approval, doing, owner, onOpen }) {
   const pending = isWorkerPending(worker)
   return h('li', { 'data-worker-row': worker.status },
     h('button', { type: 'button', className: 'bt-wk-row', 'data-worker-id': worker.id, onClick: () => onOpen(worker) },
-      h(WorkerMark, { tone }),
+      worker.look ? h(WorkerFace, { id: worker.id, look: worker.look, size: 32, state: faceState(tone), badge: true }) : h(WorkerMark, { tone }),
       h('span', { className: 'bt-wk-text' },
         h('span', { className: 'bt-wk-head' },
           h('span', { className: 'bt-wk-title' }, worker.title),
@@ -253,8 +254,9 @@ function NewWorker({ tab, bot, roster, actions, onBack }) {
     }))
 }
 
-const PaneHead = ({ title, onBack, children }) => h('div', { className: 'bt-subhead' },
+const PaneHead = ({ title, onBack, face, children }) => h('div', { className: 'bt-subhead' },
   h('button', { type: 'button', className: 'bt-icon-btn', 'aria-label': t('Back to details'), onClick: onBack }, h(ChevronLeftIcon)),
+  face,
   h('span', { className: 'bt-subhead-title bt-wk-title', title }, title),
   children)
 
@@ -302,7 +304,7 @@ export function WorkerDetail({ worker, owner, roster, actions, useWork = NO_HOOK
   const settled = tone === 'live' && lines ? endedSteps(lines) : lines
   const story = worker.report && settled?.at(-1)?.role === 'answer' && worker.report.summary?.includes(settled.at(-1).text) ? settled.slice(0, -1) : settled
   return h(Fragment, null,
-    h(PaneHead, { title: worker.title, onBack }, pending && !roster.readOnly ? h(StopWorker, { worker, actions }) : null),
+    h(PaneHead, { title: worker.title, onBack, face: worker.look && h(WorkerFace, { id: worker.id, look: worker.look, size: 24, state: faceState(tone) }) }, pending && !roster.readOnly ? h(StopWorker, { worker, actions }) : null),
     h('div', { className: 'bt-wk-meta' },
       h(WorkerMark, { tone }),
       h('span', { className: 'bt-wk-line bt-wk-state', 'data-tone': tone, role: 'status' }, t(label)),
@@ -319,7 +321,7 @@ export function WorkerDetail({ worker, owner, roster, actions, useWork = NO_HOOK
           : h(MarkdownText, { key: index, text: item.text, labels: mdLabels(), variant: 'compact' })),
     tone === 'live' ? h('div', { className: 'bt-wk-line' }, h(Shimmer, null, `${workPhrase(doing)}…`)) : null,
     approval ? // The view already names the Worker.
-      h(ApprovalCard, { approval: { ...approval, workerTitle: undefined }, bot, actions, readOnly: Boolean(roster.readOnly) }) : null,
+      h(ApprovalCard, { approval: { ...approval, workerTitle: undefined, workerLook: undefined }, bot, actions, readOnly: Boolean(roster.readOnly) }) : null,
     worker.report ? h(Result, { worker, bot, sessionId: owner?.sessionId ?? owner?.id, actions }) : null,
     worker.pending ? h('div', { className: 'bt-wk-note' }, `${t('Queued')} · ${worker.pending}`) : null),
     !roster.readOnly && bot?.workMode === 'router' && worker.status !== 'stopping' ? h(Continue, { key: worker.id, worker, roster, actions }) : null)

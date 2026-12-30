@@ -40,6 +40,15 @@ test('the pill shows only work under way and leads with what needs the user', ()
   assert.match(several, /data-tone="ask".*ask · Waiting for your answer.*bt-pill-work-count">2</)
 })
 
+test('a Worker shows its own face wherever it speaks, and the motion of its state', () => {
+  const look = { shape: 'whale', color: 'green' }
+  const list = work => render(WorkerInspectorView, { bot: { ...owner, workers: [row({ look })] }, roster: rosterOf(owner), actions, useWork: workOf(work) })
+  assert.match(list({}), /data-shape="whale" data-state="working".*--bt-ink-green/)
+  assert.match(list({ approvals: [{ id: 'ap', workerId: 'w' }] }), /data-state="alert"/)
+  const detail = render(WorkerDetail, { worker: row({ look, status: 'failed', report: { summary: 'x' } }), owner, roster: rosterOf(owner), actions })
+  assert.match(detail, /data-state="failed".*--bt-ink-green/)
+})
+
 test('a new Worker starts from the model and level its Bot would use', () => {
   const models = [{ ref: 'p/m', name: 'Model M', provider: 'p', reasoning: { efforts: [{ id: 'high', name: 'High' }, { id: 'max', name: 'Max' }], defaultEffort: 'high' } }]
   const form = (bot, workerConfig) => render(WorkerPane, { tab: { id: 'new', title: 'New' }, owner: { ...owner, ...bot }, roster: { ...rosterOf(owner), models, prefs: { workerConfig } }, actions, useWork: workOf({}), visible: true, onRow() {}, onBack() {} })
