@@ -10326,3 +10326,61 @@ test('explicit switch to a cooled or 429 target profile when the pinned previous
     }
   }
 })
+
+test('ask() awaits routeGates before checking quota cooldown so in-place account replacement clears stale cooldown first', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'dsb-ask-gate-before-cooldown-'))
+  const clock = Date.parse('2026-12-10T06:00:00.000Z')
+  const pool = new QuotaCooldownTracker({ now: () => clock })
+  const records = new Map()
+  let seenPromptRoute
+
+  const adapter = new LocalAgentAdapter({
+    home,
+    rt: { warn() {} },
+    profiles: () => [],
+    customAgents: () => [],
+    findExecutable: () => '/usr/bin/agy',
+    spawnEngine: (_kind, route) => fakeEngine(route, async (session) => {
+      session.push({ type: 'text', text: 'fresh-account-reply' })
+      session.push({ type: 'done' })
+    }),
+    checkQuotaCooldown: (requestedRoute, opts) => pool.statusOf(requestedRoute, opts),
+    quotaEpochOf: (route, opts) => pool.generationOf(route, opts),
+    onQuotaExhausted: (route, { model, error } = {}) => { pool.markExhausted(route, { model, error }) },
+    onQuotaHealthy: (route, { model, generation } = {}) => pool.markHealthy(route, { model, generation }),
+    record: id => records.get(id),
+    saveRecord: (id, rec) => records.set(id, rec),
+    presetFor: () => 'workspace-write',
+    cwdFor: async () => home,
+    probeCwd: () => mkdtempSync(join(tmpdir(), 'dsb-probe-')),
+    toolsFor: () => [],
+  })
+
+  try {
+    // Prior account exhausted local-antigravity; in-place re-login gates the route while closing & clearing cooldown.
+    pool.markExhausted('local-antigravity', { model: 'gemini-4-neon', error: { message: 'Resets in 20m' } })
+    const releaseGate = adapter.gateRoute('local-antigravity')
+
+    const askPromise = adapter.ask('ask-gated-relogin', {
+      route: 'local-antigravity',
+      model: 'gemini-4-neon',
+      system: 'sys',
+      promptForRoute: (actualRoute) => {
+        seenPromptRoute = actualRoute
+        return 'cross-account-safe-prompt'
+      },
+    })
+
+    // Give microtasks time to verify ask() is waiting behind the route gate instead of failing fast on stale cooldown.
+    await sleep(15)
+    pool.clear('local-antigravity')
+    releaseGate()
+
+    const reply = await askPromise
+    assert.equal(reply, 'fresh-account-reply')
+    assert.equal(seenPromptRoute, undefined, 'in-place identity change must still pass undefined to promptForRoute')
+  } finally {
+    await adapter.dispose()
+    rmSync(home, { recursive: true, force: true })
+  }
+})

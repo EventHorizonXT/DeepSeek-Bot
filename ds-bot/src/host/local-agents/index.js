@@ -758,7 +758,7 @@ export function install(rt, {
       })
     },
     onQuotaExhausted: (route, { model, error, customProvider, cwd } = {}) => {
-      if (disposed || typeof route !== 'string' || route === '') return
+      if (disposed || typeof route !== 'string' || route === '' || baseRouteOf(route) === null) return
       const cwdOpts = typeof cwd === 'string' && cwd !== '' ? { cwd } : undefined
       const routeLevelCustom = isCustomRoute(route)
       const customNow = cwdOpts === undefined ? routeLevelCustom : isCustomRoute(route, cwdOpts)
@@ -778,7 +778,7 @@ export function install(rt, {
       void readRouteQuota(route, { refresh: true }).catch(() => {})
     },
     onQuotaHealthy: (route, { model, generation, customProvider, cwd } = {}) => {
-      if (disposed || typeof route !== 'string' || route === '') return
+      if (disposed || typeof route !== 'string' || route === '' || baseRouteOf(route) === null) return
       const cwdOpts = typeof cwd === 'string' && cwd !== '' ? { cwd } : undefined
       if (customProvider === true || isCustomRoute(route, cwdOpts)) {
         if (isCustomRoute(route)) releaseCustomRouteCooldown(route)
@@ -1482,6 +1482,7 @@ export function install(rt, {
         if (at === -1) throw new Error('Unknown agent')
         const [removed] = store().custom.splice(at, 1)
         const route = customRoute(removed.id)
+        quotaCooldown.clear(route)
         dropPersistedWindows(route)
         adapter.dropModelCache(route)
         adapter.dropWindows(route)

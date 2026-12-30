@@ -6570,21 +6570,6 @@ export class LocalAgentAdapter extends LlmAdapter {
         signal?.throwIfAborted()
         probeDir = this.deps.probeCwd()
       }
-      if (route !== undefined && typeof this.deps.checkQuotaCooldown === 'function') {
-        await this.ensureCodexVersionForCwd(requestedRoute, this.specOf(requestedRoute), probeDir)
-        signal?.throwIfAborted()
-        if (this.disposed) throw new LlmError('the local agents adapter is disposed', 'NO_ADAPTER')
-        const cooldown = this.deps.checkQuotaCooldown(requestedRoute, {
-          model: requestedModel,
-          ...(probeDir === undefined ? {} : { cwd: probeDir }),
-        })
-        if (cooldown?.coolingDown === true) {
-          throw Object.assign(
-            new LlmError(this.quotaExhaustedMessage(requestedRoute, { model: requestedModel, cooldown, cwd: probeDir }), 'LOCAL_AGENT_QUOTA'),
-            { [QUOTA_REPORTED]: true },
-          )
-        }
-      }
       const hadGateOrClosing = route !== undefined && (this.hasRouteGate(route) || this.closingRoutes.has(route))
       const identityEpochBefore = route === undefined ? 0 : (this.routeIdentityEpochs.get(route) ?? 0)
       const awaitBarrier = (promise) => {
@@ -6626,6 +6611,18 @@ export class LocalAgentAdapter extends LlmAdapter {
       await this.ensureCodexVersionForCwd(route, spec, probeDir)
       signal?.throwIfAborted()
       if (this.disposed) throw new LlmError('the local agents adapter is disposed', 'NO_ADAPTER')
+      if (typeof this.deps.checkQuotaCooldown === 'function') {
+        const cooldown = this.deps.checkQuotaCooldown(requestedRoute, {
+          model: requestedModel,
+          ...(probeDir === undefined ? {} : { cwd: probeDir }),
+        })
+        if (cooldown?.coolingDown === true) {
+          throw Object.assign(
+            new LlmError(this.quotaExhaustedMessage(requestedRoute, { model: requestedModel, cooldown, cwd: probeDir }), 'LOCAL_AGENT_QUOTA'),
+            { [QUOTA_REPORTED]: true },
+          )
+        }
+      }
       // Same generation contract as the streaming path: an auxiliary ask that ends
       // successfully may only clear a cooldown when none fresher was written since
       // this attempt started.
