@@ -125789,6 +125789,10 @@ function useIslandStretch(inline) {
       sizes2.disconnect();
       text = next;
       if (text) for (const node of [text, head]) sizes2.observe(node);
+      else {
+        island.style.removeProperty("--bt-fit-w");
+        island.removeAttribute("data-fit-cut");
+      }
     };
     follow();
     const pods = new MutationObserver(follow);

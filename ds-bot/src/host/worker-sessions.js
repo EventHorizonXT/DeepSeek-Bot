@@ -9,7 +9,7 @@ import { WORKER_REF_PREFIX } from '../shared/worker-source.js'
 import { WORKER_LIMITS, activeWorker, checkBatchSize, waitingWorker } from './worker-journal.js'
 import { compactResult, workerEnvelope, workerHistory, workerJobOutcome, workerReceipt, workerTurn } from './worker-receipt.js'
 import { workerLive } from './worker-live.js'
-import { workerRoute } from './worker-routing.js'
+import { modelRef, workerRoute } from './worker-routing.js'
 
 const workerOnly = new Set(['worker_report', 'worker_ask_router'])
 const commands = new Set(WORKER_TOOLS.filter(name => !workerOnly.has(name)))
@@ -780,10 +780,9 @@ export function install(rt) {
     if (!bot || retiringOwner(botId)) throw new Error('Unknown Bot')
     requireRouter(botId)
     if (typeof goal !== 'string' || !goal.trim()) throw new Error('A Worker needs a goal')
-    if (model && !splitRef(model)?.model) throw new Error('Choose a Worker model or local agent')
     const parentSessionId = rt.chatOf(botId)
     const { worker, created } = journal().accept({
-      botId, ...workerRoute(model ? { ...bot, workerModel: model } : bot, rt.state?.prefs?.workerConfig, profile ? { profile, model, effort } : { effort }),
+      botId, ...workerRoute(model ? { ...bot, workerModel: modelRef(model) } : bot, rt.state?.prefs?.workerConfig, profile ? { profile, model, effort } : { effort }),
       answerOnly: false, fromUser: true, delivery: 'direct', parentSessionId, parentTurn: lastTurnOf(parentSessionId),
       title: redact({ botId }, goal.trim()).split('\n')[0].slice(0, 120),
       workDir: rt.workDirOf({ botId }) ?? rt.teamFolder(), input: [goal.trim()], attachments: [],

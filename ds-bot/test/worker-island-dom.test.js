@@ -57,10 +57,11 @@ test('an open Worker list closes when one Worker is left, which then opens direc
   assert.equal(box.querySelector('.bt-island').hasAttribute('data-open'), true)
   await show(header('one'))
   assert.equal(box.querySelector('.bt-island').hasAttribute('data-open'), false, 'no empty open capsule')
-  await press(box.querySelector('[data-worker-island]'))
-  assert.equal(opened[0][1].id, 'one')
   await show(header('one', 'three'))
   assert.equal(box.querySelector('.bt-island').hasAttribute('data-open'), false, 'a new Worker does not reopen it')
+  await show(header('one'))
+  await press(box.querySelector('[data-worker-island]'))
+  assert.equal(opened[0][1].id, 'one')
 })
 
 test('a status that loads after its island still gets a width to stretch to', async (t) => {
@@ -71,6 +72,10 @@ test('a status that loads after its island still gets a width to stretch to', as
   await show(island(h(IslandPod, { dotTone: 'accent', label: 'Draft' })))
   await act(async () => {})
   assert.ok(observed.includes(box.querySelector('.bt-island-fit')))
+  box.querySelector('.bt-island').style.setProperty('--bt-fit-w', '90px')
+  await show(island(null))
+  await act(async () => {})
+  assert.equal(box.querySelector('.bt-island').style.getPropertyValue('--bt-fit-w'), '', 'the next status does not start from this width')
 })
 
 test('a group Worker\'s approval opens the Worker in its group, a Bot\'s in its chat', async (t) => {

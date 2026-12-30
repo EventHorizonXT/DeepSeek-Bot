@@ -1,7 +1,7 @@
 import { splitRef } from './text.js'
 
 const text = value => typeof value === 'string' ? value.trim() : ''
-const modelRef = value => {
+export const modelRef = value => {
   const ref = text(value)
   const route = splitRef(ref)
   if (!route?.provider || !route.model || /\s/.test(ref)) throw new Error('Choose a Worker model or local agent')

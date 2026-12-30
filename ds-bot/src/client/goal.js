@@ -217,6 +217,10 @@ function useIslandStretch(inline) {
       sizes.disconnect()
       text = next
       if (text) for (const node of [text, head]) sizes.observe(node)
+      else {
+        island.style.removeProperty('--bt-fit-w')
+        island.removeAttribute('data-fit-cut')
+      }
     }
     follow()
     const pods = new MutationObserver(follow)
