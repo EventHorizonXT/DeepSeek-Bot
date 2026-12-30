@@ -433,16 +433,19 @@ function buildDirectToolNamespaces(directTools) {
   return out
 }
 
-function computeDiscoveryFingerprint(catalog, toolDocs, directTools) {
+function computeDiscoveryFingerprint(catalog, toolDocs, directTools, searchTexts) {
   const hasCatalog = Array.isArray(catalog) && catalog.length > 0
   const hasToolDocs = toolDocs !== null && typeof toolDocs === 'object'
   const hasDirect = Array.isArray(directTools) && directTools.length > 0
+  const hasSearchTexts = searchTexts !== null && typeof searchTexts === 'object'
   const catalogJson = hasCatalog ? JSON.stringify(catalog) : ''
   const toolDocsJson = hasToolDocs ? JSON.stringify(toolDocs) : ''
   const directJson = hasDirect ? JSON.stringify(directTools) : ''
-  const toolDocsBytes = toolDocsJson ? Buffer.byteLength(toolDocsJson, 'utf8') : 0
-  const digest = (catalogJson || toolDocsJson || directJson)
-    ? createHash('sha1').update(catalogJson).update('\0').update(toolDocsJson).update('\0').update(directJson).digest('hex')
+  const searchTextsJson = hasSearchTexts ? JSON.stringify(searchTexts) : ''
+  const toolDocsBytes = (toolDocsJson ? Buffer.byteLength(toolDocsJson, 'utf8') : 0)
+    + (searchTextsJson ? Buffer.byteLength(searchTextsJson, 'utf8') : 0)
+  const digest = (catalogJson || toolDocsJson || directJson || searchTextsJson)
+    ? createHash('sha1').update(catalogJson).update('\0').update(toolDocsJson).update('\0').update(directJson).update('\0').update(searchTextsJson).digest('hex')
     : 'empty'
   return { digest, toolDocsBytes }
 }
@@ -698,6 +701,7 @@ export class ScriptWorkerPool {
     limits,
     catalog,
     toolDocs,
+    searchTexts,
     directTools,
     storeSnapshot,
     storeLimits,
@@ -1148,7 +1152,7 @@ export class ScriptWorkerPool {
         let discovery
         let inputBytes
         try {
-          discovery = computeDiscoveryFingerprint(catalog, toolDocs, directTools)
+          discovery = computeDiscoveryFingerprint(catalog, toolDocs, directTools, searchTexts)
           inputBytes = measureLiftedBytes(liftedPayload) + discovery.toolDocsBytes
         } catch (err) {
           finish({
@@ -1189,6 +1193,7 @@ export class ScriptWorkerPool {
         } else {
           if (Array.isArray(catalog)) evalHeader.catalog = catalog
           if (toolDocs && typeof toolDocs === 'object') evalHeader.toolDocs = toolDocs
+          if (searchTexts && typeof searchTexts === 'object') evalHeader.searchTexts = searchTexts
           if (Array.isArray(directTools)) {
             evalHeader.directTools = directTools
             const directNs = buildDirectToolNamespaces(directTools)
@@ -1236,6 +1241,7 @@ export class ScriptWorkerPool {
     bindings,
     catalog,
     toolDocs,
+    searchTexts,
     directTools,
     storeKeysMeta,
     timeoutMs = DEFAULT_DRY_RUN_TIMEOUT_MS,
@@ -1461,7 +1467,7 @@ export class ScriptWorkerPool {
 
         let discovery
         try {
-          discovery = computeDiscoveryFingerprint(catalog, toolDocs, directTools)
+          discovery = computeDiscoveryFingerprint(catalog, toolDocs, directTools, searchTexts)
         } catch (err) {
           finish({
             ok: false,
@@ -1490,6 +1496,7 @@ export class ScriptWorkerPool {
         } else {
           if (Array.isArray(catalog)) dryHeader.catalog = catalog
           if (toolDocs && typeof toolDocs === 'object') dryHeader.toolDocs = toolDocs
+          if (searchTexts && typeof searchTexts === 'object') dryHeader.searchTexts = searchTexts
           if (Array.isArray(directTools)) {
             dryHeader.directTools = directTools
             const directNs = buildDirectToolNamespaces(directTools)

@@ -123,10 +123,10 @@ const MAX_RETURN_TYPE_CHARS = 220
 // and compacts verbose Tier-2 static comments while keeping exact TypeScript signatures.
 function adaptedToolDescription(toolName, rawDesc, mode) {
   const text = String(rawDesc ?? '').trim()
-  if (toolName === 'read' && (/line-numbered/i.test(text) || mode === 'layered' || mode === 'code-only')) {
+  if (toolName === 'read') {
     return 'Read a UTF-8 text file as raw string (pass lineNumbers: true for numbered lines; omit offset and limit to auto-read the entire file up to 16 MiB).'
   }
-  if (toolName === 'grep' && (/grouped by file/i.test(text) || mode === 'layered' || mode === 'code-only')) {
+  if (toolName === 'grep') {
     return 'Search file contents with ripgrep regex (include: single glob like "*.ts"). Returns up to 250 { path, lineNumber, line } matches.'
   }
   if (mode === 'layered' || mode === 'code-only') {
@@ -899,6 +899,7 @@ function buildGuidance(mode, visibleTools = [], directToolNames = null) {
     '- Invoke tools with `await tools.<path>(input)` (for MCP tools, `await tools.mcp.<server>.<tool>(input)`, returning JSON or text). Run independent read-only calls concurrently with `Promise.all([...])`.',
     '- Pass multiline text, files, or patches without JSON escaping via `// @input: <name> <<\'TAG\'` heredoc blocks (leading or inline) and read them from `inputs.<name>`.',
     '- Emit output with `text(str)` / `image(img)` or stream progress with `notify(str)`. Output is budgeted to 64 KiB (overflow is saved to a log file pointer), so filter and summarize in code instead of dumping raw payloads.',
+    '- Inspect tools with `await api(...)`, `searchTools(q)`, `describeTool(name)`, or `ALL_TOOLS`; persist cross-turn data with `store(k, v)` / `load(k)` / `storeKeys()`.',
     '- For long-running scripts, add a leading `// @script: {"startInBackground": true}` directive and collect results later with `wait_for_script`.',
   ].join('\n')
 }

@@ -12,6 +12,7 @@ import { ScriptSessionStore } from './code-mode/session-store.js'
 import {
   buildAllToolsList,
   buildToolCatalog,
+  buildToolSearchTexts,
   classifyToolNamespace,
   describeToolCatalog,
   searchToolCatalog,
@@ -116,7 +117,22 @@ export function renderCompactSdk(tools, mode = 'hybrid') {
   return renderScriptSdk(tools, { mode, includeGuidance: true })
 }
 
-function formatFailureMessage(err, statementAt, directTools = null) {
+function scrubJsLiteralsAndComments(source) {
+  return String(source ?? '').replace(
+    /\/\*[\s\S]*?\*\/|\/\/[^\n]*|(["'`])(?:\\.|(?!\1)[^\\])*\1/g,
+    match => (match.startsWith('/') ? ' ' : '""'),
+  )
+}
+
+function hasLocalHelperBinding(scrubbedCode, name) {
+  if (!scrubbedCode) return false
+  const declRe = new RegExp(
+    `(?:\\b(?:const|let|var)\\s+(?:${name}\\b|\\{[^};]*\\b${name}\\b|\\[[^\\];]*\\b${name}\\b)|\\b(?:function(?:\\s+[\\w$]+)?|catch)\\s*\\([^)]*\\b${name}\\b|\\([^)]*\\b${name}\\b[^)]*\\)\\s*=>|\\b${name}\\s*=>)`,
+  )
+  return declRe.test(scrubbedCode)
+}
+
+function formatFailureMessage(err, statementAt, directTools = null, scriptCode = '') {
   let message = err?.message || String(err ?? 'Script execution failed')
   let stmt
   if (err?.position?.line !== undefined && typeof statementAt === 'function') {
@@ -138,10 +154,15 @@ function formatFailureMessage(err, statementAt, directTools = null) {
       message += `\n  hint: "${missingName}" is a direct top-level tool; call ${missingName}(...) directly outside run_code (not inside JS).`
     }
   } else if (/TypeError:.*not a function/i.test(message) && typeof stmt === 'string') {
-    const scrubbed = stmt.replace(/(["'`])(?:\\.|(?!\1)[^\\])*\1/g, '""')
-    const helperCall = /(?<!\.\s*)(?<!\bfunction\s+)(?<![\w$])(text|image|notify|store|load|storeKeys|api|searchTools|describeTool)\s*\(/.exec(scrubbed)
-    if (helperCall) {
-      message += `\n  hint: local variable "${helperCall[1]}" likely shadowed the global ${helperCall[1]}() helper; rename your variable or use console.log() / return.`
+    const scrubbedStmt = scrubJsLiteralsAndComments(stmt)
+    const scrubbedCode = scrubJsLiteralsAndComments(scriptCode)
+    const helperRe = /(?<!\.\s*)(?<!\bfunction\s+)(?<![\w$])(text|image|notify|store|load|storeKeys|api|searchTools|describeTool)\s*\(/g
+    for (const match of scrubbedStmt.matchAll(helperRe)) {
+      const name = match[1]
+      if (hasLocalHelperBinding(scrubbedCode, name)) {
+        message += `\n  hint: local variable "${name}" likely shadowed the global ${name}() helper; rename your variable or use console.log() / return.`
+        break
+      }
     }
   }
   return message
@@ -772,15 +793,17 @@ export class CodeModeRegistry extends NativeToolRegistry {
         const directMentions = []
         if (query && !namespace && directNames.length > 0) {
           const qLower = query.toLowerCase()
-          const qWords = new Set(qLower.split(/[^a-z0-9_]+/).filter(Boolean))
-          for (const dName of directNames) {
-            const dl = dName.toLowerCase()
-            const dNs = classifyToolNamespace(dl)
-            const domainMatch = dNs !== 'other' && dNs !== 'core' && qWords.has(dNs)
-            const prefixMatch = qWords.size === 1 && qLower.length >= 4 && dl.startsWith(`${qLower}_`)
-            if (dl === qLower || qWords.has(dl) || domainMatch || prefixMatch) directMentions.push(dName)
+          if (!qLower.includes('.') && !qLower.startsWith('mcp')) {
+            const qWords = new Set(qLower.split(/[^a-z0-9_]+/).filter(Boolean))
+            for (const dName of directNames) {
+              const dl = dName.toLowerCase()
+              const dNs = classifyToolNamespace(dl)
+              const domainMatch = dNs !== 'other' && dNs !== 'core' && qWords.has(dNs)
+              const prefixMatch = qWords.size === 1 && qLower.length >= 3 && dl.startsWith(`${qLower}_`)
+              if (dl === qLower || qWords.has(dl) || domainMatch || prefixMatch) directMentions.push(dName)
+            }
+            directMentions.sort()
           }
-          directMentions.sort()
         }
         const directHeader = directMentions.length > 0
           ? `Direct top-level tool(s) (call directly outside run_code, not via tools.*): ${directMentions.join(', ')}`
@@ -903,6 +926,7 @@ export class CodeModeRegistry extends NativeToolRegistry {
         const catalog = buildToolCatalog(admittedSchemas, { mode: self.config.mode, bindings })
         const allTools = buildAllToolsList(catalog)
         const toolDocs = self.#buildToolDocsMap(catalog)
+        const searchTexts = buildToolSearchTexts(catalog)
         const directTools = self.#visibleDirectToolNames(exec.agent, exec.toolStep)
         const sessionStore = self.#storeFor(sessionId)
         const storeKeysMeta = sessionStore ? sessionStore.keys() : []
@@ -919,6 +943,7 @@ export class CodeModeRegistry extends NativeToolRegistry {
             bindings,
             catalog: allTools,
             toolDocs,
+            searchTexts,
             directTools,
             storeKeysMeta,
             toolSchemas: schemaByName,
@@ -1205,6 +1230,7 @@ export class CodeModeRegistry extends NativeToolRegistry {
                 bindings: bindings.map(({ path, toolName }) => ({ path, toolName })),
                 catalog: allTools,
                 toolDocs,
+                searchTexts,
                 directTools,
                 storeSnapshot,
                 storeLimits,
@@ -1296,7 +1322,7 @@ export class CodeModeRegistry extends NativeToolRegistry {
                 const stats = dispatcher.stats()
                 return { status: 'cancelled', ...stats }
               }
-              const formatted = formatFailureMessage(outcome.error, parsed.statementAt, new Set(directTools))
+              const formatted = formatFailureMessage(outcome.error, parsed.statementAt, new Set(directTools), execCode)
               const bounded = ledger.recordOverflowError(self.redactSecrets(formatted))
               const stats = dispatcher.stats()
               return { status: 'failed', error: bounded, ...stats }

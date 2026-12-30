@@ -627,5 +627,13 @@ describe('variant-pi', () => {
     const compactDoc = describeToolCatalog(catalog, 'ops', { includeFingerprint: false, compact: true })
     assert.doesNotMatch(compactDoc, /Script tools loaded:|sha256:/)
     assert.match(compactDoc, /tools\.mcp\.ops\.manage_endpoint\(.*Promise<\{ ok: boolean; version: number \}>;/)
+
+    // CamelCase query splitting finds snake_case tools cleanly
+    assert.equal(searchToolCatalog(catalog, 'manageEndpoint').matches[0]?.name, 'mcp__ops__manage_endpoint')
+    assert.equal(searchToolCatalog(catalog, 'openRemote').matches[0]?.name, 'mcp__browser__open_remote')
+
+    // Unambiguous leaf lookup resolves unique MCP leaf directly
+    const uniqueLeafDoc = describeToolCatalog(catalog, 'manage_endpoint', { includeFingerprint: false, compact: true })
+    assert.match(uniqueLeafDoc, /tools\.mcp\.ops\.manage_endpoint\(/)
   })
 })

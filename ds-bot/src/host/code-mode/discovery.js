@@ -47,6 +47,8 @@ function truncateShort(raw, maxChars = MAX_SHORT_DESC_CHARS) {
 
 function tokenize(text) {
   const matches = String(text ?? '')
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
     .toLowerCase()
     .match(/[a-z0-9]+|[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uac00-\ud7af]+/g)
   return matches ? matches.filter(Boolean) : []
@@ -152,6 +154,16 @@ export function buildAllToolsList(catalog) {
     .sort((a, b) => cmpCodeUnit(a.path, b.path))
 }
 
+export function buildToolSearchTexts(catalog) {
+  const texts = Object.create(null)
+  for (const entry of Array.isArray(catalog) ? catalog : []) {
+    const meta = CATALOG_TOOL_META.get(entry)
+    const text = meta?.searchText ?? entry.summary ?? ''
+    if (text) texts[entry.name] = text
+  }
+  return texts
+}
+
 function matchesNamespaceFilter(entryNamespace, filter) {
   if (!filter) return true
   const ns = String(filter).trim().toLowerCase()
@@ -222,7 +234,8 @@ export function searchToolCatalog(catalog, query, { limit = DEFAULT_SEARCH_LIMIT
     ? Math.max(0, Math.floor(limit))
     : DEFAULT_SEARCH_LIMIT
 
-  const rawQuery = String(query ?? '').trim().toLowerCase()
+  const trimmedQuery = String(query ?? '').trim()
+  const rawQuery = trimmedQuery.toLowerCase()
   if (!rawQuery) {
     const sorted = filtered.slice().sort((a, b) => cmpCodeUnit(a.dotPath, b.dotPath))
     return {
@@ -236,7 +249,7 @@ export function searchToolCatalog(catalog, query, { limit = DEFAULT_SEARCH_LIMIT
     }
   }
 
-  const queryTokens = tokenize(rawQuery)
+  const queryTokens = tokenize(trimmedQuery)
   const scored = []
   for (const entry of filtered) {
     const score = scoreCatalogEntry(entry, rawQuery, queryTokens)
@@ -292,6 +305,13 @@ export function describeToolCatalog(catalog, namesOrPaths, options = {}) {
           matched.set(entry.dotPath, entry)
           found = true
         }
+      }
+    }
+    if (!found) {
+      const leafHits = list.filter(entry => leafOfDotPath(entry.dotPath).toLowerCase() === lower)
+      if (leafHits.length === 1) {
+        matched.set(leafHits[0].dotPath, leafHits[0])
+        found = true
       }
     }
     if (!found) missing.push(selector)
