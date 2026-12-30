@@ -625,7 +625,7 @@ export function install(rt, {
       return undefined
     }
   }
-  const unblockRouteBots = (route, { includeSignIn = false, customOnly = false, minBlockedBeforeMs } = {}) => {
+  const unblockRouteBots = (route, { includeSignIn = false, customOnly = false, officialOnly = false, minBlockedBeforeMs } = {}) => {
     if (disposed || rt.readOnly?.() !== undefined) return
     if (baseRouteOf(route) === null) return
     const lifted = Object.values(state.bots ?? {}).filter((bot) => {
@@ -635,9 +635,20 @@ export function install(rt, {
         if (typeof minBlockedBeforeMs === 'number' && typeof blocked.at === 'number' && blocked.at >= minBlockedBeforeMs) {
           return false
         }
-        if (!customOnly) return true
-        const cwd = blockedBotCwd(bot, blocked)
-        return cwd !== undefined && isCustomRoute(blocked.provider, { cwd })
+        if (customOnly) {
+          const cwd = blockedBotCwd(bot, blocked)
+          return cwd !== undefined && isCustomRoute(blocked.provider, { cwd })
+        }
+        if (officialOnly) {
+          const cwd = blockedBotCwd(bot, blocked)
+          if (cwd !== undefined) return !isCustomRoute(blocked.provider, { cwd })
+          const hasWorkspaceRef = (typeof blocked.sessionId === 'string' && blocked.sessionId !== '')
+            || (typeof blocked.roomId === 'string' && blocked.roomId !== '')
+            || (typeof bot?.workDir === 'string' && bot.workDir !== '')
+          if (hasWorkspaceRef) return false
+          return !isCustomRoute(blocked.provider)
+        }
+        return true
       }
       if (includeSignIn && blocked.code === 'LOCAL_AGENT_SIGNIN' && blocked.provider === route) return true
       return false
@@ -701,15 +712,22 @@ export function install(rt, {
       }
     }
     if (view !== null) {
+      const unblockOpts = {
+        officialOnly: true,
+        ...(typeof view.fetchedAt === 'number' ? { minBlockedBeforeMs: view.fetchedAt } : {}),
+      }
       if (quotaCooldown.observeQuota(route, view)) {
         pruneProjectOfficialCooldown(route, view)
-        unblockRouteBots(route)
+        if (routeLevelCustom && hasActiveCooldownNonMutating(route, view)) {
+          projectOfficialCooldownRoutes.add(route)
+        }
+        unblockRouteBots(route, unblockOpts)
       } else if (routeLevelCustom && hasActiveCooldownNonMutating(route, view)) {
         projectOfficialCooldownRoutes.add(route)
       } else {
         pruneProjectOfficialCooldown(route, view)
         if (quotaViewProvesHealthy(view, 0) && !hasActiveCooldownNonMutating(route, view)) {
-          unblockRouteBots(route, typeof view.fetchedAt === 'number' ? { minBlockedBeforeMs: view.fetchedAt } : {})
+          unblockRouteBots(route, unblockOpts)
         }
       }
     }
@@ -1344,12 +1362,16 @@ export function install(rt, {
       if (!projectOfficialCooldownRoutes.has(route)) quotaProbes.invalidate(route, { dropLastGood: true })
       return unsupportedQuota('custom-provider')
     }
+    const unblockOpts = {
+      officialOnly: true,
+      ...(typeof view.fetchedAt === 'number' ? { minBlockedBeforeMs: view.fetchedAt } : {}),
+    }
     if (quotaCooldown.observeQuota(route, view)) {
       pruneProjectOfficialCooldown(route, view)
-      unblockRouteBots(route)
+      unblockRouteBots(route, unblockOpts)
     } else if (quotaViewProvesHealthy(view, 0) && !hasActiveCooldownNonMutating(route, view)) {
       pruneProjectOfficialCooldown(route, view)
-      unblockRouteBots(route, typeof view.fetchedAt === 'number' ? { minBlockedBeforeMs: view.fetchedAt } : {})
+      unblockRouteBots(route, unblockOpts)
     }
     return view
   }

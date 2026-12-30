@@ -3135,3 +3135,65 @@ test('Official route cooldown expiry preserves runtime entry until observeQuota 
     assert.deepEqual(kickoffs, ['bOfficial'])
   })
 })
+
+test('Healthy official quota probe and live telemetry never unblock project-proxy, unresolved, or newer LOCAL_AGENT_QUOTA bots sharing the route', async (t) => {
+  let clock = Date.parse('2026-12-10T08:00:00.000Z')
+  const root = mkdtempSync(join(tmpdir(), 'dsb-4081-official-only-unblock-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const officialDir = join(root, 'official-ws')
+  const proxyDir = join(root, 'proxy-ws')
+  mkdirSync(officialDir, { recursive: true })
+  mkdirSync(join(proxyDir, '.claude'), { recursive: true })
+  writeFresh(join(proxyDir, '.claude', 'settings.local.json'), CUSTOM_CLAUDE_SETTINGS)
+
+  const bots = {
+    bOfficial: {
+      id: 'bOfficial',
+      name: 'OfficialBot',
+      workDir: officialDir,
+      blocked: { code: 'LOCAL_AGENT_QUOTA', provider: 'local-claude-code', at: clock - 10_000 },
+    },
+    bProxy: {
+      id: 'bProxy',
+      name: 'ProxyBot',
+      workDir: proxyDir,
+      blocked: { code: 'LOCAL_AGENT_QUOTA', provider: 'local-claude-code', at: clock - 10_000 },
+    },
+    bUnresolved: {
+      id: 'bUnresolved',
+      name: 'UnresolvedBot',
+      blocked: { code: 'LOCAL_AGENT_QUOTA', provider: 'local-claude-code', sessionId: 'missing-session', at: clock - 10_000 },
+    },
+    bNewer: {
+      id: 'bNewer',
+      name: 'NewerBot',
+      workDir: officialDir,
+      blocked: { code: 'LOCAL_AGENT_QUOTA', provider: 'local-claude-code', at: clock + 10_000 },
+    },
+  }
+  const { rt } = await setupHost(t, {
+    engineKey: 'local-claude-code',
+    claudeSettings: OFFICIAL_CLAUDE_SETTINGS,
+    bots,
+    now: () => clock,
+  })
+  rt.teamFolder = () => undefined
+  rt.workDirOf = ({ botId }) => bots[botId]?.workDir
+  rt.sessionFolder = () => undefined
+  ENGINES['local-claude-code'].quota = {
+    ...ENGINES['local-claude-code'].quota,
+    probe: async () => ({
+      status: 'ok',
+      fetchedAt: clock,
+      groups: [{ label: 'All', windows: [{ window: '5h', remainingFraction: 0.9, resetAt: clock + 3_600_000, disabled: false }] }],
+    }),
+  }
+
+  // Refresh healthy official quota (no active official cooldown in tracker -> hits fallback recovery path).
+  const view = await rt.localAgentsEndpoint('local-agent-quota', { route: 'local-claude-code', refresh: true })
+  assert.equal(view.status, 'ok')
+  assert.equal(bots.bOfficial.blocked, undefined, 'official workspace bot blocked before fetchedAt must unblock')
+  assert.equal(bots.bProxy.blocked?.provider, 'local-claude-code', 'project-proxy bot must stay blocked on healthy official quota')
+  assert.equal(bots.bUnresolved.blocked?.provider, 'local-claude-code', 'bot with unresolved workspace must stay blocked')
+  assert.equal(bots.bNewer.blocked?.provider, 'local-claude-code', 'bot blocked after fetchedAt must stay blocked')
+})
