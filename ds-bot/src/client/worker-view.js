@@ -6,7 +6,7 @@ import { Elapsed, Shimmer, workPhrase } from './cells.js'
 import { MarkdownText } from './dsh-primitives.js'
 import { ApprovalCard } from './member-status.js'
 import { ModelMenu } from './model-menu.js'
-import { workerModelLabel } from './work-mode.js'
+import { workerEffortLabel, workerModelLabel } from './work-mode.js'
 import { keepDraftText, readDraftText } from './draft-keep.js'
 import { newSendRequestId } from './send-request.js'
 import { NEW_WORKER } from './side-model.js'
@@ -293,7 +293,7 @@ export function WorkerDetail({ worker, owner, roster, actions, useWork = NO_HOOK
     if (body.current && pinned.current) body.current.scrollTop = body.current.scrollHeight
   }, [lines, worker.updatedAt, doing, approval, visible])
   const profile = roster.prefs?.workerConfig?.profiles?.find(entry => entry.id === worker.profile)?.name
-  const effort = worker.effort && (roster.models?.find(({ ref }) => ref === worker.model)?.reasoning?.efforts?.find(({ id }) => id === worker.effort)?.name ?? worker.effort)
+  const effort = workerEffortLabel(worker.model, worker.effort, roster)
   const time = pending
     ? tone === 'live' && Number.isFinite(worker.startedAt) ? h(Elapsed, { at: worker.startedAt }) : null
     : Number.isFinite(worker.startedAt) && Number.isFinite(worker.finishedAt)

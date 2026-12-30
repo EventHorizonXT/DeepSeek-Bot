@@ -1,9 +1,8 @@
 import { createElement as h, useEffect, useMemo, useRef, useState } from 'react'
-import { SelectMenu } from './select-menu.js'
 import { Collapse } from './ui/collapse.js'
-import { executorOptions, workerModelLabel } from './work-mode.js'
+import { ModelMenu } from './model-menu.js'
+import { workerEffortLabel, workerModelLabel } from './work-mode.js'
 import { AddRow, Choice, SettingRow, SettingSection } from './ui/controls.js'
-import { useLocalAgents } from './agent-cards.js'
 import { botEngineOf } from '../shared/agent-routes.js'
 import { hostText, t } from './i18n.js'
 
@@ -59,7 +58,6 @@ export function WorkerRoutingSection({ roster, actions, run, readOnly = false })
   const cfg = roster?.prefs?.workerConfig ?? {}
   const defaultWorkMode = roster?.prefs?.defaultWorkMode === 'router' ? 'router' : 'direct'
   const profiles = Array.isArray(cfg.profiles) ? cfg.profiles : []
-  const localAgents = useLocalAgents(true)
   // `true` adds a profile, an id edits that one.
   const [editing, setEditing] = useState(null)
   const [saving, setSaving] = useState(false)
@@ -156,30 +154,37 @@ export function WorkerRoutingSection({ roster, actions, run, readOnly = false })
     } finally { setSavingMode(false) }
   }
 
-  const options = useMemo(
-    () => executorOptions(roster, localAgents, [cfg.defaultModel, ...profiles.map(p => p.model)]),
-    [roster, localAgents, cfg.defaultModel, profiles],
-  )
-  const saveConfig = async (next) => {
-    if (readOnly || saving) return false
+  // The slider and the menu can each save while the other is still under way: a save builds on
+  // the newest choices and waits its turn, so none is lost or lands out of order.
+  const unsaved = useRef(null)
+  const lastSave = useRef(Promise.resolve())
+  const saveConfig = async (patch) => {
+    if (readOnly) return false
+    const next = { ...(unsaved.current ?? cfg), ...patch }
+    unsaved.current = next
+    setSaving(true)
     const cleaned = {
       ...(next.defaultModel ? { defaultModel: next.defaultModel } : {}),
       ...(next.defaultEffort ? { defaultEffort: next.defaultEffort } : {}),
       ...(next.defaultPreset ? { defaultPreset: next.defaultPreset } : {}),
       ...(Array.isArray(next.profiles) && next.profiles.length > 0 ? { profiles: next.profiles } : {}),
     }
-    setSaving(true)
-    try {
-      return await run(actions.setPrefs({ workerConfig: Object.keys(cleaned).length > 0 ? cleaned : null }))
-    } finally { setSaving(false) }
+    const save = lastSave.current.then(() => run(actions.setPrefs({ workerConfig: Object.keys(cleaned).length > 0 ? cleaned : null })))
+    lastSave.current = save.catch(() => {})
+    try { return await save }
+    finally {
+      if (unsaved.current === next) {
+        unsaved.current = null
+        setSaving(false)
+      }
+    }
   }
 
   const close = () => setEditing(null)
   const form = current => h(ProfileForm, {
-    readOnly,
+    readOnly, roster, actions,
     key: current?.id ?? 'new', current, profiles, saving, close,
-    options: options.filter(entry => entry.value !== ''),
-    save: next => saveConfig({ ...cfg, profiles: next }),
+    save: next => saveConfig({ profiles: next }),
   })
 
   return h(SettingSection, { title: t('Workers'), settingId: 'worker-routing' },
@@ -252,17 +257,15 @@ export function WorkerRoutingSection({ roster, actions, run, readOnly = false })
                     onClick: () => { if (activePendingRef.current?.mode === shownPending.mode) void saveDefaultOnly(shownPending.mode) },
                   }, t('Save'))
                   : null))) : null)),
-    h(SettingRow, { label: t('Worker model'), settingId: 'worker-default-executor' },
-      h(SelectMenu, {
-        label: t('Worker model'),
-        value: cfg.defaultModel ?? '',
-        options,
-        disabled: readOnly || saving,
-        onChange: value => void saveConfig({ ...cfg, defaultModel: value || undefined }),
+    h(SettingRow, { label: t('Worker model'), className: 'bt-set-model', settingId: 'worker-default-executor' },
+      h(ExecutorMenu, {
+        name: t('Worker model'), model: cfg.defaultModel, effort: cfg.defaultEffort, roster, actions,
+        unsetLabel: t('Same model as Bot'), disabled: readOnly,
+        pick: (defaultModel, defaultEffort) => saveConfig({ defaultModel, defaultEffort }),
       })),
     ...profiles.map(profile => editing === profile.id
       ? form(profile)
-      : h(SettingRow, { key: profile.id, label: profile.name, hint: [workerModelLabel(profile.model, roster), profile.description].filter(Boolean).join(' · ') },
+      : h(SettingRow, { key: profile.id, label: profile.name, hint: [workerModelLabel(profile.model, roster), workerEffortLabel(profile.model, profile.effort, roster), profile.description].filter(Boolean).join(' · ') },
           readOnly ? null : h('button', {
             type: 'button', className: 'bt-soft bt-soft-sm', disabled: saving, 'aria-label': `${t('Edit')}: ${profile.name}`,
             onClick: () => setEditing(profile.id),
@@ -270,7 +273,19 @@ export function WorkerRoutingSection({ roster, actions, run, readOnly = false })
     readOnly ? null : editing === true ? form() : h(AddRow, { label: t('Add profile'), disabled: saving, onClick: () => setEditing(true) }))
 }
 
-function ProfileForm({ current, profiles, options, readOnly, saving, save, close }) {
+/** Who runs the work and how hard it thinks. A level belongs to its model, so a new model starts at its own. */
+function ExecutorMenu({ name, model, effort, roster, actions, disabled, unsetLabel, pick }) {
+  const pickModel = ref => pick(ref || undefined, ref === model ? effort : undefined)
+  return h(ModelMenu, {
+    bot: { id: 'worker-model', name, model, effort }, roster, actions, disabled, unsetLabel,
+    wide: true, allowEngineSwitch: true,
+    onPick: pickModel,
+    onStageEngineSwitch: staged => { if (staged) pickModel(staged.target) },
+    onPickEffort: next => pick(model, next),
+  })
+}
+
+function ProfileForm({ current, profiles, roster, actions, readOnly, saving, save, close }) {
   const [draft, setDraft] = useState({ id: '', name: '', model: '', description: '', ...current })
   const [error, setError] = useState('')
   const set = key => event => setDraft({ ...draft, [key]: event.target.value })
@@ -290,9 +305,9 @@ function ProfileForm({ current, profiles, options, readOnly, saving, save, close
       h('label', { className: 'bt-set-field' }, h('span', null, t('Profile id')),
         h('input', { className: 'bt-input', value: draft.id, disabled: Boolean(current), placeholder: 'coding', spellCheck: false, maxLength: 32, onChange: set('id') }))),
     h('div', { className: 'bt-set-field' }, h('span', null, t('Model')),
-      h(SelectMenu, {
-        label: t('Model'), value: draft.model, placeholder: t('Choose a model or local agent'), options, disabled: saving,
-        onChange: model => setDraft({ ...draft, model }),
+      h(ExecutorMenu, {
+        name: draft.name.trim() || t('Model'), model: draft.model || undefined, effort: draft.effort, roster, actions, disabled: saving || readOnly,
+        pick: (model, effort) => setDraft(prev => ({ ...prev, model, effort })),
       })),
     h('label', { className: 'bt-set-field' }, h('span', null, t('When should Router pick this profile?')),
       h('input', { className: 'bt-input', value: draft.description, maxLength: 160, onChange: set('description') })),

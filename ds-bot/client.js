@@ -51,9 +51,7 @@ var init_zh = __esm({
   "src/client/locales/zh.js"() {
     ZH = {
       "{file}: {bytes} bytes, {lines} non-empty lines, {distinct} distinct.": "{file}：{bytes} 字节，{lines} 个非空行，去重后 {distinct} 行。",
-      "DS Bot models": "DS Bot 模型",
       "Profile id": "预设 ID",
-      "Choose a model or local agent": "选择模型或本地 Agent",
       "When should Router pick this profile?": "什么时候用它",
       'Use lowercase letters, digits, "-" or "_" for profile id.': '预设 ID 仅支持小写字母、数字、"-" 或 "_"。',
       "A profile with that id already exists.": "已存在相同 ID 的预设。",
@@ -4804,9 +4802,7 @@ var init_ja = __esm({
   "src/client/locales/ja.js"() {
     JA = {
       "{file}: {bytes} bytes, {lines} non-empty lines, {distinct} distinct.": "{file}：{bytes} バイト、空行を除く {lines} 行、重複を除く {distinct} 行。",
-      "DS Bot models": "DS Bot モデル",
       "Profile id": "プロファイル ID",
-      "Choose a model or local agent": "モデルまたはローカルエージェントを選択",
       "When should Router pick this profile?": "使う場面",
       'Use lowercase letters, digits, "-" or "_" for profile id.': "プロファイル ID には小文字、数字、「-」「_」のみ使用できます。",
       "A profile with that id already exists.": "同じ ID のプロファイルが既に存在します。",
@@ -9962,9 +9958,7 @@ var init_ko = __esm({
   "src/client/locales/ko.js"() {
     KO = {
       "{file}: {bytes} bytes, {lines} non-empty lines, {distinct} distinct.": "{file}: {bytes}바이트, 빈 줄 제외 {lines}줄, 중복 제외 {distinct}줄.",
-      "DS Bot models": "DS Bot 모델",
       "Profile id": "프로필 ID",
-      "Choose a model or local agent": "모델 또는 로컬 에이전트 선택",
       "When should Router pick this profile?": "사용할 때",
       'Use lowercase letters, digits, "-" or "_" for profile id.': '프로필 ID는 소문자, 숫자, "-", "_"만 사용할 수 있습니다.',
       "A profile with that id already exists.": "같은 ID의 프로필이 이미 존재합니다.",
@@ -15165,9 +15159,7 @@ var init_es = __esm({
   "src/client/locales/es.js"() {
     ES = {
       "{file}: {bytes} bytes, {lines} non-empty lines, {distinct} distinct.": "{file}: {bytes} bytes, {lines} líneas no vacías, {distinct} distintas.",
-      "DS Bot models": "Modelos de DS Bot",
       "Profile id": "ID del perfil",
-      "Choose a model or local agent": "Elige un modelo o agente local",
       "When should Router pick this profile?": "Cuándo usarlo",
       'Use lowercase letters, digits, "-" or "_" for profile id.': 'Usa letras minúsculas, dígitos, "-" o "_" para el ID del perfil.',
       "A profile with that id already exists.": "Ya existe un perfil con ese ID.",
@@ -20368,9 +20360,7 @@ var init_fr = __esm({
   "src/client/locales/fr.js"() {
     FR = {
       "{file}: {bytes} bytes, {lines} non-empty lines, {distinct} distinct.": "{file} : {bytes} octets, {lines} lignes non vides dont {distinct} distinctes.",
-      "DS Bot models": "Modèles DS Bot",
       "Profile id": "ID du profil",
-      "Choose a model or local agent": "Choisir un modèle ou un agent local",
       "When should Router pick this profile?": "Quand l’utiliser",
       'Use lowercase letters, digits, "-" or "_" for profile id.': 'Utilisez des lettres minuscules, des chiffres, "-" ou "_" pour l’ID du profil.',
       "A profile with that id already exists.": "Un profil avec cet ID existe déjà.",
@@ -25526,9 +25516,7 @@ var init_de = __esm({
   "src/client/locales/de.js"() {
     DE = {
       "{file}: {bytes} bytes, {lines} non-empty lines, {distinct} distinct.": "{file}: {bytes} Byte, {lines} nicht leere Zeilen, davon {distinct} verschieden.",
-      "DS Bot models": "DS Bot-Modelle",
       "Profile id": "Profil-ID",
-      "Choose a model or local agent": "Modell oder lokalen Agenten wählen",
       "When should Router pick this profile?": "Wann verwenden",
       'Use lowercase letters, digits, "-" or "_" for profile id.': 'Verwende Kleinbuchstaben, Ziffern, "-" oder "_" für die Profil-ID.',
       "A profile with that id already exists.": "Ein Profil mit dieser ID existiert bereits.",
@@ -49315,7 +49303,7 @@ button.bt-set-row:hover .bt-collapse-chevron{color:var(--bt-ink-2)}
 .bt-set-form-row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .bt-set-field{display:flex;flex-direction:column;gap:6px;min-width:0;font-size:12px;line-height:16px;font-weight:500;color:var(--bt-ink-2)}
 .bt-set-field>.bt-input{background:var(--bt-main)}
-.bt-set-field>.bt-sel{width:100%;height:36px;background:var(--bt-main)}
+.bt-set-field>:is(.bt-sel,.bt-model-trigger[data-wide]){width:100%;max-width:100%;height:36px;background:var(--bt-main)}
 .bt-la-code-input{font-family:var(--bt-mono)}
 .bt-la-login-body{display:flex;flex-direction:column;gap:12px;min-height:0;overflow-y:auto;padding:16px 16px 4px}
 .bt-la-login-body>*{flex:none}
@@ -54759,7 +54747,7 @@ function HoverTip({
 var import_react21 = require("react");
 var import_react_dom5 = require("react-dom");
 var MENU_EXIT_MS2 = 120;
-function useAnchoredMenu(minWidth = 240, align = "right", onDismiss) {
+function useAnchoredMenu(minWidth = 240, align = "right", onDismiss, room2 = 260) {
   const [anchor, setAnchor] = (0, import_react21.useState)(null);
   const [place, setPlace] = (0, import_react21.useState)(null);
   const [shownPlace, leaving] = useLinger(place, MENU_EXIT_MS2);
@@ -54813,8 +54801,8 @@ function useAnchoredMenu(minWidth = 240, align = "right", onDismiss) {
     const left = Math.max(8, Math.min(rawLeft, window.innerWidth - width - 8));
     const below = viewBottom() - rect.bottom;
     const originX = align === "left" ? "left" : "right";
-    setPlace(below >= 260 || below >= rect.top ? { left, width, top: rect.bottom + 4, maxHeight: below - 16, "--bt-origin": `top ${originX}` } : { left, width, bottom: viewBottom() - rect.top + 4, maxHeight: rect.top - 16, "--bt-origin": `bottom ${originX}` });
-  }, [anchor, tick2, minWidth, align]);
+    setPlace(below >= room2 || below >= rect.top ? { left, width, top: rect.bottom + 4, maxHeight: below - 16, "--bt-origin": `top ${originX}` } : { left, width, bottom: viewBottom() - rect.top + 4, maxHeight: rect.top - 16, "--bt-origin": `bottom ${originX}` });
+  }, [anchor, tick2, minWidth, align, room2]);
   return { isOpen: place !== null, shownPlace, leaving, button, menu, open, close };
 }
 function useInlineMenu() {
@@ -77722,7 +77710,7 @@ function ModelMenu(props) {
   return props.inline ? (0, import_react53.createElement)(InlineModelMenu, props) : (0, import_react53.createElement)(PopupModelMenu, props);
 }
 function PopupModelMenu({ bot, roster, actions, run: run2, wide = false, compact: compact2 = false, disabled = false, align = "right", onPick, onPickEffort, withEfforts = true, fallbackModel, unsetLabel, portalRef, openRef, allowEngineSwitch = false, onStageEngineSwitch, presets }) {
-  const { isOpen, shownPlace, leaving, button, menu, open, close } = useAnchoredMenu(allowEngineSwitch ? 280 : wide ? 260 : 240, align);
+  const { isOpen, shownPlace, leaving, button, menu, open, close } = useAnchoredMenu(allowEngineSwitch ? 280 : wide ? 260 : 240, align, void 0, withEfforts ? 400 : void 0);
   const picker = useModelPicker({ bot, roster, actions, run: run2, onPick, onPickEffort, withEfforts, fallbackModel, allowEngineSwitch, isOpen, presets });
   const { manage, hasEfforts } = picker;
   const hasModels = picker.models.length > 0;
@@ -82509,49 +82497,8 @@ function workerModelLabel(ref, roster) {
   const model = modelOf({ model: ref }, roster);
   return isLocalRoute(ref) && ref.endsWith("/default") ? model?.provider : model?.name;
 }
-function executorOptions(roster, localAgents, extraRefs = []) {
-  const seen = /* @__PURE__ */ new Set();
-  const dshOptions = [];
-  for (const entry of roster?.models ?? []) {
-    if (!entry?.ref || isLocalRoute(entry.ref) || seen.has(entry.ref)) continue;
-    seen.add(entry.ref);
-    dshOptions.push({
-      value: entry.ref,
-      label: entry.name ? `${entry.name} (${entry.providerName || entry.provider || "DSH"})` : entry.ref
-    });
-  }
-  const localOptions = [];
-  for (const agent of localAgents?.agents ?? []) {
-    if (!agent?.route) continue;
-    const ref = `${agent.route}/default`;
-    if (seen.has(ref)) continue;
-    seen.add(ref);
-    localOptions.push({
-      value: ref,
-      label: agent.name || agent.route
-    });
-  }
-  for (const entry of roster?.models ?? []) {
-    if (!entry?.ref || !isLocalRoute(entry.ref) || seen.has(entry.ref)) continue;
-    seen.add(entry.ref);
-    localOptions.push({
-      value: entry.ref,
-      label: workerModelLabel(entry.ref, roster) || entry.ref
-    });
-  }
-  const customOptions = [];
-  for (const ref of extraRefs) {
-    if (typeof ref !== "string" || ref === "" || seen.has(ref)) continue;
-    seen.add(ref);
-    customOptions.push({ value: ref, label: ref });
-  }
-  const groups = [
-    { value: "", label: t("Same model as Bot") }
-  ];
-  if (dshOptions.length > 0) groups.push({ group: t("DS Bot models"), options: dshOptions });
-  if (localOptions.length > 0) groups.push({ group: t("Local agents"), options: localOptions });
-  if (customOptions.length > 0) groups.push({ group: t("Saved"), options: customOptions });
-  return groups;
+function workerEffortLabel(ref, effort, roster) {
+  return effort && (roster.models?.find((model) => model.ref === ref)?.reasoning?.efforts?.find(({ id }) => id === effort)?.name ?? effort);
 }
 function WorkMode({ mode, model, actions, roster, disabled, change, portalRef, existing = false }) {
   const [pending, setPending] = (0, import_react62.useState)();
@@ -118502,7 +118449,6 @@ function WorkerRoutingSection({ roster, actions, run: run2, readOnly = false }) 
   const cfg = roster?.prefs?.workerConfig ?? {};
   const defaultWorkMode = roster?.prefs?.defaultWorkMode === "router" ? "router" : "direct";
   const profiles = Array.isArray(cfg.profiles) ? cfg.profiles : [];
-  const localAgents = useLocalAgents(true);
   const [editing, setEditing] = (0, import_react116.useState)(null);
   const [saving, setSaving] = (0, import_react116.useState)(false);
   const [pendingMode, setPendingMode] = (0, import_react116.useState)(null);
@@ -118590,35 +118536,42 @@ function WorkerRoutingSection({ roster, actions, run: run2, readOnly = false }) 
       setSavingMode(false);
     }
   };
-  const options = (0, import_react116.useMemo)(
-    () => executorOptions(roster, localAgents, [cfg.defaultModel, ...profiles.map((p) => p.model)]),
-    [roster, localAgents, cfg.defaultModel, profiles]
-  );
-  const saveConfig = async (next) => {
-    if (readOnly || saving) return false;
+  const unsaved = (0, import_react116.useRef)(null);
+  const lastSave = (0, import_react116.useRef)(Promise.resolve());
+  const saveConfig = async (patch) => {
+    if (readOnly) return false;
+    const next = { ...unsaved.current ?? cfg, ...patch };
+    unsaved.current = next;
+    setSaving(true);
     const cleaned = {
       ...next.defaultModel ? { defaultModel: next.defaultModel } : {},
       ...next.defaultEffort ? { defaultEffort: next.defaultEffort } : {},
       ...next.defaultPreset ? { defaultPreset: next.defaultPreset } : {},
       ...Array.isArray(next.profiles) && next.profiles.length > 0 ? { profiles: next.profiles } : {}
     };
-    setSaving(true);
+    const save = lastSave.current.then(() => run2(actions.setPrefs({ workerConfig: Object.keys(cleaned).length > 0 ? cleaned : null })));
+    lastSave.current = save.catch(() => {
+    });
     try {
-      return await run2(actions.setPrefs({ workerConfig: Object.keys(cleaned).length > 0 ? cleaned : null }));
+      return await save;
     } finally {
-      setSaving(false);
+      if (unsaved.current === next) {
+        unsaved.current = null;
+        setSaving(false);
+      }
     }
   };
   const close = () => setEditing(null);
   const form = (current2) => (0, import_react116.createElement)(ProfileForm2, {
     readOnly,
+    roster,
+    actions,
     key: current2?.id ?? "new",
     current: current2,
     profiles,
     saving,
     close,
-    options: options.filter((entry) => entry.value !== ""),
-    save: (next) => saveConfig({ ...cfg, profiles: next })
+    save: (next) => saveConfig({ profiles: next })
   });
   return (0, import_react116.createElement)(
     SettingSection,
@@ -118714,18 +118667,21 @@ function WorkerRoutingSection({ roster, actions, run: run2, readOnly = false }) 
     ),
     (0, import_react116.createElement)(
       SettingRow,
-      { label: t("Worker model"), settingId: "worker-default-executor" },
-      (0, import_react116.createElement)(SelectMenu, {
-        label: t("Worker model"),
-        value: cfg.defaultModel ?? "",
-        options,
-        disabled: readOnly || saving,
-        onChange: (value) => void saveConfig({ ...cfg, defaultModel: value || void 0 })
+      { label: t("Worker model"), className: "bt-set-model", settingId: "worker-default-executor" },
+      (0, import_react116.createElement)(ExecutorMenu, {
+        name: t("Worker model"),
+        model: cfg.defaultModel,
+        effort: cfg.defaultEffort,
+        roster,
+        actions,
+        unsetLabel: t("Same model as Bot"),
+        disabled: readOnly,
+        pick: (defaultModel, defaultEffort) => saveConfig({ defaultModel, defaultEffort })
       })
     ),
     ...profiles.map((profile) => editing === profile.id ? form(profile) : (0, import_react116.createElement)(
       SettingRow,
-      { key: profile.id, label: profile.name, hint: [workerModelLabel(profile.model, roster), profile.description].filter(Boolean).join(" · ") },
+      { key: profile.id, label: profile.name, hint: [workerModelLabel(profile.model, roster), workerEffortLabel(profile.model, profile.effort, roster), profile.description].filter(Boolean).join(" · ") },
       readOnly ? null : (0, import_react116.createElement)("button", {
         type: "button",
         className: "bt-soft bt-soft-sm",
@@ -118737,7 +118693,24 @@ function WorkerRoutingSection({ roster, actions, run: run2, readOnly = false }) 
     readOnly ? null : editing === true ? form() : (0, import_react116.createElement)(AddRow, { label: t("Add profile"), disabled: saving, onClick: () => setEditing(true) })
   );
 }
-function ProfileForm2({ current: current2, profiles, options, readOnly, saving, save, close }) {
+function ExecutorMenu({ name, model, effort, roster, actions, disabled, unsetLabel, pick: pick2 }) {
+  const pickModel = (ref) => pick2(ref || void 0, ref === model ? effort : void 0);
+  return (0, import_react116.createElement)(ModelMenu, {
+    bot: { id: "worker-model", name, model, effort },
+    roster,
+    actions,
+    disabled,
+    unsetLabel,
+    wide: true,
+    allowEngineSwitch: true,
+    onPick: pickModel,
+    onStageEngineSwitch: (staged) => {
+      if (staged) pickModel(staged.target);
+    },
+    onPickEffort: (next) => pick2(model, next)
+  });
+}
+function ProfileForm2({ current: current2, profiles, roster, actions, readOnly, saving, save, close }) {
   const [draft, setDraft] = (0, import_react116.useState)({ id: "", name: "", model: "", description: "", ...current2 });
   const [error, setError] = (0, import_react116.useState)("");
   const set = (key) => (event) => setDraft({ ...draft, [key]: event.target.value });
@@ -118775,13 +118748,14 @@ function ProfileForm2({ current: current2, profiles, options, readOnly, saving, 
       "div",
       { className: "bt-set-field" },
       (0, import_react116.createElement)("span", null, t("Model")),
-      (0, import_react116.createElement)(SelectMenu, {
-        label: t("Model"),
-        value: draft.model,
-        placeholder: t("Choose a model or local agent"),
-        options,
-        disabled: saving,
-        onChange: (model) => setDraft({ ...draft, model })
+      (0, import_react116.createElement)(ExecutorMenu, {
+        name: draft.name.trim() || t("Model"),
+        model: draft.model || void 0,
+        effort: draft.effort,
+        roster,
+        actions,
+        disabled: saving || readOnly,
+        pick: (model, effort) => setDraft((prev) => ({ ...prev, model, effort }))
       })
     ),
     (0, import_react116.createElement)(
@@ -134983,7 +134957,7 @@ function WorkerDetail({ worker, owner, roster, actions, useWork = NO_HOOK, visib
     if (body.current && pinned.current) body.current.scrollTop = body.current.scrollHeight;
   }, [lines, worker.updatedAt, doing, approval, visible]);
   const profile = roster.prefs?.workerConfig?.profiles?.find((entry) => entry.id === worker.profile)?.name;
-  const effort = worker.effort && (roster.models?.find(({ ref }) => ref === worker.model)?.reasoning?.efforts?.find(({ id }) => id === worker.effort)?.name ?? worker.effort);
+  const effort = workerEffortLabel(worker.model, worker.effort, roster);
   const time = pending ? tone === "live" && Number.isFinite(worker.startedAt) ? (0, import_react138.createElement)(Elapsed, { at: worker.startedAt }) : null : Number.isFinite(worker.startedAt) && Number.isFinite(worker.finishedAt) ? (0, import_react138.createElement)("span", null, `· ${elapsedLabel(Math.max(1e3, worker.finishedAt - worker.startedAt))}`) : null;
   const settled = tone === "live" && lines ? endedSteps(lines) : lines;
   const story = worker.report && settled?.at(-1)?.role === "answer" && worker.report.summary?.includes(settled.at(-1).text) ? settled.slice(0, -1) : settled;
