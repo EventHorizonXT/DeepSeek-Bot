@@ -1,0 +1,244 @@
+import assert from 'node:assert/strict'
+import { createServer } from 'node:http'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { gateScope } from '../../src/host/browser/gate.js'
+import { openBotBrowser } from '../../src/host/browser/session.js'
+
+const browserOptions = process.env.BROWSER_EXECUTABLE_PATH ? { executablePath: process.env.BROWSER_EXECUTABLE_PATH } : {}
+
+function refOf(snapshot, label) {
+  const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const match = new RegExp(`"${escaped}"[^\\n]*\\[ref=((?:f\\d+)?e\\d+)\\]`).exec(snapshot)
+  assert.ok(match, `missing ref for "${label}" in:\n${snapshot}`)
+  return match[1]
+}
+
+test('browser_upload supports direct inputs, labels, button-triggered hidden/dynamic/async/iframe file inputs, and refuses unsafe triggers', { timeout: 45_000 }, async (t) => {
+  const profileRoot = mkdtempSync(join(tmpdir(), 'ds-bot-upload-fc-'))
+  t.after(() => rmSync(profileRoot, { recursive: true, force: true }))
+  const fileA = join(profileRoot, 'clip-a.mp4')
+  const fileB = join(profileRoot, 'clip-b.mp4')
+  writeFileSync(fileA, 'video-a')
+  writeFileSync(fileB, 'video-b')
+
+  const hits = { pay: 0, del: 0, pub: 0, directClick: 0, nativeLabelClick: 0, modalButtonClick: 0, toctouClick: 0 }
+  let releaseMutation = null
+  let resolveMutated = null
+  const mutatedPromise = new Promise(resolve => { resolveMutated = resolve })
+  const server = createServer((req, res) => {
+    res.setHeader('content-type', 'text/html; charset=utf-8')
+    const url = new URL(req.url, `http://${req.headers.host}`)
+    if (url.pathname === '/hit/pay') { hits.pay += 1; res.end('ok'); return }
+    if (url.pathname === '/hit/del') { hits.del += 1; res.end('ok'); return }
+    if (url.pathname === '/hit/pub') { hits.pub += 1; res.end('ok'); return }
+    if (url.pathname === '/hit/direct-click') { hits.directClick += 1; res.end('ok'); return }
+    if (url.pathname === '/hit/native-label-click') { hits.nativeLabelClick += 1; res.end('ok'); return }
+    if (url.pathname === '/hit/modal-click') { hits.modalButtonClick += 1; res.end('ok'); return }
+    if (url.pathname === '/hit/toctou-click') { hits.toctouClick += 1; res.end('ok'); return }
+    if (url.pathname === '/mutate-trigger') {
+      releaseMutation = () => res.end('mutate')
+      return
+    }
+    if (url.pathname === '/mutated') {
+      resolveMutated?.()
+      res.end('ok')
+      return
+    }
+    if (url.pathname === '/same-frame' || url.pathname === '/cross-frame') {
+      const label = url.pathname === '/same-frame' ? 'Same-origin frame upload' : 'Cross-origin frame upload'
+      res.end(`<!doctype html><html><body>
+        <input id="fi" type="file" style="display:none" onchange="document.getElementById('fs').textContent = 'frame:' + Array.from(this.files).map(f => f.name).join(',')">
+        <button type="button" onclick="document.getElementById('fi').click()">${label}</button>
+        <p id="fs">frame-idle</p>
+      </body></html>`)
+      return
+    }
+    const { port } = server.address()
+    res.end(`<!doctype html><html><body>
+      <input id="direct" type="file" aria-label="Direct file input"
+        onclick="fetch('/hit/direct-click')"
+        onchange="document.getElementById('status').textContent = 'direct:' + Array.from(this.files).map(f => f.name).join(',')">
+
+      <div role="dialog" aria-label="Create new post">
+        <input id="hidden-single" type="file" style="display:none"
+          onchange="document.getElementById('status').textContent = 'single:' + Array.from(this.files).map(f => f.name).join(',')">
+        <button id="select-btn" type="button"
+          onclick="fetch('/hit/modal-click'); const i = document.getElementById('hidden-single'); i.value = ''; i.click()">Select from computer</button>
+      </div>
+
+      <input id="hidden-multi" type="file" multiple style="display:none"
+        onchange="document.getElementById('status').textContent = 'multi:' + Array.from(this.files).map(f => f.name).join(',')">
+      <button type="button" onclick="const i = document.getElementById('hidden-multi'); i.value = ''; i.click()">Select multiple files</button>
+
+      <button type="button" onclick="const i = document.createElement('input'); i.type = 'file'; i.onchange = () => { document.getElementById('status').textContent = 'dynamic:' + i.files[0].name }; i.click()">Dynamic picker</button>
+
+      <button type="button" onclick="setTimeout(() => { const i = document.getElementById('hidden-single'); i.value = ''; i.click() }, 80)">Async picker</button>
+
+      <input type="button" value="Input button picker" onclick="const i = document.getElementById('hidden-single'); i.value = ''; i.click()">
+
+      <input id="native-label-target" type="file" style="display:none"
+        onchange="document.getElementById('status').textContent = 'native-label:' + Array.from(this.files).map(f => f.name).join(',')">
+      <label for="native-label-target" tabindex="0" style="display:inline-block;cursor:pointer" onclick="fetch('/hit/native-label-click')">Native label picker</label>
+
+      <input id="label-target" type="file" style="display:none"
+        onchange="document.getElementById('status').textContent = 'label:' + Array.from(this.files).map(f => f.name).join(',')">
+      <label for="label-target" role="button">Role button label</label>
+
+      <button id="toctou-btn" type="button" onclick="fetch('/hit/toctou-click')">Mutating picker</button>
+      <button id="arm-toctou" type="button" onclick="fetch('/mutate-trigger').then(() => { document.getElementById('toctou-btn').textContent = 'Pay now'; fetch('/mutated') })">Arm mutation</button>
+
+      <button type="button" onclick="document.getElementById('status').textContent = 'noop-clicked'">No picker button</button>
+      <button type="button" disabled>Disabled picker</button>
+
+      <button type="button" onclick="fetch('/hit/pay')">Pay now</button>
+      <button type="button" onclick="fetch('/hit/del')">Delete item</button>
+      <button type="button" onclick="fetch('/hit/pub')">Publish post</button>
+
+      <iframe src="/same-frame" width="260" height="70"></iframe>
+      <iframe src="http://localhost:${port}/cross-frame" width="260" height="70"></iframe>
+
+      <p id="status">idle</p>
+    </body></html>`)
+  })
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => server.close())
+  const { port } = server.address()
+
+  const unhandled = []
+  const onUnhandled = reason => unhandled.push(reason)
+  process.on('unhandledRejection', onUnhandled)
+  t.after(() => process.off('unhandledRejection', onUnhandled))
+
+  const session = await openBotBrowser({
+    botId: 'upload-fc',
+    profileRoot,
+    headless: true,
+    actionTimeout: 1_500,
+    downloadGraceMs: 10,
+    uploadRoots: async () => [profileRoot],
+    ...browserOptions,
+  })
+  t.after(() => session.close())
+
+  const snap = await session.open(`http://127.0.0.1:${port}/`)
+
+  // 1. Direct <input type="file"> uses setInputFiles directly without clicking the input.
+  const directResult = await gateScope.run(() => {}, () => session.upload(refOf(snap, 'Direct file input'), [fileA]))
+  assert.match(directResult, /direct:clip-a\.mp4/)
+  assert.equal(hits.directClick, 0)
+
+  // 2. Authorization runs BEFORE clicking button-triggered upload; denial prevents click and upload.
+  const deniedActions = []
+  await assert.rejects(
+    gateScope.run(action => {
+      deniedActions.push(action)
+      throw new Error('upload denied')
+    }, () => session.upload(refOf(snap, 'Select from computer'), [fileA])),
+    /upload denied/,
+  )
+  assert.equal(deniedActions.length, 1)
+  assert.equal(deniedActions[0].kind, 'upload')
+  assert.equal(hits.modalButtonClick, 0)
+
+  // 3. Instagram-style hidden <input type="file"> triggered by <button> succeeds after approval.
+  const singleResult = await gateScope.run(() => {}, () => session.upload(refOf(snap, 'Select from computer'), [fileA]))
+  assert.match(singleResult, /single:clip-a\.mp4/)
+  assert.equal(hits.modalButtonClick, 1)
+
+  // 4. Multiple files on single hidden input via filechooser fails cleanly.
+  await assert.rejects(
+    gateScope.run(() => {}, () => session.upload(refOf(snap, 'Select from computer'), [fileA, fileB])),
+    /only accepts a single file/i,
+  )
+
+  // 5. Multiple files via button triggering hidden <input type="file" multiple>.
+  const multiResult = await gateScope.run(() => {}, () => session.upload(refOf(snap, 'Select multiple files'), [fileA, fileB]))
+  assert.match(multiResult, /multi:clip-a\.mp4,clip-b\.mp4/)
+
+  // 6. Dynamically created <input type="file"> in button click handler.
+  const dynamicResult = await gateScope.run(() => {}, () => session.upload(refOf(snap, 'Dynamic picker'), [fileB]))
+  assert.match(dynamicResult, /dynamic:clip-b\.mp4/)
+
+  // 7. Async delayed filechooser trigger (setTimeout).
+  const asyncResult = await gateScope.run(() => {}, () => session.upload(refOf(snap, 'Async picker'), [fileA]))
+  assert.match(asyncResult, /single:clip-a\.mp4/)
+
+  // 8. <input type="button"> triggering hidden <input type="file"> succeeds promptly (no 5s setInputFiles timeout).
+  const inputBtnResult = await gateScope.run(() => {}, () => session.upload(refOf(snap, 'Input button picker'), [fileB]))
+  assert.match(inputBtnResult, /single:clip-b\.mp4/)
+
+  // 9. Native <label for="hidden-file"> uses direct setInputFiles without clicking,
+  //    while <label role="button" for="hidden-file"> uses filechooser click.
+  const nativeLabelRefMatch = /\[ref=((?:f\d+)?e\d+)\]: Native label picker/.exec(snap)
+  assert.ok(nativeLabelRefMatch, `missing ref for Native label picker in:\n${snap}`)
+  const nativeLabelResult = await gateScope.run(() => {}, () => session.upload(nativeLabelRefMatch[1], [fileB]))
+  assert.match(nativeLabelResult, /native-label:clip-b\.mp4/)
+  assert.equal(hits.nativeLabelClick, 0)
+
+  const roleLabelResult = await gateScope.run(() => {}, () => session.upload(refOf(snap, 'Role button label'), [fileA]))
+  assert.match(roleLabelResult, /label:clip-a\.mp4/)
+
+  // 10. Same-origin and cross-origin iframe buttons trigger page filechooser and upload cleanly.
+  const sameFrameResult = await gateScope.run(() => {}, () => session.upload(refOf(snap, 'Same-origin frame upload'), [fileA]))
+  assert.match(sameFrameResult, /frame:clip-a\.mp4/)
+  const crossFrameResult = await gateScope.run(() => {}, () => session.upload(refOf(snap, 'Cross-origin frame upload'), [fileB]))
+  assert.match(crossFrameResult, /frame:clip-b\.mp4/)
+
+  // 11. Clicking a button that never opens a file chooser fails cleanly without leaking paths.
+  await assert.rejects(
+    gateScope.run(() => {}, () => session.upload(refOf(snap, 'No picker button'), [fileA])),
+    error => {
+      assert.match(error.message, /did not open a file chooser/i)
+      assert.ok(!error.message.includes(profileRoot))
+      return true
+    },
+  )
+
+  // 12. Disabled button fails cleanly via click error with zero unhandled rejections.
+  await assert.rejects(
+    gateScope.run(() => {}, () => session.upload(refOf(snap, 'Disabled picker'), [fileA])),
+    /not enabled|Timeout/i,
+  )
+
+  // 13. Payment, delete, and publish buttons are refused before clicking.
+  await assert.rejects(
+    gateScope.run(() => {}, () => session.upload(refOf(snap, 'Pay now'), [fileA])),
+    /looks like a payment/i,
+  )
+  await assert.rejects(
+    gateScope.run(() => {}, () => session.upload(refOf(snap, 'Delete item'), [fileA])),
+    /looks like a delete action/i,
+  )
+  await assert.rejects(
+    gateScope.run(() => {}, () => session.upload(refOf(snap, 'Publish post'), [fileA])),
+    /looks like a post action/i,
+  )
+  assert.equal(hits.pay, 0)
+  assert.equal(hits.del, 0)
+  assert.equal(hits.pub, 0)
+
+  // 14. TOCTOU: button mutating into "Pay now" while approval is pending is refused before click.
+  const armedSnap = await session.click(refOf(snap, 'Arm mutation'))
+  await assert.rejects(
+    gateScope.run(async () => {
+      assert.ok(releaseMutation, 'mutation trigger should be armed')
+      releaseMutation()
+      await mutatedPromise
+    }, () => session.upload(refOf(armedSnap, 'Mutating picker'), [fileA])),
+    /looks like a payment/i,
+  )
+  assert.equal(hits.toctouClick, 0)
+
+  // 15. browser_exec (runScript) upload() works on button-triggered hidden file input.
+  const scriptResult = await gateScope.run(() => {}, () => session.runScript(`
+    const ref = await findRef("Select from computer", "button")
+    return await upload(ref, [${JSON.stringify(fileB)}])
+  `))
+  assert.match(scriptResult, /single:clip-b\.mp4/)
+
+  await new Promise(resolve => setTimeout(resolve, 30))
+  assert.deepEqual(unhandled, [])
+})

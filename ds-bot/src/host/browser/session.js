@@ -31,6 +31,10 @@ const ACTION_TIMEOUT = 5_000
 // no download must not pay the whole action timeout. The window opens when the click
 // resolves, so the settle that follows it counts against the grace.
 const DOWNLOAD_GRACE_MS = 300
+// How long a button-triggered upload waits after click() resolves for a file chooser
+// to open. Bounded below ACTION_TIMEOUT so clicking a non-upload button fails promptly
+// while still allowing async SPA click handlers (e.g. React modals) to open the picker.
+const FILE_CHOOSER_TIMEOUT = 2_000
 const SNAPSHOT_LIMIT = 40_000
 const SEARCH_SNAPSHOT_LIMIT = 16_000
 const DIFF_MIN_CHARS = 6_000
@@ -396,8 +400,34 @@ function inspectWrappedEditable(el, innerSelector) {
   return null
 }
 
-function inspectWriteTarget(el, { url, mode, active = false }) {
-  const target = active ? document.activeElement : el
+const NOT_FILE_INPUT_ERROR_RE = /Node is not an HTMLInputElement/i
+
+// Mirrors Playwright's `retarget(node, 'follow-label')` check for `setInputFiles`:
+// direct `<input type="file">` and `<label>` targets associated with a file input keep
+// using `locator.setInputFiles` without clicking, while buttons and other triggers use
+// the click + `filechooser` flow (which also avoids hanging on `<input type="button">`).
+function inspectUploadTarget(el) {
+  let element = el?.nodeType === 1 ? el : el?.parentElement
+  if (!element) return 'direct'
+  if (!element.matches?.('input, textarea, select') && !element.isContentEditable) {
+    element = element.closest?.('button, [role="button"], [role="checkbox"], [role="radio"]') || element
+  }
+  const isFileInput = node => node?.tagName?.toLowerCase() === 'input'
+    && String(node.type ?? '').toLowerCase() === 'file'
+  if (isFileInput(element)) return 'direct'
+  if (!element.matches?.('a, input, textarea, button, select, [role="link"], [role="button"], [role="checkbox"], [role="radio"]') && !element.isContentEditable) {
+    const label = element.closest?.('label')
+    if (label && isFileInput(label.control)) return 'direct'
+  }
+  return 'filechooser'
+}
+
+function inspectWriteTarget(el, { url, mode, active = false, closestButton = false }) {
+  const rawTarget = active ? document.activeElement : el
+  const target = closestButton && rawTarget?.nodeType === 1
+    && !rawTarget.matches?.('input, textarea, select') && !rawTarget.isContentEditable
+    ? (rawTarget.closest?.('button, [role="button"], [role="menuitem"]') || rawTarget)
+    : rawTarget
   const labelOf = node => String(
     node?.getAttribute('aria-label')
       || node?.innerText
@@ -1771,6 +1801,119 @@ export function createSession({ context, browser, page, botId, userDataDir, cook
     return result
   }
 
+  async function inspectUploadWriteAction(target, locator, reference) {
+    try {
+      return await bounded(locator.evaluate(inspectWriteTarget, {
+        url: target.url(),
+        mode: 'click',
+        closestButton: true,
+      }))
+    } catch (error) {
+      const unknown = unknownByOrigin.get(originOf(target))
+      if (unknown && !unknown.observed) throw pendingWriteError(unknown)
+      if (await bounded(locator.count()).catch(() => 0) === 0) throw missingRef(reference)
+      throw compactPlaywrightError(error)
+    }
+  }
+
+  async function inspectUpload(target, locator, reference) {
+    let mode
+    try {
+      mode = await bounded(locator.evaluate(inspectUploadTarget))
+    } catch (error) {
+      const unknown = unknownByOrigin.get(originOf(target))
+      if (unknown && !unknown.observed) throw pendingWriteError(unknown)
+      if (await bounded(locator.count()).catch(() => 0) === 0) throw missingRef(reference)
+      throw compactPlaywrightError(error)
+    }
+    if (mode !== 'filechooser') return { mode: 'direct', writeAction: null }
+    const writeAction = await inspectUploadWriteAction(target, locator, reference)
+    return { mode: 'filechooser', writeAction }
+  }
+
+  async function assertSafeUploadTrigger(clickAction, reference) {
+    if (!clickAction) return
+    if (clickAction.kind === 'payment') {
+      await clearPendingDelete()
+      throw paymentError(clickAction)
+    }
+    throw new Error(`Element ${reference} looks like a ${clickAction.kind} action ("${clickAction.label}"), not a file upload control. Nothing was uploaded.`)
+  }
+
+  async function uploadViaFileChooser(target, locator, reference, files) {
+    let chooser = null
+    let chooserError = null
+    let resolveChooser
+    let rejectChooser
+    const chooserPromise = new Promise((resolve, reject) => {
+      resolveChooser = resolve
+      rejectChooser = reject
+    })
+    // Prevent an unhandled rejection if click() fails or the page closes before we await.
+    chooserPromise.catch(() => {})
+
+    const onChooser = picked => {
+      if (chooser || chooserError) return
+      chooser = picked
+      resolveChooser(picked)
+    }
+    const failChooser = message => () => {
+      if (chooser || chooserError) return
+      chooserError = new Error(message)
+      rejectChooser(chooserError)
+    }
+    const onClose = failChooser('The browser page closed while waiting for the file chooser.')
+    const onCrash = failChooser('The browser page crashed while waiting for the file chooser.')
+    const onAbort = failChooser('The browser session closed while waiting for the file chooser.')
+
+    target.on('filechooser', onChooser)
+    target.on('close', onClose)
+    target.on('crash', onCrash)
+    lifetime.signal.addEventListener('abort', onAbort, { once: true })
+
+    let timer
+    try {
+      try {
+        await locator.click({ timeout: actionTimeout })
+      } catch (error) {
+        throw compactPlaywrightError(error)
+      }
+      if (!chooser) {
+        if (chooserError) throw chooserError
+        if (target.isClosed?.() || crashedPages.has(target)) {
+          throw new Error('The browser page closed or crashed while waiting for the file chooser.')
+        }
+        if (lifetime.signal.aborted) {
+          throw new Error('The browser session closed while waiting for the file chooser.')
+        }
+        const chooserWaitMs = Math.min(actionTimeout, FILE_CHOOSER_TIMEOUT)
+        chooser = await Promise.race([
+          chooserPromise,
+          new Promise((_, reject) => {
+            timer = setTimeout(() => {
+              reject(new Error(`Clicking element ${reference} did not open a file chooser. Pass the ref of a file input or the button that opens the file picker.`))
+            }, chooserWaitMs)
+          }),
+        ])
+      }
+    } finally {
+      clearTimeout(timer)
+      target.off('filechooser', onChooser)
+      target.off('close', onClose)
+      target.off('crash', onCrash)
+      lifetime.signal.removeEventListener('abort', onAbort)
+    }
+
+    if (files.length > 1 && typeof chooser.isMultiple === 'function' && !chooser.isMultiple()) {
+      throw new Error('This file input only accepts a single file. Pass 1 file path.')
+    }
+    try {
+      await chooser.setFiles(files, { timeout: actionTimeout })
+    } catch (error) {
+      throw compactPlaywrightError(error)
+    }
+  }
+
   async function finishAction(perform, target = activePage(), waitForDownload = true, { allowDiff = false } = {}) {
     let resolvedAt
     return captureAction(async () => {
@@ -2079,16 +2222,44 @@ export function createSession({ context, browser, page, botId, userDataDir, cook
         files.push(realFile)
         labels.push(relativePath(root, realFile))
       }
-      const { target, locator } = await refLocator(ref)
+      const { target, locator, ref: reference } = await refLocator(ref)
+      let inspection = await inspectUpload(target, locator, reference)
+      if (inspection.mode === 'filechooser') {
+        await assertSafeUploadTrigger(inspection.writeAction, reference)
+      }
       const url = new URL(target.url())
       const label = labels.join(', ').slice(0, 80) || 'uploaded files'
       // File selection can send bytes through arbitrary page handlers.
       const uploadAction = { kind: 'upload', label, origin: url.origin, host: url.hostname, files, evidenceComplete: false }
       await authorizeWrite(uploadAction)
+      if (inspection.mode === 'filechooser') {
+        // Re-verify after approval wait so a page script cannot mutate an upload trigger
+        // into a payment, delete, or publish button before the click lands.
+        inspection = await inspectUpload(target, locator, reference)
+        if (inspection.mode === 'filechooser') {
+          await assertSafeUploadTrigger(inspection.writeAction, reference)
+        }
+      }
       const scriptState = activeScriptState
       const writeRecord = scriptState ? { action: uploadAction, target, settledBeforeFinish: false } : null
       if (writeRecord) scriptState.writes.push(writeRecord)
-      const result = await finishAction(() => locator.setInputFiles(files, { timeout: actionTimeout }), target, false)
+      const performUpload = async () => {
+        if (inspection.mode === 'filechooser') {
+          await uploadViaFileChooser(target, locator, reference, files)
+          return
+        }
+        try {
+          await locator.setInputFiles(files, { timeout: actionTimeout })
+        } catch (error) {
+          if (!NOT_FILE_INPUT_ERROR_RE.test(String(error?.message ?? ''))) {
+            throw compactPlaywrightError(error)
+          }
+          const clickAction = await inspectUploadWriteAction(target, locator, reference)
+          await assertSafeUploadTrigger(clickAction, reference)
+          await uploadViaFileChooser(target, locator, reference, files)
+        }
+      }
+      const result = await finishAction(performUpload, target, false)
       if (writeRecord && !scriptState.finished) writeRecord.settledBeforeFinish = true
       return result
     },

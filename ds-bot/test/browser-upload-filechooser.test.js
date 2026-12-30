@@ -1,0 +1,446 @@
+import assert from 'node:assert/strict'
+import { EventEmitter } from 'node:events'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { gateScope } from '../src/host/browser/gate.js'
+import { toolDefs as refsTools } from '../src/host/browser/refs.js'
+import { createSession } from '../src/host/browser/session.js'
+
+function createUploadMock({
+  yaml = '- button "Select from computer" [ref=e1]',
+  url = 'https://example.test/upload',
+  onEvaluate,
+  onSetInputFiles,
+  onClick,
+} = {}) {
+  let currentYaml = yaml
+  let closed = false
+  const page = new EventEmitter()
+  Object.assign(page, {
+    setYaml(next) { currentYaml = next },
+    setDefaultTimeout() {},
+    setDefaultNavigationTimeout() {},
+    isClosed: () => closed,
+    url: () => url,
+    title: async () => 'Upload test',
+    ariaSnapshot: async () => currentYaml,
+    waitForLoadState: async () => {},
+    locator: (selector) => ({
+      count: async () => 1,
+      evaluate: async (fn, arg) => (onEvaluate ? onEvaluate(fn, arg, selector) : null),
+      setInputFiles: async (files, opts) => (onSetInputFiles ? onSetInputFiles(files, opts, selector) : undefined),
+      click: async (opts) => (onClick ? onClick(opts, selector) : undefined),
+    }),
+    close: async () => {
+      if (closed) return
+      closed = true
+      page.emit('close')
+    },
+  })
+  const context = new EventEmitter()
+  context.pages = () => (closed ? [] : [page])
+  context.cookies = async () => []
+  context.close = async () => { await page.close() }
+  return { page, context }
+}
+
+function makeTempFiles(t) {
+  const dir = mkdtempSync(join(tmpdir(), 'ds-bot-upload-unit-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const fileA = join(dir, 'photo-a.jpg')
+  const fileB = join(dir, 'photo-b.jpg')
+  writeFileSync(fileA, 'a-bytes')
+  writeFileSync(fileB, 'b-bytes')
+  return { dir, fileA, fileB }
+}
+
+test('browser_upload tool description documents file inputs and file-chooser buttons', () => {
+  const uploadTool = refsTools.find(tool => tool.name === 'browser_upload')
+  assert.ok(uploadTool)
+  assert.match(uploadTool.description, /file input/i)
+  assert.match(uploadTool.description, /file chooser/i)
+})
+
+test('upload() uses direct setInputFiles for direct file inputs without clicking', async (t) => {
+  const { dir, fileA } = makeTempFiles(t)
+  let clicks = 0
+  let setCalls = 0
+  let receivedFiles = null
+  const { page, context } = createUploadMock({
+    onEvaluate: fn => (fn.name === 'inspectUploadTarget' ? 'direct' : null),
+    onSetInputFiles: files => {
+      setCalls += 1
+      receivedFiles = files
+    },
+    onClick: () => { clicks += 1 },
+  })
+  const session = createSession({
+    context,
+    page,
+    botId: 'b1',
+    actionTimeout: 500,
+    downloadDir: async () => dir,
+    uploadRoots: async () => [dir],
+  })
+  t.after(() => session.close())
+
+  const actions = []
+  await gateScope.run(action => { actions.push(action) }, () => session.upload('e1', [fileA]))
+  assert.equal(actions.length, 1)
+  assert.equal(actions[0].kind, 'upload')
+  assert.equal(setCalls, 1)
+  assert.equal(clicks, 0)
+  assert.equal(receivedFiles?.length, 1)
+  assert.equal(page.listenerCount('filechooser'), 0)
+})
+
+test('upload() falls back to filechooser on Node is not an HTMLInputElement and cleans up listeners', async (t) => {
+  const { dir, fileA, fileB } = makeTempFiles(t)
+  let clicks = 0
+  let chosenFiles = null
+  const { page, context } = createUploadMock({
+    onEvaluate: () => null,
+    onSetInputFiles: () => {
+      throw new Error('locator.setInputFiles: Error: Node is not an HTMLInputElement')
+    },
+    onClick: async () => {
+      clicks += 1
+      queueMicrotask(() => {
+        page.emit('filechooser', {
+          isMultiple: () => true,
+          setFiles: async files => { chosenFiles = files },
+        })
+      })
+    },
+  })
+  const session = createSession({
+    context,
+    page,
+    botId: 'b1',
+    actionTimeout: 500,
+    downloadDir: async () => dir,
+    uploadRoots: async () => [dir],
+  })
+  t.after(() => session.close())
+
+  const actions = []
+  await gateScope.run(action => { actions.push(action) }, () => session.upload('e1', [fileA, fileB]))
+  assert.equal(actions.length, 1)
+  assert.equal(clicks, 1)
+  assert.equal(chosenFiles?.length, 2)
+  assert.equal(page.listenerCount('filechooser'), 0)
+  assert.equal(page.listenerCount('close'), 1) // only trackPage's listener remains
+  assert.equal(page.listenerCount('crash'), 1) // only trackPage's listener remains
+})
+
+test('upload() never falls back to click on non-HTMLInputElement-unrelated setInputFiles errors', async (t) => {
+  const { dir, fileA } = makeTempFiles(t)
+  for (const errorMessage of [
+    'locator.setInputFiles: Timeout 500ms exceeded.\nCall log:\n  - waiting for locator("aria-ref=e1")',
+    'locator.setInputFiles: Error: Element is not attached to the DOM',
+    'locator.setInputFiles: Error: strict mode violation: locator resolved to 2 elements',
+    'locator.setInputFiles: Error: Non-multiple file input can only accept single file',
+  ]) {
+    let clicks = 0
+    const { page, context } = createUploadMock({
+      onEvaluate: fn => (fn.name === 'inspectUploadTarget' ? 'direct' : null),
+      onSetInputFiles: () => { throw new Error(errorMessage) },
+      onClick: () => { clicks += 1 },
+    })
+    const session = createSession({
+      context,
+      page,
+      botId: 'b1',
+      actionTimeout: 500,
+      downloadDir: async () => dir,
+      uploadRoots: async () => [dir],
+    })
+    await assert.rejects(
+      gateScope.run(() => {}, () => session.upload('e1', [fileA])),
+      error => error instanceof Error && error.message.length > 0,
+    )
+    assert.equal(clicks, 0, `must not click on error: ${errorMessage}`)
+    assert.equal(page.listenerCount('filechooser'), 0)
+    await session.close()
+  }
+})
+
+test('upload() enforces single-file filechooser check and refuses dangerous triggers & TOCTOU mutations before clicking', async (t) => {
+  const { dir, fileA, fileB } = makeTempFiles(t)
+
+  // 1. Single-file chooser rejects multiple files cleanly.
+  let setFilesCalled = 0
+  {
+    const { page, context } = createUploadMock({
+      onEvaluate: fn => (fn.name === 'inspectUploadTarget' ? 'filechooser' : null),
+      onClick: () => {
+        page.emit('filechooser', {
+          isMultiple: () => false,
+          setFiles: async () => { setFilesCalled += 1 },
+        })
+      },
+    })
+    const session = createSession({
+      context,
+      page,
+      botId: 'b1',
+      actionTimeout: 500,
+      downloadDir: async () => dir,
+      uploadRoots: async () => [dir],
+    })
+    await assert.rejects(
+      gateScope.run(() => {}, () => session.upload('e1', [fileA, fileB])),
+      /only accepts a single file/i,
+    )
+    assert.equal(setFilesCalled, 0)
+    assert.equal(page.listenerCount('filechooser'), 0)
+    await session.close()
+  }
+
+  // 2. Payment / delete / post triggers are rejected before authorizeWrite and never clicked.
+  for (const [kind, label, pattern] of [
+    ['payment', 'Pay now', /looks like a payment/i],
+    ['delete', 'Delete item', /looks like a delete action/i],
+    ['post', 'Publish post', /looks like a post action/i],
+  ]) {
+    let clicks = 0
+    const gated = []
+    const { page, context } = createUploadMock({
+      onEvaluate: fn => {
+        if (fn.name === 'inspectUploadTarget') return 'filechooser'
+        if (fn.name === 'inspectWriteTarget') return { kind, label, host: 'example.test', origin: 'https://example.test' }
+        return null
+      },
+      onClick: () => { clicks += 1 },
+    })
+    const session = createSession({
+      context,
+      page,
+      botId: 'b1',
+      actionTimeout: 500,
+      downloadDir: async () => dir,
+      uploadRoots: async () => [dir],
+    })
+    await assert.rejects(
+      gateScope.run(action => { gated.push(action) }, () => session.upload('e1', [fileA])),
+      pattern,
+    )
+    assert.equal(gated.length, 0)
+    assert.equal(clicks, 0)
+    await session.close()
+  }
+
+  // 3. TOCTOU: safe button mutates into a payment button while approval is pending -> rejected before click.
+  {
+    let clicks = 0
+    let mutated = false
+    const { page, context } = createUploadMock({
+      onEvaluate: fn => {
+        if (fn.name === 'inspectUploadTarget') return 'filechooser'
+        if (fn.name === 'inspectWriteTarget') {
+          return mutated ? { kind: 'payment', label: 'Pay now', host: 'example.test', origin: 'https://example.test' } : null
+        }
+        return null
+      },
+      onClick: () => { clicks += 1 },
+    })
+    const session = createSession({
+      context,
+      page,
+      botId: 'b1',
+      actionTimeout: 500,
+      downloadDir: async () => dir,
+      uploadRoots: async () => [dir],
+    })
+    await assert.rejects(
+      gateScope.run(async () => { mutated = true }, () => session.upload('e1', [fileA])),
+      /looks like a payment/i,
+    )
+    assert.equal(clicks, 0)
+    await session.close()
+  }
+
+  // 4. Fallback safety check fails closed if evaluate throws.
+  {
+    let clicks = 0
+    const { page, context } = createUploadMock({
+      onEvaluate: fn => {
+        if (fn.name === 'inspectUploadTarget') return 'direct'
+        if (fn.name === 'inspectWriteTarget') throw new Error('renderer detached')
+        return null
+      },
+      onSetInputFiles: () => { throw new Error('locator.setInputFiles: Error: Node is not an HTMLInputElement') },
+      onClick: () => { clicks += 1 },
+    })
+    const session = createSession({
+      context,
+      page,
+      botId: 'b1',
+      actionTimeout: 500,
+      downloadDir: async () => dir,
+      uploadRoots: async () => [dir],
+    })
+    await assert.rejects(
+      gateScope.run(() => {}, () => session.upload('e1', [fileA])),
+      /renderer detached/,
+    )
+    assert.equal(clicks, 0)
+    await session.close()
+  }
+})
+
+test('upload() handles click errors, missing filechooser timeouts, and mid-wait page/session close without unhandledRejection', async (t) => {
+  const { dir, fileA } = makeTempFiles(t)
+  const unhandled = []
+  const onUnhandled = reason => unhandled.push(reason)
+  process.on('unhandledRejection', onUnhandled)
+  t.after(() => process.off('unhandledRejection', onUnhandled))
+
+  // 1. locator.click() fails immediately -> rejects fast, cleans up listeners, no unhandledRejection.
+  {
+    const { page, context } = createUploadMock({
+      onEvaluate: fn => (fn.name === 'inspectUploadTarget' ? 'filechooser' : null),
+      onClick: async () => {
+        throw new Error('locator.click: Error: Element is not enabled\nCall log:\n  - waiting for locator("aria-ref=e1")')
+      },
+    })
+    const session = createSession({
+      context,
+      page,
+      botId: 'b1',
+      actionTimeout: 1000,
+      downloadDir: async () => dir,
+      uploadRoots: async () => [dir],
+    })
+    const started = Date.now()
+    await assert.rejects(
+      gateScope.run(() => {}, () => session.upload('e1', [fileA])),
+      /Element is not enabled/,
+    )
+    assert.ok(Date.now() - started < 400, 'click failure must not wait for filechooser timeout')
+    assert.equal(page.listenerCount('filechooser'), 0)
+    await session.close()
+  }
+
+  // 2. Click succeeds but never opens filechooser -> clear error without leaking local file path.
+  {
+    const { page, context } = createUploadMock({
+      onEvaluate: fn => (fn.name === 'inspectUploadTarget' ? 'filechooser' : null),
+      onClick: async () => {},
+    })
+    const session = createSession({
+      context,
+      page,
+      botId: 'b1',
+      actionTimeout: 120,
+      downloadDir: async () => dir,
+      uploadRoots: async () => [dir],
+    })
+    await assert.rejects(
+      gateScope.run(() => {}, () => session.upload('e1', [fileA])),
+      error => {
+        assert.match(error.message, /did not open a file chooser/i)
+        assert.ok(!error.message.includes(dir), 'error must not leak local directory path')
+        assert.ok(!error.message.includes('photo-a.jpg'), 'error must not leak local file name')
+        return true
+      },
+    )
+    assert.equal(page.listenerCount('filechooser'), 0)
+    await session.close()
+  }
+
+  // 3. Page closes while waiting for filechooser -> fails promptly without hanging.
+  {
+    const { page, context } = createUploadMock({
+      onEvaluate: fn => (fn.name === 'inspectUploadTarget' ? 'filechooser' : null),
+      onClick: async () => {
+        setTimeout(() => { void page.close() }, 20)
+      },
+    })
+    const session = createSession({
+      context,
+      page,
+      botId: 'b1',
+      actionTimeout: 2000,
+      downloadDir: async () => dir,
+      uploadRoots: async () => [dir],
+    })
+    const started = Date.now()
+    await assert.rejects(
+      gateScope.run(() => {}, () => session.upload('e1', [fileA])),
+      /page closed while waiting for the file chooser/i,
+    )
+    assert.ok(Date.now() - started < 500, 'page close must cancel filechooser wait promptly')
+    assert.equal(page.listenerCount('filechooser'), 0)
+    await session.close()
+  }
+
+  await new Promise(resolve => setTimeout(resolve, 30))
+  assert.deepEqual(unhandled, [])
+})
+
+test('runScript upload() preserves activeScriptState write tracking for filechooser uploads and avoids false locks on pre-click refusals', async (t) => {
+  const { dir, fileA } = makeTempFiles(t)
+  let mode = 'trigger'
+  let chosen = null
+  const { page, context } = createUploadMock({
+    onEvaluate: fn => {
+      if (fn.name === 'inspectUploadTarget') return 'filechooser'
+      if (fn.name === 'inspectWriteTarget') {
+        return mode === 'payment' ? { kind: 'payment', label: 'Pay now', host: 'example.test', origin: 'https://example.test' } : null
+      }
+      return null
+    },
+    onClick: async () => {
+      if (mode === 'trigger') {
+        queueMicrotask(() => {
+          page.emit('filechooser', {
+            isMultiple: () => false,
+            setFiles: async files => { chosen = files },
+          })
+        })
+      }
+    },
+  })
+  const session = createSession({
+    context,
+    page,
+    botId: 'b1',
+    actionTimeout: 150,
+    downloadDir: async () => dir,
+    uploadRoots: async () => [dir],
+  })
+  t.after(() => session.close())
+
+  // 1. Pre-click payment refusal inside runScript must NOT lock origin as unknown write.
+  mode = 'payment'
+  await assert.rejects(
+    gateScope.run(() => {}, () => session.runScript(`await upload("e1", [${JSON.stringify(fileA)}])`)),
+    /looks like a payment/i,
+  )
+
+  // 2. Subsequent legitimate filechooser upload succeeds without hitting an unknown-write lock.
+  mode = 'trigger'
+  const out = await gateScope.run(() => {}, () => session.runScript(`
+    await upload("e1", [${JSON.stringify(fileA)}])
+    return "uploaded"
+  `))
+  assert.equal(out, 'uploaded')
+  assert.equal(chosen?.length, 1)
+
+  // 3. Script throwing after a click-triggered upload marks origin unknown until snapshot().
+  mode = 'noop'
+  await assert.rejects(
+    gateScope.run(() => {}, () => session.runScript(`await upload("e1", [${JSON.stringify(fileA)}])`)),
+    /did not open a file chooser/i,
+  )
+  mode = 'trigger'
+  await assert.rejects(
+    gateScope.run(() => {}, () => session.upload('e1', [fileA])),
+    /unknown result|browser_snapshot/i,
+  )
+  await session.snapshotText()
+  await gateScope.run(() => {}, () => session.upload('e1', [fileA]))
+})
