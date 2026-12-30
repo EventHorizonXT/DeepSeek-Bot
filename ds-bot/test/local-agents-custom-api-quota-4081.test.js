@@ -2662,10 +2662,10 @@ test('adapter.ask() pre-flight quota cooldown, quotaExhaustedMessage, and cold-s
       err => err.code === 'LOCAL_AGENT_QUOTA',
     )
     assert.ok(ephemeralDir)
-    assert.equal(existsSync(ephemeralDir), false, 'pre-flight allExhausted must clean up its ephemeral probeDir')
+    assert.equal(existsSync(ephemeralDir), false, 'pre-flight cooldown rejection must clean up its ephemeral probeDir')
   })
 
-  await t.test('project-official probeDir enforces pre-flight allExhausted with cwd and cleans up probeDir on early throw', async (st) => {
+  await t.test('project-official probeDir enforces pre-flight cooldown with cwd and cleans up probeDir on early throw', async (st) => {
     const officialParent = mkdtempSync(join(tmpdir(), 'dsb-4081-ask-parent-'))
     st.after(() => rmSync(officialParent, { recursive: true, force: true }))
     mkdirSync(join(officialParent, '.git'), { recursive: true })
@@ -3116,7 +3116,7 @@ test('Official route cooldown expiry preserves runtime entry until observeQuota 
     bots.bOfficial.blocked = { code: 'LOCAL_AGENT_QUOTA', provider: 'local-codex-cli', sessionId: 'exp-unblock-2', at: clock }
 
     // 2) Advance clock past cooldownUntil; intermediate non-recovering reading (100% used, past resetAt)
-    // must NOT delete the runtime cooldown entry from quotaFailover.
+    // must NOT delete the runtime cooldown entry from quotaCooldown.
     clock += 120_000
     capturedOnQuotaUpdate('local-codex-cli', exhaustedCodexPayload(Math.floor((clock - 10_000) / 1000)))
     assert.equal(bots.bOfficial.blocked?.provider, 'local-codex-cli', 'non-recovering reading must leave Bot blocked')

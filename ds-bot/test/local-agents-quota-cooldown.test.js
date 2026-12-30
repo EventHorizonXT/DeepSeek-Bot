@@ -10195,3 +10195,134 @@ test('installLocalAgents enforces strict per-account quota isolation: no cross-a
     rmSync(home, { recursive: true, force: true })
   }
 })
+
+test('explicit switch to a cooled or 429 target profile when the pinned previous profile goes idle before liveFor never poisons the previous profile or loops retries', async () => {
+  for (const mode of ['preflight-cooldown', 'runtime-quota']) {
+    const home = mkdtempSync(join(tmpdir(), `dsb-switch-nested-quota-${mode}-`))
+    const clock = Date.parse('2026-12-10T06:00:00.000Z')
+    const pool = new QuotaCooldownTracker({ now: () => clock })
+    const records = new Map()
+    const exhaustedCalls = []
+    const workCooldownChecks = []
+    let workPrompts = 0
+    let personalSession
+    const personalStarted = Promise.withResolvers()
+    const s2PausedInLiveFor = Promise.withResolvers()
+    const releaseS2 = Promise.withResolvers()
+    let secretPrepCalls = 0
+    const sid = `switch-nested-quota-${mode}-sess`
+
+    if (mode === 'preflight-cooldown') {
+      pool.markExhausted('local-antigravity@work', { model: 'gemini-4-neon', error: { message: 'Resets in 20m' } })
+    }
+
+    const adapter = new LocalAgentAdapter({
+      home,
+      rt: { warn() {} },
+      idleCloseMs: 60_000,
+      idleSessionCloseMs: 60_000,
+      profiles: () => [{ id: 'work', name: 'Work', baseRoute: 'local-antigravity' }],
+      customAgents: () => [],
+      findExecutable: () => '/usr/bin/agy',
+      prepareSecretEnvForSession: async () => {
+        secretPrepCalls += 1
+        if (secretPrepCalls === 2) {
+          s2PausedInLiveFor.resolve()
+          await releaseS2.promise
+        }
+      },
+      secretEnvForSession: () => ({}),
+      spawnEngine: (_kind, route) => fakeEngine(route, async (session) => {
+        if (route === 'local-antigravity') {
+          if (personalSession === undefined) {
+            personalSession = session
+            session.push({ type: 'text', text: 'personal-turn-1' })
+            personalStarted.resolve()
+            return
+          }
+          session.push({ type: 'text', text: 'other-personal-chat-ok' })
+          session.push({ type: 'done' })
+          return
+        }
+        workPrompts += 1
+        session.push({ type: 'error', error: { message: '⚠ Individual quota reached. Resets in 20m.' } })
+      }),
+      checkQuotaCooldown: (requestedRoute, opts) => {
+        if (requestedRoute === 'local-antigravity@work') workCooldownChecks.push({ requestedRoute, opts })
+        return pool.statusOf(requestedRoute, opts)
+      },
+      quotaEpochOf: (route, opts) => pool.generationOf(route, opts),
+      onQuotaExhausted: (route, { model, error } = {}) => {
+        exhaustedCalls.push({ route, model })
+        pool.markExhausted(route, { model, error })
+      },
+      onQuotaHealthy: (route, { model, generation } = {}) => pool.markHealthy(route, { model, generation }),
+      record: id => records.get(id),
+      saveRecord: (id, rec) => records.set(id, rec),
+      presetFor: () => 'workspace-write',
+      cwdFor: async () => home,
+      probeCwd: () => mkdtempSync(join(tmpdir(), 'dsb-probe-')),
+      toolsFor: () => [],
+    })
+
+    try {
+      const m1 = { id: 'p1', role: 'user', content: [{ type: 'text', text: 'turn 1 on personal' }] }
+      const s1Promise = collectStream(adapter.stream({
+        sessionId: sid,
+        provider: 'local-antigravity',
+        model: 'gemini-4-neon',
+        messages: [m1],
+      }))
+      await personalStarted.promise
+      const live1 = adapter.live.get(sid)
+      await waitUntil(() => live1.waiters.length === 1, 'Stream 1 draining Personal')
+
+      // Switch chat to Work while Personal is still busy; Stream 2 pins Personal and pauses inside liveFor().
+      const s2Promise = collectStream(adapter.stream({
+        sessionId: sid,
+        provider: 'local-antigravity@work',
+        model: 'gemini-4-neon',
+        messages: [m1, { id: 'p2', role: 'user', content: [{ type: 'text', text: 'switch to work' }] }],
+      }))
+      await s2PausedInLiveFor.promise
+
+      // Personal finishes cleanly before liveFor() returns -> Stream 2 hits pinned-live idle recycle
+      // and calls nested stream() for Work.
+      personalSession.push({ type: 'done' })
+      await s1Promise
+      assert.equal(live1.state, 'idle')
+
+      releaseS2.resolve()
+      await assert.rejects(() => s2Promise, err => err?.code === 'LOCAL_AGENT_QUOTA')
+
+      // Personal MUST stay completely healthy (never poisoned by Work's cooldown/quota rejection!).
+      assert.equal(pool.isCoolingDown('local-antigravity', { model: 'gemini-4-neon' }), false, `Personal must stay healthy (${mode})`)
+      assert.equal(pool.isCoolingDown('local-antigravity@work', { model: 'gemini-4-neon' }), true, `Work must be in cooldown (${mode})`)
+      assert.equal(
+        exhaustedCalls.some(call => call.route === 'local-antigravity'),
+        false,
+        `onQuotaExhausted must never be attributed to Personal (${mode})`,
+      )
+      if (mode === 'preflight-cooldown') {
+        assert.equal(workPrompts, 0, 'pre-flight cooldown must not spawn Work CLI')
+        assert.equal(workCooldownChecks.length, 1, 'outer catch must not loop nested pre-flight rejection')
+        assert.equal(exhaustedCalls.length, 0, 'pre-flight cooldown must not record fresh exhaustion')
+      } else {
+        assert.equal(workPrompts, 1, 'outer catch must not re-run Work after runtime quota failure')
+        assert.deepEqual(exhaustedCalls, [{ route: 'local-antigravity@work', model: 'gemini-4-neon' }])
+      }
+
+      // Another independent chat on Personal must succeed immediately without hitting quota!
+      const otherChat = await collectStream(adapter.stream({
+        sessionId: `${sid}-other`,
+        provider: 'local-antigravity',
+        model: 'gemini-4-neon',
+        messages: [{ id: 'o1', role: 'user', content: [{ type: 'text', text: 'still healthy' }] }],
+      }))
+      assert.equal(otherChat.filter(c => c.type === 'text-delta').map(c => c.text).join(''), 'other-personal-chat-ok')
+    } finally {
+      await adapter.dispose()
+      rmSync(home, { recursive: true, force: true })
+    }
+  }
+})

@@ -2789,7 +2789,10 @@ export class LocalAgentAdapter extends LlmAdapter {
         ...(quotaCwd === undefined ? {} : { cwd: quotaCwd }),
       })
       if (cooldown?.coolingDown === true) {
-        throw new LlmError(this.quotaExhaustedMessage(requestedRoute, { model: requestedModel, cooldown, cwd: quotaCwd }), 'LOCAL_AGENT_QUOTA')
+        throw Object.assign(
+          new LlmError(this.quotaExhaustedMessage(requestedRoute, { model: requestedModel, cooldown, cwd: quotaCwd }), 'LOCAL_AGENT_QUOTA'),
+          { [QUOTA_REPORTED]: true },
+        )
       }
     }
     let effectiveOptions = effectiveRoute === options.provider ? options : { ...options, provider: effectiveRoute }
@@ -2821,6 +2824,7 @@ export class LocalAgentAdapter extends LlmAdapter {
     let waitingForOtherDrain = false
     let queuedRouteSwitchRetry
     let yieldedFromDrain = false
+    let delegatedToRetryStream = false
     let enteredDrain = false
     let resumedSuspendedTurn = false
     const consumedPending = new Map()
@@ -2861,6 +2865,7 @@ export class LocalAgentAdapter extends LlmAdapter {
       if (!canRetryModelMismatch(options, pinnedBusyLive)) {
         throw new LlmError('model switch handoff exceeded retry limit', 'LOCAL_AGENT_ERROR')
       }
+      delegatedToRetryStream = true
       yield* this.stream({
         ...options,
         [MODEL_MISMATCH_RETRIED]: nextModelMismatchState(options, pinnedBusyLive),
@@ -2900,6 +2905,7 @@ export class LocalAgentAdapter extends LlmAdapter {
       live.recycledForSwitch = true
       releaseClaim()
       await this.closeLive(live, { idle: true }).catch(() => {})
+      delegatedToRetryStream = true
       yield* this.stream({
         ...options,
         [MODEL_MISMATCH_RETRIED]: nextModelMismatchState(options, live),
@@ -3608,6 +3614,7 @@ export class LocalAgentAdapter extends LlmAdapter {
           abandonQueuedHandoffEntry(queuedFromSendInput)
         }
         releaseClaim()
+        delegatedToRetryStream = true
         yield* this.stream({
           ...options,
           [MODEL_MISMATCH_RETRIED]: nextModelMismatchState(options, live),
@@ -3619,6 +3626,7 @@ export class LocalAgentAdapter extends LlmAdapter {
       if (canRetrySecrets(error)) {
         releaseClaim()
         await (live._closeLivePromise ?? this.closeLive(live, { idle: true, releaseMcp: true, retainOnUnloadFailure: false })).catch(() => {})
+        delegatedToRetryStream = true
         yield* this.stream({
           ...options,
           [SECRETS_RETRIED]: (options[SECRETS_RETRIED] ?? 0) + 1,
@@ -3823,6 +3831,7 @@ export class LocalAgentAdapter extends LlmAdapter {
       if (canRetrySecrets(error)) {
         releaseClaim()
         await (live._closeLivePromise ?? this.closeLive(live, { idle: true, releaseMcp: true, retainOnUnloadFailure: false })).catch(() => {})
+        delegatedToRetryStream = true
         yield* this.stream({
           ...options,
           [SECRETS_RETRIED]: (options[SECRETS_RETRIED] ?? 0) + 1,
@@ -3849,6 +3858,7 @@ export class LocalAgentAdapter extends LlmAdapter {
         this.deps.rt?.warn?.('local-agents: %s exited before confirming turn on %s (%s); reconnecting once', live.spec.name, sessionId, error?.message ?? error)
         releaseClaim()
         await this.closeLive(live, { idle: true })
+        delegatedToRetryStream = true
         yield* this.stream({
           ...options,
           [EXIT_RETRIED]: true,
@@ -3860,18 +3870,21 @@ export class LocalAgentAdapter extends LlmAdapter {
       if (live.closeFailure === undefined && live.promptFileRetry === true) {
         live.promptFileRetry = false
         releaseClaim()
+        delegatedToRetryStream = true
         yield* this.stream({ ...options, ...forwardFollowupsOption() })
         return
       }
       if (live.closeFailure === undefined && live.cliFlagRetry === true) {
         live.cliFlagRetry = false
         releaseClaim()
+        delegatedToRetryStream = true
         yield* this.stream({ ...options, ...forwardFollowupsOption() })
         return
       }
       if (live.closeFailure === undefined && live.forkFallbackRetry === true) {
         live.forkFallbackRetry = false
         releaseClaim()
+        delegatedToRetryStream = true
         yield* this.stream({ ...options, ...forwardFollowupsOption() })
         return
       }
@@ -3886,6 +3899,7 @@ export class LocalAgentAdapter extends LlmAdapter {
         }
         if (options[RESUME_RETRIED] !== true) {
           releaseClaim()
+          delegatedToRetryStream = true
           yield* this.stream({ ...options, [RESUME_RETRIED]: true, ...forwardFollowupsOption() })
           return
         }
@@ -3894,6 +3908,7 @@ export class LocalAgentAdapter extends LlmAdapter {
     }
     }
     } catch (error) {
+      if (delegatedToRetryStream) throw error
       const llmError = live !== undefined ? toLlmError(error, live) : error
       if (llmError?.code === 'LOCAL_AGENT_QUOTA') {
         const failedRoute = live?.route ?? effectiveRoute
@@ -6508,14 +6523,6 @@ export class LocalAgentAdapter extends LlmAdapter {
     return result
   }
 
-  // A one-off request on the CLI a Session runs on, in a session of its own with no
-  // team tools and read-only access, which is let go of after: the context steward's
-  // call, and the memory review's. `route` and `model` name the CLI when the
-  // request serves a Bot rather than one of its conversations.
-  // The fail-fast error for a same-engine pool whose signed-in accounts all sit in
-  // cooldown: names the pool members that are actually usable (signed in), carries
-  // the earliest known recovery moment, and falls back to the generic quota wording
-  // when the pool data is thin.
   async ensureCodexVersionForCwd(route, spec, cwd) {
     if (cwd === undefined || spec?.kind !== 'codex') return
     const baseRoute = spec.baseRoute ?? route
@@ -6525,6 +6532,9 @@ export class LocalAgentAdapter extends LlmAdapter {
     }
   }
 
+  // The fail-fast error for the requested account route when it sits in cooldown:
+  // names that account, carries its known recovery window when available, and falls
+  // back to the generic quota wording when no formatter is configured.
   quotaExhaustedMessage(requestedRoute, { model, cooldown, error, cwd } = {}) {
     if (typeof this.deps.formatQuotaExhausted === 'function') {
       const enriched = this.deps.formatQuotaExhausted(requestedRoute, {
@@ -6538,6 +6548,10 @@ export class LocalAgentAdapter extends LlmAdapter {
     return 'The local agent is out of quota'
   }
 
+  // A one-off request on the CLI a Session runs on, in a session of its own with no
+  // team tools and read-only access, which is let go of after: the context steward's
+  // call, and the memory review's. `route` and `model` name the CLI when the
+  // request serves a Bot rather than one of its conversations.
   async ask(sessionId, { system, prompt, promptForRoute, signal, route: named, model: namedModel, kind, retryCliFlags = 2, [ASK_IDENTITY_CHANGED]: priorIdentityChanged = false, [ASK_ORIGIN_EPOCH]: originEpoch, [ASK_ORIGIN_GATED]: originGated = false } = {}) {
     if (this.disposed) throw new LlmError('the local agents adapter is disposed', 'NO_ADAPTER')
     const record = named !== undefined ? { route: named, model: namedModel } : this.live.get(String(sessionId)) ?? this.deps.record(sessionId)
@@ -6565,7 +6579,10 @@ export class LocalAgentAdapter extends LlmAdapter {
           ...(probeDir === undefined ? {} : { cwd: probeDir }),
         })
         if (cooldown?.coolingDown === true) {
-          throw new LlmError(this.quotaExhaustedMessage(requestedRoute, { model: requestedModel, cooldown, cwd: probeDir }), 'LOCAL_AGENT_QUOTA')
+          throw Object.assign(
+            new LlmError(this.quotaExhaustedMessage(requestedRoute, { model: requestedModel, cooldown, cwd: probeDir }), 'LOCAL_AGENT_QUOTA'),
+            { [QUOTA_REPORTED]: true },
+          )
         }
       }
       const hadGateOrClosing = route !== undefined && (this.hasRouteGate(route) || this.closingRoutes.has(route))

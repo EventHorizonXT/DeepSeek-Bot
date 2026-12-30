@@ -620,7 +620,7 @@ console.log(JSON.stringify({ status: 'SUCCESS', command: { name: 'usage', data: 
   assert.equal(added.signedIn, true, 'signed-in linked profile folder must not be marked signed out')
 
   // Chat routing with a signed-out global sibling must pick the requested linked account
-  // directly (never switching away or failing with allExhausted).
+  // directly (never switching away or spuriously cooling it down).
   const agents = await rt.localAgentsEndpoint('local-agents', {})
   const globalSignedIn = agents.detected.find(entry => entry.route === route)?.signedIn ?? null
   const workSignedIn = agents.profiles.find(entry => entry.route === profileRouteName)?.signedIn ?? null
