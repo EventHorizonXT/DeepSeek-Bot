@@ -2017,5 +2017,51 @@ describe('createMacUpdater (real macOS bundle contract)', { skip: process.platfo
     assert.equal(rlWatch.state().phase, 'failed')
     assert.equal(rlWatch.state().failedStage, 'check')
     assert.equal(rlWatch.state().errorKind, 'rate-limit')
+
+    // 304 ETag hit on full 100-alpha page + secondary /releases/latest 403 rate limit falls back to web, and fails closed if web also fails.
+    const hundredAlphas = Array.from({ length: 100 }, (_, i) => makeRelease(`0.5.0-alpha.${String(100 - i)}`, { prerelease: true }))
+    const zipHash = sha256Hex(Buffer.from('stable-0415'))
+    let step = 1
+    const secondaryFallbackUpdater = createMacUpdater({
+      current: '0.4.14',
+      arch: 'arm64',
+      channel: 'stable',
+      appPath: '/Applications/DS Bot.app',
+      stagingRoot: join(root, 'staging-sec-fb'),
+      execFile,
+      log: quietLog(),
+      fetch: async (url, init) => {
+        if (url === RELEASES_URL) {
+          if (init?.headers?.['if-none-match'] === '"p1-mac-etag"') {
+            return makeResponse('', { status: 304, url, headers: { etag: '"p1-mac-etag"' } })
+          }
+          return makeResponse(hundredAlphas, { url, headers: { etag: '"p1-mac-etag"' } })
+        }
+        if (url === 'https://api.github.com/repos/Fei-Craft/DS-Bot/releases/latest') {
+          if (step === 1) return makeResponse(makeRelease('0.4.14'), { url })
+          return makeResponse('{"message":"API rate limit exceeded"}', { status: 403, url, headers: { 'x-ratelimit-remaining': '0' } })
+        }
+        if (step === 2) {
+          if (url === GITHUB_RELEASES_ATOM_URL) return makeResponse('<feed xmlns="http://www.w3.org/2005/Atom"></feed>', { url })
+          if (url === GITHUB_LATEST_RELEASE_WEB_URL) return makeResponse({ tag_name: 'v0.4.15' }, { url })
+          if (url.endsWith('/v0.4.15/SHA256SUMS.txt')) return makeResponse(`${zipHash}  DS-Bot-0.4.15-mac-arm64.zip\n`, { url })
+        }
+        return makeResponse('down', { status: 503, url })
+      },
+    })
+    secondaryFallbackUpdater.autoDownload = false
+    const sec1 = await secondaryFallbackUpdater.checkForUpdates()
+    assert.equal(sec1.isUpdateAvailable, false)
+
+    step = 2
+    const sec2 = await secondaryFallbackUpdater.checkForUpdates()
+    assert.equal(sec2.isUpdateAvailable, true)
+    assert.equal(sec2.updateInfo.version, '0.4.15')
+
+    step = 3
+    const secErrors = []
+    secondaryFallbackUpdater.on('error', (err) => secErrors.push(err))
+    await assert.rejects(() => secondaryFallbackUpdater.checkForUpdates(), (err) => err?.code === 'ERR_UPDATE_RATE_LIMIT')
+    assert.equal(secErrors.length, 1)
   })
 })

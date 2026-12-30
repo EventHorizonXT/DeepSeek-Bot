@@ -346,6 +346,7 @@ export function createMacUpdater({
   let rollbackListGen = 0
   let lastRollbackLocale = ''
   let feedEtagCache = null
+  let latestEtagCache = null
 
   const abortInFlightCheck = () => {
     checkGen += 1
@@ -847,20 +848,68 @@ export function createMacUpdater({
         for (const release of releases) consider(release)
 
         if (!sawCurrentOrNewerStable && requestFeedUrl === RELEASES_URL && releases.length >= 100) {
+          let latestApiError = null
+          let latestSecurityFailure = false
           try {
-            const latestResponse = await fetch(LATEST_RELEASE_API_URL, {
-              headers: { accept: 'application/vnd.github+json', 'user-agent': `DS-Bot/${current}` },
-              signal,
-            })
+            const latestHeaders = { accept: 'application/vnd.github+json', 'user-agent': `DS-Bot/${current}` }
+            if (latestEtagCache !== null) latestHeaders['if-none-match'] = latestEtagCache.etag
+            const latestResponse = await fetch(LATEST_RELEASE_API_URL, { headers: latestHeaders, signal })
             if (isStale()) return null
-            if (latestResponse.ok && (!latestResponse.url || isAllowedFeedUrl(latestResponse.url))) {
+            if (latestResponse.url && !isAllowedFeedUrl(latestResponse.url)) {
+              latestSecurityFailure = true
+            } else if (latestResponse.status === 304 && latestEtagCache !== null) {
+              const refreshedEtag = latestResponse.headers?.get?.('etag')
+              if (feedUrl === requestFeedUrl && typeof refreshedEtag === 'string' && refreshedEtag.trim() !== '') {
+                latestEtagCache = { etag: refreshedEtag.trim(), release: latestEtagCache.release }
+              }
+              consider(latestEtagCache.release)
+            } else if (latestResponse.ok) {
               const latestRelease = await latestResponse.json()
               if (isStale()) return null
+              if (feedUrl === requestFeedUrl) {
+                const nextLatestEtag = latestResponse.headers?.get?.('etag')
+                if (typeof nextLatestEtag === 'string' && nextLatestEtag.trim() !== '') {
+                  latestEtagCache = { etag: nextLatestEtag.trim(), release: latestRelease }
+                } else {
+                  latestEtagCache = null
+                }
+              }
               consider(latestRelease)
+            } else if (latestResponse.status !== 404) {
+              latestApiError = await makeHttpStatusError(latestResponse)
             }
-          } catch {
+          } catch (error) {
             if (isStale()) return null
-            // Non-fatal: keep page-1 result if the secondary /releases/latest lookup fails.
+            latestApiError = error instanceof Error ? error : new Error(String(error))
+          }
+
+          if (latestApiError !== null && !latestSecurityFailure) {
+            try {
+              const fallback = await resolveGitHubAssetFromWebFallback({
+                current,
+                channel: 'stable',
+                assetNameForVersion: version => `DS-Bot-${version}-mac-${arch}.zip`,
+                fetch,
+                signal,
+                apiError: latestApiError,
+                isStale,
+              })
+              if (fallback.stale || isStale()) return null
+              if (fallback.found && (found === undefined || isNewer(fallback.found.version, found.version))) {
+                found = {
+                  version: fallback.found.version,
+                  assetName: fallback.found.assetName,
+                  zipUrl: fallback.found.zipUrl,
+                  sumsUrl: fallback.found.sumsUrl,
+                  releaseNotes: fallback.found.releaseNotes,
+                }
+              }
+            } catch (fallbackError) {
+              if (isStale()) return null
+              // Fail closed when page 1 neither proved up-to-date nor found an update,
+              // so a 304 + rate-limited /releases/latest never falsely reports `current`.
+              if (found === undefined) throw fallbackError
+            }
           }
         }
       }
@@ -964,6 +1013,7 @@ export function createMacUpdater({
         feedUrl = next.trim()
         abortInFlightCheck()
         feedEtagCache = null
+        latestEtagCache = null
         rollbackListGen += 1
         rollbackCache = { at: 0, locale: '', versions: [], releases: new Map() }
         rollbackListInFlight = null

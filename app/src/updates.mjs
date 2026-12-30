@@ -10,7 +10,6 @@ import {
   defaultUpdateChannel,
   formatUpdateError,
   isEligibleUpdate,
-  isHttpsUrl,
   isNewer,
   isSameVersion,
   makeHttpStatusError,
@@ -311,7 +310,7 @@ export async function fetchGitHubReleasesPages({
     throw new Error('Update feed URL must use HTTPS (or loopback HTTP)')
   }
   const response = await fetch(feed, { headers, signal })
-  if (!response.ok) throw new Error(`HTTP ${String(response.status)}`)
+  if (!response.ok) throw await makeHttpStatusError(response)
   if (validateUrl && response.url && !validateUrl(response.url)) {
     throw new Error('Update feed redirected to an untrusted URL')
   }
@@ -411,6 +410,7 @@ export function watchReleases({ current, arch, fetch = globalThis.fetch, ask, op
   let checkSeq = 0
   let latest = Promise.resolve(null)
   let feedEtagCache = null
+  let latestEtagCache = null
   const holder = stateHolder(log, { phase: auto ? 'checking' : 'idle', autoUpdate: auto, channel: activeChannel })
   const set = (next) => { holder.set({ ...next, autoUpdate: auto, channel: activeChannel }) }
   const run = ({ manual = false } = {}) => {
@@ -430,7 +430,7 @@ export function watchReleases({ current, arch, fetch = globalThis.fetch, ask, op
           if (cachedFeed !== null) reqHeaders['if-none-match'] = cachedFeed.etag
           const response = await fetch(feed, { headers: reqHeaders })
           if (seq !== checkSeq) return null
-          if (feed === RELEASES_URL && response.url && !isHttpsUrl(response.url)) {
+          if (response.url && !isAllowedFeedUrl(response.url)) {
             apiSecurityFailure = true
             throw new Error('Update feed redirected to an untrusted URL')
           }
@@ -505,19 +505,64 @@ export function watchReleases({ current, arch, fetch = globalThis.fetch, ask, op
           }
           for (const release of releases) consider(release)
           if (!sawCurrentOrNewerStable && feed === RELEASES_URL && releases.length >= 100) {
+            let latestApiError = null
+            let latestSecurityFailure = false
             try {
-              const latestResponse = await fetch(LATEST_RELEASE_API_URL, {
-                headers: { accept: 'application/vnd.github+json', 'user-agent': `DS-Bot/${current}` },
-              })
+              const latestHeaders = { accept: 'application/vnd.github+json', 'user-agent': `DS-Bot/${current}` }
+              if (latestEtagCache !== null) latestHeaders['if-none-match'] = latestEtagCache.etag
+              const latestResponse = await fetch(LATEST_RELEASE_API_URL, { headers: latestHeaders })
               if (seq !== checkSeq) return null
-              if (latestResponse.ok) {
+              if (latestResponse.url && !isAllowedFeedUrl(latestResponse.url)) {
+                latestSecurityFailure = true
+              } else if (latestResponse.status === 304 && latestEtagCache !== null) {
+                const refreshedEtag = latestResponse.headers?.get?.('etag')
+                if (typeof refreshedEtag === 'string' && refreshedEtag.trim() !== '') {
+                  latestEtagCache = { etag: refreshedEtag.trim(), release: latestEtagCache.release }
+                }
+                consider(latestEtagCache.release)
+              } else if (latestResponse.ok) {
                 const latestRelease = await latestResponse.json()
                 if (seq !== checkSeq) return null
+                const nextLatestEtag = latestResponse.headers?.get?.('etag')
+                if (typeof nextLatestEtag === 'string' && nextLatestEtag.trim() !== '') {
+                  latestEtagCache = { etag: nextLatestEtag.trim(), release: latestRelease }
+                } else {
+                  latestEtagCache = null
+                }
                 consider(latestRelease)
+              } else if (latestResponse.status !== 404) {
+                latestApiError = await makeHttpStatusError(latestResponse)
               }
-            } catch {
+            } catch (error) {
               if (seq !== checkSeq) return null
-              // Non-fatal: keep page-1 result if the secondary /releases/latest lookup fails.
+              latestApiError = error instanceof Error ? error : new Error(String(error))
+            }
+
+            if (latestApiError !== null && !latestSecurityFailure) {
+              try {
+                const fallback = await resolveGitHubAssetFromWebFallback({
+                  current,
+                  channel: 'stable',
+                  assetNameForVersion: assetName,
+                  fetch,
+                  apiError: latestApiError,
+                  isStale: () => seq !== checkSeq,
+                })
+                if (fallback.stale || seq !== checkSeq) return null
+                if (fallback.found && (found === undefined || isNewer(fallback.found.version, found.version))) {
+                  const notes = summarizeReleaseNotes(fallback.found.releaseNotes, { locale })
+                  found = {
+                    version: fallback.found.version,
+                    page: fallback.found.page,
+                    ...(notes ? { notes } : {}),
+                  }
+                }
+              } catch (fallbackError) {
+                if (seq !== checkSeq) return null
+                // Fail closed when page 1 neither proved up-to-date nor found an update,
+                // so a 304 + rate-limited /releases/latest never falsely reports `current`.
+                if (found === undefined) throw fallbackError
+              }
             }
           }
         }

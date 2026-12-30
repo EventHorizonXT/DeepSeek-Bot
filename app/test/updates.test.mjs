@@ -3382,6 +3382,7 @@ describe('GitHub web/Atom fallback, ETag caching, and error classification', () 
     assert.equal(classifyUpdateError(new TypeError('fetch failed', { cause: Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:7890'), { code: 'ECONNREFUSED' }) })), 'network')
     assert.equal(classifyUpdateError(new TypeError('fetch failed', { cause: new Error('Bad response: 502') })), 'network')
     assert.equal(classifyUpdateError(new Error('net::ERR_TUNNEL_CONNECTION_FAILED')), 'network')
+    assert.equal(classifyUpdateError(new Error('net::ERR_SSL_VERSION_OR_CIPHER_MISMATCH')), 'network')
     assert.equal(classifyUpdateError(new Error('SHA-256 checksum mismatch for DS-Bot-0.5.0-mac-arm64.zip')), 'verify')
     assert.equal(classifyUpdateError(new Error('codesign failed: invalid signature')), 'verify')
     assert.equal(classifyUpdateError(Object.assign(new Error('HTTP 503'), { status: 503 })), 'http')
@@ -3476,6 +3477,11 @@ describe('GitHub web/Atom fallback, ETag caching, and error classification', () 
     assert.equal(err.code, 'ERR_UPDATE_RATE_LIMIT')
     assert.equal(cancelled, true, 'streaming 403 body reader must be cancelled once 2 KiB cap is reached')
     assert.equal(reads, 2)
+
+    const wafErr = await makeHttpStatusError({ status: 403, headers: new Headers(), text: async () => 'Blocked by corporate abuse policy' })
+    assert.equal(wafErr.code, undefined, 'corporate WAF wording mentioning abuse policy must not be tagged as rate limit')
+    const ghAbuseErr = await makeHttpStatusError({ status: 403, headers: new Headers(), text: async () => 'You have triggered an abuse detection mechanism.' })
+    assert.equal(ghAbuseErr.code, 'ERR_UPDATE_RATE_LIMIT')
   })
 
   test('watchReleases falls back to releases.atom + /releases/latest + SHA256SUMS.txt on API 403 rate limit', async (t) => {
@@ -3641,7 +3647,7 @@ describe('GitHub web/Atom fallback, ETag caching, and error classification', () 
     assert.equal(untrustedRedirect.state().phase, 'failed')
     assert.deepEqual(redirectUrls, [RELEASES_URL])
 
-    // Custom non-GitHub feed never falls back to GitHub web endpoints.
+    // Custom non-GitHub feed never falls back to GitHub web endpoints and rejects untrusted redirects.
     const customUrls = []
     const customFeed = watchReleases({
       current: '0.4.15',
@@ -3658,6 +3664,78 @@ describe('GitHub web/Atom fallback, ETag caching, and error classification', () 
     assert.equal(customFeed.state().phase, 'failed')
     assert.equal(customFeed.state().errorKind, 'http')
     assert.deepEqual(customUrls, ['https://mirror.example/releases.json'])
+
+    const customBadRedirect = watchReleases({
+      current: '0.4.15',
+      arch: 'arm64',
+      feed: 'https://mirror.example/releases.json',
+      log: quietLog(),
+      fetch: async () => ({ ok: true, status: 200, url: 'http://mitm.example/releases.json', json: async () => [] }),
+    })
+    t.after(customBadRedirect.stop)
+    assert.equal(await customBadRedirect.latest(), null)
+    assert.equal(customBadRedirect.state().phase, 'failed')
+  })
+
+  test('watchReleases 304 ETag hit on full 100-alpha page falls back to web when secondary /releases/latest API is rate-limited, and fails closed if web also fails', async (t) => {
+    const hash = 'b'.repeat(64)
+    const hundredAlphas = Array.from({ length: 100 }, (_, i) => release(`0.5.0-alpha.${String(100 - i)}`, { prerelease: true }))
+    let phase = 1
+    const updates = watchReleases({
+      current: '0.4.14',
+      arch: 'arm64',
+      channel: 'stable',
+      autoUpdate: false,
+      log: quietLog(),
+      fetch: async (url, init) => {
+        if (url === RELEASES_URL) {
+          if (init?.headers?.['if-none-match'] === 'W/"p1-etag"') {
+            return { ok: false, status: 304, url, headers: new Headers({ etag: 'W/"p1-etag"' }) }
+          }
+          return { ok: true, status: 200, url, headers: new Headers({ etag: 'W/"p1-etag"' }), json: async () => hundredAlphas }
+        }
+        if (url === LATEST_RELEASE_API_URL) {
+          if (phase === 1) return { ok: true, status: 200, url, headers: new Headers(), json: async () => release('0.4.14') }
+          return { ok: false, status: 403, url, headers: new Headers({ 'x-ratelimit-remaining': '0' }) }
+        }
+        if (phase === 2) {
+          if (url === GITHUB_RELEASES_ATOM_URL) return { ok: true, status: 200, url, text: async () => '<feed xmlns="http://www.w3.org/2005/Atom"></feed>' }
+          if (url === GITHUB_LATEST_RELEASE_WEB_URL) return { ok: true, status: 200, url, json: async () => ({ tag_name: 'v0.4.15' }) }
+          if (url.endsWith('/v0.4.15/SHA256SUMS.txt')) return { ok: true, status: 200, url, text: async () => `${hash}  DS-Bot-0.4.15-mac-arm64.zip\n` }
+        }
+        return { ok: false, status: 503, url }
+      },
+    })
+    t.after(updates.stop)
+
+    // Phase 1: warm RELEASES_URL ETag; /releases/latest returns 0.4.14 (no ETag) -> current.
+    updates.check()
+    assert.equal(await updates.latest(), null)
+    assert.equal(updates.state().phase, 'current')
+
+    // Phase 2: RELEASES_URL hits 304, secondary /releases/latest hits 403 rate limit -> web fallback discovers 0.4.15.
+    phase = 2
+    updates.check()
+    const found = await updates.latest()
+    assert.equal(found?.version, '0.4.15')
+    assert.equal(updates.state().phase, 'available')
+
+    // Phase 3: RELEASES_URL hits 304, secondary /releases/latest hits 403 AND web endpoints fail -> fails closed (rate-limit), never current.
+    phase = 3
+    updates.check()
+    assert.equal(await updates.latest(), null)
+    assert.equal(updates.state().phase, 'failed')
+    assert.equal(updates.state().errorKind, 'rate-limit')
+  })
+
+  test('fetchGitHubReleasesPages preserves ERR_UPDATE_RATE_LIMIT on HTTP 403 rate limit', async () => {
+    await assert.rejects(
+      () => fetchGitHubReleasesPages({
+        current: '0.5.0',
+        fetch: async () => ({ ok: false, status: 403, headers: new Headers({ 'x-ratelimit-remaining': '0' }) }),
+      }),
+      (err) => err?.status === 403 && err?.code === 'ERR_UPDATE_RATE_LIMIT' && classifyUpdateError(err) === 'rate-limit',
+    )
   })
 
   test('watchUpdates surfaces rollback errorKind on failure', async (t) => {

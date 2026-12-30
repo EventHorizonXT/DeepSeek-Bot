@@ -248,7 +248,7 @@ export async function makeHttpStatusError(response, messagePrefix = '') {
   if (status === 403) {
     try {
       const snippet = await readResponseTextPrefix(response, HTTP_ERROR_SNIPPET_MAX_BYTES)
-      if (/rate\s*limit|secondary rate|abuse/iu.test(snippet)) {
+      if (/rate\s*limit|secondary rate|abuse\s+detection/iu.test(snippet)) {
         error.code = 'ERR_UPDATE_RATE_LIMIT'
       }
     } catch {
@@ -371,7 +371,7 @@ export function classifyUpdateError(error) {
   for (const code of codes) {
     if (VERIFY_ERROR_CODES.has(code)) return 'verify'
   }
-  if (/\bsha-?(?:256|512)\b|checksum|digest|mismatch|codesign|Info\.plist|bundle identifier|bundle version|CFBundleExecutable|\bditto failed\b|invalid signature|signature verification/iu.test(messages)) {
+  if (/\bsha-?(?:256|512)\b|checksum|digest|(?:checksum|hash|digest|sha-?(?:256|512)|signature|version|bundle|size)\s+mismatch|\bmismatch\s+for\b|codesign|Info\.plist|bundle identifier|bundle version|CFBundleExecutable|\bditto failed\b|invalid signature|signature verification/iu.test(messages)) {
     return 'verify'
   }
 
@@ -505,6 +505,9 @@ export async function resolveGitHubAssetFromWebFallback({
   let latestIsStable = false
 
   if (resolvedChannel === 'stable') {
+    // Contract: DS Bot always suffixes prereleases (e.g. -alpha.N), whereas GitHub's /releases/latest
+    // pointer can lag behind a newly published stable tag. Merge both sources and probe descending
+    // SemVer (Atom omits GitHub's prerelease boolean, so SemVer `pre === null` is the discriminator).
     const latestVer = latestTag ? cleanReleaseVersion(latestTag) : null
     latestIsStable = latestVer !== null && parseVersion(latestVer)?.pre === null
     const seen = new Set()
