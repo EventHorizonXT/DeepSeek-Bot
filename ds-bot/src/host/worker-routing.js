@@ -1,4 +1,5 @@
 import { splitRef } from './text.js'
+import { workerEffort } from '../shared/worker-effort.js'
 
 const text = value => typeof value === 'string' ? value.trim() : ''
 const modelRef = value => {
@@ -48,8 +49,7 @@ export function workerRoute(bot, config = {}, args = {}) {
   return {
     model, profile: profile?.id,
     // null asks for the model's own level.
-    effort: args.effort !== undefined ? text(args.effort) || undefined : profile?.effort ?? (model === config.defaultModel ? config.defaultEffort : undefined)
-      ?? (model === primary ? bot.effort : undefined),
+    effort: args.effort !== undefined ? text(args.effort) || undefined : workerEffort({ profile, model, primary, bot, config }),
     agentPreset: profile?.agentPreset ?? (model === config.defaultModel ? config.defaultPreset : undefined),
   }
 }

@@ -6,6 +6,7 @@ import { Elapsed, Shimmer, workPhrase } from './cells.js'
 import { MarkdownText } from './dsh-primitives.js'
 import { ApprovalCard } from './member-status.js'
 import { ModelMenu } from './model-menu.js'
+import { workerEffort } from '../shared/worker-effort.js'
 import { workerEffortLabel, workerModelLabel } from './work-mode.js'
 import { keepDraftText, readDraftText } from './draft-keep.js'
 import { newSendRequestId } from './send-request.js'
@@ -223,12 +224,12 @@ function NewWorker({ tab, bot, roster, actions, onBack }) {
   }
   // Holds only what the user chose; `effort: null` is the model's own level.
   const [choice, setChoice] = useState({})
-  const { defaultModel, defaultEffort, profiles = [] } = roster.prefs?.workerConfig ?? {}
+  const config = roster.prefs?.workerConfig
+  const { defaultModel, profiles = [] } = config ?? {}
   const profile = profiles.find(({ id }) => id === choice.profile)
   const primary = bot.model ?? bot.appliedModel
   const model = profile?.model ?? choice.model ?? bot.workerModel ?? defaultModel ?? primary
-  const effort = choice.effort !== undefined ? choice.effort
-    : profile?.effort ?? (model === defaultModel ? defaultEffort : undefined) ?? (model === primary ? bot.effort : undefined)
+  const effort = choice.effort !== undefined ? choice.effort : workerEffort({ profile, model, primary, bot, config })
   // A repeat after a lost answer must find the Worker it already started.
   const request = useRef({})
   const { busy, error, run } = useCardAction(async () => {

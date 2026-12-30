@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { build } from 'esbuild'
+import { workerRoute } from '../src/host/worker-routing.js'
 
 const { outputFiles } = await build({
   stdin: { contents: "export { WorkerRoutingSection } from './src/client/worker-settings.js'", resolveDir: fileURLToPath(new URL('..', import.meta.url)) },
@@ -63,32 +64,94 @@ test('the default Worker keeps its thinking level until its model changes', asyn
   await new Promise(resolve => setImmediate(resolve))
   assert.deepEqual(saved, [
     { defaultModel: 'p/m', defaultEffort: 'max', profiles: [profile] },
-    { defaultModel: 'p/m', defaultEffort: 'high', profiles: [profile] },
+    { defaultModel: 'p/m', defaultEffort: 'max', profiles: [profile] },
     { defaultModel: 'p/n', profiles: [profile] },
     { defaultModel: 'local-codex/default', profiles: [profile] },
     { profiles: [profile] },
   ])
 })
 
-test('a pick made while another is being saved waits for it and builds on it', async () => {
+const tick = () => new Promise(resolve => setImmediate(resolve))
+/** The section on a host that answers each save only when told to. */
+const slowSection = (workerConfig) => {
   const saved = []
-  const gates = []
+  const answers = []
   const section = render(mod.exports.WorkerRoutingSection, {
-    roster: roster({ defaultModel: 'p/m' }), run: value => value,
-    actions: { setPrefs: ({ workerConfig }) => new Promise((resolve) => { saved.push(workerConfig); gates.push(resolve) }) },
+    roster: roster(workerConfig), run: value => value,
+    actions: { setPrefs: ({ workerConfig: next }) => new Promise((resolve) => { saved.push(next); answers.push(resolve) }) },
   })
-  const tick = () => new Promise(resolve => setImmediate(resolve))
+  return { section, saved, answer: async (at, value) => { answers[at](value); await tick() } }
+}
+
+test('a pick made while another is being saved waits for it and builds on it', async () => {
+  const { section, saved, answer } = slowSection({ defaultModel: 'p/m' })
   const [menu] = menusIn(section())
-  const first = menu.onPickEffort('max')
-  const second = menu.onPick('p/n')
+  void menu.onPickEffort('max')
+  void menu.onPick('p/m')
+  void menu.onPick('p/n')
+  // The slider of the model that is gone by then still has a level to send.
+  const late = menu.onPickEffort('low')
   await tick()
   assert.deepEqual(saved, [{ defaultModel: 'p/m', defaultEffort: 'max' }])
-  gates[0]()
-  await first
+  await answer(0)
+  assert.deepEqual(saved[1], { defaultModel: 'p/m', defaultEffort: 'max' })
+  await answer(1)
+  assert.deepEqual(saved[2], { defaultModel: 'p/n' })
+  await answer(2)
+  assert.equal(await late, false)
+  assert.equal(saved.length, 3)
+})
+
+test('a level picked before the roster shows a new profile keeps that profile', async () => {
+  const { section, saved, answer } = slowSection({ defaultModel: 'p/m' })
+  const [menu] = menusIn(section())
+  find(section(), node => node.props?.label === 'Add profile')[0].props.onClick()
+  const form = find(section(), node => typeof node.props?.save === 'function')[0]
+  void form.props.save(list => [...list, profile])
   await tick()
-  assert.deepEqual(saved[1], { defaultModel: 'p/n' })
-  gates[1]()
-  await second
+  await answer(0)
+  section()
+  void menu.onPickEffort('max')
+  await tick()
+  assert.deepEqual(saved[1], { defaultModel: 'p/m', defaultEffort: 'max', profiles: [profile] })
+  await answer(1)
+})
+
+test('a roster from between two saves does not undo the second', async () => {
+  const saved = []
+  const answers = []
+  const props = {
+    roster: roster({ defaultModel: 'p/m' }), run: value => value,
+    actions: { setPrefs: ({ workerConfig }) => new Promise((resolve) => { saved.push(workerConfig); answers.push(resolve) }) },
+  }
+  const section = render(mod.exports.WorkerRoutingSection, props)
+  const [menu] = menusIn(section())
+  void menu.onPick('p/n')
+  void menu.onPick('p/o')
+  await tick()
+  props.roster = roster({ defaultModel: 'p/n' })
+  answers[0]()
+  await tick()
+  section()
+  answers[1]()
+  await tick()
+  find(section(), node => node.props?.label === 'Add profile')[0].props.onClick()
+  void find(section(), node => typeof node.props?.save === 'function')[0].props.save(list => [...list, profile])
+  await tick()
+  assert.deepEqual(saved[2], { defaultModel: 'p/o', profiles: [profile] })
+  answers[2]()
+  await tick()
+})
+
+test('a save that failed leaves nothing in the next one', async () => {
+  const { section, saved, answer } = slowSection({ defaultModel: 'p/m', defaultEffort: 'high' })
+  const [menu] = menusIn(section())
+  void menu.onPick('p/n')
+  void menu.onPickEffort('max')
+  await tick()
+  await answer(0, false)
+  assert.deepEqual(saved[1], { defaultModel: 'p/m', defaultEffort: 'max' })
+  await answer(1)
 })
 
 test('a profile saves the level picked in its form and keeps the rest of itself', async () => {
@@ -105,4 +168,15 @@ test('a profile saves the level picked in its form and keeps the rest of itself'
   find(draw(), node => node.props?.className === 'bt-send bt-soft-sm')[0].props.onClick()
   await new Promise(resolve => setImmediate(resolve))
   assert.deepEqual(saved, [{ profiles: [{ ...profile, effort: 'low' }] }])
+})
+
+test('a Worker runs at the level Settings shows for it', () => {
+  const bot = { model: 'p/m', effort: 'max' }
+  const level = (config, args) => workerRoute(bot, config, args).effort
+  const plain = { id: 'plain', model: 'p/m' }
+  assert.equal(level({}), 'max')
+  assert.equal(level({ defaultModel: 'p/m' }), undefined)
+  assert.equal(level({ defaultModel: 'p/m', defaultEffort: 'low' }), 'low')
+  assert.equal(level({ defaultModel: 'p/m', defaultEffort: 'low', profiles: [plain] }, { profile: 'plain' }), undefined)
+  assert.equal(level({ profiles: [{ ...plain, effort: 'high' }] }, { profile: 'plain' }), 'high')
 })
