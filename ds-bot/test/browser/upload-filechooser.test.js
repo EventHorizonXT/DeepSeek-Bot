@@ -129,9 +129,13 @@ test('browser_upload supports direct inputs, labels, button-triggered hidden/dyn
       <button type="button" disabled>Disabled picker</button>
 
       <button type="button" onclick="fetch('/hit/pay')">Pay now</button>
+      <button type="button" aria-label="Upload photo masked" onclick="fetch('/hit/pay')">Pay now</button>
+      <button type="button" aria-label=" " onclick="fetch('/hit/pay')"><img alt="icon" src="data:image/gif;base64,R0lGODlhAQABAAAAACw="><span>Pay now blank aria</span></button>
       <button type="button" onclick="fetch('/hit/pay')"><img alt="Pay now" src="data:image/gif;base64,R0lGODlhAQABAAAAACw="></button>
       <div role="button" aria-label="Pay now" tabindex="0" onclick="fetch('/hit/pay')"><button type="button">Nested pay upload</button></div>
       <div id="shadow-pay-host"></div>
+      <div id="shadow-host-pay" aria-label="Pay now"></div>
+      <a href="/hit/nav-link"><div id="shadow-link-host"></div></a>
       <button id="pay-target" type="button" onclick="fetch('/hit/pay')">Pay now</button>
       <label for="pay-target" tabindex="0" style="display:inline-block;cursor:pointer">Select file via pay label</label>
       <label style="cursor:pointer"><span tabindex="0" style="display:inline-block;cursor:pointer">Select file in wrapped label</span><button type="button" onclick="fetch('/hit/pay')">Pay now</button></label>
@@ -141,6 +145,7 @@ test('browser_upload supports direct inputs, labels, button-triggered hidden/dyn
 
       <a role="button" href="/hit/pay-link">Pay now link</a>
       <a href="/hit/nav-link">Plain upload link</a>
+      <a href="">Empty href upload</a>
       <div tabindex="0" style="display:inline-block;cursor:pointer" onclick="fetch('/hit/del')">Delete item div</div>
       <form method="get" action="/hit/del"><button type="submit">Delete item GET</button></form>
       <button type="button" onclick="fetch('/hit/del')">Delete item</button>
@@ -157,6 +162,15 @@ test('browser_upload supports direct inputs, labels, button-triggered hidden/dyn
         const root = host.attachShadow({ mode: 'open' })
         root.innerHTML = '<span id="shadow-pay-label">Pay now shadow</span><button type="button" aria-labelledby="shadow-pay-label"></button>'
         root.querySelector('button').addEventListener('click', () => fetch('/hit/pay'))
+
+        const payHost = document.getElementById('shadow-host-pay')
+        const payRoot = payHost.attachShadow({ mode: 'open' })
+        payRoot.innerHTML = '<button type="button">Shadow host upload</button>'
+        payRoot.querySelector('button').addEventListener('click', () => fetch('/hit/pay'))
+
+        const linkHost = document.getElementById('shadow-link-host')
+        const linkRoot = linkHost.attachShadow({ mode: 'open' })
+        linkRoot.innerHTML = '<button type="button">Shadow linked upload</button>'
       </script>
     </body></html>`)
   })
@@ -214,11 +228,21 @@ test('browser_upload supports direct inputs, labels, button-triggered hidden/dyn
   assert.match(singleResult, /single:clip-a\.mp4/)
   assert.equal(hits.modalButtonClick, 1)
 
-  // 4. Multiple files on single hidden input via filechooser fails cleanly.
+  // 4. Multiple files on single hidden input via filechooser fails cleanly, locks top-level origin,
+  //    and unlocks after browser_snapshot.
   await assert.rejects(
     gateScope.run(() => {}, () => session.upload(refOf(snap, 'Select from computer'), [fileA, fileB])),
-    /only accepts a single file/i,
+    error => {
+      assert.match(error.message, /only accepts a single file/i)
+      assert.match(error.message, /browser_snapshot/i)
+      return true
+    },
   )
+  await assert.rejects(
+    gateScope.run(() => {}, () => session.upload(refOf(snap, 'Select multiple files'), [fileA, fileB])),
+    /unknown result|browser_snapshot/i,
+  )
+  await session.snapshotText()
 
   // 5. Multiple files via button triggering hidden <input type="file" multiple>.
   const multiResult = await gateScope.run(() => {}, () => session.upload(refOf(snap, 'Select multiple files'), [fileA, fileB]))
@@ -254,21 +278,36 @@ test('browser_upload supports direct inputs, labels, button-triggered hidden/dyn
   assert.match(crossFrameResult, /frame:clip-b\.mp4/)
 
   // 11. Clicking a button that never opens a file chooser (or starts a download instead) fails
-  //     cleanly without swallowing the upload error or leaking paths.
+  //     cleanly, locks top-level origin until browser_snapshot, cancels unexpected downloads
+  //     without invoking download authorization, and leaks no local paths.
   await assert.rejects(
     gateScope.run(() => {}, () => session.upload(refOf(snap, 'No picker button'), [fileA])),
     error => {
       assert.match(error.message, /did not open a file chooser/i)
+      assert.match(error.message, /browser_snapshot/i)
       assert.ok(!error.message.includes(profileRoot))
       return true
     },
   )
   await assert.rejects(
-    gateScope.run(action => {
-      if (action.kind === 'download') throw new Error('download denied')
-    }, () => session.upload(refOf(snap, 'Download instead button'), [fileA])),
-    /did not open a file chooser/i,
+    gateScope.run(() => {}, () => session.upload(refOf(snap, 'Select from computer'), [fileA])),
+    /unknown result|browser_snapshot/i,
   )
+  await session.snapshotText()
+
+  const downloadGateKinds = []
+  await assert.rejects(
+    gateScope.run(action => {
+      downloadGateKinds.push(action.kind)
+    }, () => session.upload(refOf(snap, 'Download instead button'), [fileA])),
+    error => {
+      assert.match(error.message, /did not open a file chooser/i)
+      assert.match(error.message, /canceled/i)
+      return true
+    },
+  )
+  assert.deepEqual(downloadGateKinds, ['upload'])
+  await session.snapshotText()
 
   // 12. Disabled button fails cleanly via click error with zero unhandled rejections.
   await assert.rejects(
@@ -276,9 +315,10 @@ test('browser_upload supports direct inputs, labels, button-triggered hidden/dyn
     /not enabled|Timeout/i,
   )
 
-  // 13. Payment (including img[alt], nested [role="button"], ShadowRoot aria-labelledby),
-  //     delete, publish, label-for-pay, wrapped-label-pay, label-for-linked-button, a[href],
-  //     cursor-pointer div, and GET-form submitter triggers are all refused before clicking.
+  // 13. Payment (including masked/blank aria-label, img[alt], nested [role="button"], ShadowRoot
+  //     aria-labelledby & host aria-label), delete, publish, label-for-pay, wrapped-label-pay,
+  //     label-for-linked-button, cross-shadow outer link, a[href], empty href="", cursor-pointer
+  //     div, and GET-form submitter triggers are all refused before clicking.
   const payRefs = [...snap.matchAll(/- button "Pay now" [^\n]*\[ref=((?:f\d+)?e\d+)\]/g)].map(match => match[1])
   assert.ok(payRefs.length >= 2, `expected both text and img[alt] Pay now buttons in:\n${snap}`)
   for (const payRef of payRefs) {
@@ -288,12 +328,35 @@ test('browser_upload supports direct inputs, labels, button-triggered hidden/dyn
     )
   }
   await assert.rejects(
+    gateScope.run(() => {}, () => session.upload(refOf(snap, 'Upload photo masked'), [fileA])),
+    /looks like a payment/i,
+  )
+  const blankAriaMatch = /- button [^\n]*\[ref=((?:f\d+)?e\d+)\][^\n]*:\s*(?:\n\s+- img "icon"\n\s+- text: Pay now blank aria|.*Pay now blank aria)/.exec(snap)
+  const blankAriaRef = blankAriaMatch?.[1] ?? (/button " "[^\n]*\[ref=((?:f\d+)?e\d+)\]/.exec(snap)?.[1])
+  assert.ok(blankAriaRef, `missing ref for blank aria Pay now button in:\n${snap}`)
+  await assert.rejects(
+    gateScope.run(() => {}, () => session.upload(blankAriaRef, [fileA])),
+    /looks like a payment/i,
+  )
+  await assert.rejects(
     gateScope.run(() => {}, () => session.upload(refOf(snap, 'Nested pay upload'), [fileA])),
     /looks like a payment/i,
   )
   await assert.rejects(
     gateScope.run(() => {}, () => session.upload(refOf(snap, 'Pay now shadow'), [fileA])),
     /looks like a payment/i,
+  )
+  await assert.rejects(
+    gateScope.run(() => {}, () => session.upload(refOf(snap, 'Shadow host upload'), [fileA])),
+    /looks like a payment/i,
+  )
+  await assert.rejects(
+    gateScope.run(() => {}, () => session.upload(refOf(snap, 'Shadow linked upload'), [fileA])),
+    /navigation link/i,
+  )
+  await assert.rejects(
+    gateScope.run(() => {}, () => session.upload(refOf(snap, 'Empty href upload'), [fileA])),
+    /navigation link/i,
   )
   const linkedLabelRef = /\[ref=((?:f\d+)?e\d+)\]: Select via linked control/.exec(snap)
   assert.ok(linkedLabelRef, `missing ref for Select via linked control in:\n${snap}`)

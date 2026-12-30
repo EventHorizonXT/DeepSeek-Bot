@@ -415,7 +415,8 @@ test('upload() handles click errors, missing filechooser timeouts, and mid-wait 
     await session.close()
   }
 
-  // 2. Click succeeds but never opens filechooser -> clear error without leaking local file path.
+  // 2. Click succeeds but never opens filechooser -> clear error mentioning browser_snapshot
+  //    without leaking local file path, and locks top-level origin until snapshotText().
   {
     const { page, context } = createUploadMock({
       onEvaluate: fn => (fn.name === 'inspectUploadTarget' ? 'filechooser' : null),
@@ -433,12 +434,19 @@ test('upload() handles click errors, missing filechooser timeouts, and mid-wait 
       gateScope.run(() => {}, () => session.upload('e1', [fileA])),
       error => {
         assert.match(error.message, /did not open a file chooser/i)
+        assert.match(error.message, /browser_snapshot/i)
         assert.ok(!error.message.includes(dir), 'error must not leak local directory path')
         assert.ok(!error.message.includes('photo-a.jpg'), 'error must not leak local file name')
         return true
       },
     )
     assert.equal(page.listenerCount('filechooser'), 0)
+    // Top-level upload after a dispatched click failure must stay locked until browser_snapshot.
+    await assert.rejects(
+      gateScope.run(() => {}, () => session.upload('e1', [fileA])),
+      /unknown result|browser_snapshot/i,
+    )
+    await session.snapshotText()
     await session.close()
   }
 
@@ -584,15 +592,17 @@ test('runScript upload() preserves activeScriptState write tracking for filechoo
   await gateScope.run(() => {}, () => session.upload('e1', [fileA]))
 })
 
-test('upload() does not swallow filechooser timeout failure when clicking a button starts a download', async (t) => {
+test('upload() cancels unexpected downloads without download approval and rethrows the filechooser error', async (t) => {
   const { dir, fileA } = makeTempFiles(t)
   let canceled = 0
+  let deleted = 0
+  let saved = 0
   const fakeDownload = {
     suggestedFilename: () => 'export.csv',
     url: () => 'https://example.test/export.csv',
-    saveAs: async () => {},
+    saveAs: async () => { saved += 1 },
     cancel: async () => { canceled += 1 },
-    delete: async () => {},
+    delete: async () => { deleted += 1 },
   }
   const { page, context } = createUploadMock({
     onEvaluate: fn => (fn.name === 'inspectUploadTarget' ? 'filechooser' : null),
@@ -610,30 +620,32 @@ test('upload() does not swallow filechooser timeout failure when clicking a butt
   })
   t.after(() => session.close())
 
-  // Even when a download fires during the click and gets denied/canceled, upload() must still reject
-  // with the filechooser failure rather than treating the download result as a successful upload.
+  // Even when a download fires during a failed upload click, the download must be canceled
+  // immediately without invoking authorizeWrite('download') or saving anything, and upload() must reject.
   const seenKinds = []
   await assert.rejects(
     gateScope.run(action => {
       seenKinds.push(action.kind)
-      if (action.kind === 'download') throw new Error('download refused')
-    }, () => session.runScript(`await upload("e1", [${JSON.stringify(fileA)}])`)),
+    }, () => session.upload('e1', [fileA])),
     error => {
       assert.match(error.message, /did not open a file chooser/i)
-      assert.match(error.message, /download refused/i)
+      assert.match(error.message, /browser_snapshot/i)
+      assert.match(error.message, /canceled/i)
       return true
     },
   )
-  assert.deepEqual(seenKinds, ['upload', 'download'])
+  assert.deepEqual(seenKinds, ['upload'])
+  assert.equal(saved, 0)
   assert.equal(canceled, 1)
-  // Because the click ran and upload() rejected, runScript keeps the origin locked until snapshot().
+  assert.equal(deleted, 1)
+  // Top-level upload that already dispatched a click locks origin until browser_snapshot.
   await assert.rejects(
     gateScope.run(() => {}, () => session.upload('e1', [fileA])),
     /unknown result|browser_snapshot/i,
   )
 })
 
-test('inspectUploadTarget and inspectWriteTarget handle descendant img[alt], ShadowRoot aria-labelledby, label-linked anchors, and nested interactive ancestors', () => {
+test('inspectUploadTarget and inspectWriteTarget handle descendant img[alt], ShadowRoot hosts/anchors/aria-labelledby, merged text sources, empty href, and nested interactive ancestors', () => {
   function domNode({
     tag = 'div',
     attrs = {},
@@ -644,6 +656,7 @@ test('inspectUploadTarget and inspectWriteTarget handle descendant img[alt], Sha
     control = null,
     children = [],
     rootMap = null,
+    shadowHost = null,
     docMap = null,
   } = {}) {
     const matchToken = (node, selector) => {
@@ -657,6 +670,7 @@ test('inspectUploadTarget and inspectWriteTarget handle descendant img[alt], Sha
       if (selector === 'a') return t === 'a'
       if (selector === 'a[href]') return t === 'a' && node.getAttribute('href') !== null
       if (selector === 'img[alt]') return t === 'img' && node.getAttribute('alt') !== null
+      if (selector === 'svg title') return t === 'title' && node.parentElement?.tagName?.toLowerCase() === 'svg'
       if (selector === '[aria-label]') return node.getAttribute('aria-label') !== null
       if (selector === '[aria-labelledby]') return node.getAttribute('aria-labelledby') !== null
       if (selector === '[title]') return node.getAttribute('title') !== null
@@ -669,6 +683,14 @@ test('inspectUploadTarget and inspectWriteTarget handle descendant img[alt], Sha
       .map(part => part.trim())
       .some(part => matchToken(node, part))
 
+    const shadowRoot = (rootMap || shadowHost)
+      ? {
+          nodeType: 11,
+          host: shadowHost,
+          getElementById: id => rootMap?.get(id) ?? null,
+        }
+      : null
+
     const node = {
       nodeType: 1,
       tagName: tag.toUpperCase(),
@@ -679,6 +701,7 @@ test('inspectUploadTarget and inspectWriteTarget handle descendant img[alt], Sha
       hidden,
       isContentEditable: false,
       parentElement: null,
+      parentNode: shadowRoot,
       control,
       children,
       ownerDocument: {
@@ -686,7 +709,7 @@ test('inspectUploadTarget and inspectWriteTarget handle descendant img[alt], Sha
         getElementById: id => docMap?.get(id) ?? null,
         defaultView: { getComputedStyle: el => ({ display: el.hidden ? 'none' : 'block', visibility: 'visible' }) },
       },
-      getRootNode: () => (rootMap ? { getElementById: id => rootMap.get(id) ?? null } : node.ownerDocument),
+      getRootNode: () => shadowRoot ?? node.ownerDocument,
       getAttribute: name => (Object.hasOwn(attrs, name) ? attrs[name] : null),
       hasAttribute: name => Object.hasOwn(attrs, name),
       matches(selectorList) { return matches(this, selectorList) },
@@ -708,7 +731,10 @@ test('inspectUploadTarget and inspectWriteTarget handle descendant img[alt], Sha
         return out
       },
     }
-    for (const child of children) child.parentElement = node
+    for (const child of children) {
+      child.parentElement = node
+      child.parentNode = node
+    }
     return node
   }
 
@@ -724,12 +750,18 @@ test('inspectUploadTarget and inspectWriteTarget handle descendant img[alt], Sha
 
   const opts = { url: 'https://example.test/app', mode: 'click', uploadTrigger: true }
 
-  // 2. <button><img alt="Pay now"></button> is flagged as payment; hidden img[alt] is ignored.
+  // 2. <button><img alt="Pay now"></button> & SVG <title> are flagged; hidden img[alt] is ignored.
   const imgPayBtn = domNode({
     tag: 'button',
     children: [domNode({ tag: 'img', attrs: { alt: 'Pay now' } })],
   })
   assert.equal(inspectWriteTarget(imgPayBtn, opts)?.kind, 'payment')
+
+  const svgTitlePayBtn = domNode({
+    tag: 'button',
+    children: [domNode({ tag: 'svg', children: [domNode({ tag: 'title', textContent: 'Pay now' })] })],
+  })
+  assert.equal(inspectWriteTarget(svgTitlePayBtn, opts)?.kind, 'payment')
 
   const hiddenImgSafeBtn = domNode({
     tag: 'button',
@@ -738,7 +770,27 @@ test('inspectUploadTarget and inspectWriteTarget handle descendant img[alt], Sha
   })
   assert.equal(inspectWriteTarget(hiddenImgSafeBtn, opts), null)
 
-  // 3. ShadowRoot aria-labelledby resolves through getRootNode().getElementById().
+  // 3. Harmless/blank aria-label cannot mask visible innerText/value, and long prefixes cannot truncate keywords.
+  const maskedTextBtn = domNode({ tag: 'button', attrs: { 'aria-label': 'Upload photo' }, innerText: 'Pay now' })
+  assert.equal(inspectWriteTarget(maskedTextBtn, opts)?.kind, 'payment')
+
+  const maskedInputBtn = domNode({ tag: 'input', attrs: { type: 'button', 'aria-label': 'Upload' }, value: 'Pay now' })
+  assert.equal(inspectWriteTarget(maskedInputBtn, opts)?.kind, 'payment')
+
+  const blankAriaBtn = domNode({
+    tag: 'button',
+    attrs: { 'aria-label': ' ' },
+    innerText: 'Pay now',
+    children: [domNode({ tag: 'img', attrs: { alt: 'icon' } })],
+  })
+  assert.equal(inspectWriteTarget(blankAriaBtn, opts)?.kind, 'payment')
+
+  const longPrefixBtn = domNode({ tag: 'button', innerText: `${'Select from computer '.repeat(8)}Pay now` })
+  const longHit = inspectWriteTarget(longPrefixBtn, opts)
+  assert.equal(longHit?.kind, 'payment')
+  assert.ok(longHit.label.length <= 80)
+
+  // 4. ShadowRoot aria-labelledby, shadow host aria-label, and outer <a href> across shadow boundary.
   const shadowMap = new Map([['shadow-pay', { textContent: 'Pay now' }]])
   const shadowBtn = domNode({
     tag: 'button',
@@ -747,13 +799,25 @@ test('inspectUploadTarget and inspectWriteTarget handle descendant img[alt], Sha
   })
   assert.equal(inspectWriteTarget(shadowBtn, opts)?.kind, 'payment')
 
-  // 4. <label> whose control is inside a navigating <a href="/checkout"><button>Continue</button></a> is flagged as link.
+  const payHost = domNode({ tag: 'pay-btn', attrs: { 'aria-label': 'Pay now' } })
+  const btnInPayHost = domNode({ tag: 'button', innerText: 'Upload', shadowHost: payHost })
+  assert.equal(inspectWriteTarget(btnInPayHost, opts)?.kind, 'payment')
+
+  const customHost = domNode({ tag: 'custom-btn' })
+  domNode({ tag: 'a', attrs: { href: '/checkout' }, children: [customHost] })
+  const btnInLinkedHost = domNode({ tag: 'button', innerText: 'Upload', shadowHost: customHost })
+  assert.equal(inspectWriteTarget(btnInLinkedHost, opts)?.kind, 'link')
+
+  // 5. <label> whose control is inside <a href="/checkout"> and <a href=""> empty href are both refused as links.
   const linkedBtn = domNode({ tag: 'button', innerText: 'Continue' })
   domNode({ tag: 'a', attrs: { href: '/checkout' }, children: [linkedBtn] })
   const labelForLinkedBtn = domNode({ tag: 'label', innerText: 'Select file', control: linkedBtn })
   assert.equal(inspectWriteTarget(labelForLinkedBtn, opts)?.kind, 'link')
 
-  // 5. Nested interactive ancestor <div role="button" aria-label="Pay now"><button>Upload</button></div> is flagged as payment.
+  const emptyHrefLink = domNode({ tag: 'a', attrs: { href: '' }, innerText: 'Upload' })
+  assert.equal(inspectWriteTarget(emptyHrefLink, opts)?.kind, 'link')
+
+  // 6. Nested interactive ancestor <div role="button" aria-label="Pay now"><button>Upload</button></div> is flagged as payment.
   const innerUploadBtn = domNode({ tag: 'button', innerText: 'Upload' })
   domNode({ tag: 'div', attrs: { role: 'button', 'aria-label': 'Pay now' }, children: [innerUploadBtn] })
   assert.equal(inspectWriteTarget(innerUploadBtn, opts)?.kind, 'payment')
