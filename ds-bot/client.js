@@ -57482,7 +57482,7 @@ function ToolApprovalCard({
         null,
         source ? (0, import_react31.createElement)(WorkSource, {
           title: source,
-          onOpen: approval.workerTitle && actions?.openWorker ? () => actions.openWorker(approval.ownerSessionId, { id: approval.workerId, title: source }) : void 0
+          onOpen: approval.workerTitle && actions?.openWorker ? () => actions.openWorker(approval.roomId ?? approval.ownerSessionId, { id: approval.workerId, title: source }) : void 0
         }) : null,
         shownDetail
       ) : null,
@@ -125766,25 +125766,38 @@ function GoalIslandPod({ room: room2, goal, view, open, composing, roomWork, ros
 }
 var STRETCH_MAX = 240;
 var HEAD_EDGE = 56;
-function useIslandStretch(id) {
+function useIslandStretch(inline) {
   const ref = (0, import_react131.useRef)(null);
   (0, import_react131.useLayoutEffect)(() => {
     const island = ref.current?.closest(".bt-island");
-    const text = island?.querySelector(".bt-island-fit");
-    if (!text || typeof ResizeObserver === "undefined") return void 0;
+    if (!island || typeof ResizeObserver !== "function") return void 0;
     const head = island.parentElement;
-    const label = text.parentElement;
+    let text = null;
     const fit3 = () => {
+      const label = text.parentElement;
       const rest = island.querySelector(".bt-island-top").offsetWidth + label.parentElement.offsetWidth - label.offsetWidth;
       const room2 = Math.min(STRETCH_MAX, (head.clientWidth - rest) / 2 - HEAD_EDGE);
       island.style.setProperty("--bt-fit-w", `${Math.max(0, Math.min(text.offsetWidth, room2))}px`);
       island.toggleAttribute("data-fit-cut", text.offsetWidth > room2);
     };
-    const observer2 = new ResizeObserver(fit3);
-    observer2.observe(text);
-    observer2.observe(head);
-    return () => observer2.disconnect();
-  }, [id]);
+    const sizes2 = new ResizeObserver(() => {
+      if (text) fit3();
+    });
+    const follow = () => {
+      const next = island.querySelector(".bt-island-fit");
+      if (next === text) return;
+      sizes2.disconnect();
+      text = next;
+      if (text) for (const node of [text, head]) sizes2.observe(node);
+    };
+    follow();
+    const pods = new MutationObserver(follow);
+    pods.observe(island, { childList: true, subtree: true });
+    return () => {
+      pods.disconnect();
+      sizes2.disconnect();
+    };
+  }, [inline]);
   return ref;
 }
 function GoalIsland({ room: room2, goal, view, open, composing, approvalPod = null, approvalOpen = false, approvalsCount = 0, taskPod = null, taskOpen = false, taskCount = 0, taskHoverReveal = false, taskBadge = null, extraPods = [], extraOpen = false, onCloseExtra = null, roomWork, roster, actions, pill }) {
@@ -125812,7 +125825,7 @@ function GoalIsland({ room: room2, goal, view, open, composing, approvalPod = nu
   };
   const expanded = goalExpanded || apvExpanded || taskExpanded || extraOpen;
   const inline = Boolean(pill) && pods.length === 1 && pods[0].inline === true;
-  const mark2 = useIslandStretch(inline ? pods[0].id : null);
+  const mark2 = useIslandStretch(inline);
   return (0, import_react131.createElement)(DynamicIsland, {
     pill: inline ? (0, import_react131.createElement)(import_react131.Fragment, null, pill, (0, import_react131.createElement)("span", { ref: mark2, hidden: true })) : pill,
     // Such a pod's `node` is a function: it draws the mark or a row.
@@ -132844,7 +132857,7 @@ function HeaderPill({ sessionId, useRoster, useSessions, useSessionStatus, useSe
   }, []);
   const workerOwner = room2 ?? bot;
   const pendingWorkers = !away && (room2 ? currentPart(room2) : bot?.sessionId) === sessionId ? workerOwner?.workers?.filter(isWorkerPending).length ?? 0 : 0;
-  const workersExpandable = pendingWorkers > 0;
+  const workersExpandable = pendingWorkers > 1;
   const [openExtraPod, setOpenExtraPod] = (0, import_react140.useState)(null);
   const externalPodOpen = goalOpen || goalCompose || approvalOpen;
   const activeExtraPod = !externalPodOpen && openExtraPod?.sessionId === sessionId ? openExtraPod.id : null;

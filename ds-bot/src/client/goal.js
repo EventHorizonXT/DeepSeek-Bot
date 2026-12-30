@@ -195,25 +195,34 @@ const HEAD_EDGE = 56
 // stretches to say the status the way the pill has always stretched to show its arrow. The
 // spring needs a real width, so this keeps the text's, cut to the room beside the capsule.
 // While the panel's own morph runs (`data-morph`) the stretch waits: both drive the width.
-function useIslandStretch(id) {
+function useIslandStretch(inline) {
   const ref = useRef(null)
   useLayoutEffect(() => {
     const island = ref.current?.closest('.bt-island')
-    const text = island?.querySelector('.bt-island-fit')
-    if (!text || typeof ResizeObserver === 'undefined') return undefined
+    if (!island || typeof ResizeObserver !== 'function') return undefined
     const head = island.parentElement
-    const label = text.parentElement
+    let text = null
     const fit = () => {
+      const label = text.parentElement
       const rest = island.querySelector('.bt-island-top').offsetWidth + label.parentElement.offsetWidth - label.offsetWidth
       const room = Math.min(STRETCH_MAX, (head.clientWidth - rest) / 2 - HEAD_EDGE)
       island.style.setProperty('--bt-fit-w', `${Math.max(0, Math.min(text.offsetWidth, room))}px`)
       island.toggleAttribute('data-fit-cut', text.offsetWidth > room)
     }
-    const observer = new ResizeObserver(fit)
-    observer.observe(text)
-    observer.observe(head)
-    return () => observer.disconnect()
-  }, [id])
+    const sizes = new ResizeObserver(() => { if (text) fit() })
+    // A pod can load after its island, or give way to another.
+    const follow = () => {
+      const next = island.querySelector('.bt-island-fit')
+      if (next === text) return
+      sizes.disconnect()
+      text = next
+      if (text) for (const node of [text, head]) sizes.observe(node)
+    }
+    follow()
+    const pods = new MutationObserver(follow)
+    pods.observe(island, { childList: true, subtree: true })
+    return () => { pods.disconnect(); sizes.disconnect() }
+  }, [inline])
   return ref
 }
 
@@ -243,7 +252,7 @@ export function GoalIsland({ room, goal, view, open, composing, approvalPod = nu
   }
   const expanded = goalExpanded || apvExpanded || taskExpanded || extraOpen
   const inline = Boolean(pill) && pods.length === 1 && pods[0].inline === true
-  const mark = useIslandStretch(inline ? pods[0].id : null)
+  const mark = useIslandStretch(inline)
   return h(DynamicIsland, {
     pill: inline ? h(Fragment, null, pill, h('span', { ref: mark, hidden: true })) : pill,
     // Such a pod's `node` is a function: it draws the mark or a row.

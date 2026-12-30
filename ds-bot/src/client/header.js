@@ -562,7 +562,8 @@ export function HeaderPill({ sessionId, useRoster, useSessions, useSessionStatus
   }, [])
   const workerOwner = room ?? bot
   const pendingWorkers = !away && (room ? currentPart(room) : bot?.sessionId) === sessionId ? workerOwner?.workers?.filter(isWorkerPending).length ?? 0 : 0
-  const workersExpandable = pendingWorkers > 0
+  // One Worker opens directly, so only several have a list to keep open.
+  const workersExpandable = pendingWorkers > 1
   const [openExtraPod, setOpenExtraPod] = useState(null)
   const externalPodOpen = goalOpen || goalCompose || approvalOpen
   const activeExtraPod = !externalPodOpen && openExtraPod?.sessionId === sessionId ? openExtraPod.id : null

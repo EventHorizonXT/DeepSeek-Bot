@@ -780,6 +780,7 @@ export function install(rt) {
     if (!bot || retiringOwner(botId)) throw new Error('Unknown Bot')
     requireRouter(botId)
     if (typeof goal !== 'string' || !goal.trim()) throw new Error('A Worker needs a goal')
+    if (model && !splitRef(model)?.model) throw new Error('Choose a Worker model or local agent')
     const parentSessionId = rt.chatOf(botId)
     const { worker, created } = journal().accept({
       botId, ...workerRoute(model ? { ...bot, workerModel: model } : bot, rt.state?.prefs?.workerConfig, profile ? { profile, model, effort } : { effort }),

@@ -215,6 +215,8 @@ test('live activity follows the current run and ends with its turn', () => {
   live.local(run, undefined, true)
   live.local(run, undefined)
   assert.equal(changes, 5)
+  live.local(run, undefined, true, 'npm test')
+  assert.equal(changes, 6, 'a step shows even when the CLI says nothing about what it does')
   live.event(run, { type: 'turn/end' })
   assert.deepEqual(live.of(run), {})
   live.event(run, { type: 'user/message', time: 7 })
