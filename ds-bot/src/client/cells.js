@@ -36,6 +36,7 @@ import { useSessionMentions } from './session-mentions.js'
 import { ReplyGuide } from './reading.js'
 import { consumeEarlierPages, peekEarlierPage, peekEarlierPages, primeEarlierPage, primeEarlierPages } from './earlier-cache.js'
 import { noHover, useViewport, viewBottom } from './motion.js'
+import { WorkerDispatch } from './worker-dispatch.js'
 import { CARD_TOOLS, EVENT_TOOLS, compactChatRows, isCua as isComputerCall, walkCalls } from './transcript-compaction.js'
 import { EventGroup, GroupReplies, MemoryEvent, RelayEvent } from './transcript-grouping.js'
 import { HoverTip, createHoverGroup } from './ui/hover.js'
@@ -2359,6 +2360,9 @@ function renderCall(call, { sessionId, turn, roster, actions, useRoster, useUi, 
       if (done && call.isError) return eventText(t("Couldn't stop {name}", { name: target.name }))
       return h(EventLine, { prefix: t('Stopped'), bots: [target], onOpen: bot => bot.id && actions.openExchange(self?.id ?? sessionId, bot.id), whole: true })
     }
+    case 'worker_start':
+    case 'worker_batch':
+      return done ? h(WorkerDispatch, { result: contentText(call.content), sessionId, roster, actions }) : h(CellEmpty)
     case 'create_bot': {
       const created = findBot(arg('name'))
       if (!done || created === undefined) return h(CellEmpty)

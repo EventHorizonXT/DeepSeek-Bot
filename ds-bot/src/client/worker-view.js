@@ -65,7 +65,7 @@ export function WorkerFiles({ artifacts, workDir, bot, sessionId, actions }) {
   })
 }
 
-function WorkerListRow({ worker, approval, doing, owner, onOpen }) {
+function WorkerListRow({ worker, approval, doing, owner, model, onOpen }) {
   const { tone } = workerState(worker, approval)
   const pending = isWorkerPending(worker)
   return h('li', { 'data-worker-row': worker.status },
@@ -77,9 +77,11 @@ function WorkerListRow({ worker, approval, doing, owner, onOpen }) {
           pending
             ? Number.isFinite(worker.startedAt) && tone === 'live' ? h(Elapsed, { at: worker.startedAt, className: 'bt-wk-time', dot: false }) : null
             : Number.isFinite(worker.finishedAt) ? h('span', { className: 'bt-wk-time' }, relativeShort(worker.finishedAt)) : null),
-        h('span', { className: 'bt-wk-line' },
-          owner ? `${owner.name} · ` : null,
-          h(WorkerLine, { worker, approval, doing })))))
+        h('span', { className: 'bt-wk-foot' },
+          h('span', { className: 'bt-wk-line' },
+            owner ? `${owner.name} · ` : null,
+            h(WorkerLine, { worker, approval, doing })),
+          model ? h('span', { className: 'bt-wk-time', title: model }, model) : null))))
 }
 
 export function WorkerInspectorView({ bot, roster, actions, useWork = NO_HOOK, onOpen, pages }) {
@@ -107,7 +109,7 @@ export function WorkerInspectorView({ bot, roster, actions, useWork = NO_HOOK, o
       h('div', { className: 'bt-section-title' }, t(group.label)),
       h('ul', { className: 'bt-wk-list' }, group.workers.map(worker => h(WorkerListRow, {
         key: worker.id, worker, approval: approvalOf(approvals, worker), doing: doing[worker.id],
-        owner: roomId ? roster.byId[worker.botId] : null, onOpen,
+        owner: roomId ? roster.byId[worker.botId] : null, model: worker.model && workerModelLabel(worker.model, roster), onOpen,
       }))))),
     cursor ? h('button', { type: 'button', className: 'bt-soft bt-soft-sm bt-wk-more', disabled: busy, onClick: () => void load() }, t('Load more')) : null,
     error ? h('div', { role: 'alert', className: 'bt-error' }, error) : null)
@@ -334,6 +336,12 @@ export const WORKER_CSS = `
 .bt-wk-mark:is([data-tone=ask],[data-tone=warn])::before{background:var(--bt-star)}
 .bt-wk-mark[data-tone=fail]::before{background:var(--bt-danger)}
 .bt-wk-mark svg{width:14px;height:14px}
+.bt-wk-face{position:relative;flex:none;display:inline-grid;place-items:center;border-radius:28%;background:color-mix(in srgb,var(--bt-wk-ink) 15%,transparent)}
+.bt-wk-face .bt-badge{right:-6px;bottom:-6px}
+.bt-wk-foot{display:flex;align-items:baseline;gap:8px;min-width:0}
+.bt-wk-foot>.bt-wk-line{flex:1}
+.bt-wk-foot .bt-shimmer{display:block;overflow:hidden;text-overflow:ellipsis}
+.bt-wk-foot>.bt-wk-time{max-width:60%;overflow:hidden;text-overflow:ellipsis}
 .bt-wk-groups{display:flex;flex-direction:column;gap:20px}
 .bt-wk-groups .bt-section-title{margin:0 0 4px}
 .bt-wk-list{list-style:none;display:flex;flex-direction:column;gap:2px;margin:0 -8px;padding:0}

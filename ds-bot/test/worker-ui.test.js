@@ -20,7 +20,7 @@ const load = createRequire(import.meta.url)
 const host = new Proxy({}, { get: (_, name) => (name === '__esModule' ? true : name === 'MarkdownText' ? ({ text }) => text : () => null) })
 const client = { exports: {} }
 new Function('require', 'module', 'exports', outputFiles[0].text)(id => (id.startsWith('@deepseek-ai/') ? host : load(id)), client, client.exports)
-const { WorkMode, WorkerDetail, WorkerPane, WorkerFiles, WorkerInspectorView, WorkerPillStatus, WorkerQuestionTail, WorkerRoutingSection, WorkerTurnTail } = client.exports
+const { WorkMode, WorkerDetail, WorkerDispatch, WorkerPane, WorkerFiles, WorkerInspectorView, WorkerPillStatus, WorkerQuestionTail, WorkerRoutingSection, WorkerTurnTail } = client.exports
 
 const render = (type, props) => renderToStaticMarkup(h(type, props))
 const row = patch => ({ id: 'w', botId: 'b', title: 'Draft', status: 'running', model: 'p/m', revision: 1, updatedAt: 1, pending: 0, ...patch })
@@ -47,6 +47,21 @@ test('a Worker shows its own face wherever it speaks, and the motion of its stat
   assert.match(list({ approvals: [{ id: 'ap', workerId: 'w' }] }), /data-state="alert"/)
   const detail = render(WorkerDetail, { worker: row({ look, status: 'failed', report: { summary: 'x' } }), owner, roster: rosterOf(owner), actions })
   assert.match(detail, /data-state="failed".*--bt-ink-green/)
+})
+
+test('the chat says where work was handed on, and to which Workers', () => {
+  const look = { shape: 'whale', color: 'green' }
+  const sent = result => render(WorkerDispatch, { result, sessionId: 'dm', roster: rosterOf({ ...owner, workers: [row({ look })] }), actions })
+  assert.match(sent(JSON.stringify({ worker_id: 'w', title: 'Draft' })), /Started Worker Session.*--bt-ink-green.*Draft/)
+  const batch = sent(JSON.stringify([{ worker_id: 'w', title: 'Draft' }, { worker_id: 'old', title: 'Audit' }]))
+  assert.match(batch, /Started 2 Worker Sessions.*Draft.*Audit/)
+  assert.equal(batch.match(/bt-wk-face/g).length, 1, 'one past the listed page keeps its name')
+  assert.match(sent('Error: Unknown Worker profile'), /start the Worker Session/)
+})
+
+test('a listed Worker names the model that runs it', () => {
+  const roster = { ...rosterOf(owner), models: [{ ref: 'p/m', name: 'Model M', provider: 'p' }] }
+  assert.match(render(WorkerInspectorView, { bot: { ...owner, workers: [row({})] }, roster, actions }), /Model M/)
 })
 
 test('a new Worker starts from the model and level its Bot would use', () => {
