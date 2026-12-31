@@ -6343,6 +6343,71 @@ test('shell loop expansion handles exact 8 items, preserves parent bindings, and
       assert.equal(res.ran, false, `expected host suffix bypass blocked (${label}): ${cmd}`)
       assert.match(res.error, OPAQUE_RE, label)
     }
+
+    // Auto-review #8184206745 regressions:
+    // [P1] Converged Pass-1 loop-carried assignments must be persisted for earlier body operands.
+    runtime.state.bots[P].private = true
+    const diaryRel = relative(project, diary).replace(/\\/g, '/')
+    const diaryRelParent = dirname(diaryRel).replace(/\\/g, '/')
+    const diaryBase = diaryRel.slice(diaryRelParent.length + 1)
+    const convPrivate = await run('bash', {
+      command: `D=safe; F=safe.txt; for i in 1 2; do cat "$D/$F"; D="${diaryRelParent}"; F="${diaryBase}/notes.md"; done`,
+    })
+    assert.equal(convPrivate.ran, false, 'converged loop-carried private Bot path must be blocked')
+    assert.match(convPrivate.error, /private Bot/i)
+    runtime.state.bots[P].private = false
+    for (const [label, cmd] of [
+      ['pre-bound host', 'D=safe; F=safe.txt; for i in 1 2; do cat "$D/$F"; D=../example/bot; F=secrets.json; done'],
+      ['unset host', 'for i in 1 2; do cat "$D/$F"; D=../example/bot; F=secrets.json; done'],
+      ['nested loop outer iterator mutation', 'for x in safe1 safe2; do while true; do cat "$x"; x=../example/bot/secrets.json; done; done'],
+    ]) {
+      const res = await run('bash', { command: cmd })
+      assert.equal(res.ran, false, `expected converged loop-carried host path blocked (${label}): ${cmd}`)
+      assert.match(res.error, /host state, secret store/i, label)
+    }
+    assert.equal((await run('bash', { command: 'D=safe1; F=a.txt; for i in 1 2; do cat "$D/$F"; D=safe2; F=b.txt; done' })).ran, true, 'benign converged reassignment must stay allowed')
+
+    // [P2] Sliced, operator, and indirect-prefix positional/array expansions fail closed as zero-field opaque.
+    for (const cmd of [
+      'for x in "${@:1}"; do cat "$x"; done',
+      'for x in "${*:1}"; do cat "$x"; done',
+      'for x in "${!prefix@}"; do cat "$x"; done',
+      'for x in "${!prefix*}"; do cat "$x"; done',
+      'for x in "${arr[@]:0}"; do cat "$x"; done',
+      'for x in "${!arr[@]:0}"; do cat "$x"; done',
+    ]) {
+      const res = await run('bash', { command: cmd })
+      assert.equal(res.ran, false, `expected zero-field expansion blocked: ${cmd}`)
+      assert.match(res.error, OPAQUE_RE, cmd)
+    }
+    assert.equal((await run('bash', { command: 'for x in \'${@:1}\' \\${@:1} "\\${@:1}"; do ls "$x"; done' })).ran, true)
+    assert.equal((await run('bash', { command: 'for x in ${#arr[@]}; do ls "$x"; done' })).ran, true)
+    assert.equal((await run('bash', { command: 'for x in ${#@}; do ls "$x"; done' })).ran, true)
+
+    // Implicit-positional POSIX/Bash/Zsh `for` loops (`for x; do`, `for x\ndo`, `for x do ...`)
+    // iterate over `"$@"` and must fail closed as opaque.
+    for (const cmd of [
+      'for x; do cat "$x"; done',
+      'for x\ndo cat "$x"\ndone',
+      'for x do cat "$x"; done',
+    ]) {
+      const res = await run('bash', { command: cmd })
+      assert.equal(res.ran, false, `expected implicit-positional for loop blocked: ${cmd}`)
+      assert.match(res.error, OPAQUE_RE, cmd)
+    }
+    const setPosFor = await run('bash', { command: 'set -- ../example/bot secrets.json; for x; do cat "$D/$x"; D="$x"; done' })
+    assert.equal(setPosFor.ran, false)
+    assert.match(setPosFor.error, /host state, secret store/i)
+    assert.ok(
+      collectShellPathCandidates('set -- safe1 safe2; for x; do cat "$D/$x"; D="$x"; done', project, { home: fakeHome })
+        .some(c => c.indeterminateReason === 'opaque'),
+      'implicit-positional for loop with D="$x" must emit opaque candidate',
+    )
+    assert.equal((await run('bash', { command: 'for x; do echo "$x"; done' })).ran, true)
+    assert.equal((await run('bash', { command: 'x=sec; for x in safe1 safe1; do for y in rets.json; do ls "../example/bot/${x}${y}"; done; done' })).ran, true)
+    const dedupCands = collectShellPathCandidates('x=../example/bot/secrets.json; for x in safe1 safe1; do for y in a b; do ls "$x/$y"; done; done', project, { home: fakeHome })
+    assert.ok(dedupCands.some(c => c.raw === 'safe1/a') && dedupCands.some(c => c.raw === 'safe1/b'))
+    assert.ok(!dedupCands.some(c => c.raw === '../example/bot/secrets.json/a' || c.raw === '../example/bot/secrets.json/b'))
   } finally {
     runtime.state.bots[P].private = prevPrivate
   }

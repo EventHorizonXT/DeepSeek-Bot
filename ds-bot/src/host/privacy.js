@@ -546,7 +546,7 @@ const SHELL_PWD_UNCERTAIN = Symbol('shell-pwd-uncertain')
 const SHELL_VAR_INDETERMINATE_LIMIT = Symbol('shell-var-indeterminate-limit')
 const SHELL_VAR_INDETERMINATE_TILDE = Symbol('shell-var-indeterminate-tilde')
 const SHELL_VAR_INDETERMINATE_OPAQUE = Symbol('shell-var-indeterminate-opaque')
-const ZERO_FIELD_BRACED_RE = /^\{(?:!?[A-Za-z_][A-Za-z0-9_]*\[[@*]\]|[@*])\}/
+const ZERO_FIELD_BRACED_RE = /^\{(?:!?[A-Za-z_][A-Za-z0-9_]*\[[@*]\]|![A-Za-z_][A-Za-z0-9_]*[@*]|[@*])[}:#%/@^,+=?-]/
 
 const reasonOfSentinel = (value) => {
   if (value === SHELL_VAR_INDETERMINATE_LIMIT) return 'limit'
@@ -1218,9 +1218,21 @@ function parseForHeader(rawTokens, nextSep) {
     }
     return null
   }
-  if (idx + 2 >= rawTokens.length) return null
+  if (idx + 1 >= rawTokens.length) return null
   if (!isUnescapedKeyword(rawTokens[idx], 'for')) return null
   if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(rawTokens[idx + 1].value)) return null
+  // POSIX/Bash/Zsh implicit positional loop (`for x; do`, `for x\ndo`, `for x do ...`)
+  // iterates over `"$@"` (zero-or-more opaque words).
+  const isInlineDo = idx + 2 < rawTokens.length && isUnescapedKeyword(rawTokens[idx + 2], 'do')
+  if (idx + 2 >= rawTokens.length || isInlineDo || rawTokens[idx + 2].startsWithComment) {
+    return {
+      loopVar: rawTokens[idx + 1].value,
+      wordTokens: [],
+      fragmented: true,
+      hasComment: Boolean(rawTokens[idx + 2]?.startsWithComment),
+      inlineBodyStart: isInlineDo ? idx + 3 : -1,
+    }
+  }
   if (!isUnescapedKeyword(rawTokens[idx + 2], 'in')) return null
   const wordTokens = []
   let hasComment = false
@@ -1231,7 +1243,7 @@ function parseForHeader(rawTokens, nextSep) {
     wordTokens.push(tok)
   }
   const fragmented = nextSep === '$(' || nextSep === '`' || nextSep === '(' || nextSep === '<(' || nextSep === '>('
-  return { loopVar: rawTokens[idx + 1].value, wordTokens, fragmented, hasComment }
+  return { loopVar: rawTokens[idx + 1].value, wordTokens, fragmented, hasComment, inlineBodyStart: -1 }
 }
 
 function hasProvablyLiteralForWord(wordTokens) {
@@ -5831,6 +5843,8 @@ function widenLoopBody(events, startIdx, endIdx, vars, localVars, cwdSet, initia
   let simPrevCwdUncertain = Boolean(cwdContext?.prevCwdUncertain)
   let simCwdTruncated = false
   let simPrevCwdTruncated = false
+  let hasNestedLoop = false
+  let initialLoopVarValues = null
 
   const addSimCwd = (dir) => {
     if (simCwds.has(dir)) return
@@ -5859,13 +5873,17 @@ function widenLoopBody(events, startIdx, endIdx, vars, localVars, cwdSet, initia
       }
       const rawTokens = ev.tokens
       const stripped = stripShellCompoundKeywords(rawTokens, 1, 1)
-      const tokens = stripped.tokens
+      const forHeader = parseForHeader(rawTokens, ev.nextSep)
+      const inlineStripped = forHeader !== null && forHeader.inlineBodyStart >= 0
+        ? stripShellCompoundKeywords(rawTokens.slice(forHeader.inlineBodyStart), 1, 1)
+        : null
+      if (j > startIdx && (stripped.openedLoop || inlineStripped?.openedLoop)) hasNestedLoop = true
+      const tokens = inlineStripped !== null ? inlineStripped.tokens : stripped.tokens
       // A non-final pipeline stage (`nextSep === '|' `) always runs in a subshell, whereas a
       // final stage preceded by `|` can execute in the enclosing shell (zsh, bash `lastpipe`),
       // so conservatively include final-stage cwd transitions in the join.
       const hasPipeOut = ev.nextSep === '|'
       const bases = simCwds.size > 0 ? [...simCwds] : [undefined]
-      const forHeader = parseForHeader(rawTokens, ev.nextSep)
       const emptyEndIdx = forHeader !== null && loopEndMap !== null ? (loopEndMap.get(j) ?? -1) : -1
       if (hasProvablyEmptyForLoop(forHeader, ev.nextSep, rawTokens, stripped, emptyEndIdx, Boolean(events.hasUncertainComment)) && emptyEndIdx <= endIdx) {
         j = emptyEndIdx - 1
@@ -5877,6 +5895,9 @@ function widenLoopBody(events, startIdx, endIdx, vars, localVars, cwdSet, initia
           // at the start of every iteration so body mutations to the iterator do not compound.
           if (initialForBinding.expandedWords.length > 0) {
             recordLocalVar(simVars, initialForBinding.loopVar, initialForBinding.expandedWords, { conditional: false })
+            if (initialLoopVarValues === null) {
+              initialLoopVarValues = [...(getLocalVarEntry(simVars, initialForBinding.loopVar) ?? [])]
+            }
           }
         } else {
           const expandedWords = expandForHeaderWords(forHeader, vars, bases, simVars, { cwdUncertain: simCwdUncertain })
@@ -5954,6 +5975,17 @@ function widenLoopBody(events, startIdx, endIdx, vars, localVars, cwdSet, initia
       if (!sameVarValues(v1, v2)) {
         widenedVars.add(k)
         recordLocalVar(localVars, k, [...v2, SHELL_VAR_INDETERMINATE_OPAQUE], { conditional: true })
+      } else if (k !== initialForBinding?.loopVar) {
+        // Persist converged Pass-1 loop-carried assignments without adding `opaque` so
+        // earlier body operands see iteration-2 values while benign reassignments stay allowed.
+        if (!sameVarValues(getLocalVarEntry(localVars, k), v2)) {
+          recordLocalVar(localVars, k, v2, { conditional: true })
+        }
+      } else if (hasNestedLoop && !sameVarValues(initialLoopVarValues ?? initialForBinding.expandedWords, v2)) {
+        // A nested loop inside `for` can observe body mutations to the outer iterator across
+        // inner iterations before the outer header rebinds it.
+        widenedVars.add(k)
+        recordLocalVar(localVars, k, v2, { conditional: true })
       }
     }
     if (simVars.overflowedAll) {
@@ -6480,7 +6512,7 @@ function analyzeShellFlowSingle(rawText, initialBase, vars, {
         braceCondDepth -= 1
       }
     })
-    const tokens = stripped.tokens
+    let tokens = stripped.tokens
     branchDepth = stripped.branchDepth
     loopDepth = stripped.loopDepth
     braceDepth = stripped.braceDepth
@@ -6492,6 +6524,21 @@ function analyzeShellFlowSingle(rawText, initialBase, vars, {
     // Evaluate `for VAR in W1 W2 ...` words once against pre-loop vars.
     const forHeader = parseForHeader(rawTokens, nextSep)
     const isForHeader = forHeader !== null
+    if (forHeader !== null && forHeader.inlineBodyStart >= 0) {
+      const inlineStripped = stripShellCompoundKeywords(rawTokens.slice(forHeader.inlineBodyStart), branchDepth, loopDepth, braceDepth, (kind, tokIdx) => {
+        if (kind === '{') {
+          const isCond = conditionalBraces.has(`${evIdx}:${forHeader.inlineBodyStart + tokIdx}`)
+          braceCondStack.push(isCond)
+          if (isCond) braceCondDepth += 1
+        } else if (braceCondStack.length > 0 && braceCondStack.pop()) {
+          braceCondDepth -= 1
+        }
+      })
+      tokens = inlineStripped.tokens
+      branchDepth = inlineStripped.branchDepth
+      loopDepth = inlineStripped.loopDepth
+      braceDepth = inlineStripped.braceDepth
+    }
     const forLoopEndIdx = forHeader !== null && !events.hasUncertainComment ? (loopEndMap.get(evIdx) ?? -1) : -1
     const isEmptyForLoop = hasProvablyEmptyForLoop(forHeader, nextSep, rawTokens, stripped, forLoopEndIdx, Boolean(events.hasUncertainComment))
     if (isEmptyForLoop) {
@@ -6588,7 +6635,7 @@ function analyzeShellFlowSingle(rawText, initialBase, vars, {
     const recursiveInfo = analyzeRecursiveCommand(tokens, exempt)
     const cdInfo = extractCdTarget(tokens)
 
-    if (cwdUncertain && !isForHeader && emptyLoopDepth === 0) {
+    if (cwdUncertain && (!isForHeader || forHeader.inlineBodyStart >= 0) && emptyLoopDepth === 0) {
       if (!isCommandSafeUnderUncertainCwd(tokens, exempt, recursiveInfo, cdInfo, vars, cmdVars)) {
         if (checkUncertainCwd) uncertainCwdBlocked = true
         addCandidate('/**', bases[0], true, false, false, 'cwd')
@@ -7395,11 +7442,26 @@ export function install(rt) {
               braceCondDepth -= 1
             }
           })
-          const tokens = stripped.tokens
+          let tokens = stripped.tokens
           branchDepth = stripped.branchDepth
           loopDepth = stripped.loopDepth
           braceDepth = stripped.braceDepth
           const forHeader = parseForHeader(rawTokens, nextSep)
+          if (forHeader !== null && forHeader.inlineBodyStart >= 0) {
+            const inlineStripped = stripShellCompoundKeywords(rawTokens.slice(forHeader.inlineBodyStart), branchDepth, loopDepth, braceDepth, (kind, tokIdx) => {
+              if (kind === '{') {
+                const isCond = conditionalBraces.has(`${evIdx}:${forHeader.inlineBodyStart + tokIdx}`)
+                braceCondStack.push(isCond)
+                if (isCond) braceCondDepth += 1
+              } else if (braceCondStack.length > 0 && braceCondStack.pop()) {
+                braceCondDepth -= 1
+              }
+            })
+            tokens = inlineStripped.tokens
+            branchDepth = inlineStripped.branchDepth
+            loopDepth = inlineStripped.loopDepth
+            braceDepth = inlineStripped.braceDepth
+          }
           const forLoopEndIdx = forHeader !== null && !events.hasUncertainComment ? (loopEndMap.get(evIdx) ?? -1) : -1
           const isEmptyForLoop = hasProvablyEmptyForLoop(forHeader, nextSep, rawTokens, stripped, forLoopEndIdx, Boolean(events.hasUncertainComment))
           if (isEmptyForLoop) {
