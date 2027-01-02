@@ -590,8 +590,8 @@ const MAX_POSIX_SYMLINKS = 40
 const MAX_POSIX_WALK_STEPS = 4096
 const MAX_TERMINAL_STATES = 256
 const MAX_TERMINAL_BUFFER = 8192
-const SHELL_COMPOUND_PREFIX_KEYWORDS = new Set(['if', 'then', 'elif', 'else', 'do', 'while', 'until', '!', '{'])
-const SHELL_CASE_PREFIX_KEYWORDS = new Set(['if', 'then', 'elif', 'else', 'do', 'while', 'until', '!', '{', '}'])
+const SHELL_COMPOUND_PREFIX_KEYWORDS = new Set(['if', 'then', 'elif', 'else', 'do', 'while', 'until', '!', '{', 'time', 'coproc'])
+const SHELL_CASE_PREFIX_KEYWORDS = new Set(['if', 'then', 'elif', 'else', 'do', 'while', 'until', '!', '{', '}', 'time', 'coproc'])
 const SHELL_BRANCH_OPEN_KEYWORDS = new Set(['if', 'case', 'for', 'while', 'until', 'select'])
 const SHELL_LOOP_OPEN_KEYWORDS = new Set(['for', 'while', 'until', 'select'])
 const SHELL_BRANCH_CLOSE_KEYWORDS = new Set(['fi', 'esac', 'done'])
@@ -1204,6 +1204,56 @@ const isUnescapedKeyword = (tok, expected) => (
   !tok.quoted && !tok.escaped && !tok.redir && (expected === undefined || tok.value === expected)
 )
 
+const isCoprocName = (tok) => (
+  tok !== undefined
+  && !tok.quoted
+  && !tok.escaped
+  && !tok.redir
+  && /^[A-Za-z_][A-Za-z0-9_]*$/.test(tok.value)
+  && !SHELL_COMPOUND_PREFIX_KEYWORDS.has(tok.value)
+  && !SHELL_BRANCH_OPEN_KEYWORDS.has(tok.value)
+  && !SHELL_BRANCH_CLOSE_KEYWORDS.has(tok.value)
+  && tok.value !== '}'
+)
+
+const isCompoundStartToken = (tok) => (
+  tok !== undefined
+  && isUnescapedKeyword(tok)
+  && (SHELL_BRANCH_OPEN_KEYWORDS.has(tok.value) || tok.value === '{')
+)
+
+// Advances past optional arguments to `time` (`-p`, `--`) or `coproc` (optional identifier
+// name before a compound command). `tokens[idx]` must already be the keyword token.
+function skipCompoundPrefixArgs(tokens, idx, nextTokenIsCompound = false) {
+  const val = tokens[idx].value
+  let next = idx + 1
+  if (val === 'time') {
+    while (next < tokens.length && isUnescapedKeyword(tokens[next])) {
+      const flag = tokens[next].value
+      if (flag === '--') { next += 1; break }
+      if (flag === '-p') { next += 1; continue }
+      break
+    }
+    return next
+  }
+  if (val === 'coproc' && next < tokens.length && isCoprocName(tokens[next])) {
+    const followsCompound = (next + 1 < tokens.length && isCompoundStartToken(tokens[next + 1]))
+      || (next + 1 === tokens.length && nextTokenIsCompound)
+    if (followsCompound) return next + 1
+  }
+  return next
+}
+
+function isCasePrefixTokens(tokens, nextIsCase) {
+  let idx = 0
+  while (idx < tokens.length) {
+    const tok = tokens[idx]
+    if (!isUnescapedKeyword(tok) || !SHELL_CASE_PREFIX_KEYWORDS.has(tok.value)) return false
+    idx = skipCompoundPrefixArgs(tokens, idx, nextIsCase)
+  }
+  return true
+}
+
 function parseForHeader(rawTokens, nextSep) {
   let idx = 0
   while (idx < rawTokens.length) {
@@ -1213,7 +1263,7 @@ function parseForHeader(rawTokens, nextSep) {
     if (tok.value === 'case') return null
     if (SHELL_COMPOUND_PREFIX_KEYWORDS.has(tok.value) || SHELL_BRANCH_OPEN_KEYWORDS.has(tok.value)
       || SHELL_BRANCH_CLOSE_KEYWORDS.has(tok.value) || tok.value === '}') {
-      idx += 1
+      idx = skipCompoundPrefixArgs(rawTokens, idx)
       continue
     }
     return null
@@ -1391,8 +1441,8 @@ function expandTildePrefixVariantsWithMeta(value, vars, pwd, localVars) {
   return { values: [value], indeterminate: false, indeterminateWildcard: undefined, indeterminateReason: undefined }
 }
 
-const SHELL_STRIP_UNSUPPORTED_PAT_RE = /\\|[?*+@!]\(|\[(?:[:.=]|[!^]?\])/
-const SHELL_REPLACE_OPAQUE_PAT_RE = /[*?[]|[+@!]\(|\\/
+const SHELL_STRIP_UNSUPPORTED_PAT_RE = /\\|[?*+@!]\(|\[(?:[:.=]|[!^]?\])|[$`]|%[A-Za-z_][A-Za-z0-9_]*%/
+const SHELL_REPLACE_OPAQUE_PAT_RE = /[*?[]|[+@!]\(|\\|[$`]|%[A-Za-z_][A-Za-z0-9_]*%/
 
 function stripShellPrefix(value, pat, longest) {
   if (!pat) return { value, indeterminate: false }
@@ -3729,7 +3779,7 @@ export function parseShellFlow(text, { dialect = 'posix' } = {}) {
       const inSameCase = top !== undefined && top.subshellDepth === subshellDepth
       const inCaseHeader = inSameCase && top.state !== 'body'
       const isPlainKw = !tokenQuoted && !tokenEscaped && !tokenRedir && !tokenHasLiveExpansion && !tokenHasUnquotedMeta && buf !== ''
-      const atCaseStart = current.every(t => isUnescapedKeyword(t) && SHELL_CASE_PREFIX_KEYWORDS.has(t.value))
+      const atCaseStart = isPlainKw && (buf === 'case' || buf === 'esac') && isCasePrefixTokens(current, buf === 'case')
       if (inSameCase && top.state === 'subject') {
         if (fromSubshell) {
           top.subjectHasSub = true
@@ -3835,10 +3885,18 @@ export function parseShellFlow(text, { dialect = 'posix' } = {}) {
           buf += esc.value
         }
         i += esc.skip
-      } else if (allowPosixBackslash && ch === '\\' && i + 1 < text.length && (text[i + 1] === '"' || text[i + 1] === '\\' || text[i + 1] === '$' || text[i + 1] === '`')) {
-        startToken()
-        buf += text[i + 1]
-        i += 1
+      } else if (allowPosixBackslash && ch === '\\' && i + 1 < text.length) {
+        const next = text[i + 1]
+        if (next === '\n') {
+          i += 1
+        } else if (next === '"' || next === '\\' || next === '$' || next === '`') {
+          startToken()
+          buf += next
+          i += 1
+        } else {
+          startToken()
+          buf += ch
+        }
       } else if (ch === '$' && text[i + 1] === '(') {
         markCaseSub()
         frames.push({ kind: '$(', outerQuote: '"' })
@@ -3953,14 +4011,6 @@ export function parseShellFlow(text, { dialect = 'posix' } = {}) {
       i += 1
       continue
     }
-    if (ch === ')' && frames.length > 0 && (frames[frames.length - 1].kind === '$(' || frames[frames.length - 1].kind === '<(' || frames[frames.length - 1].kind === '>(')) {
-      flushSegment(')')
-      popCaseStackAtDepth()
-      events.push({ kind: 'pop' })
-      subshellDepth = Math.max(0, subshellDepth - 1)
-      quote = frames.pop().outerQuote
-      continue
-    }
     if (ch === '(') {
       if (!isPwsh && !isCmd && caseStack.length > 0) {
         const top = caseStack[caseStack.length - 1]
@@ -3970,21 +4020,39 @@ export function parseShellFlow(text, { dialect = 'posix' } = {}) {
           continue
         }
       }
+      frames.push({ kind: '(', outerQuote: null })
       flushSegment('(')
       events.push({ kind: 'push' })
       subshellDepth += 1
       continue
     }
     if (ch === ')') {
+      const canCloseFrame = frames.length > 0 && frames[frames.length - 1].kind !== '`'
       if (!isPwsh && !isCmd && caseStack.length > 0) {
         const top = caseStack[caseStack.length - 1]
         if (top.subshellDepth === subshellDepth && top.state === 'pattern') {
-          flushSegment(')')
-          top.state = 'body'
-          top.inParenPattern = false
-          top.patternHasTerm = false
-          continue
+          const isClosingEsac = canCloseFrame && hasToken && !tokenQuoted && !tokenEscaped
+            && !tokenRedir && !tokenHasLiveExpansion && !tokenHasUnquotedMeta
+            && buf === 'esac' && !top.inParenPattern && !top.patternHasTerm
+            && isCasePrefixTokens(current, false)
+          if (isClosingEsac) {
+            flushToken()
+          } else {
+            flushSegment(')')
+            top.state = 'body'
+            top.inParenPattern = false
+            top.patternHasTerm = false
+            continue
+          }
         }
+      }
+      if (canCloseFrame) {
+        flushSegment(')')
+        popCaseStackAtDepth()
+        events.push({ kind: 'pop' })
+        subshellDepth = Math.max(0, subshellDepth - 1)
+        quote = frames.pop().outerQuote
+        continue
       }
       flushSegment(')')
       popCaseStackAtDepth()
@@ -4177,6 +4245,7 @@ function recordLocalVar(map, name, values, { append = false, conditional = false
     addOverflowedVar(map, name)
     return
   }
+  const wasOverflowed = existing === undefined && hasOverflowedVar(map, name)
   let incomingReason
   let incomingUnset = false
   let incomingAmbientPwd = false
@@ -4205,6 +4274,9 @@ function recordLocalVar(map, name, values, { append = false, conditional = false
     prev = [SHELL_VAR_UNSET]
   } else {
     prev = []
+  }
+  if (wasOverflowed && (conditional || append)) {
+    prev = [...prev, SHELL_VAR_INDETERMINATE_OPAQUE]
   }
 
   let hasUnset = incomingUnset
@@ -4655,7 +4727,7 @@ function stripShellCompoundKeywords(tokens, branchDepth, loopDepth = 0, braceDep
         negated = !negated
         sawNegation = true
       }
-      start += 1
+      start = skipCompoundPrefixArgs(tokens, start)
       continue
     }
     break
@@ -5616,7 +5688,7 @@ function buildLoopEndMap(events) {
       }
       if (SHELL_BRANCH_OPEN_KEYWORDS.has(val) || SHELL_BRANCH_CLOSE_KEYWORDS.has(val)
         || SHELL_COMPOUND_PREFIX_KEYWORDS.has(val) || val === '}') {
-        start += 1
+        start = skipCompoundPrefixArgs(toks, start)
         continue
       }
       break
@@ -5713,7 +5785,10 @@ function buildBraceInfo(events) {
         pendingFuncBody = false
         continue
       }
-      if (SHELL_COMPOUND_PREFIX_KEYWORDS.has(val)) continue
+      if (SHELL_COMPOUND_PREFIX_KEYWORDS.has(val)) {
+        tokIdx = skipCompoundPrefixArgs(toks, tokIdx) - 1
+        continue
+      }
       pendingFuncBody = false
       break
     }
@@ -6364,6 +6439,9 @@ function analyzeShellFlowSingle(rawText, initialBase, vars, {
       else prevCwdUncertain = true
     }
     if (andFallback.prevCwdUncertain) prevCwdUncertain = true
+    if (andFallback.pwdEntry !== undefined) {
+      recordLocalVar(localVars, 'PWD', andFallback.pwdEntry, { conditional: true, defaultValues: [SHELL_VAR_AMBIENT_PWD] })
+    }
     andFallback = null
   }
 
@@ -6732,7 +6810,17 @@ function analyzeShellFlowSingle(rawText, initialBase, vars, {
             // `cd /abs && cmd`: `cmd` only executes if `cd` succeeded, so narrow cwd and
             // prevCwd for the immediate `&&` chain while keeping a fallback to restore
             // both sets once the `&&` chain ends.
-            andFallback ??= { cwds: new Set(oldCwds), cwdUncertain: oldCwdUncertain, prevCwds: new Set(prevCwdSet), prevCwdUncertain }
+            if (andFallback === null) {
+              const savedPwd = getLocalVarEntry(localVars, 'PWD')
+              const pwdOverflowed = savedPwd === undefined && hasOverflowedVar(localVars, 'PWD')
+              andFallback = {
+                cwds: new Set(oldCwds),
+                cwdUncertain: oldCwdUncertain,
+                prevCwds: new Set(prevCwdSet),
+                prevCwdUncertain,
+                pwdEntry: savedPwd !== undefined ? [...savedPwd] : (pwdOverflowed ? [SHELL_VAR_INDETERMINATE_OPAQUE] : undefined),
+              }
+            }
             prevCwdSet = new Set(oldCwds)
             prevCwdUncertain = oldCwdUncertain
             cwdSet = nextCwds

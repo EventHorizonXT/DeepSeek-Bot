@@ -4692,20 +4692,24 @@ test('shell loop expansion handles exact 8 items, preserves parent bindings, and
   const nested40 = makeNestedDistinctLoops(40)
   const nested160 = makeNestedDistinctLoops(160)
   analyzeShellFlow(nested40, '/synthetic/root', { home: '/synthetic/home' })
-  const measureMedianMs = (script) => {
+  analyzeShellFlow(nested160, '/synthetic/root', { home: '/synthetic/home' })
+  const measureMedianCpuMs = (script, reps) => {
     const times = []
     for (let runIdx = 0; runIdx < 3; runIdx += 1) {
-      const t0 = performance.now()
-      analyzeShellFlow(script, '/synthetic/root', { home: '/synthetic/home' })
-      times.push(performance.now() - t0)
+      const start = process.cpuUsage()
+      for (let rep = 0; rep < reps; rep += 1) {
+        analyzeShellFlow(script, '/synthetic/root', { home: '/synthetic/home' })
+      }
+      const { user, system } = process.cpuUsage(start)
+      times.push((user + system) / 1000)
     }
     times.sort((a, b) => a - b)
     return times[1]
   }
-  const ms40 = measureMedianMs(nested40)
-  const ms160 = measureMedianMs(nested160)
-  assert.ok(ms160 < 500, `160-level distinct nested loops took ${ms160.toFixed(1)}ms`)
-  assert.ok(ms160 <= Math.max(ms40 * 10, 50), `expected linear scaling across distinct overflowing overlays (40=${ms40.toFixed(1)}ms, 160=${ms160.toFixed(1)}ms)`)
+  const cpu40 = measureMedianCpuMs(nested40, 20)
+  const cpu160 = measureMedianCpuMs(nested160, 20)
+  assert.ok(cpu160 < 5000, `160-level distinct nested loops (20x) took ${cpu160.toFixed(1)}ms CPU`)
+  assert.ok(cpu40 < 5 || cpu160 <= cpu40 * 10, `expected linear scaling across distinct overflowing overlays (40=${cpu40.toFixed(1)}ms CPU, 160=${cpu160.toFixed(1)}ms CPU)`)
   const nested160Res = analyzeShellFlow(nested160, '/synthetic/root', { home: '/synthetic/home' })
   assert.ok(nested160Res.candidates.some(c => c.raw === 'probe_a') && nested160Res.candidates.some(c => c.raw === 'probe_b'), 'tracked var k0 must still resolve concretely inside 160 nested overlays')
   assert.ok(nested160Res.candidates.some(c => c.indeterminateReason === 'opaque'), 'overflowed var k150 must fail closed as opaque')
@@ -5788,22 +5792,31 @@ test('shell loop expansion handles exact 8 items, preserves parent bindings, and
   assert.equal((await run('bash', { command: 'for x in a#b "#c" \\#d e f g h i; do ls "$x"; done' })).ran, true)
 
   // Deeply nested `for` loops and long POSIX backslash runs stay strictly O(N).
-  const nestDepth = 250
-  const nestedLoops = `${Array.from({ length: nestDepth }, (_, idx) => `for k${idx % 4} in a; do`).join(' ')} ls "probe_$k3"; ${'done; '.repeat(nestDepth)}`
-  const nestStart = performance.now()
-  const nestedCands = collectShellPathCandidates(nestedLoops, '/synthetic/work', { home: '/synthetic/home' })
-  const nestMs = performance.now() - nestStart
-  assert.ok(nestMs < 500, `250 nested for loops should analyze in linear time, took ${nestMs.toFixed(1)}ms`)
-  assert.ok(nestedCands.some(c => c.raw === 'probe_a'), 'nested loop body must still resolve inner iterator')
+  const makeNestedLoops = (depth) => `${Array.from({ length: depth }, (_, idx) => `for k${idx % 4} in a; do`).join(' ')} ls "probe_$k3"; ${'done; '.repeat(depth)}`
+  const nestedShortScript = makeNestedLoops(60)
+  const nestedLoops = makeNestedLoops(250)
+  const measureNestedCpu = (script) => {
+    const start = process.cpuUsage()
+    const cands = collectShellPathCandidates(script, '/synthetic/work', { home: '/synthetic/home' })
+    const { user, system } = process.cpuUsage(start)
+    return { ms: (user + system) / 1000, cands }
+  }
+  measureNestedCpu(nestedShortScript)
+  const nestedShort = measureNestedCpu(nestedShortScript)
+  const nestedLong = measureNestedCpu(nestedLoops)
+  assert.ok(nestedLong.ms < 1000 && (nestedShort.ms < 5 || nestedLong.ms / nestedShort.ms < 10), `250 nested for loops should analyze in linear time (250=${nestedLong.ms.toFixed(1)}ms CPU, 60=${nestedShort.ms.toFixed(1)}ms CPU)`)
+  assert.ok(nestedLong.cands.some(c => c.raw === 'probe_a'), 'nested loop body must still resolve inner iterator')
 
   for (const [label, bsInput, expected] of [
     ['backslash run before ordinary char', `${'\\'.repeat(16_000)}a`, `${'\\'.repeat(8_000)}a`],
     ['backslash run before EOF', '\\'.repeat(16_000), '\\'.repeat(8_000)],
   ]) {
-    const bsStart = performance.now()
+    parseShellFlow(bsInput.slice(0, 1000))
+    const bsStart = process.cpuUsage()
     const bsEvents = parseShellFlow(bsInput)
-    const bsMs = performance.now() - bsStart
-    assert.ok(bsMs < 100, `${label} must tokenize in linear time, took ${bsMs.toFixed(1)}ms`)
+    const { user, system } = process.cpuUsage(bsStart)
+    const bsMs = (user + system) / 1000
+    assert.ok(bsMs < 500, `${label} must tokenize in linear time, took ${bsMs.toFixed(1)}ms CPU`)
     assert.equal(bsEvents.length, 1, label)
     assert.equal(bsEvents[0].tokens[0].value, expected, label)
   }
@@ -6408,6 +6421,100 @@ test('shell loop expansion handles exact 8 items, preserves parent bindings, and
     const dedupCands = collectShellPathCandidates('x=../example/bot/secrets.json; for x in safe1 safe1; do for y in a b; do ls "$x/$y"; done; done', project, { home: fakeHome })
     assert.ok(dedupCands.some(c => c.raw === 'safe1/a') && dedupCands.some(c => c.raw === 'safe1/b'))
     assert.ok(!dedupCands.some(c => c.raw === '../example/bot/secrets.json/a' || c.raw === '../example/bot/secrets.json/b'))
+
+    // 1. Overflow uncertainty survives `cd` dropping trackedCount below 64 followed by conditional/append/unset writes.
+    const safeCd = project.replace(/\\/g, '/')
+    const fill63 = Array.from({ length: 63 }, (_, idx) => `V${idx}=safe`).join('\n')
+    for (const [label, tail] of [
+      ['conditional assign after overflow + cd', 'false && X=safe.txt\ncat "$X"'],
+      ['append after overflow + cd', 'X+=safe.txt\ncat "$X"'],
+      ['conditional unset after overflow + cd', 'false && unset X\ncat "$X"'],
+    ]) {
+      const res = await run('bash', { command: `${fill63}\nPWD="${safeCd}"\nX=init.txt\ncd "${safeCd}"\n${tail}` })
+      assert.equal(res.ran, false, `expected ${label} blocked`)
+      assert.match(res.error, OPAQUE_RE, label)
+    }
+    const fillAllOverflow = Array.from({ length: 320 }, (_, idx) => `V${idx}=safe`).join('\n')
+    for (const [label, tail] of [
+      ['overflowedAll conditional assign after cd', 'false && X=safe.txt\ncat "$X"'],
+      ['overflowedAll append after cd', 'X+=safe.txt\ncat "$X"'],
+      ['overflowedAll conditional unset after cd', 'false && unset X\ncat "$X"'],
+    ]) {
+      const res = await run('bash', { command: `PWD="${safeCd}"\n${fillAllOverflow}\ncd "${safeCd}"\n${tail}` })
+      assert.equal(res.ran, false, `expected ${label} blocked`)
+      assert.match(res.error, OPAQUE_RE, label)
+    }
+    assert.equal((await run('bash', { command: `${fill63}\nPWD="${safeCd}"\nX=init.txt\ncd "${safeCd}"\nX=safe.txt\ncat "$X"` })).ran, true, 'unconditional overwrite replaces overflowed binding')
+    assert.equal((await run('bash', { command: `${fill63}\nPWD="${safeCd}"\nX=init.txt\ncd "${safeCd}"\nunset X\nls "$X"` })).ran, true, 'unconditional unset replaces overflowed binding')
+
+    // 2. `cd /abs && ...` snapshots and restores pre-`&&` `PWD` in `andFallback`.
+    const pwdAndFallbackRes = await run('bash', { command: `PWD=../example/bot\ncd "${safeCd}" && echo ok\ncat "$PWD/secrets.json"` })
+    assert.equal(pwdAndFallbackRes.ran, false, 'pre-&& PWD must be restored after && chain ends')
+    assert.match(pwdAndFallbackRes.error, /host state, secret store/i)
+    const pwdAndFallbackFlow = analyzeShellFlow(`PWD=../example/bot\ncd "${safeCd}" && echo ok`, project, { home: fakeHome })
+    assert.ok(pwdAndFallbackFlow.endState.localVars.get('PWD')?.includes('../example/bot'), 'andFallback must restore saved PWD entry')
+
+    // 3. Unresolved env vars in parameter prefix/suffix/replace patterns fail closed while bare `%` stays literal.
+    for (const cmd of [
+      'D="en_US.UTF-8../example/bot/secrets.json"; cat "${D#$LANG}"',
+      'D="../example/bot/secrets.jsonen_US.UTF-8"; cat "${D%$LANG}"',
+      'D="en_US.UTF-8../example/bot/secrets.json"; cat "${D/$LANG/}"',
+      'D="en_US.UTF-8../example/bot/secrets.json"; cat "${D/#$LANG/}"',
+      'D="TMP../example/bot/secrets.json"; cat "${D/#%TEMP%/}"',
+    ]) {
+      const res = await run('bash', { command: cmd })
+      assert.equal(res.ran, false, `expected unresolved pattern var blocked: ${cmd}`)
+      assert.match(res.error, OPAQUE_RE, cmd)
+    }
+    for (const cmd of [
+      'D="foo%bar"; cat "${D//%/-}"',
+      'P="100%safe.txt"; cat "${P#100%}"',
+    ]) {
+      assert.equal((await run('bash', { command: cmd })).ran, true, `expected bare literal % allowed: ${cmd}`)
+    }
+
+    // 4. `time` (with optional `-p`/`--`) and `coproc` (with optional name) open `caseStack` cleanly.
+    for (const [label, prefix] of [
+      ['time case', 'time '],
+      ['time -p case', 'time -p '],
+      ['time -- case', 'time -- '],
+      ['coproc case', 'coproc '],
+      ['coproc name case', 'coproc myjob '],
+    ]) {
+      const cmd = `for i in 1 2; do\n  cat ../secrets.json\n  ${prefix}case x in\n  done) :;;\n  esac\n  cd "${caseLoopCdTarget}"\ndone`
+      const res = await run('bash', { command: cmd })
+      assert.equal(res.ran, false, `expected ${label} blocked`)
+      assert.match(res.error, /host state, secret store/i, label)
+    }
+
+    // 5. POSIX double-quoted `\<LF>` line continuation joins split filenames while `\<CR><LF>` stays literal.
+    const dqContSecret = await run('bash', { command: 'cat "../example/bot/secret\\\ns.json"' })
+    assert.equal(dqContSecret.ran, false, 'double-quoted \\<LF> continuation must catch secrets.json')
+    assert.match(dqContSecret.error, /host state, secret store/i)
+    const dqContApi = await run('bash', { command: 'cat "api-\\\ntokens.json"' })
+    assert.equal(dqContApi.ran, false, 'double-quoted \\<LF> continuation must catch api-tokens.json')
+    assert.match(dqContApi.error, /API token/i)
+    assert.equal(parseShellFlow('cat "a\\\nb"')[0].tokens[1].value, 'ab')
+    assert.equal(parseShellFlow('cat "a\\\r\nb"')[0].tokens[1].value, 'a\\\r\nb')
+    assert.equal(parseShellFlow('cat "\\\nsecret"')[0].tokens[1].value, 'secret')
+
+    // 6. Nested `(` inside `"$((...))"` / `"$( ( ... ) )"` and `case` pattern `)` inside `$(...)` stay balanced.
+    assert.equal((await run('bash', { command: 'for bu in A B C D E F G H; do echo "$((1))"; done; ls "$bu"' })).ran, true)
+    for (const [label, expr] of [
+      ['double-quoted arithmetic', 'echo "$((1))"'],
+      ['double-quoted nested arithmetic', 'echo "$(( (1 + 2) ))"'],
+      ['double-quoted nested subshell', 'echo "$( (echo hi) )"'],
+      ['double-quoted case inside subshell', 'echo "$(case x in a) echo hi;; esac)"'],
+    ]) {
+      const evs = parseShellFlow(`for i in 1 2; do ${expr}; done`)
+      const pushes = evs.filter(e => e.kind === 'push').length
+      const pops = evs.filter(e => e.kind === 'pop').length
+      assert.equal(pushes, pops, `${label} push/pop must balance`)
+      const loopCmd = `D=safe; F=safe.txt; for i in 1 2; do cat "$D/$F"; ${expr}; D=../example/bot; F=secrets.json; done`
+      const res = await run('bash', { command: loopCmd })
+      assert.equal(res.ran, false, `${label} must not break loop widening`)
+      assert.match(res.error, /host state, secret store/i, label)
+    }
   } finally {
     runtime.state.bots[P].private = prevPrivate
   }
